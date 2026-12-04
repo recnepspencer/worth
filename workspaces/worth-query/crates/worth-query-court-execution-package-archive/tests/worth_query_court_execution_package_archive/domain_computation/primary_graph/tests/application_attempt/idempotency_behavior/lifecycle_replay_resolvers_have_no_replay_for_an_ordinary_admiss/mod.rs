@@ -1,6 +1,7 @@
 //! lifecycle replay resolvers have no replay for an ordinary admission.
 use crate::domain_computation::primary_graph::tests::application_attempt::idempotency_behavior::*;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn lifecycle_replay_resolvers_have_no_replay_for_an_ordinary_admission() {
@@ -33,10 +34,10 @@ fn lifecycle_replay_resolvers_have_no_replay_for_an_ordinary_admission() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(12, 12),
-            ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(12, 12)),
+            ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));

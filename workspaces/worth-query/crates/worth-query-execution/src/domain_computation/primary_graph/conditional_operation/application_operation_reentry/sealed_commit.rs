@@ -154,9 +154,17 @@ where
         if let Some(outcome) = super::outcome_application::consult_retryable(execution) {
             return Ok((outcome, None));
         }
-        let outcome = classify_commit(
-            runtime.inner.compare_and_commit_conditional_operation(execution, phase, program, idempotency.binding()),
-        );
+        let plan = crate::facade::primary_graph::CommitPlan::ordinary(idempotency.binding());
+        let plan = if runtime.inner.has_installed_application_program() {
+            plan.within_request(phase, execution).for_conditional_operation()
+        } else {
+            plan.in_advancement(phase)
+        };
+        let outcome = classify_commit(runtime.inner.compare_and_commit(
+            program,
+            plan,
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+        ));
         let rescheduled = matches!(outcome, WorthQueryTemporalReentryOutcome::Committed(_))
             .then_some(occurrence)
             .filter(|o| matches!(o, WorthQueryTemporalOccurrenceOutcome::Reschedule { .. }));

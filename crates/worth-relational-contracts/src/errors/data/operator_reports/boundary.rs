@@ -60,7 +60,7 @@ report!(DurabilityError, error => {
             .map_or((Unavailable, Escalate), |unavailable| {
                 (unavailable.denial_class(), unavailable.disposition())
             }),
-        Cause::DeclaredSchemaMismatch | Cause::ProfileMismatch | Cause::RuntimeNameMismatch => (InvalidInput, CorrectInput),
+        Cause::RequiredRecordFormat { .. } | Cause::DeclaredSchemaMismatch | Cause::ProfileMismatch | Cause::RuntimeNameMismatch => (InvalidInput, CorrectInput),
         Cause::UnsupportedBranchRootImageVersion { .. } | Cause::UnsupportedCheckpointVersion { .. }
         | Cause::UnsupportedLegacySemantics
         | Cause::UnsupportedRetainedEntitySelectionReplay | Cause::UnsupportedOwnedGraphSelectionReplay => (Unavailable, Final),

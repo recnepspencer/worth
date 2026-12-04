@@ -1,5 +1,6 @@
 //! Prepare a producer once and retain owner completion until canonical apply.
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
 use crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome;
 use worth_execution::WorkLedgerEvent;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
@@ -298,27 +299,27 @@ where
             )?;
             let outcome = match &commit_authority {
                 WorthQueryProducerCommitAuthority::Ordinary => runtime
-                    .compare_and_commit_application_in_advancement(
-                        phase,
+                    .compare_and_commit(
                         program,
-                        idempotency,
+                        CommitPlan::ordinary(idempotency).in_advancement(phase),
                         crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
                     ),
-                WorthQueryProducerCommitAuthority::ProgramOutput => runtime
-                    .compare_and_commit_application_for_program_output_producer(
-                        &phase.execution_request_for(&runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?,
-                        phase,
-                        program,
-                        idempotency,
-                        None,
-                    ),
+                WorthQueryProducerCommitAuthority::ProgramOutput => runtime.compare_and_commit(
+                    program,
+                    CommitPlan::ordinary(idempotency)
+                        .within_request(phase, &phase.execution_request_for(&runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?)
+                        .for_output_producer(None)
+                        .retain_output_observation(),
+                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                ),
                 WorthQueryProducerCommitAuthority::SelectedProgram { identity, revision } => {
-                    runtime.compare_and_commit_application_for_program_output_producer(
-                        &phase.execution_request_for(&runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?,
-                        phase,
+                    runtime.compare_and_commit(
                         program,
-                        idempotency,
-                        Some((identity, revision)),
+                        CommitPlan::ordinary(idempotency)
+                            .within_request(phase, &phase.execution_request_for(&runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?)
+                            .for_output_producer(Some((identity, revision)))
+                            .retain_output_observation(),
+                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                     )
                 }
             };

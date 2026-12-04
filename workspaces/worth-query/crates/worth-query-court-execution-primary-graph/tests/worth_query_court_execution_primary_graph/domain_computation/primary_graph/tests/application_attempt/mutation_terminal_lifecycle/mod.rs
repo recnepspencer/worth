@@ -1,4 +1,5 @@
 use std::time::Duration;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -54,10 +55,10 @@ fn committed_terminal() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(61, 61),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(61, 61)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -119,19 +120,19 @@ fn stale_terminal() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             winner,
-            idempotency(62, 62),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(62, 62)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::decision_currentness::assert_changed_decision(
-        world.application.compare_and_commit_application(
-            stale,
-            idempotency(63, 63),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        ),
+        world.application.compare_and_commit(
+stale,
+CommitPlan::ordinary(idempotency(63, 63)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
         "the serial loser bound to the prior product",
     );
     assert_baselines(request_execution, &world, baseline);
@@ -185,10 +186,10 @@ fn cancelled_terminal() {
         .expect("the fixture read owns its installed host call");
     cancellation.cancel();
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(64, 64),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(64, 64)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Cancelled
     ));
@@ -211,12 +212,16 @@ fn provider_denial_terminal() {
         .expect("the fixture read owns its installed host call");
     world.faults.reject_next_session_prepare();
     assert!(matches!(
-        world
-            .application
-            .compare_and_commit_application(program, idempotency(65, 65), worth_execution::ExecutionAllocationPolicy::SystemAllocation),
-        WorthQueryApplicationCommitOutcome::Denied(denial)
-            if denial.stage() == WorthQueryApplicationCommitDenialStage::ProviderPlan
-    ));
+            world
+                .application
+                .compare_and_commit(
+    program,
+    CommitPlan::ordinary(idempotency(65, 65)),
+    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ),
+            WorthQueryApplicationCommitOutcome::Denied(denial)
+                if denial.stage() == WorthQueryApplicationCommitDenialStage::ProviderPlan
+        ));
     assert_baselines(request_execution, &world, baseline);
 }
 
@@ -236,10 +241,10 @@ fn aborted_terminal() {
         .expect("the fixture read owns its installed host call");
     world.faults.reject_next_commit_before_transaction();
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(66, 66),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(66, 66)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Aborted
     ));
@@ -262,12 +267,16 @@ fn skipped_owner_admission_is_a_denied_terminal() {
         .expect("the fixture read owns its installed host call");
     world.faults.skip_next_invariant_owner_execution();
     assert!(matches!(
-        world
-            .application
-            .compare_and_commit_application(program, idempotency(67, 67), worth_execution::ExecutionAllocationPolicy::SystemAllocation),
-        WorthQueryApplicationCommitOutcome::Denied(denial)
-            if denial.stage() == WorthQueryApplicationCommitDenialStage::InvariantExecution
-    ));
+            world
+                .application
+                .compare_and_commit(
+    program,
+    CommitPlan::ordinary(idempotency(67, 67)),
+    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ),
+            WorthQueryApplicationCommitOutcome::Denied(denial)
+                if denial.stage() == WorthQueryApplicationCommitDenialStage::InvariantExecution
+        ));
     assert_baselines(request_execution, &world, baseline);
 }
 
@@ -287,10 +296,10 @@ fn response_loss_terminal() {
         .expect("the fixture read owns its installed host call");
     world.faults.lose_next_commit_response();
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(68, 68),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(68, 68)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -316,18 +325,18 @@ fn idempotent_retry_terminal() {
         .with_host_advancement(|phase| program(&phase, &world, "terminal-idempotent"))
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(69, 69),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(69, 69)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(69, 69),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(69, 69)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::RecoveredCommitted(_)
     ));

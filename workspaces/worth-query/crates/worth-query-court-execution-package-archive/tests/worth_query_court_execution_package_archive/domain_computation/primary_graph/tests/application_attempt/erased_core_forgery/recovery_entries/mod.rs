@@ -1,4 +1,5 @@
 //! Recovery call sites reject genuinely installed foreign seals before owner work.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::process::domain_computation::primary_graph::tests::application_attempt::erased_core_forgery::*;
 use worth_query_execution::facade::domain_computation::WorthQueryExternalRedispatchDenial;
 use worth_query_execution::facade::domain_computation::WorthQueryManagedApplicationRecoveryDenial;
@@ -54,11 +55,11 @@ fn foreign_installed_seal_is_stale_at_managed_recovery_before_work() {
     let mut admission = admit!(world, &principal, &account, TouchAccountOperation, &request);
     let recovery =
         worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::unwind_custody::retained_recovery_after_application_unwind(&world, || {
-            world.application.compare_and_commit_application(
-                program,
-                idempotency(188, 189),
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-            )
+            world.application.compare_and_commit(
+program,
+CommitPlan::ordinary(idempotency(188, 189)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+)
         });
     let donor = world
         .application

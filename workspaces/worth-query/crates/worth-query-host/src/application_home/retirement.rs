@@ -1,7 +1,10 @@
 //! Retire a Home, or a refused Directory opening, under an execution policy
 //! while keeping the owner across every refusal, so an application retries
 //! one retirement instead of matching each close refusal itself.
-use worth_execution::LeaseDenial;
+use worth_execution::{
+    report::{Disposition, Reportable, RetryHint},
+    LeaseDenial,
+};
 use worth_foundational::facade::ExecutionRequestPolicy;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaComposition,
@@ -97,8 +100,8 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
     }
 
     /// Retries [`Self::try_retire`] with bounded exponential backoff until the
-    /// Home retires, the caller's stop controls interrupt it, or `timeout`
-    /// elapses. A transient holder, such as a session or background call
+    /// Home retires, the owner reports a stop that waiting cannot resolve,
+    /// or `timeout` elapses. A transient holder, such as a session or background call
     /// still releasing its runtime alias, is waited out here instead of in an
     /// application sleep loop. The last stop and the retained owner return
     /// on timeout or interruption; the sleep never exceeds what remains.
@@ -114,9 +117,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
         loop {
             let (owner, stop) = match retirement.try_retire(policy) {
                 Ok(()) => return Ok(()),
-                Err(refused @ (_, WorthQueryHomeRetirementStop::Interrupted(_))) => {
-                    return Err(refused)
-                }
+                Err(refused) if !refused.1.can_retry_after_backoff() => return Err(refused),
                 Err(refused) => refused,
             };
             let remaining = timeout.saturating_sub(clock.now().saturating_duration_since(start));
@@ -134,6 +135,12 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
     ) -> (Self, WorthQueryHomeRetirementStop) {
         let stop = closing.retirement_stop();
         (Self::Closing(Box::new(closing)), stop)
+    }
+}
+
+impl WorthQueryHomeRetirementStop {
+    fn can_retry_after_backoff(&self) -> bool {
+        self.disposition() == Disposition::Retry(RetryHint::AfterBackoff)
     }
 }
 

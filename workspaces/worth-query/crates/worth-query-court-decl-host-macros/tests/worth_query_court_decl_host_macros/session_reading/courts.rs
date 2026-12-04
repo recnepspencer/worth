@@ -210,3 +210,33 @@ fn an_unknown_root_is_refused_before_anything_is_computed() {
     ));
     assert_eq!(studio.probe.computes(), 0);
 }
+
+#[test]
+fn memo_validation_work_is_independent_of_unrelated_commit_count() {
+    fn validation_after(commits: u64) -> (usize, usize) {
+        let studio = Studio::open();
+        let session = studio.session();
+        let before = session.read::<Display>(&FIRST, &TOLERANCE).unwrap();
+        for offset in 0..commits {
+            studio.edit(SECOND, Verb::Resize(11 + offset));
+        }
+
+        let validation = crate::cost::measure(|| {
+            let after = session.read::<Display>(&FIRST, &TOLERANCE).unwrap();
+            assert!(std::sync::Arc::ptr_eq(&before, &after));
+        });
+
+        studio.edit(FIRST, Verb::Resize(11));
+        let changed = session.read::<Display>(&FIRST, &TOLERANCE).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&before, &changed));
+        assert_eq!(studio.probe.computes(), 2);
+        validation
+    }
+
+    let (short_calls, short_bytes) = validation_after(10);
+    let (long_calls, long_bytes) = validation_after(500);
+    assert!(
+        long_calls * 10 <= short_calls * 11 && long_bytes * 10 <= short_bytes * 11,
+        "10 commits allocated ({short_calls}, {short_bytes}) and 500 allocated ({long_calls}, {long_bytes})",
+    );
+}

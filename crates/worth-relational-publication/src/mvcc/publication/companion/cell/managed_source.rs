@@ -64,7 +64,7 @@ impl ManagedSourceReadConditions {
     pub(in crate::internal_port::mvcc) fn same_reserved_image(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.core, &other.core) && Arc::ptr_eq(&self.pinned, &other.pinned)
     }
-    pub(in crate::internal_port::mvcc) fn matches_reserved(
+    pub(in crate::internal_port::mvcc::publication::companion) fn matches_reserved(
         &self,
         core: &Arc<CompanionBranchCellCore>,
         image: &Arc<CompanionRootImage>,

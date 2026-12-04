@@ -1,4 +1,5 @@
 //! Real governance commits retain the predecessor on determinate refusal.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use super::capability_elevation::{
     approval_transition::{self, World},
     request_transition, terminal_lifecycle_support,
@@ -136,9 +137,9 @@ fn request_case(case: Case) {
                 .0
             })
             .unwrap();
-        let mutated = world.application.compare_and_commit_application(
+        let mutated = world.application.compare_and_commit(
             replacement,
-            idempotency(220, 220),
+            CommitPlan::ordinary(idempotency(220, 220)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         );
         assert!(matches!(mutated, worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome::Committed(_)), "{mutated:?}");

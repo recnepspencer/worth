@@ -3,7 +3,8 @@ use super::*;
 use std::sync::{Mutex, OnceLock};
 use worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime;
 
-pub(super) struct ServingHomeState {
+pub(super) struct ServingHomeState<Schema, Program> {
+    attachment: super::super::runtime::HomeAttachment<Schema, Program>,
     directory_path: OnceLock<std::path::PathBuf>,
     checkpoint_limits: ApplicationHomeCheckpointLimits,
     open_disposition: WorthQueryHomeOpenDisposition,
@@ -18,8 +19,8 @@ pub(super) struct ServingHomeState {
     retained_branch_custody: Mutex<super::super::historical_cursor::RetainedBranchCustody>,
 }
 
-impl ServingHomeState {
-    pub(super) fn take<Schema, Program>(
+impl<Schema, Program> ServingHomeState<Schema, Program> {
+    pub(super) fn take(
         home: HomeInner<Schema, Program>,
     ) -> (
         WorthQueryProgramApplicationRuntime<Schema, Program>,
@@ -28,6 +29,7 @@ impl ServingHomeState {
         Self,
     ) {
         let HomeInner {
+            attachment,
             query,
             directory,
             directory_path,
@@ -50,6 +52,7 @@ impl ServingHomeState {
             directory,
             (branch_authorization, fork_authorization),
             Self {
+                attachment,
                 directory_path,
                 checkpoint_limits,
                 open_disposition,
@@ -66,13 +69,14 @@ impl ServingHomeState {
         )
     }
 
-    pub(super) fn resume<Schema, Program>(
+    pub(super) fn resume(
         self,
         query: WorthQueryProgramApplicationRuntime<Schema, Program>,
         directory: Option<ErasedDirectoryHome>,
         (branch_authorization, fork_authorization): InstalledHomeAuthorizations<Schema>,
     ) -> WorthQueryApplicationHome<Schema, Program> {
         let Self {
+            attachment,
             directory_path,
             checkpoint_limits,
             open_disposition,
@@ -87,6 +91,7 @@ impl ServingHomeState {
             retained_branch_custody,
         } = self;
         WorthQueryApplicationHome::from_inner(HomeInner {
+            attachment,
             query,
             directory,
             directory_path,

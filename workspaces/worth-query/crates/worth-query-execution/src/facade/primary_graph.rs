@@ -20,14 +20,14 @@ pub use crate::domain_computation::primary_graph::application_attempt::WorthQuer
 pub use crate::domain_computation::primary_graph::FragmentReadable;
 pub use crate::domain_computation::primary_graph::{
     AdmittedContent, BeforeBasis, CandidateEntity, ContentReadDenial, ContentWriteDenial,
-    CurrentBasis, FragmentDenial, InspectProjectionReader, Inspecting, ObservedEntity,
-    ObservedTarget, Reading, RelationalContentDenial, RelationalContentRejection, View,
-    WorthQueryApplicationProjectionAuthority, WorthQueryFeatureLinks, WorthQueryFeatureLinksDenial,
-    WorthQueryFeatureLinksReading, WorthQueryFeatureOutputChange, WorthQueryFeatureRefresh,
-    WorthQueryFeatureRefreshSchedule, WorthQueryReading, WorthQueryReadingDenial,
-    WorthQueryReadingDisclosure, WorthQueryReadingMemo, WorthQueryReadingMeta,
-    WorthQueryReadingRegistrationDenial, WorthQueryReadingTable, WorthQuerySessionReading,
-    WorthQuerySessionReadingDenial, WorthQuerySimpleReading, Writing,
+    CurrentBasis, FragmentDenial, InspectProjectionReader, Inspecting, MemoFootprint,
+    ObservedEntity, ObservedTarget, Reading, RelationalContentDenial, RelationalContentRejection,
+    View, WorthQueryApplicationProjectionAuthority, WorthQueryFeatureLinks,
+    WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading, WorthQueryFeatureOutputChange,
+    WorthQueryFeatureRefresh, WorthQueryFeatureRefreshSchedule, WorthQueryReading,
+    WorthQueryReadingDenial, WorthQueryReadingDisclosure, WorthQueryReadingMemo,
+    WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
+    WorthQuerySessionReading, WorthQuerySessionReadingDenial, WorthQuerySimpleReading, Writing,
 };
 pub use crate::domain_computation::{
     WorthQueryInvariantExecutionDenialKind, WorthQueryInvariantExecutionFailure,
@@ -390,3 +390,5 @@ pub mod governance {
         mandatory_review_program::MandatoryReview,
     };
 }
+
+pub use worth_query_execution_query::facade::primary_graph::application_attempt::CommitPlan;

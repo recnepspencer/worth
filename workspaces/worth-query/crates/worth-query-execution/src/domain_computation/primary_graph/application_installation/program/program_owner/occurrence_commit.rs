@@ -7,6 +7,7 @@
 
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::equality_type_id::EqualityTypeId as TypeId;
+use crate::facade::primary_graph::CommitPlan;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
@@ -83,13 +84,12 @@ where
         Ok(presented) => presented,
         Err(denial) => return WorthQueryApplicationCommitOutcome::Denied(denial),
     };
-    runtime.compare_and_commit_application_for_program_action(
-        &execution,
-        phase,
-        &presented,
+    runtime.compare_and_commit(
         program,
-        idempotency,
-        causality,
+        CommitPlan::ordinary(idempotency)
+            .within_request(phase, &execution)
+            .for_program_action(&presented)
+            .causality(causality),
         allocation_policy,
     )
 }

@@ -108,7 +108,7 @@ pub struct WorthQueryApplicationCommitProgressionAuthority<
         &'a crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
             Schema,
         >,
-    outer_application: Option<&'a (dyn std::any::Any + Send + Sync)>,
+    outer_application: Option<&'a dyn crate::ports::ApplicationRuntimeRef<Schema>>,
     mode: ApplicationCommitMode,
     provider: &'a std::sync::Arc<WorthQueryPrimaryGraphProvider>,
     admission: &'a crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation<
@@ -165,7 +165,7 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
         self.application
     }
 
-    pub fn outer_application(&self) -> Option<&'a (dyn std::any::Any + Send + Sync)> {
+    pub fn outer_application(&self) -> Option<&'a dyn crate::ports::ApplicationRuntimeRef<Schema>> {
         self.outer_application
     }
 
@@ -218,7 +218,7 @@ where
         execution,
         phase,
         application.runtime_inner(),
-        application.outer_application_any(),
+        Some(application),
         running_commit,
         allocation_policy,
         held,
@@ -233,7 +233,7 @@ pub(crate) fn progress_application_commit_with_outer<Schema, Operation, Input, S
     application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
         Schema,
     >,
-    outer_application: Option<&(dyn std::any::Any + Send + Sync)>,
+    outer_application: Option<&dyn crate::ports::ApplicationRuntimeRef<Schema>>,
     running_commit: WorthQueryRunningApplicationCommit<Schema, Operation, Input, Scope>,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     held: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
@@ -303,7 +303,7 @@ fn progress_provider_application<Schema, Operation, Input, Scope>(
     original_completion: &crate::domain_computation::primary_graph::provider::OriginalCompletionReceiver,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     held: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
-    outer_application: Option<&(dyn std::any::Any + Send + Sync)>,
+    outer_application: Option<&dyn crate::ports::ApplicationRuntimeRef<Schema>>,
     mode: ApplicationCommitMode,
 ) -> WorthQueryProviderProgressionCompletion
 where

@@ -6,8 +6,8 @@ defaultTargets = ["DerivedReading"]
 name = "DerivedReading"
 
 # Rust <-> model conformance: `lake exe conformance <trace.ndjson>...` checks
-# the traces the `commit_touch_span` and `feature_refresh_schedule` courts emit
-# (`WORTH_TOUCH_SPAN_TRACE=<path>`, `WORTH_FEATURE_REFRESH_TRACE=<path>`).
+# the schedule, commit-span and reading touch-epoch traces from the Rust courts
+# (`WORTH_FEATURE_REFRESH_TRACE`, `WORTH_TOUCH_SPAN_TRACE`, `WORTH_TOUCH_EPOCH_TRACE`).
 [[lean_exe]]
 name = "conformance"
 root = "Conformance"

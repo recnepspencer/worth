@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::assert_membership_absent;
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::authenticated;
@@ -202,10 +203,10 @@ fn two_real_relation_deletes_share_one_ordered_provisional_step_through_commit()
                 })
                 .expect("the fixture read owns its installed host call");
             assert!(matches!(
-                world.application.compare_and_commit_application(
+                world.application.compare_and_commit(
                     program,
-                    idempotency(caller, caller),
-                    worth_execution::ExecutionAllocationPolicy::SystemAllocation
+                    CommitPlan::ordinary(idempotency(caller, caller)),
+                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                 ),
                 WorthQueryApplicationCommitOutcome::Committed(_)
             ));
@@ -328,9 +329,9 @@ fn two_real_relation_deletes_share_one_ordered_provisional_step_through_commit()
         let program = effects.finish().unwrap();
 
         let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 program,
-                idempotency(92, 92),
+                CommitPlan::ordinary(idempotency(92, 92)),
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             )
         else {

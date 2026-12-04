@@ -123,6 +123,7 @@ pub(in crate::application_home) fn finish_service<
         ));
     }
     let home = WorthQueryApplicationHome::from_inner(super::super::runtime::HomeInner {
+        attachment: Default::default(),
         query,
         directory: Some(super::super::runtime::ErasedDirectoryHome::new(dir_home)),
         directory_path: std::sync::OnceLock::new(),

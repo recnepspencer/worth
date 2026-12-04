@@ -1,4 +1,5 @@
 //! Real Query publication cancellation after native transaction staging.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -64,9 +65,9 @@ fn omitted_work_budget_keeps_live_cancellation_through_native_validation() {
     // This observer cancels the actual admitted request after push_batch succeeds.
     // It neither injects a failure nor bypasses the provider's validator.
     world.faults.cancel_next_staged_validation(source);
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         rejected,
-        idempotency(94, 94),
+        CommitPlan::ordinary(idempotency(94, 94)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Denied(denial) = outcome else {
@@ -121,10 +122,10 @@ fn omitted_work_budget_keeps_live_cancellation_through_native_validation() {
         .expect("the fixture read owns its installed host call");
     assert!(
         matches!(
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 retry,
-                idempotency(94, 94),
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation
+                CommitPlan::ordinary(idempotency(94, 94)),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             ),
             WorthQueryApplicationCommitOutcome::Committed(_)
         ),

@@ -42,6 +42,12 @@ pub trait CaptureEditStages<S: ApplicationSchema, P: ApplicationProgramDefinitio
     EditStageList<S>
 {
     fn entries<'list>(&'list self, entries: &mut Vec<&'list dyn EditEntry<S, P, K>>);
+    fn discovery(
+        &self,
+        _key: &Arc<ApplicationEditEnvelopeKey<K>>,
+    ) -> Option<Arc<AuthoredStageDiscovery<S>>> {
+        None
+    }
 }
 impl<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K, Order> CaptureEditStages<S, P, K>
     for NoEditStages<Order>

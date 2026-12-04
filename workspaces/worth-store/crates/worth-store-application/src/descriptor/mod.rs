@@ -55,6 +55,9 @@ pub enum ApplicationHomeDescriptorDenial {
     TransitionRequired {
         recorded: Box<ApplicationHomeBinding>,
         requested: Box<ApplicationHomeBinding>,
+        native_recovery_cause:
+            Option<Box<worth_relational::facade::durability::RelationalRecoveryStop>>,
+        acknowledged_schema: Option<worth_foundational::facade::HomeProgramTransitionSchemaDigest>,
         _funding: Option<worth_execution::ExecutionMemoryReservation>,
     },
     IncompleteInitialization,

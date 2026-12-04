@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::precommit_chain::*;
 
@@ -274,9 +275,11 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
         .observation_for_test()
         .clone();
     let (head_before_handle, head_before) = handle.with_runtime(request_execution, snapshot);
-    let denied = world.application.compare_and_commit_application(
+    let denied = world.application.compare_and_commit(
         stale,
-        WorthQueryApplicationIdempotencyBinding::new_for_test([211; 32], [212; 32]),
+        CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::new_for_test(
+            [211; 32], [212; 32],
+        )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Denied(denial) = denied else {
@@ -317,9 +320,11 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
             .unwrap();
     });
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             admitted_program("fresh-valid-commit"),
-            WorthQueryApplicationIdempotencyBinding::new_for_test([213; 32], [214; 32]),
+            CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::new_for_test(
+                [213; 32], [214; 32]
+            )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)

@@ -54,6 +54,13 @@ impl WorthQueryApplicationReadObservation {
         self.retained.relational_snapshot_version()
     }
 
+    /// Exact Relational history coordinate pinned by this observation.
+    pub fn relational_commit_id(
+        &self,
+    ) -> Option<worth_query_execution::facade::primary_graph::CommitId> {
+        self.retained.relational_commit_id()
+    }
+
     /// Retains another read-only lease for this exact product occurrence.
     pub fn retain(&self) -> Self {
         Self::new(Arc::clone(&self.retained))

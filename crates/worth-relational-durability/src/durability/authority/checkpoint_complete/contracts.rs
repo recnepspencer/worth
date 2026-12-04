@@ -32,6 +32,11 @@ pub(super) fn install(
                 bytes = bytes
                     .checked_add(field.key().as_str().len())
                     .ok_or_else(overflow)?;
+                if let Some(format) = field.record_format() {
+                    bytes = bytes
+                        .checked_add(format.record.owned_retained_bytes())
+                        .ok_or_else(overflow)?;
+                }
             }
         }
     }

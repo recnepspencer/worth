@@ -30,12 +30,14 @@ use worth_testkit_relational::{
     shared_relational_certification_test_execution_policy::serial_request,
 };
 
-struct RoundImages {
+struct RoundImages<'a> {
+    alignment: &'a AppliedSourceAlignment,
+    previous: Option<&'a Image>,
     suffix: EntityId,
     observed: RefCell<Option<(Image, Image)>>,
 }
 
-impl RelationalAuthoredCoupledProducerAssembly for RoundImages {
+impl RelationalAuthoredCoupledProducerAssembly for RoundImages<'_> {
     fn assemble(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -45,6 +47,17 @@ impl RelationalAuthoredCoupledProducerAssembly for RoundImages {
             .pin_source(execution)?
             .candidate_identity()
             .clone();
+        if let Some(previous) = self.previous {
+            assert!(!self.alignment.replace_authored_prefix(candidate, previous));
+        }
+        assert!(self.alignment.replace_authored_prefix(candidate, &prefix));
+        let fixed = AppliedSourceAlignment::new(
+            "managed-source",
+            self.suffix,
+            ManagedIndexParentReadFootprint::default(),
+            Some(prefix.clone()),
+        );
+        assert!(!fixed.replace_authored_prefix(candidate, &prefix));
         candidate.append_authored_stage(
             execution,
             self.suffix,
@@ -55,6 +68,12 @@ impl RelationalAuthoredCoupledProducerAssembly for RoundImages {
             .pin_source(execution)?
             .candidate_identity()
             .clone();
+        assert!(self.alignment.unchanged_between(&prefix, &after));
+        self.alignment.mark_changed(&after);
+        assert!(!self.alignment.replace_authored_prefix(candidate, &prefix));
+        assert!(!self.alignment.replace_authored_prefix(candidate, &after));
+        assert!(!self.alignment.unchanged_between(&prefix, &after));
+        assert!(fixed.unchanged_between(&prefix, &after));
         self.observed.replace(Some((prefix, after)));
         Ok(ControlFlow::Continue(()))
     }
@@ -103,7 +122,13 @@ fn authored_prefix_rebinds_and_discards_previous_candidate_marks() {
         .admit_branch_basis(&runtime.main_branch_identity())
         .unwrap();
 
-    let prepare_round = || {
+    let alignment = AppliedSourceAlignment::new(
+        "managed-source",
+        source,
+        ManagedIndexParentReadFootprint::default(),
+        None,
+    );
+    let prepare_round = |previous: Option<&Image>| {
         let owners = runtime
             .readmit_edit_coupled_stage_owners(execution, &installed, &basis, source, &[suffix])
             .unwrap();
@@ -118,6 +143,8 @@ fn authored_prefix_rebinds_and_discards_previous_candidate_marks() {
             .bind_authored_coupled_producers(&installed, owners, None)
             .unwrap();
         let capture = RoundImages {
+            alignment: &alignment,
+            previous,
             suffix,
             observed: RefCell::new(None),
         };
@@ -130,32 +157,10 @@ fn authored_prefix_rebinds_and_discards_previous_candidate_marks() {
         );
         capture.observed.into_inner().unwrap()
     };
-    let (first, first_after) = prepare_round();
-    let (second, second_after) = prepare_round();
+    let (first, first_after) = prepare_round(None);
+    assert!(!alignment.unchanged_between(&first, &first_after));
+    let (second, second_after) = prepare_round(Some(&first));
     assert_ne!(first.qualification(), second.qualification());
-    assert!(first_after.includes_assembly_prefix(&first));
-    assert!(second_after.includes_assembly_prefix(&second));
-
-    let footprint = ManagedIndexParentReadFootprint::default();
-    let prefix = AppliedSourceAlignment::new("managed-source", source, footprint.clone(), None);
-    assert!(!prefix.unchanged_between(&first, &first_after));
-    assert!(prefix.replace_authored_prefix(&first));
-    assert!(prefix.unchanged_between(&first, &first_after));
-    prefix.mark_changed(&first_after);
-    assert!(!prefix.unchanged_between(&first, &first_after));
-
-    assert!(prefix.replace_authored_prefix(&second));
-    assert!(prefix.unchanged_between(&second, &second_after));
-    assert!(!prefix.unchanged_between(&first, &first_after));
-    prefix.mark_changed(&second_after);
-    assert!(!prefix.unchanged_between(&second, &second_after));
-    assert!(prefix.replace_authored_prefix(&second));
-    assert!(prefix.unchanged_between(&second, &second_after));
-
-    let fixed =
-        AppliedSourceAlignment::new("managed-source", source, footprint, Some(first.clone()));
-    assert!(!fixed.replace_authored_prefix(&first));
-    assert!(!fixed.replace_authored_prefix(&second));
-    assert!(fixed.unchanged_between(&first, &first_after));
-    assert!(!fixed.unchanged_between(&second, &second_after));
+    assert!(!alignment.unchanged_between(&first, &first_after));
+    assert!(!alignment.unchanged_between(&second, &second_after));
 }

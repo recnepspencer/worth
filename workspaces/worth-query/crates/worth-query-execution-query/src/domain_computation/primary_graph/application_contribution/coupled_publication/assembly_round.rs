@@ -4,6 +4,12 @@ use super::*;
 impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
     for CoupledApplicationAssembly<'_, '_, '_, S>
 {
+    fn discovers_authored_stages(&self) -> bool {
+        self.all_stage_captures()
+            .first()
+            .is_some_and(|stage| stage.discovery.is_some())
+    }
+
     fn assemble(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

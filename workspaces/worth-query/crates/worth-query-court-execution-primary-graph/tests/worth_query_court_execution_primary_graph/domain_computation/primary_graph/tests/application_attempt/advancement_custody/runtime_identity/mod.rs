@@ -1,5 +1,6 @@
 //! A public phase cannot fund another installation's reads or mutation.
 use crate::domain_computation::primary_graph::tests::application_attempt::advancement_custody::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn foreign_runtime_phase_refuses_query_and_commit_before_source_read() {
@@ -48,15 +49,11 @@ fn foreign_runtime_phase_refuses_query_and_commit_before_source_read() {
             .expect("installed host call opens");
         let a_product = a
             .application
-            .with_host_advancement(|phase| {
-                a.selected_product(&phase.test_host_request_for_test())
-            })
+            .with_host_advancement(|phase| a.selected_product(&phase.test_host_request_for_test()))
             .expect("installed host call opens");
         let b_product = b
             .application
-            .with_host_advancement(|phase| {
-                b.selected_product(&phase.test_host_request_for_test())
-            })
+            .with_host_advancement(|phase| b.selected_product(&phase.test_host_request_for_test()))
             .expect("installed host call opens");
         let charged_work = || {
             let requests = reports();
@@ -92,10 +89,11 @@ fn foreign_runtime_phase_refuses_query_and_commit_before_source_read() {
             );
             assert_eq!(reads(), before, "foreign query cannot reach B's reader");
 
-            let refused = b.application.compare_and_commit_application_in_advancement(
-                &phase, b_program, idempotency(179, 179),
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-            );
+            let refused = b.application.compare_and_commit(
+b_program,
+CommitPlan::ordinary(idempotency(179, 179)).in_advancement(&phase),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+);
             let WorthQueryApplicationCommitOutcome::Denied(denial) = refused else {
                 panic!("foreign commit must refuse before revalidation");
             };
@@ -111,27 +109,32 @@ fn foreign_runtime_phase_refuses_query_and_commit_before_source_read() {
         }).unwrap();
         assert_eq!(charged_work(), entry_work, "foreign doors charge no work");
 
-        a.application.with_application_advancement(&request, |phase| {
-            let maintenance = a.application.try_reclaim_retired_storage(&phase).unwrap();
-            assert!(maintenance.slots_scanned > 0, "same-owner pass reaches actual storage");
+        a.application
+            .with_application_advancement(&request, |phase| {
+                let maintenance = a.application.try_reclaim_retired_storage(&phase).unwrap();
+                assert!(
+                    maintenance.slots_scanned > 0,
+                    "same-owner pass reaches actual storage"
+                );
 
-            let before = reads();
-            a_product.require_current_output_settlements(
-                &phase,
-                std::iter::empty(),
-            ).unwrap();
-            assert!(reads() > before, "A's same query door reaches its reader");
+                let before = reads();
+                a_product
+                    .require_current_output_settlements(&phase, std::iter::empty())
+                    .unwrap();
+                assert!(reads() > before, "A's same query door reaches its reader");
 
-            let before = reads();
-            let admitted = a.application.compare_and_commit_application_in_advancement(
-                &phase, a_program, idempotency(178, 178),
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-            );
-            let WorthQueryApplicationCommitOutcome::Committed(_) = &admitted else {
-                panic!("the same-installation candidate must commit: {admitted:?}");
-            };
-            assert!(reads() > before, "A's same commit door reaches its reader");
-        }).unwrap();
+                let before = reads();
+                let admitted = a.application.compare_and_commit(
+                    a_program,
+                    CommitPlan::ordinary(idempotency(178, 178)).in_advancement(&phase),
+                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                );
+                let WorthQueryApplicationCommitOutcome::Committed(_) = &admitted else {
+                    panic!("the same-installation candidate must commit: {admitted:?}");
+                };
+                assert!(reads() > before, "A's same commit door reaches its reader");
+            })
+            .unwrap();
         assert!(charged_work() > entry_work, "same-owner work is metered");
     }
 }

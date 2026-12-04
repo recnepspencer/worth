@@ -1,4 +1,5 @@
 pub mod feature_links;
+mod memo_footprint;
 pub mod outcome;
 pub mod projection;
 pub mod reading;
@@ -16,6 +17,7 @@ pub use outcome::{
     WorthQueryOrdinaryReadVersion,
 };
 
+pub use memo_footprint::MemoFootprint;
 pub use projection::{InspectProjectionReader, WorthQueryApplicationProjectionAuthority};
 pub use reading::{
     WorthQueryReading, WorthQueryReadingMeta, WorthQuerySessionReading, WorthQuerySimpleReading,

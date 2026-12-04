@@ -1,4 +1,5 @@
 //! unrelated graph drift preserves current idempotent recovery.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::tests::authorization::capability_commit_revalidation::*;
 
 #[test]
@@ -23,9 +24,9 @@ fn unrelated_graph_drift_preserves_current_idempotent_recovery() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         retry,
-        idempotency(55, 55),
+        CommitPlan::ordinary(idempotency(55, 55)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) = outcome else {

@@ -124,20 +124,21 @@ pub(super) fn prepare_publication_artifacts(
             )
         })
         .map_err(worth_relational_branch::internal_port::content::publication::commit_denial)?;
-    let descriptive_touches = super::descriptive_touches::prepare(
-        owners.work,
-        &catalog,
-        selected_branch_state,
-        working_state,
-        &publication.canonical_deltas,
-        &adjacency.deltas,
-        if schema_continuity.schema_transition.is_some() {
-            super::descriptive_touches::TouchPreparationMode::Unavailable
-        } else {
-            super::descriptive_touches::TouchPreparationMode::Ordinary
-        },
-        execution,
-    )?;
+    let descriptive_touches = if schema_continuity.schema_transition.is_some() {
+        // A descriptor transition cannot establish exact record revisions.
+        use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::descriptive_touches::RelationalDescriptiveTouchGraphOwnerPort as _;
+        worth_relational_branch::internal_port::history::data::canonical_commit_envelope::descriptive_touches::RelationalDescriptiveTouchGraph::unavailable()
+    } else {
+        super::descriptive_touches::prepare(
+            owners.work,
+            &catalog,
+            selected_branch_state,
+            working_state,
+            &publication.canonical_deltas,
+            &adjacency.deltas,
+            execution,
+        )?
+    };
     let authored_index_writes = super::authored_index_writes::prepare(
         owners.authored_indexes,
         &catalog,
@@ -243,7 +244,11 @@ fn finish_publication_preparation(
         let aspect_summary = summarize_commit_aspects(&canonical_deltas);
         let summary = CommitPublicationSummary {
             patch_record_count: patch.authoritative_record_patches.len(),
-            diagnostics_entry_count: authority.canonical_commit_envelope.diagnostics_summary.entries.len(),
+            diagnostics_entry_count: authority
+                .canonical_commit_envelope
+                .diagnostics_summary
+                .entries
+                .len(),
             lineage_event_count: authority.lineage_event_count,
             patch_position: None,
             final_snapshot_id: Some(*authority.reserved_snapshot.owner_snapshot_id()),

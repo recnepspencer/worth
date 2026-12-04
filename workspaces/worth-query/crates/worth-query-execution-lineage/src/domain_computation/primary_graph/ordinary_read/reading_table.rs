@@ -14,6 +14,7 @@ use worth_query_installation::facade::{
     WorthQueryInstalledApplicationSchema,
 };
 
+use super::super::invariant_projection::read_basis::reading_epochs::ReadingTouchEpochs;
 use super::reading::WorthQueryReadingMeta;
 use super::reading_memo::{InstalledReadingMemo, WorthQueryReadingDisclosure};
 use crate::equality_type_id::EqualityTypeId;
@@ -40,6 +41,7 @@ pub(super) struct InstalledReading<'table, R> {
 /// Each entry binds an authored reading to an installed read-only operation.
 pub struct WorthQueryReadingTable {
     binding: ApplicationSchemaBindingIdentity,
+    pub(super) epochs: Arc<ReadingTouchEpochs>,
     entries: BTreeMap<ReadingKey, Entry>,
     /// Point lookup only; canonical order is the declared key's.
     by_type: HashMap<EqualityTypeId, ReadingKey>,
@@ -76,6 +78,7 @@ impl WorthQueryReadingTable {
     pub fn new<S: ApplicationSchema>(schema: &WorthQueryInstalledApplicationSchema<S>) -> Self {
         Self {
             binding: schema.binding_identity(),
+            epochs: Arc::default(),
             entries: BTreeMap::new(),
             by_type: HashMap::new(),
         }

@@ -66,6 +66,20 @@ pub(in crate::domain_computation::primary_graph) struct WorthQueryProgramRuntime
         Box<[std::sync::Arc<WorthQuerySupportedProgramRecord>]>,
 }
 
+impl<S, P>
+    crate::domain_computation::primary_graph::application_query::WorthQuerySharedLiveRuntime<S>
+    for WorthQueryProgramRuntimeBacking<S, P>
+where
+    S: worth_query_declaration::facade::application_schema::ApplicationSchema,
+    P: ApplicationProgramDefinition<S>,
+{
+    fn live_runtime(
+        &self,
+    ) -> &crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntimeInner<S>{
+        self.runtime().inner()
+    }
+}
+
 impl<Schema, Program> WorthQueryProgramRuntimeBacking<Schema, Program> {
     pub(in crate::domain_computation::primary_graph) fn runtime(
         &self,

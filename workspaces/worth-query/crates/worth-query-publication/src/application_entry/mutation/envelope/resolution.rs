@@ -158,6 +158,21 @@ where
                 stage.subject(),
             ));
         }
+        if let Some(discovery) = self.envelope.stages.discovery(&key) {
+            if stage_count != 1
+                || !matches!(context.order, ApplicationEditEnvelopeOrder::OrderedAuthored)
+            {
+                return Err(WorthQueryEditEnvelopeExecutionDenial::envelope(
+                    Program::IDENTITY.as_str(),
+                    WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired,
+                ));
+            }
+            let prefix = captured.pop().expect("one authored prefix");
+            captured.push(prefix.with_discovery(
+                &worth_query_execution::publication_boundary::program_publication_access(),
+                discovery,
+            ));
+        }
         let admissions = captured.clone();
         let continue_after_resolution = |resolution: AuthoredEnvelopeResolution<'_>| {
             let unseen = match resolution {
@@ -238,7 +253,7 @@ where
                     for entry in &entries {
                         entry.retain_commit();
                     }
-                    receipt.stage_count = stage_count;
+                    receipt.stage_count = receipt.stage_count.max(stage_count);
                     Ok(WorthQueryEditEnvelopeOutcome::Committed(receipt))
                 }
                 WorthQueryEditEnvelopeOutcome::Uncommitted(mut outcome) => {
@@ -248,7 +263,8 @@ where
                                 ordinal,
                                 entry.binding(),
                                 cause,
-                            ).with_uncommitted(outcome));
+                            )
+                            .with_uncommitted(outcome));
                         }
                         match entry.take_failure(&brand, outcome) {
                             Ok(refused) => return Ok(refused),

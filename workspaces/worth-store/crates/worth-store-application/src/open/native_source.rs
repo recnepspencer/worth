@@ -1,6 +1,7 @@
 //! Original Native source eligibility precedes every descriptor/incarnation effect.
 mod prefixes;
 mod prepared;
+pub(super) mod record_format;
 use super::ApplicationHomeOpenRefusal as Denial;
 use crate::checkpoint::{SelectedHomeManifest, SelectedHomeSource};
 use prepared::PreparedNativeOpeningInput;
@@ -58,11 +59,7 @@ pub(super) fn prepare(
         RecoveryStorePresence::ExistingArtifacts => {}
     }
     #[cfg(not(feature = "certification-test-authority"))]
-    let preparation = Preparation::from_original_home_read(
-        serving.clone(),
-        selected.map(|image| image.relational_read()),
-        request,
-    );
+    let preparation = prepare_original(serving, selected, request);
     #[cfg(feature = "certification-test-authority")]
     let preparation = match observer.take() {
         Some(observer) => Preparation::from_original_home_read_with_read_observer_for_test(
@@ -70,29 +67,13 @@ pub(super) fn prepare(
             selected.map(|image| image.relational_read()),
             request,
             observer,
-        ),
-        None => Preparation::from_original_home_read(
-            serving.clone(),
-            selected.map(|image| image.relational_read()),
-            request,
-        ),
-    };
-    let preparation = preparation.map_err(Denial::Relational)?;
-    if let Some(selected) = selected {
-        let image = preparation.admission_image().ok_or_else(|| admission_denial(
-            worth_relational::facade::durability::RelationalCheckpointAdmissionRefusal::MissingArtifact,
-        ))?;
-        let companion = preparation.world_admission_companion().ok_or_else(|| admission_denial(
-            worth_relational::facade::durability::RelationalCheckpointAdmissionRefusal::MissingArtifact,
-        ))?;
-        worth_runtime_world::facade::WorldCheckpointSubject::validate_home_admission_companion(
-            image,
-            companion,
-            selected.world(),
-            home,
-            request,
         )
-        .map_err(admission_denial)?;
+        .map_err(Denial::Relational),
+        None => prepare_original(serving, selected, request),
+    };
+    let preparation = preparation?;
+    if let Some(selected) = selected {
+        validate_selected_checkpoint(&preparation, selected, home, request)?;
     }
     let covered = preparation.coverage();
     let canonical_name = OrderedJournalName::new(RELATIONAL_CANONICAL_COMMITS)
@@ -195,4 +176,43 @@ fn tail(
     entries
         .seal()
         .map_err(|cause| Denial::Checkpoint(crate::ApplicationHomeCheckpointDenial::Payload(cause)))
+}
+
+fn prepare_original(
+    serving: &Arc<ServingPhysicalRuntime>,
+    selected: Option<&SelectedHomeManifest>,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<worth_store_relational::RelationalHomeSourcePreparation, Denial> {
+    worth_store_relational::RelationalHomeSourcePreparation::from_original_home_read(
+        serving.clone(),
+        selected.map(|image| image.relational_read()),
+        request,
+    )
+    .map_err(Denial::Relational)
+}
+
+fn validate_selected_checkpoint(
+    preparation: &worth_store_relational::RelationalHomeSourcePreparation,
+    selected: &SelectedHomeManifest,
+    home: worth_foundational::facade::HomeIdentity,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<(), Denial> {
+    let image = preparation.admission_image().ok_or_else(|| {
+        admission_denial(
+        worth_relational::facade::durability::RelationalCheckpointAdmissionRefusal::MissingArtifact,
+    )
+    })?;
+    let companion = preparation.world_admission_companion().ok_or_else(|| {
+        admission_denial(
+        worth_relational::facade::durability::RelationalCheckpointAdmissionRefusal::MissingArtifact,
+    )
+    })?;
+    worth_runtime_world::facade::WorldCheckpointSubject::validate_home_admission_companion(
+        image,
+        companion,
+        selected.world(),
+        home,
+        request,
+    )
+    .map_err(admission_denial)
 }

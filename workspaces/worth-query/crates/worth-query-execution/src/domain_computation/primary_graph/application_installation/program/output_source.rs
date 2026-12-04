@@ -1,6 +1,7 @@
 use super::WorthQueryProgramApplicationRuntime;
 use crate::domain_computation::primary_graph::WorthQueryApplicationDiscoveredOutputConnection;
 use crate::equality_type_id::EqualityTypeId as TypeId;
+use crate::facade::primary_graph::CommitPlan;
 use crate::facade::runtime::ExecutionAllocationPolicy;
 use worth_query_declaration::facade::application_program::{
     ApplicationConnectionShape, ApplicationOutputGraphShape, ApplicationProgramDefinition,
@@ -234,11 +235,13 @@ where
             preparation: source_preparation,
         };
         match self.backing.runtime()
-            .compare_and_commit_application_for_required_output_source(execution, phase,
-                &presented,
+            .compare_and_commit(
                 program,
-                idempotency,
-                causality,
+                CommitPlan::ordinary(idempotency)
+                    .within_request(phase, execution)
+                    .for_required_source(&presented)
+                    .retain_output_observation()
+                    .causality(causality),
                 allocation_policy,
             ) {
             crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome::Committed(

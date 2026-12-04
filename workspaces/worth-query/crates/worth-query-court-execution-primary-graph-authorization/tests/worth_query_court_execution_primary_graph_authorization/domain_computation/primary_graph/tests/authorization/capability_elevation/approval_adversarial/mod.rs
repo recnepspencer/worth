@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ApproveCapabilityElevationOperation;
@@ -119,13 +120,11 @@ fn ordinary_operation_and_commit_paths_cannot_publish_approval_authority() {
             .unwrap()
         })
         .expect("the fixture read owns its installed host call");
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            ordinary,
-            idempotency(173, 173),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        ordinary,
+        CommitPlan::ordinary(idempotency(173, 173)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("ordinary compare-and-commit must reject approval lifecycle authority");
     };
     assert_eq!(

@@ -1,4 +1,5 @@
 //! Cancellation raised inside a read reaches the public commit door by value.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::process::domain_computation::primary_graph::tests::application_attempt::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::observation::take_native_field_contacts;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::observation::read_rendezvous::ReadRendezvous;
@@ -44,16 +45,11 @@ fn cancellation_inside_a_native_read_stops_the_public_commit_door() {
         .with_application_advancement(&request, |phase| {
             take_native_field_contacts();
             let _rendezvous = ReadRendezvous::cancel_next(source.clone());
-            outcome = Some(
-                world
-                    .application
-                    .compare_and_commit_application_in_advancement(
-                        &phase,
-                        program,
-                        idempotency(95, 95),
-                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                    ),
-            );
+            outcome = Some(world.application.compare_and_commit(
+                program,
+                CommitPlan::ordinary(idempotency(95, 95)).in_advancement(&phase),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+            ));
             assert_eq!(
                 take_native_field_contacts(),
                 1,

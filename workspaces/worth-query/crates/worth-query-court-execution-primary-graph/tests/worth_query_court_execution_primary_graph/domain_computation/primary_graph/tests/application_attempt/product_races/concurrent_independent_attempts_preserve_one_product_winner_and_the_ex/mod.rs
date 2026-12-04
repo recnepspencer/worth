@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::application_attempt::product_races::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 #[expect(clippy::disallowed_methods, reason = "Client-race court")]
@@ -97,16 +98,16 @@ fn concurrent_independent_attempts_preserve_one_product_winner_and_the_exact_los
             .expect("the fixture read owns its installed host call");
         let (left, right) = std::thread::scope(|scope| {
             let left = scope.spawn(|| {
-                world.application.compare_and_commit_application(
+                world.application.compare_and_commit(
                     first,
-                    keys[0],
+                    CommitPlan::ordinary(keys[0]),
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                 )
             });
             let right = scope.spawn(|| {
-                world.application.compare_and_commit_application(
+                world.application.compare_and_commit(
                     second,
-                    keys[1],
+                    CommitPlan::ordinary(keys[1]),
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                 )
             });
@@ -189,7 +190,11 @@ fn concurrent_independent_attempts_preserve_one_product_winner_and_the_exact_los
             ) }).expect("the fixture read owns its installed host call");
             let outcome = world
                 .application
-                .compare_and_commit_application(readmitted, keys[loser_index], worth_execution::ExecutionAllocationPolicy::SystemAllocation);
+                .compare_and_commit(
+readmitted,
+CommitPlan::ordinary(keys[loser_index]),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+);
             let WorthQueryApplicationCommitOutcome::Committed(fresh) = outcome else {
                 panic!("explicit fresh admission must commit the unchanged independent facts: {outcome:?}");
             };
@@ -224,7 +229,11 @@ fn concurrent_independent_attempts_preserve_one_product_winner_and_the_exact_los
             ) }).expect("the fixture read owns its installed host call");
             let outcome = world
                 .application
-                .compare_and_commit_application(readmitted, keys[loser_index], worth_execution::ExecutionAllocationPolicy::SystemAllocation);
+                .compare_and_commit(
+readmitted,
+CommitPlan::ordinary(keys[loser_index]),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+);
             let WorthQueryApplicationCommitOutcome::Committed(fresh) = outcome else {
                 panic!("fresh admission after pre-effect product staleness must commit: {outcome:?}");
             };

@@ -2,6 +2,7 @@
 use crate::domain_computation::primary_graph::tests::application_attempt::terminal_failures::*;
 use worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn native_preparation_control_stop_keeps_failed_cleanup_evidence_at_the_commit_door() {
@@ -43,14 +44,11 @@ fn native_preparation_control_stop_keeps_failed_cleanup_evidence_at_the_commit_d
         let outcome = world
             .application
             .with_application_advancement(&request, |phase| {
-                world
-                    .application
-                    .compare_and_commit_application_in_advancement(
-                        &phase,
-                        program,
-                        idempotency(172, 172),
-                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                    )
+                world.application.compare_and_commit(
+                    program,
+                    CommitPlan::ordinary(idempotency(172, 172)).in_advancement(&phase),
+                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                )
             })
             .unwrap();
         assert!(

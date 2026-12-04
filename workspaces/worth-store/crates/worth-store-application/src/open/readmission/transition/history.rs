@@ -224,18 +224,18 @@ impl ReadmittedHomeProgramTransitions {
         self.attempt_frontier
     }
 
-    pub(crate) fn require_recorded_successor(
+    pub(crate) fn readmit_recorded_successor(
         &self,
         recorded: &[u8],
         requested: &ApplicationHomeBinding,
-    ) -> Result<(), Denial> {
+    ) -> Result<Option<worth_foundational::facade::HomeProgramTransitionSchemaDigest>, Denial> {
         let Some(last) = self.intents.elements().last() else {
-            return Ok(());
+            return Ok(None);
         };
         if crate::descriptor::binding::describes(recorded, last.intent.successor())
             .map_err(Denial::Binding)?
         {
-            return Ok(());
+            return Ok(Some(last.intent.plan().target_meaning().schema()));
         }
         if !crate::descriptor::binding::describes(recorded, last.intent.predecessor())
             .map_err(Denial::Binding)?
@@ -245,7 +245,13 @@ impl ReadmittedHomeProgramTransitions {
         if requested != last.intent.successor() {
             return Err(Denial::TransitionPending);
         }
-        Ok(())
+        Ok(self
+            .intents
+            .elements()
+            .iter()
+            .rev()
+            .nth(1)
+            .map(|previous| previous.intent.plan().target_meaning().schema()))
     }
 }
 

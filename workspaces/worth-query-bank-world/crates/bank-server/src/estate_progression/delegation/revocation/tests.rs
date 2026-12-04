@@ -5,6 +5,7 @@
 use bank_domain::proposals::BankIdempotencyKey;
 use bank_domain::schema::{CapabilityGrant, CapabilityGrantRecord, EstateRecords};
 use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
+use worth_query_host::facade::primary_graph::CommitPlan;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
     WorthQueryApplicationCommitOutcome, WorthQueryApplicationEffectProgram,
@@ -34,14 +35,11 @@ fn generic_program_cannot_bypass_the_installed_revocation_action() {
         })
         .expect("the exact command and target should admit specialized revocation");
     let program = generic_empty_program(&fixture.runtime, admission, GRANT);
-    let outcome = fixture
-        .runtime
-        .application_runtime()
-        .compare_and_commit_application(
-            program,
-            query_idempotency(151),
-            worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
+    let outcome = fixture.runtime.application_runtime().compare_and_commit(
+        program,
+        CommitPlan::ordinary(query_idempotency(151)),
+        worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+    );
     let WorthQueryApplicationCommitOutcome::Denied(denial) = outcome else {
         panic!("generic revocation must deny before provider execution: {outcome:?}");
     };

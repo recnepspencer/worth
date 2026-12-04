@@ -7,6 +7,7 @@
 //! entry must fail closed on it, name the unresolved-activation cause, and
 //! leave the product commit ledger where it was.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::program_roster::installed_program_support;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
@@ -126,15 +127,13 @@ fn program_activation_changed_after_preparation_cannot_readmit_the_old_program()
         .application
         .with_host_advancement(|active_phase| {
             let phase = &active_phase;
-            world
-                .application
-                .compare_and_commit_application_for_program_action(&phase.borrowed_request_for_test(),
-                    phase,
-                    &presented,
-                    program,
-                    idempotency(73, 73),
-                    worth_query_execution::court_doors_for_test::domain_computation::application_aftermath::commit_causality::ApplicationCommitCausality::Ordinary,
-                 worth_execution::ExecutionAllocationPolicy::SystemAllocation)
+            world.application.compare_and_commit(
+                program,
+                CommitPlan::ordinary(idempotency(73, 73))
+                    .within_request(phase, &phase.borrowed_request_for_test())
+                    .for_program_action(&presented),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+            )
         })
         .expect("fixture owner admits its advancement");
     assert_unresolved_activation(
@@ -216,15 +215,13 @@ fn a_program_action_on_an_unseeded_occurrence_names_the_unresolved_activation() 
         .application
         .with_host_advancement(|active_phase| {
             let phase = &active_phase;
-            world
-                .application
-                .compare_and_commit_application_for_program_action(&phase.borrowed_request_for_test(),
-                    phase,
-                    &presented,
-                    program,
-                    idempotency(71, 71),
-                    worth_query_execution::court_doors_for_test::domain_computation::application_aftermath::commit_causality::ApplicationCommitCausality::Ordinary,
-                 worth_execution::ExecutionAllocationPolicy::SystemAllocation)
+            world.application.compare_and_commit(
+                program,
+                CommitPlan::ordinary(idempotency(71, 71))
+                    .within_request(phase, &phase.borrowed_request_for_test())
+                    .for_program_action(&presented),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+            )
         })
         .expect("fixture owner admits its advancement");
 
@@ -304,17 +301,14 @@ fn a_required_output_source_on_an_unseeded_occurrence_is_gated_like_its_siblings
         .application
         .with_host_advancement(|active_phase| {
             let phase = &active_phase;
-            world
-                .application
-                .compare_and_commit_application_for_required_output_source(
-                    &phase.borrowed_request_for_test(),
-                    phase,
-                    &presented,
-                    program,
-                    idempotency(72, 72),
-                    worth_query_execution::court_doors_for_test::domain_computation::application_aftermath::commit_causality::ApplicationCommitCausality::Ordinary,
-                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                )
+            world.application.compare_and_commit(
+                program,
+                CommitPlan::ordinary(idempotency(72, 72))
+                    .within_request(phase, &phase.borrowed_request_for_test())
+                    .for_required_source(&presented)
+                    .retain_output_observation(),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+            )
         })
         .expect("fixture owner admits its advancement");
 

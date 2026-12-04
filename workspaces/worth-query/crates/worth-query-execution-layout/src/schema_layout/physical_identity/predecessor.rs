@@ -41,43 +41,60 @@ impl PhysicalIdentityBindings {
         compiled: &RelationalSchemaRegistry,
         source: &RelationalSchemaRegistry,
     ) -> Result<(), WorthQuerySchemaLayoutDenial> {
-        let expected = compiled.authority_snapshot();
-        let actual = source.authority_snapshot();
-        if expected.entity_kinds.len() != actual.entity_kinds.len()
-            || expected.relation_kinds.len() != actual.relation_kinds.len()
-        {
-            return Err(invalid_member(
-                "original physical role inventory differs from the installed meaning",
-            ));
-        }
-        for kind in &expected.entity_kinds {
-            if compiled
+        let installed = compiled.authority_snapshot();
+        let stored = source.authority_snapshot();
+        for kind in &installed.entity_kinds {
+            let installed = compiled
                 .entity_registration(kind.kind_id)
-                .map_err(relational_schema_denial)?
-                != source
-                    .entity_registration(kind.kind_id)
-                    .map_err(relational_schema_denial)?
-            {
-                return Err(invalid_member(
-                    "original entity role differs from the installed meaning",
-                ));
+                .map_err(relational_schema_denial)?;
+            let stored = source.entity_registration(kind.kind_id).map_err(|_| {
+                registration_mismatch::mismatch(format!(
+                    "entity {}: kind missing from stored registration",
+                    installed.kind_name
+                ))
+            })?;
+            if let Some(denial) = registration_mismatch::entity(stored, installed) {
+                return Err(denial);
             }
         }
-        for kind in &expected.relation_kinds {
-            if compiled
+        for kind in &installed.relation_kinds {
+            let installed = compiled
                 .relation_registration(kind.kind_id)
-                .map_err(relational_schema_denial)?
-                != source
-                    .relation_registration(kind.kind_id)
-                    .map_err(relational_schema_denial)?
-            {
-                return Err(invalid_member(
-                    "original relation role differs from the installed meaning",
-                ));
+                .map_err(relational_schema_denial)?;
+            let stored = source.relation_registration(kind.kind_id).map_err(|_| {
+                registration_mismatch::mismatch(format!(
+                    "relation {}: kind missing from stored registration",
+                    installed.kind_name
+                ))
+            })?;
+            if let Some(denial) = registration_mismatch::relation(stored, installed) {
+                return Err(denial);
             }
         }
-        if expected.persistent_name_schemes != actual.persistent_name_schemes
-            || expected.kind_name_schemes != actual.kind_name_schemes
+        // The installed roles all exist in the stored inventory. If the inventories
+        // differ in size, locate the remaining stored role by its exact identity.
+        if installed.entity_kinds.len() != stored.entity_kinds.len() {
+            for kind in &stored.entity_kinds {
+                if compiled.entity_registration(kind.kind_id).is_err() {
+                    return Err(registration_mismatch::mismatch(format!(
+                        "entity {}: kind missing from installed registration",
+                        kind.kind_name
+                    )));
+                }
+            }
+        }
+        if installed.relation_kinds.len() != stored.relation_kinds.len() {
+            for kind in &stored.relation_kinds {
+                if compiled.relation_registration(kind.kind_id).is_err() {
+                    return Err(registration_mismatch::mismatch(format!(
+                        "relation {}: kind missing from installed registration",
+                        kind.kind_name
+                    )));
+                }
+            }
+        }
+        if installed.persistent_name_schemes != stored.persistent_name_schemes
+            || installed.kind_name_schemes != stored.kind_name_schemes
         {
             return Err(invalid_member(
                 "original persistent-name schemes differ from the installed meaning",
@@ -111,9 +128,15 @@ pub(in crate::schema_layout) fn private_entity_role(
                     .replace((kind.kind_id, binding.contract.identity()))
                     .is_some()
             {
-                return Err(invalid_member("ambiguous original platform role"));
+                return Err(registration_mismatch::mismatch(format!(
+                    "entity {name}: ambiguous platform aspect {aspect}"
+                )));
             }
         }
     }
-    selected.ok_or_else(|| invalid_member("original platform role is missing"))
+    selected.ok_or_else(|| {
+        registration_mismatch::mismatch(format!(
+            "entity {name}: required platform aspect {aspect} is missing"
+        ))
+    })
 }

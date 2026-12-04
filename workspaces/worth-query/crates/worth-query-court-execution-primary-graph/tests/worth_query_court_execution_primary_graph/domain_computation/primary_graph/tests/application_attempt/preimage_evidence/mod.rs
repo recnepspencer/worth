@@ -1,5 +1,6 @@
 //! Exact commit evidence and recovery without recorded-inverse material.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::RetentionMutationBreadth;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::demanded_mutation_work;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::retained_status_program;
@@ -80,9 +81,9 @@ fn later_commit_recovery_selects_exact_evidence_and_rejects_foreign_reference_ax
             )
         })
         .expect("the fixture read owns its installed host call");
-    let first_outcome = world.application.compare_and_commit_application(
+    let first_outcome = world.application.compare_and_commit(
         first,
-        idempotency(85, 86),
+        CommitPlan::ordinary(idempotency(85, 86)),
         worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(
@@ -122,18 +123,18 @@ fn later_commit_recovery_selects_exact_evidence_and_rejects_foreign_reference_ax
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::Committed(later_receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             later,
-            idempotency(87, 88),
+            CommitPlan::ordinary(idempotency(87, 88)),
             worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
         panic!("the later exact-evidence target commits");
     };
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(87, 88),
+            CommitPlan::ordinary(idempotency(87, 88)),
             worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

@@ -20,26 +20,15 @@ use contracts::transactions::data::primitives::RecordRef;
 
 type Failure = MapKernelFailure<PacketBudgetDenial>;
 
-pub(super) enum TouchPreparationMode {
-    Ordinary,
-    Unavailable,
-}
-
-pub(super) fn prepare(
+pub fn prepare(
     work_budget: Option<&contracts::execution::request_work::RequestWorkBudget>,
     catalog: &worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::catalog_publication::CapturedIndexDefinitionCatalog,
     selected: &worth_relational_branch::internal_port::branch::root_selection::SelectedRelationalBranchState,
     working: &worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState,
     deltas: &[CanonicalRecordAspectDelta],
     adjacency: &[AdjacencyDelta],
-    mode: TouchPreparationMode,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<Graph, TransactionCommitError> {
-    // A descriptor transition or unmaterialized branch reference cannot
-    // establish exact native record revisions from this selected working root.
-    if matches!(mode, TouchPreparationMode::Unavailable) {
-        return Ok(Graph::unavailable());
-    }
     use contracts::execution::packet_preparation::{
         prepare_borrowed_artifact, prepare_serial_artifact,
     };

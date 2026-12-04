@@ -181,7 +181,49 @@ pub struct Edited {
 
 /// Edits parts, keeping which parts it rebuilt.
 #[derive(Clone, Default)]
-pub struct PartEditor(pub Arc<Mutex<Vec<u64>>>);
+pub struct PartEditor {
+    pub rebuilt: Arc<Mutex<Vec<u64>>>,
+    observer: Arc<Mutex<Option<RebuildObserver>>>,
+    rebuild_refusal: Arc<Mutex<Option<(u64, Failure)>>>,
+}
+
+struct RebuildObserver {
+    part: u64,
+    observe: Box<dyn FnOnce() + Send>,
+}
+
+impl PartEditor {
+    pub(super) fn refuse_rebuild(&self, part: u64, failure: Failure) {
+        assert!(self
+            .rebuild_refusal
+            .lock()
+            .unwrap()
+            .replace((part, failure))
+            .is_none());
+    }
+
+    pub(super) fn during_rebuild(&self, part: u64, observe: impl FnOnce() + Send + 'static) {
+        let mut observer = self.observer.lock().unwrap();
+        assert!(observer.is_none());
+        *observer = Some(RebuildObserver {
+            part,
+            observe: Box::new(observe),
+        });
+    }
+
+    fn observe_rebuild(&self, part: u64) {
+        let selected = {
+            let mut observer = self.observer.lock().unwrap();
+            observer
+                .as_ref()
+                .is_some_and(|observer| observer.part == part)
+                .then(|| observer.take().unwrap())
+        };
+        if let Some(observer) = selected {
+            (observer.observe)();
+        }
+    }
+}
 
 type Failure = HandlerFailure<WorthQueryOperationBodyDenial>;
 
@@ -195,6 +237,16 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, PartSchema, EditBinding>,
     ) -> Result<Edited, Failure> {
+        if matches!(input.verb, Verb::Rebuild) {
+            self.observe_rebuild(input.part);
+            let mut refusal = self.rebuild_refusal.lock().unwrap();
+            if refusal
+                .as_ref()
+                .is_some_and(|(part, _)| *part == input.part)
+            {
+                return Err(refusal.take().unwrap().1);
+            }
+        }
         let number = |found: Option<u64>| found.expect("every part holds every field");
         let part = reader
             .resolve_entity(PartRow::COL.id, input.part)
@@ -257,7 +309,7 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
                 writer.write_field(&part, PartRow::COL.shape, edited.shape)
             }
             (Verb::Rebuild, _) => {
-                self.0.lock().unwrap().push(input.part);
+                self.rebuilt.lock().unwrap().push(input.part);
                 writer.write_field(&part, PartRow::COL.shape, edited.shape)
             }
             (Verb::BuildFrom(id), Some(source)) => {

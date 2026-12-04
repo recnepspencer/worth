@@ -14,6 +14,7 @@ use worth_query_execution::facade::domain_computation::{
     WorthQueryAdmittedApplicationOperation, WorthQueryApplicationCommitOutcome,
     WorthQueryApplicationEntityIdentity, WorthQueryRecoveryHandle,
 };
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 type MultiFieldAdmission = WorthQueryAdmittedApplicationOperation<
     IdentityExecutionSchema,
@@ -162,9 +163,9 @@ pub fn commit_same_record(
             "renamed".to_owned(),
         )
         .unwrap();
-    world.application.compare_and_commit_application(
+    world.application.compare_and_commit(
         effects.finish().unwrap(),
-        idempotency(key, intent),
+        CommitPlan::ordinary(idempotency(key, intent)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     )
 }

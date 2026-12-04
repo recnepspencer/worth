@@ -1,4 +1,5 @@
 //! A genuine handler's complete initialization cannot overwrite a newer parent.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::field_patch_cases::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::own_effect::MaterializingSchema as Schema;
@@ -82,16 +83,14 @@ fn sealed_absent_parent_initialization_stales_before_any_native_effect() {
             let execution = phase
                 .checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test())
                 .unwrap();
-            let outcome = runtime.compare_and_commit_application_for_program_output_producer(
-                &execution,
-                &phase,
-                program,
-                WorthQueryApplicationIdempotencyBinding::for_mutation_identities(&identities),
-                Some((
+            let outcome = runtime.compare_and_commit(
+program,
+CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(&identities)).within_request(&phase, &execution).for_output_producer(Some((
                     runtime.installed_program().identity(),
                     runtime.installed_program().revision(),
-                )),
-            );
+                ))).retain_output_observation(),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+);
             let WorthQueryApplicationCommitOutcome::Stale(stale) = outcome else {
                 panic!("competing parent materialization must stale before effects: {outcome:?}");
             };

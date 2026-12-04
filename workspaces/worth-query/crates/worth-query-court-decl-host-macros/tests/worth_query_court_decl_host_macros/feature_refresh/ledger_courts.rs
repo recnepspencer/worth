@@ -75,8 +75,8 @@ fn unrelated_parts_add_nothing_to_an_edit_its_refresh_or_a_reading() {
     });
     let [edited, stale, fresh, refreshed] = costs[0];
     assert_eq!([edited, stale, fresh], [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
-    // The edit and two rebuilds are three commits, each checked once.
-    assert_eq!(refreshed[0], 3);
+    // Check the authored prefix before discovery, then the complete group once.
+    assert_eq!(refreshed[0], 2);
     assert_eq!(costs, [costs[0]; 3]);
 }
 

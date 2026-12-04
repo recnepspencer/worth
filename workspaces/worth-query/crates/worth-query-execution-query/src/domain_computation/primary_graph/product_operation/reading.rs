@@ -1,6 +1,7 @@
 //! The session door onto an installed reading: admit the caller on the branch
 //! head, then let the reading's owner answer.
 use super::WorthQuerySelectedProductOperation;
+mod applied;
 use crate::basis::{
     WorthQueryProductBranch, WorthQueryProductBranchAdmissionDenial,
     WorthQueryProductBranchAdmissionRefusalKind,
@@ -157,6 +158,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 runtime: self.product_runtime(),
                 admission,
                 retained: retained.as_ref(),
+                applied: None,
                 parameters,
             })
             .map_err(Denial::Reading)

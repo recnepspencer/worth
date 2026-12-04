@@ -38,6 +38,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
         root: &WorthQueryCoupledRoot,
         identity: worth_query_declaration::facade::application_operation::ApplicationEditStageIdentity,
         binding: &'static str,
+        round: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
         pin: worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
@@ -57,22 +58,38 @@ impl super::super::WorthQueryPrimaryGraphProvider {
         let root = root.require_application("a settlement root authors no stage")?;
         let mut attempts = self.attempts.lock().unwrap_or_else(|p| p.into_inner());
         let attempt = attempts.query_support_root(root)?;
+        if !round.is_authored_prefix(pin.candidate_identity()) {
+            return Err(Denial::new(Kind::ForeignPhase, "authored prefix round"));
+        }
         SourceFactsAllocation::work(execution, attempt.facts().len() as u64)
             .map_err(|cause| Denial::relational_read_stopped(cause, "authored prefix decisions"))?;
-        for fact in attempt.facts().values() {
-            let (Fact::Application { fact, .. } | Fact::ApplicationObservedSource { fact, .. }) =
-                fact
-            else {
-                continue;
-            };
-            if let ReadFact::ManagedIndexSource { observation } = fact.as_ref()
-                && let Some(alignment) = observation.applied_alignment()
-            {
-                if !alignment.replace_authored_prefix(pin.candidate_identity()) {
-                    return Err(Denial::new(Kind::ForeignPhase, "authored prefix alignment"));
-                }
-                retain_alignment(std::sync::Arc::clone(alignment), &pin);
-            }
+        let alignments =
+            attempt
+                .facts()
+                .values()
+                .filter_map(|fact| {
+                    let (Fact::Application { fact, .. }
+                    | Fact::ApplicationObservedSource { fact, .. }) = fact
+                    else {
+                        return None;
+                    };
+                    match fact.as_ref() {
+                        ReadFact::ManagedIndexSource { observation } => {
+                            observation.applied_alignment().cloned()
+                        }
+                        _ => None,
+                    }
+                })
+                .collect::<Vec<_>>();
+        if alignments.iter().any(|alignment| {
+            !alignment.can_replace_authored_prefix(round, pin.candidate_identity())
+        }) {
+            return Err(Denial::new(Kind::ForeignPhase, "authored prefix alignment"));
+        }
+        for alignment in alignments {
+            let replaced = alignment.replace_authored_prefix(round, pin.candidate_identity());
+            debug_assert!(replaced, "the live prefix round was preflighted");
+            retain_alignment(alignment, &pin);
         }
         attempt.replace_authored_prefix_after_own(identity, binding, pin);
         Ok(())

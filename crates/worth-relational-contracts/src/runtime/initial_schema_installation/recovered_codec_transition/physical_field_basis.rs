@@ -182,7 +182,7 @@ fn compare_binding(
         {
             return Err("codec transition changed a protected physical field contract".into());
         }
-        if old_field.codec() == new_field.codec() {
+        if old_field.has_same_codec(new_field) {
             continue;
         }
         if old_field.codec().is_none() || new_field.codec().is_none() {

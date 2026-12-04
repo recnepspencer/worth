@@ -65,7 +65,15 @@ worth_query_admission::query_denial_report!(
     match {
         Self::Execution(cause) => (from cause),
         Self::Publication(cause) => (from cause),
-        Self::Busy(_) | Self::NativeAlias(_) | Self::NativeObservation(_) | Self::CanonicalSubscription(_) | Self::BridgeBasis(_) | Self::Bridge(_) => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::Bridge(cause) => (from cause),
+        Self::Busy(_)
+        | Self::CanonicalSubscription(CompanionDenial::Registration(
+            RegistrationStop::PublicationPending | RegistrationStop::HeadCellPublicationContended,
+        )) => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::NativeAlias(AliasDenial::Execution(cause))
+        | Self::CanonicalSubscription(CompanionDenial::Execution(cause)) => (from cause),
+        Self::NativeAlias(_) | Self::NativeObservation(_) | Self::CanonicalSubscription(_)
+        | Self::BridgeBasis(_) => (Unavailable, Escalate),
         Self::Unsupported(_) => (InvalidInput),
         Self::CoupledOutputRetention(_) => (Unavailable),
         Self::ManagedCleanup(_) | Self::RecoveryCustody(_) | Self::CorrectionRetention(_) | Self::Resource(_) | Self::ConditionalClock(_) | Self::ConditionalBinding(_) | Self::CorrectionMaterial(_) | Self::DispatchCustody(_) => (Unavailable),
@@ -73,4 +81,14 @@ worth_query_admission::query_denial_report!(
     }
 );
 
-use worth_execution::report::{Disposition::Retry, RetryHint};
+use worth_execution::report::{
+    Disposition::{Escalate, Retry},
+    RetryHint,
+};
+use worth_relational::facade::{
+    change_source::RelationalRuntimeHandleAliasRetirementDenial as AliasDenial,
+    mvcc::{
+        PublicationCompanionRegistrationStop as RegistrationStop,
+        PublicationCompanionRetirementDenial as CompanionDenial,
+    },
+};

@@ -1,5 +1,6 @@
 //! Exact reusable commit evidence and demanded-work breadth proofs.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::primary_graph::WorthQueryApplicationIdempotencyBinding;
 use worth_query_declaration::facade::application_operation::ApplicationMutationOutputContract;
@@ -92,9 +93,9 @@ pub fn demanded_mutation_work(
             )
         })
         .expect("the fixture read owns its installed host call");
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        idempotency(key, key),
+        CommitPlan::ordinary(idempotency(key, key)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {

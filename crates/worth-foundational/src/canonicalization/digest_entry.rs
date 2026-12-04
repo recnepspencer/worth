@@ -55,6 +55,7 @@ pub enum CanonicalDigestPreparationEntry {
         key: AspectKey,
         field: FieldKey,
         codec: crate::CanonicalDigestId,
+        record_format: Option<crate::value_shape::CanonicalRecordFormat>,
     },
     ContractMaskMode {
         key: AspectKey,

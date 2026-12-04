@@ -13,12 +13,20 @@ use worth_query_declaration::facade::application_schema::{
 pub trait WorthQueryReadingMeta<S: ApplicationSchema>: Send + Sync + 'static {
     const IDENTITY: &'static str;
     const VERSION: u32;
-    /// How many computed answers a home keeps, when this reading declares any.
+    /// The bounds on computed answers a home keeps, when declared.
     const MEMO: Option<WorthQueryReadingMemo> = None;
     type Operation: ApplicationOperationMarkerIdentity<S> + 'static;
     type Scope;
     type Parameters;
     type Stopped;
+
+    /// Quote owned heap backing for an answer, or decline retention.
+    fn memo_footprint(_value: &<Self as WorthQueryReading<S>>::Value) -> Option<usize>
+    where
+        Self: WorthQueryReading<S>,
+    {
+        None
+    }
 }
 
 /// Observe while the read loan is live, then compute on owned data.

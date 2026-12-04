@@ -334,4 +334,5 @@ mod activation_admission;
 
 mod source_head_admission;
 
+mod record_format_recovery;
 mod stale_codec_revision;

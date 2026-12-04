@@ -102,8 +102,8 @@ fn prepare(
                 let history =
                     ReadmittedHomeProgramTransitions::read(serving, source, identity, execution)
                         .map_err(Refusal::Transition)?;
-                history
-                    .require_recorded_successor(recorded, &binding)
+                let acknowledged_schema = history
+                    .readmit_recorded_successor(recorded, &binding)
                     .map_err(Refusal::Transition)?;
                 let (binding, definition, binding_bytes, transition) = if exact {
                     history
@@ -117,9 +117,13 @@ fn prepare(
                     )
                 } else {
                     let Some(predecessor) = predecessor else {
-                        return Err(
-                            transition_required::refuse(recorded, binding, execution).into()
-                        );
+                        return Err(transition_required::refuse(
+                            recorded,
+                            binding,
+                            acknowledged_schema,
+                            execution,
+                        )
+                        .into());
                     };
                     let admitted = predecessor
                         .binding

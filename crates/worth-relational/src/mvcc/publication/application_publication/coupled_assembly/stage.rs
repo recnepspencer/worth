@@ -10,6 +10,45 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         self.binding.owners.stages().get(self.stages.len()).copied()
     }
 
+    /// Check that the committed basis used to discover authored stages is current.
+    pub fn require_current_discovery_basis(&self) -> Result<(), TransactionCommitError> {
+        Ok(self.transaction.ensure_current_basis(self.runtime)?)
+    }
+
+    /// Readmit a discovered authored source against this round's committed
+    /// basis. Discovery may follow appends, but cannot replace pending writers.
+    pub fn admit_next_authored_stage(
+        &mut self,
+        runtime: &crate::runtime::RelationalRuntime,
+        execution: &ExecutionRequest<'_, '_>,
+        source: crate::identity::data::EntityId,
+    ) -> Result<(), TransactionCommitError> {
+        self.require_current_discovery_basis()?;
+        if !self.discovers_authored_stages || self.next_authored_stage().is_some() {
+            return Err(part::reject(Cause::UnadmittedAuthoredStage, source));
+        }
+        if Arc::get_mut(self.binding).is_none() {
+            *self.binding = Arc::new(BoundAuthoredCoupling {
+                owners: self.binding.owners.clone(),
+                installed: self.binding.installed.clone(),
+                applied: Default::default(),
+                completed: Default::default(),
+                retirement_admission: self.binding.retirement_admission.clone(),
+            });
+        }
+        let round = Arc::get_mut(self.binding).expect("round owns its expanded roster");
+        match super::super::AuthoredPublicationReads::new(runtime.into())
+            .extend_authored_stage_owners(execution, &round.installed, &mut round.owners, &[source])
+        {
+            Ok(()) => Ok(()),
+            Err(denial) => {
+                // A caller which drops the denial still cannot seal this round.
+                self.late_admission_failed = true;
+                Err(denial)
+            }
+        }
+    }
+
     /// Apply the next admitted authored stage's own commands over the current
     /// candidate pin. Stages apply once each, in the admitted authored roster
     /// order, including after producer parts. The complete envelope retains

@@ -41,12 +41,15 @@ impl StructAspectShape {
         self.fields
             .capacity()
             .saturating_mul(std::mem::size_of::<FieldDeclaration>())
-            .saturating_add(
-                self.fields
-                    .iter()
-                    .map(|field| field.key().owned_retained_bytes())
-                    .sum(),
-            )
+            .saturating_add(self.fields.iter().fold(0_usize, |bytes, field| {
+                bytes
+                    .saturating_add(field.key().owned_retained_bytes())
+                    .saturating_add(
+                        field
+                            .record_format()
+                            .map_or(0, |format| format.record.owned_retained_bytes()),
+                    )
+            }))
     }
 }
 

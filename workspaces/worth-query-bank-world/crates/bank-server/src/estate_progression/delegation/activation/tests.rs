@@ -8,6 +8,7 @@ use bank_domain::estate::{
     EstateCapabilityScope, EstateMoment, EstateWorkflowStage, RestrictedBankField,
 };
 use bank_domain::proposals::BankIdempotencyKey;
+use worth_query_host::facade::primary_graph::CommitPlan;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
     WorthQueryApplicationCommitOutcome, WorthQueryApplicationEffectProgram,
@@ -184,14 +185,11 @@ fn generic_provider_entry_cannot_bypass_the_installed_delegation_action() {
     let program = materialize_generic(&fixture.runtime, &specialist)
         .expect("the hostile generic program must reach the public generic provider guard");
 
-    let outcome = fixture
-        .runtime
-        .application_runtime()
-        .compare_and_commit_application(
-            program,
-            query_idempotency(125),
-            worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
+    let outcome = fixture.runtime.application_runtime().compare_and_commit(
+        program,
+        CommitPlan::ordinary(query_idempotency(125)),
+        worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+    );
     let WorthQueryApplicationCommitOutcome::Denied(denial) = outcome else {
         panic!("the generic provider entry must reject activation admissions");
     };

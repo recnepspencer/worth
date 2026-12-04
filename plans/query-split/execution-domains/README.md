@@ -7,26 +7,26 @@ A reference is one source file and one resolved defining item or module.
 Unexpanded macros, inferred receiver types, and unresolved paths are outside the
 reference count.
 
-| Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B | K1 governance |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,232 | 14,155 |
-| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,320 | 10,257 |
-| Upward edges | 40 | 40 | 38 | 38 | 38 |
-| Upward references | 2,094 | 2,085 | 1,943 | 1,862 | 1,830 |
-| Upward type references | 1,912 | 1,904 | 1,763 | 1,684 | 1,663 |
-| Kernel upward references | 1,107 | 1,102 | 1,033 | 957 | 930 |
+| Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B | K1 governance | K1 CommitPlan |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,232 | 14,155 | 14,162 |
+| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,320 | 10,257 | 10,260 |
+| Upward edges | 40 | 40 | 38 | 38 | 38 | 38 |
+| Upward references | 2,094 | 2,085 | 1,943 | 1,862 | 1,830 | 1,829 |
+| Upward type references | 1,912 | 1,904 | 1,763 | 1,684 | 1,663 | 1,662 |
+| Kernel upward references | 1,107 | 1,102 | 1,033 | 957 | 930 | 929 |
 
-| Ratchet | Step 1 | Step 2A | Step 2B | K1 governance |
-| --- | ---: | ---: | ---: | ---: |
-| F1 Split modules | 47 | 47 | 46 | 46 |
-| F2 Source twins | 0 | 0 | 0 | 0 |
-| F3 Cross-crate trait implementations | 94 | 94 | 94 | 94 |
-| F4 Erasure and downcasts | 623 | 623 | 622 | 622 |
-| F5 Forwarding | 480 | 480 | 480 | 469 |
-| F6 Cross-crate re-exports | 2,608 | 2,558 | 2,426 | 2,422 |
-| F7 Unreachable public items | 1,367 | 1,367 | 1,367 | 1,367 |
-| F8 Compatibility mechanisms | 15 | 15 | 15 | 15 |
-| F9 Kernel feature names | 0 | 0 | 0 | 0 |
+| Ratchet | Step 1 | Step 2A | Step 2B | K1 governance | K1 CommitPlan |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| F1 Split modules | 47 | 47 | 46 | 46 | 46 |
+| F2 Source twins | 0 | 0 | 0 | 0 | 0 |
+| F3 Cross-crate trait implementations | 94 | 94 | 94 | 94 | 94 |
+| F4 Erasure and downcasts | 623 | 623 | 622 | 622 | 612 |
+| F5 Forwarding | 480 | 480 | 480 | 469 | 464 |
+| F6 Cross-crate re-exports | 2,608 | 2,558 | 2,426 | 2,422 | 2,422 |
+| F7 Unreachable public items | 1,367 | 1,367 | 1,367 | 1,367 | 1,366 |
+| F8 Compatibility mechanisms | 15 | 15 | 15 | 15 | 15 |
+| F9 Kernel feature names | 0 | 0 | 0 | 0 | 0 |
 
 Step 1 landed at `03f4c3e681`. Step 2A landed at `49a7b540d9`. The gate
 caps every upward edge using [the coupling baseline](coupling-baseline.json).
@@ -68,6 +68,36 @@ contribute to the coupling and forwarding measurements above.
 | Capability revocation | 659 | 660 | 514 |
 | Delegation activation | 519 | 517 | 349 |
 | Total | 4,935 | 4,929 | 2,472 |
+
+## Step 3 K1 commit plan
+
+Submit an effect program and `CommitPlan::ordinary(idempotency)` through
+`compare_and_commit`. An ordinary plan checks publication posture and then
+requires original-program evidence when the installed contract declares
+correction disclosure. An elevation binding is refused before lane-specific
+denials. The other posture denials retain their order after lane admission.
+
+`in_advancement` borrows an existing phase. `within_request` also carries
+the caller's execution request. The funded default opens its own advancement.
+The direct, conditional, program-action, output-producer, required-output
+source, and authored-envelope lanes share the same ordinary guards.
+`retain_output_observation` and `retain_client_observation` select their
+independent retention options. `causality` selects ordinary publication,
+dry run, or an admitted recorded correction.
+
+An authored envelope carries its branch coordination and typed outer runtime
+together with the unseen-prefix claim. Only that lane can supply the pair.
+Lifecycle plans consume the exact sealed governance program and carry the
+currentness declared by its kind. Selecting lifecycle currentness, or
+combining lifecycle publication with ordinary causality, observation, or
+envelope builders, is unavailable. The old internal signatures nominally
+accepted lifecycle currentness together with pending aftermath. The sealed
+governance callers supplied no such combination. The Lean correspondence
+covers the historical entrances with the options and custody of their
+reachable callers.
+
+The commit-plan change removes 10 erasures or downcasts and five forwarding
+sites, and reduces the kernel-to-composition edge from 146 references to 145.
 
 ## Step 2B upward type reference inventory
 

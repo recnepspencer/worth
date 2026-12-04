@@ -62,7 +62,7 @@ impl<Schema> LiveApplication<'_, Schema> {
     fn belongs_to(&self, application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>) -> bool {
         match self {
             Self::Borrowed(runtime) => std::ptr::eq(*runtime, application),
-            Self::Kept(keepalive) => keepalive.belongs_to(application),
+            Self::Kept(access) => access.belongs_to(application),
         }
     }
 }
@@ -70,9 +70,8 @@ impl<Schema> LiveApplication<'_, Schema> {
 /// A whole-result live subscription that keeps its runtime alive instead of
 /// borrowing it, so it can be stored beside the runtime's owner.
 ///
-/// Every operation of the borrowed subscription applies unchanged. While it is
-/// open the runtime's clean close refuses `RuntimeKeepaliveRetained`; closing
-/// or dropping it releases the hold.
+/// Each operation borrows the serving runtime. Closing or dropping the
+/// subscription releases its native lease.
 pub type WorthQueryOwnedApplicationWholeResultLiveSubscription<Schema, Intent> =
     WorthQueryApplicationWholeResultLiveSubscription<'static, Schema, Intent>;
 
@@ -95,22 +94,22 @@ where
         }
     }
 
-    /// Moves this subscription onto `keepalive`'s custody of its own runtime.
+    /// Moves this subscription onto `access`'s custody of its own runtime.
     ///
-    /// A keepalive of another runtime returns the subscription unchanged.
+    /// A access of another runtime returns the subscription unchanged.
     pub fn into_owned(
         self,
-        keepalive: WorthQueryLiveRuntimeKeepalive<Schema>,
+        access: WorthQueryLiveRuntimeKeepalive<Schema>,
     ) -> Result<WorthQueryOwnedApplicationWholeResultLiveSubscription<Schema, Intent>, Self> {
         let Self {
             application,
             branch,
             lease,
         } = self;
-        let access = keepalive.clone();
-        match lease.into_shared(std::sync::Arc::new(move || access.live_backing())) {
+        let lender = access.clone();
+        match lease.into_shared(std::sync::Arc::new(move || lender.live_backing())) {
             Ok(lease) => Ok(WorthQueryApplicationWholeResultLiveSubscription {
-                application: LiveApplication::Kept(keepalive),
+                application: LiveApplication::Kept(access),
                 branch,
                 lease,
             }),
@@ -123,38 +122,24 @@ where
     }
 
     #[doc(hidden)]
-    pub fn park_runtime_alias(&self) -> bool {
-        match &self.application {
-            LiveApplication::Kept(keepalive) => keepalive.park(),
-            LiveApplication::Borrowed(_) => false,
-        }
-    }
-
-    #[doc(hidden)]
-    pub fn restore_runtime_alias(&self, original: &dyn std::any::Any) {
-        if let LiveApplication::Kept(keepalive) = &self.application {
-            keepalive.restore(original);
-        }
-    }
-
-    #[doc(hidden)]
-    pub fn park_publication(
+    pub fn suspend_publication(
         &self,
         publication: &mut worth_query_execution::facade::primary_graph::WorthQueryCommittedProductPublication,
     ) -> bool {
         match &self.application {
-            LiveApplication::Kept(keepalive) => keepalive.park_publication(publication),
+            LiveApplication::Kept(access) => access.suspend_publication(publication),
             LiveApplication::Borrowed(_) => false,
         }
     }
 
     #[doc(hidden)]
-    pub fn restore_publication(
+    pub fn resume_publication(
         &self,
         publication: &mut worth_query_execution::facade::primary_graph::WorthQueryCommittedProductPublication,
-    ) {
-        if let LiveApplication::Kept(keepalive) = &self.application {
-            keepalive.restore_publication(publication);
+    ) -> bool {
+        match &self.application {
+            LiveApplication::Kept(access) => access.resume_publication(publication),
+            LiveApplication::Borrowed(_) => false,
         }
     }
 

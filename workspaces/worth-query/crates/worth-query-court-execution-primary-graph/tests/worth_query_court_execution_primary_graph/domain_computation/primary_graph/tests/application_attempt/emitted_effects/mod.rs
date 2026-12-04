@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program_with_emit;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -57,9 +58,9 @@ fn typed_emission_is_published_with_the_exact_provider_commit() {
         .expect("the fixture read owns its installed host call");
 
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(31, 31),
+            CommitPlan::ordinary(idempotency(31, 31)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -133,18 +134,18 @@ fn response_loss_recovers_emit_receipt_without_duplicate_publication() {
 
     world.faults.lose_next_commit_response();
     let WorthQueryApplicationCommitOutcome::Committed(original) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(33, 33),
+            CommitPlan::ordinary(idempotency(33, 33)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
         panic!("idempotency must recover the response-lost emit commit");
     };
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(33, 33),
+            CommitPlan::ordinary(idempotency(33, 33)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -205,9 +206,9 @@ fn in_window_receipt_admits_its_exact_historical_basis() {
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(41, 41),
+            CommitPlan::ordinary(idempotency(41, 41)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -242,9 +243,9 @@ fn in_window_receipt_admits_its_exact_historical_basis() {
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::Committed(advanced) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             advanced,
-            idempotency(42, 42),
+            CommitPlan::ordinary(idempotency(42, 42)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

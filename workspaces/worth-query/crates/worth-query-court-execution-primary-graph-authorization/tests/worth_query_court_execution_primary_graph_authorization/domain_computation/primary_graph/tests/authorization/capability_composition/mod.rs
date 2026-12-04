@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -194,13 +195,11 @@ fn new_prior_actor_denies_final_commit_before_effect_authority() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            program,
-            idempotency(75, 75),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        program,
+        CommitPlan::ordinary(idempotency(75, 75)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("a late prior actor must deny before effect authority");
     };
     assert_eq!(

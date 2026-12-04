@@ -27,6 +27,7 @@ pub mod record_identity;
 pub mod recovered_codec_meaning;
 pub mod recovered_relation_laws;
 pub mod recovered_schema_meaning;
+pub mod retained_record_format;
 pub mod root_readmission;
 pub mod root_schema_readmission;
 

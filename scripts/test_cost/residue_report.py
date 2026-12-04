@@ -42,7 +42,7 @@ ITEMS = {
         ('authority-prefix', 'Commit-door authority charged-prefix evidence',
          ('authority_evidence_exposes_request_resources_by_value_through_the_commit_door',), 'remaining',
          'Keep the successful commit_at(64_000_000) baseline and every unique positive charged prefix at required - 1; '
-         'each attempt builds installed_authorization_world(true) and enters the real compare_and_commit_application_in_advancement door. '
+         'each attempt builds installed_authorization_world(true) and submits an ordinary CommitPlan in the active advancement. '
          'Preserve denial at every cut, by-value DecisionReadSet execution/authorization evidence equality and reached > 0. '
          'Source: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_attempt/'
          'compare_and_commit/commit_outcome/denial/execution/authority_cause.rs.'),

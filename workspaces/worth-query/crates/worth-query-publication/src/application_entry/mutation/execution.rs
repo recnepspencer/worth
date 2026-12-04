@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 mod program_migration;
 use crate::application_entry::mutation::recorded_replay::RecordedReplay;
 use worth_query_declaration::facade::application_operation::{
@@ -121,9 +122,9 @@ where
         self.execute_with_preparation_and_commit_report(&phase,
             |request, identities, staged| super::authorization::prepare(&phase, request, identities, staged),
             |application, program, binding| {
-                application.compare_and_commit_application_in_advancement(&phase,
+                application.compare_and_commit(
                     program,
-                    binding.idempotency(),
+                    CommitPlan::ordinary(binding.idempotency()).in_advancement(&phase),
                     allocation_policy,
                 )
             },
@@ -243,7 +244,8 @@ where
                 MutationHandlerExecutionDenial::WorkflowControl,
             ));
         }
-        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.requires_workflow_authority()
+        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE
+            .requires_workflow_authority()
             && self.workflow_authority().is_none()
         {
             return Err(WorthQueryApplicationRequestMutationDenial::RequiresWorkflowTransition);

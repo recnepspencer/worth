@@ -102,6 +102,7 @@ where
         idempotency: WorthQueryApplicationIdempotencyBinding,
     ) -> K::Outcome
     where
+        Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
         self.runtime

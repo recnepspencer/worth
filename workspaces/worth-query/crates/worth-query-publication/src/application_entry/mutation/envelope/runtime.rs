@@ -1,10 +1,16 @@
 //! Runtime-length authoring uses the same nominal entries and execution spine.
 use super::*;
 use entry::{CaptureEditStages, EditEntry};
+mod discovery;
+pub use discovery::WorthQueryDiscoveredEditStage;
+
+type DiscoveryFactory<S, K> =
+    dyn Fn(&Arc<ApplicationEditEnvelopeKey<K>>) -> Arc<AuthoredStageDiscovery<S>>;
 
 #[doc(hidden)]
 pub struct RuntimeEditStages<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K> {
     entries: Vec<Box<dyn EditEntry<S, P, K>>>,
+    discovery: Option<Box<DiscoveryFactory<S, K>>>,
 }
 
 pub struct WorthQueryRuntimeEditEnvelope<'a, 'program, S, P, K>
@@ -32,6 +38,7 @@ impl<'a, S: ApplicationSchema, K, Order>
                     brand: self.envelope.brand,
                     stages: RuntimeEditStages {
                         entries: Vec::new(),
+                        discovery: None,
                     },
                 },
             },
@@ -203,6 +210,12 @@ where
     S: ApplicationSchema,
     P: ApplicationProgramDefinition<S>,
 {
+    fn discovery(
+        &self,
+        key: &Arc<ApplicationEditEnvelopeKey<K>>,
+    ) -> Option<Arc<AuthoredStageDiscovery<S>>> {
+        self.discovery.as_ref().map(|factory| factory(key))
+    }
     fn entries<'list>(&'list self, entries: &mut Vec<&'list dyn EditEntry<S, P, K>>) {
         entries.extend(self.entries.iter().map(Box::as_ref));
     }

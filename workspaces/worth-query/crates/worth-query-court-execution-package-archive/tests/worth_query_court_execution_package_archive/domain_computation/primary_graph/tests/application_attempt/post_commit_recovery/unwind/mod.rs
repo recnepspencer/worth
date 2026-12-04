@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::application_attempt::post_commit_recovery::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn unwind_after_performed_publication_preserves_one_exact_retriable_record() {
@@ -63,9 +64,9 @@ fn unwind_after_performed_publication_preserves_one_exact_retriable_record() {
 
     world.faults.panic_next_pending_application_publication();
     let WorthQueryApplicationCommitOutcome::Committed(first_receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(198, 199),
+            CommitPlan::ordinary(idempotency(198, 199)),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -99,9 +100,9 @@ fn unwind_after_performed_publication_preserves_one_exact_retriable_record() {
         .expect("the fixture read owns its installed host call");
 
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(198, 199),
+            CommitPlan::ordinary(idempotency(198, 199)),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

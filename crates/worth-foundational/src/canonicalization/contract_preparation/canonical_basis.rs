@@ -117,13 +117,35 @@ fn canonical_entries_for_contract_digest_entry(
                 exact_text(aspect_evolution_policy_name(evolution)),
             ),
         ],
-        CanonicalDigestPreparationEntry::ContractFieldCodec { key, field, codec } => {
-            vec![contract_entry(
+        CanonicalDigestPreparationEntry::ContractFieldCodec {
+            key,
+            field,
+            codec,
+            record_format,
+        } => {
+            let mut entries = vec![contract_entry(
                 key.as_str(),
                 format!("field.{}.codec", field.as_str()),
                 CanonicalBasisEntryKind::Field,
                 CanonicalBasisValue::BytesDigest(codec),
-            )]
+            )];
+            if let Some(format) = record_format {
+                entries.extend([
+                    contract_entry(
+                        key.as_str(),
+                        format!("field.{}.codec.record", field.as_str()),
+                        CanonicalBasisEntryKind::Field,
+                        CanonicalBasisValue::ExactText(format.record.as_str().into()),
+                    ),
+                    contract_entry(
+                        key.as_str(),
+                        format!("field.{}.codec.version", field.as_str()),
+                        CanonicalBasisEntryKind::Field,
+                        unsigned_64(u64::from(format.version.get())),
+                    ),
+                ]);
+            }
+            entries
         }
         CanonicalDigestPreparationEntry::ContractMaskMode { key, mode, allowed } => {
             vec![contract_entry(

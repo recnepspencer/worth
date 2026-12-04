@@ -1,4 +1,5 @@
 //! Refuse changed current codec meaning before mirror reconstruction or indexes.
+use super::retained_record_format::required_format;
 use contracts::durability::data::recovery_errors::{DurabilityError, RecoveryFailureClass};
 use contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use contracts::schema::data::aspect_contracts::declared_binding::DeclaredAspectContractBinding;
@@ -110,7 +111,17 @@ fn compare_bindings(
                 }
                 continue;
             };
-            if old_field.codec() == new_field.codec() {
+            if let (Some(found), Some(required)) =
+                (old_field.record_format(), new_field.record_format())
+            {
+                charge_pair(
+                    context,
+                    1,
+                    found.record.as_str().len(),
+                    required.record.as_str().len(),
+                )?;
+            }
+            if old_field.has_same_codec(new_field) {
                 continue;
             }
             return Err(codec_change_denial(old, new, old_field, new_field).into());
@@ -125,6 +136,13 @@ fn codec_change_denial(
     previous_field: &worth_foundational::facade::FieldDeclaration,
     next_field: &worth_foundational::facade::FieldDeclaration,
 ) -> DurabilityError {
+    if let (Some(found), Some(required)) =
+        (previous_field.record_format(), next_field.record_format())
+    {
+        if let Some(denial) = required_format(found, required) {
+            return denial;
+        }
+    }
     let reason = if previous_field.codec().is_none() || next_field.codec().is_none() {
         "recovered field codec has missing meaning classification"
     } else if next.revision() == previous.revision() {

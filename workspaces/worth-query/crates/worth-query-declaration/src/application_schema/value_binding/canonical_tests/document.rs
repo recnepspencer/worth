@@ -9,6 +9,11 @@ pub(super) struct SpanDocument {
 
 impl CanonicalDocumentCodec for Span {
     type Document = SpanDocument;
+    const FORMAT: worth_foundational::facade::CanonicalRecordFormat =
+        worth_foundational::facade::CanonicalRecordFormat {
+            record: worth_foundational::facade::BoundaryProtocolIdentity::new("tests.span"),
+            version: worth_foundational::facade::BoundaryProtocolVersion::new(1),
+        };
     // This fixture deliberately exercises an explicit domain wire policy.
     const BOUNDS: ValueDecodeBounds = ValueDecodeBounds::new(64, 64, 4, 4);
     fn encoded(document: &SpanDocument) -> &str {

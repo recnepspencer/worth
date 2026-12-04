@@ -70,7 +70,14 @@ pub struct PartContribution;
 impl ApplicationSchemaContribution<PartSchema> for PartContribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("feature-refresh.contribution.v1");
-    type Members = (Records, OwnerBinding, Contracts, PartsLinks, PartShapeRead);
+    type Members = (
+        Records,
+        OwnerBinding,
+        Contracts,
+        PartsLinks,
+        PartShapeRead,
+        PartProfileRead,
+    );
 }
 impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
     type Configuration = PartEditor;
@@ -86,6 +93,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         setup.handler::<EditBinding, _>(editor)?;
         setup.reading(PartShapeRead::reference(), PartShape)?;
         setup.feature_refresh::<Parts>()?;
+        setup.reading(PartProfileRead::reference(), PartProfile)?;
         invariant::install(setup)
     }
 }
@@ -196,6 +204,7 @@ fn seed(
 
 /// Opens a Home over `parts`, each link naming a consumer and its source.
 pub fn open(
+    directory: Option<&std::path::Path>,
     clock: &WorthQueryAdmissionClock,
     editor: &PartEditor,
     parts: &[SeededPart],
@@ -206,7 +215,11 @@ pub fn open(
     let config = WorthQueryHomeConfig::new(build, (editor.clone(),))
         .with_clock(clock.clone())
         .with_initial_state(move |_, graph, installed| seed(graph, installed, &parts, &links));
-    PartHome::open_memory(config).unwrap_or_else(|denial| panic!("part Home opens: {denial}"))
+    match directory {
+        Some(path) => PartHome::open_directory(path, config),
+        None => PartHome::open_memory(config),
+    }
+    .unwrap_or_else(|denial| panic!("part Home opens: {denial}"))
 }
 
 pub fn local_owner() -> WorthQueryLocalProcessPrincipal {

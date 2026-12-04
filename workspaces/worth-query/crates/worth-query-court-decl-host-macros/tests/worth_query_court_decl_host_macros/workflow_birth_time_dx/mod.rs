@@ -17,7 +17,7 @@ mod creator;
 mod disclosure;
 mod grants;
 mod home_facade;
-mod home_lifecycle;
+pub(super) mod home_lifecycle;
 mod invariant;
 mod labeled_undo;
 mod program;

@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 mod projected_request;
 pub(in crate::domain_computation::primary_graph::tests::authorization) use projected_request::project_request;
 pub use std::time::Duration;
@@ -78,13 +79,11 @@ fn ordinary_compare_and_commit_cannot_publish_a_lifecycle_program() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            ordinary,
-            idempotency(72, 72),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        ordinary,
+        CommitPlan::ordinary(idempotency(72, 72)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("ordinary compare-and-commit must reject lifecycle authority");
     };
     assert_eq!(
@@ -357,3 +356,5 @@ pub mod installed_seal;
 pub mod ordinary_progression_refusal;
 #[path = "zero_or_overlong_duration_and_invalid_storage_key_fail_before_co/mod.rs"]
 pub mod zero_or_overlong_duration_and_invalid_storage_key_fail_before_co;
+
+mod ordinary_plan_options;

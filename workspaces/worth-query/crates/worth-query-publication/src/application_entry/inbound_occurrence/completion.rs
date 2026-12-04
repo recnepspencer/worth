@@ -1,5 +1,6 @@
 //! Typed host binding from authenticated completion claims to a mutation request.
 use std::sync::Arc;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::application_operation::{
@@ -163,10 +164,9 @@ where
                     |idempotency| binding.extension().apply(idempotency),
                     allocation,
                 ),
-                None => runtime.compare_and_commit_application_in_advancement(
-                    phase,
+                None => runtime.compare_and_commit(
                     program,
-                    binding.idempotency(),
+                    CommitPlan::ordinary(binding.idempotency()).in_advancement(phase),
                     allocation,
                 ),
             }

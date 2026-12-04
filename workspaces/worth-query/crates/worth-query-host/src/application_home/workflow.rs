@@ -1,6 +1,5 @@
 //! Installs workflow registration into the ordinary Home's program runtime.
 use super::WorthQueryApplicationHome;
-use std::sync::Arc;
 use worth_query_admission::facade::authentication_event::WorthQueryAuthenticationEventSigningOwner;
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec, application_schema::ApplicationSchema,
@@ -19,7 +18,7 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
         authentication: WorthQueryAuthenticationEventSigningOwner<Schema>,
     ) -> Result<Self, WorthQueryWorkflowHomeBindingRefused<Schema, Spec, Program>> {
         worth_execution::run_with_execution_stack(move || {
-            let registered = match Arc::get_mut(&mut self.inner) {
+            let registered = match self.exclusive_inner() {
                 Some(inner) => inner.query.register_home_workflow(workflow, authentication),
                 None => Err((
                     workflow,
@@ -65,7 +64,7 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
             WorthQueryWorkflowRuntimeBindingDenial,
         ),
     > {
-        match Arc::get_mut(&mut self.inner) {
+        match self.exclusive_inner() {
             Some(inner) => inner.query.support_home_workflow(workflow),
             None => Err((
                 workflow,

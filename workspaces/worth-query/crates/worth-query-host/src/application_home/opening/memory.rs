@@ -62,6 +62,7 @@ where
                     retention.volatile(),
                 );
             WorthQueryApplicationHome::from_inner(HomeInner {
+                attachment: Default::default(),
                 environments,
                 query,
                 directory: None,

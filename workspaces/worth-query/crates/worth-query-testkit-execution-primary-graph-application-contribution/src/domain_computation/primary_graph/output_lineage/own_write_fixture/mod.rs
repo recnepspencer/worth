@@ -1,5 +1,6 @@
 //! Genuine Native computations that change their own source inputs at commit.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::application_query::observed_source::source_identity::membership::tests::TestsWorthQueryObservedSourceSelectionForTest;
 
@@ -86,10 +87,10 @@ pub fn commit_own_write(
         })
         .expect("the fixture host admits its seed reads");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             seed,
-            idempotency(231, 231),
-            ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(231, 231)),
+            ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -232,9 +233,9 @@ pub fn commit_own_write(
         .bind_source(Some(&[11; 32]))
         .bind_source_partition(&[7; 32])
         .bind_producer_dependency(&dependency);
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        identity,
+        CommitPlan::ordinary(identity),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {

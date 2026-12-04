@@ -1,5 +1,6 @@
 //! Conventional-operation admission phases.
 
+use crate::domain_computation::authorization::admission::operation_observation::OperationScopeObservation;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
@@ -84,8 +85,30 @@ pub fn transition<Schema, Principal, PrincipalIdentity, Operation, Input, Scope>
 where
     Schema: ApplicationSchema,
 {
+    transition_at(execution, bound, OperationScopeObservation::Current)
+}
+
+pub(crate) fn transition_at<Schema, Principal, PrincipalIdentity, Operation, Input, Scope>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    bound: crate::domain_computation::authorization::operation_progression::authority_validation::precondition_binding::PreconditionBoundConventionalOperation<
+        '_,
+        Schema,
+        Principal,
+        PrincipalIdentity,
+        Operation,
+        Input,
+        Scope,
+    >,
+    scope: OperationScopeObservation<'_>,
+) -> Result<
+    WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
+    WorthQueryOperationAuthorizationDenial,
+>
+where
+    Schema: ApplicationSchema,
+{
     let prepared = prepare_identity_and_graph_work(execution, bound)?;
-    let observed = observe_current_authorization(execution, prepared)?;
+    let observed = observe_authorization(execution, prepared, scope)?;
     construct_admitted_operation(execution, observed)
 }
 
@@ -167,7 +190,7 @@ where
     })
 }
 
-fn observe_current_authorization<
+fn observe_authorization<
     'preparation,
     Schema,
     Principal,
@@ -186,6 +209,7 @@ fn observe_current_authorization<
         Input,
         Scope,
     >,
+    scope: OperationScopeObservation<'_>,
 ) -> Result<
     ObservedConventionalAdmission<
         'preparation,
@@ -201,13 +225,16 @@ fn observe_current_authorization<
 where
     Schema: ApplicationSchema,
 {
-    let authorization = preparation.runtime.observe_operation_authorization(
-        execution,
-        preparation.principal,
-        preparation.scope,
-        preparation.operation,
-        &preparation.graph_work,
-    )?;
+    let authorization = preparation
+        .runtime
+        .observe_operation_authorization_with_scope(
+            execution,
+            preparation.principal,
+            preparation.scope,
+            preparation.operation,
+            &preparation.graph_work,
+            scope,
+        )?;
     crate::domain_computation::authorization::admission::admit_request(
         preparation.request,
         preparation.operation.operation(),

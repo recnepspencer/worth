@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -49,13 +50,11 @@ fn pre_effect_index_budget_denial_leaves_no_effect_and_retries_through_query() {
     // Constrain only the next ordinary preflight. The real Relational candidate
     // and index preparation still run; no World publication is faulted.
     world.faults.constrain_next_index_maintenance_budget();
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            denied,
-            idempotency(41, 41),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        denied,
+        CommitPlan::ordinary(idempotency(41, 41)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("index work exhaustion must deny before a World effect");
     };
     assert_eq!(
@@ -97,9 +96,9 @@ fn pre_effect_index_budget_denial_leaves_no_effect_and_retries_through_query() {
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(41, 41),
+            CommitPlan::ordinary(idempotency(41, 41)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

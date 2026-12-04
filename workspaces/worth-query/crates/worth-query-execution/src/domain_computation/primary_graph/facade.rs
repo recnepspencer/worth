@@ -255,13 +255,13 @@ pub use {
 };
 mod decision_read;
 pub use super::ordinary_read::{
-    InspectProjectionReader, WorthQueryApplicationProjectionAuthority, WorthQueryFeatureLinks,
-    WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading, WorthQueryFeatureRefresh,
-    WorthQueryOrdinaryReadBatch, WorthQueryOrdinaryReadMetadata, WorthQueryOrdinaryReadProjection,
-    WorthQueryOrdinaryReadVersion, WorthQueryReading, WorthQueryReadingDenial,
-    WorthQueryReadingDisclosure, WorthQueryReadingMemo, WorthQueryReadingMeta,
-    WorthQueryReadingRegistrationDenial, WorthQueryReadingTable, WorthQuerySessionReading,
-    WorthQuerySimpleReading,
+    InspectProjectionReader, MemoFootprint, WorthQueryApplicationProjectionAuthority,
+    WorthQueryFeatureLinks, WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading,
+    WorthQueryFeatureRefresh, WorthQueryOrdinaryReadBatch, WorthQueryOrdinaryReadMetadata,
+    WorthQueryOrdinaryReadProjection, WorthQueryOrdinaryReadVersion, WorthQueryReading,
+    WorthQueryReadingDenial, WorthQueryReadingDisclosure, WorthQueryReadingMemo,
+    WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
+    WorthQuerySessionReading, WorthQuerySimpleReading,
 };
 pub use super::output_lineage::invalidation::{
     inexact_native_deliveries_on_this_thread_for_test, native_marking_on_this_thread_for_test,

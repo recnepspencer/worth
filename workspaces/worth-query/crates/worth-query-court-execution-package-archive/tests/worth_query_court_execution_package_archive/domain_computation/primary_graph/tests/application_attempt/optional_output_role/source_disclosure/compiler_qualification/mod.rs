@@ -1,4 +1,5 @@
 //! A genuine source capture preserves qualification refusal before publication.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::tests::application_attempt::optional_output_role::source_disclosure::*;
 use worth_foundational::facade::with_refused_canonical_sort_qualification_for_test;
 use worth_query_admission::facade::application_query::WorthQueryApplicationQueryParameterDenialKind;
@@ -67,9 +68,11 @@ fn original_source_reports_sort_qualification_without_execution_overflow_and_the
                 assert_eq!(cause.compiler_commit().len(), 40);
                 assert_eq!(cause.target_pointer_width(), usize::BITS);
             } else {
-                let WorthQueryApplicationCommitOutcome::Committed(receipt) = world.application.compare_and_commit_application_in_advancement(
-                    &phase, captured.unwrap(), idempotency, execution.allocation_policy(),
-                ) else { panic!("the genuine qualified compiler twin must publish") };
+                let WorthQueryApplicationCommitOutcome::Committed(receipt) = world.application.compare_and_commit(
+captured.unwrap(),
+CommitPlan::ordinary(idempotency).in_advancement(&phase),
+execution.allocation_policy(),
+) else { panic!("the genuine qualified compiler twin must publish") };
                 assert!(receipt.authority_binding().original_inspection_disclosure_for_test().is_some());
             }
         }).unwrap();

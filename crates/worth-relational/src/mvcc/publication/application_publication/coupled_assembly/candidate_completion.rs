@@ -113,14 +113,18 @@ pub(crate) fn prepare_coupled_candidate(
         mutation.outcome.effect.publication.has_entity_deletions,
     );
     let prefix_content = transaction.content.clone();
+    let mut assembled = Arc::clone(&binding);
     let mut candidate = RelationalAuthoredCoupledCandidate {
         input_issuance: std::cell::RefCell::new(None),
         runtime: &runtime,
         transaction,
         prepared: &mut prepared,
+        selected,
         mutation: &mut mutation,
         identity,
-        binding: &binding,
+        binding: &mut assembled,
+        discovers_authored_stages: assembly.discovers_authored_stages(),
+        late_admission_failed: false,
         parts: Vec::new(),
         stages: Vec::new(),
         authored_prefix,
@@ -147,6 +151,13 @@ pub(crate) fn prepare_coupled_candidate(
         );
         return Ok(false);
     }
+    if candidate.late_admission_failed {
+        return Err(part::reject(
+            crate::publication::data::AuthoredRetirementRefusal::UnadmittedAuthoredStage,
+            candidate.authored_source(),
+        )
+        .into());
+    }
     candidate
         .complete_succession(execution)
         .map_err(|failure| failure.into_cause())?;
@@ -158,7 +169,7 @@ pub(crate) fn prepare_coupled_candidate(
     } = candidate;
     let source_effects = roster_completion::complete(
         execution,
-        &binding.owners,
+        &assembled.owners,
         &parts,
         &stages,
         &mutation.outcome.effect.publication.patch_fragments,
@@ -249,7 +260,7 @@ pub(crate) fn prepare_coupled_candidate(
         installed: binding.installed.clone(),
         publication: RequiredOutputPublication::CoupledAuthored {
             group: RelationalCoupledAuthoredPublication::from_completed_group(
-                Arc::clone(&binding),
+                assembled,
                 source_effects,
                 authored_records,
                 authored_prefix_records,

@@ -5,6 +5,7 @@
 //! fails to compile; only its erased form, as a readmitted role takes, reaches
 //! Query, and the committed correspondence refuses it.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
@@ -155,9 +156,9 @@ pub fn committed_outputs(plan: OptionalOutputPlan) -> WorthQueryApplicationOutpu
     };
     let (program, _) = completed.into_parts();
     let WorthQueryApplicationCommitOutcome::Committed(committed) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency,
+            CommitPlan::ordinary(idempotency),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

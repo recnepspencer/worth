@@ -3,6 +3,7 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::retained_status_program;
@@ -98,9 +99,9 @@ pub fn commit_response_lost(
     world.faults.lose_next_commit_response();
     let before_commit = world.application.application_attempt_work_for_test();
     let WorthQueryApplicationCommitOutcome::Committed(original) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             original,
-            idempotency(201, 202),
+            CommitPlan::ordinary(idempotency(201, 202)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -171,9 +172,9 @@ pub fn retry_without_managed_work(
     world.faults.skip_next_invariant_owner_execution();
     let before_retry = world.application.application_attempt_work_for_test();
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(201, 202),
+            CommitPlan::ordinary(idempotency(201, 202)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -239,9 +240,9 @@ pub fn consume_armed_session_and_invariant_sentinels(world: &AuthorizationWorld)
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::Denied(session_denial) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             rejected_session,
-            idempotency(203, 204),
+            CommitPlan::ordinary(idempotency(203, 204)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -293,9 +294,9 @@ pub fn consume_armed_session_and_invariant_sentinels(world: &AuthorizationWorld)
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::Denied(invariant_denial) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             rejected_invariant,
-            idempotency(205, 206),
+            CommitPlan::ordinary(idempotency(205, 206)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

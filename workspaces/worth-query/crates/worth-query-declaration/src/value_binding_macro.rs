@@ -52,8 +52,7 @@ macro_rules! worth_query_value_binding {
             const SCALAR_FAMILY: $crate::facade::application_schema::ScalarAspectType = $crate::facade::application_schema::ScalarAspectType::String;
             const SUPPORTS_ADMITTED_DECODE: bool = <$Codec as $crate::facade::application_schema::CanonicalValue>::SUPPORTS_ADMISSION;
             fn canonical_contract() -> Option<$crate::facade::application_schema::ApplicationCanonicalValueContract> {
-                Some($crate::facade::application_schema::ApplicationCanonicalValueContract::of::<$Codec>(
-                    <$Codec as $crate::facade::application_schema::CanonicalDocumentCodec>::BOUNDS))
+                Some($crate::facade::application_schema::ApplicationCanonicalValueContract::document::<$Codec>())
             }
             fn validate(value: &Self::Value) -> Result<(), $crate::facade::application_schema::ApplicationValueValidationDenial> {
                 // The domain owner seals the body/text pair; preserve its wire policy.

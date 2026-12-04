@@ -57,3 +57,6 @@ fn run_custody_seeds(shard: u64) {
         .unwrap_or_else(|cause| panic!("custody seed {seed}: {cause:?}"));
     }
 }
+
+#[path = "feature_refresh.rs"]
+mod feature_refresh;

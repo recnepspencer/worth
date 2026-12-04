@@ -1,4 +1,5 @@
 //! Retain one real handler candidate across actual commits, including an unrelated twin.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::World;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::decision_walks::binding::*;
@@ -75,16 +76,11 @@ pub fn publish(
     world
         .application
         .with_application_advancement(request, |phase| {
-            result = Some(
-                world
-                    .application
-                    .compare_and_commit_application_in_advancement(
-                        &phase,
-                        program,
-                        key,
-                        Allocation::SystemAllocation,
-                    ),
-            );
+            result = Some(world.application.compare_and_commit(
+                program,
+                CommitPlan::ordinary(key).in_advancement(&phase),
+                Allocation::SystemAllocation,
+            ));
         })
         .unwrap();
     result.unwrap()

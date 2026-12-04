@@ -26,11 +26,8 @@ use crate::application_home::owned_holds::OwnedRuntimeHolds;
 /// `close`, ...) and may be stored in the same value as its Home, such as a
 /// desktop application's state.
 ///
-/// Closing or retiring the Home on the thread that opened it closes it for
-/// you: afterwards `refresh` refuses `Closed` and dropping it is harmless, so
-/// no drop ordering is owed. Its native lease is pinned to that thread, so a
-/// Home retired on another thread refuses while that subscription remains open.
-/// The refused Home can resume service with the original session and subscription.
+/// Closing or retiring the Home releases the lease from any thread.
+
 pub type WorthQueryOwnedLiveSubscription<Schema, Intent> =
     WorthQueryTypedLiveSubscription<'static, Schema, Intent>;
 
@@ -59,7 +56,7 @@ where
                 Schema,
                 <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
             >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>> + Send,
 {
         self.open_owned(intent, ObservationPolicy::default(), None)
     }
@@ -81,11 +78,21 @@ where
                 Schema,
                 <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
             >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>> + Send,
 {
         let opened = self.open_whole_result(intent, observation)?;
+        let runtime = self.home.runtime();
+        let access = match self.home.home() {
+            Some(home) => {
+                let attachment = home.attach_owned();
+                runtime.live_runtime_access(move || {
+                    attachment.attached().map(|home| home.runtime().clone())
+                })
+            }
+            None => runtime.weak_runtime_access(),
+        };
         let mut owned = opened
-            .into_owned(self.home.runtime().live_keepalive())
+            .into_owned(access)
             .map_err(|_| WorthQueryApplicationLiveOpenRequestDenial::ForeignRuntime)?;
         let current = owned
             .take_initial()

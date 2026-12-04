@@ -1,4 +1,5 @@
 //! equivalent retry denies before receipt after principal disablement.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::tests::authorization::capability_commit_revalidation::*;
 
 #[test]
@@ -28,9 +29,9 @@ fn equivalent_retry_denies_before_receipt_after_principal_disablement() {
         })
         .expect("the fixture read owns its installed host call");
 
-    assert_readmission_denial(world.application.compare_and_commit_application(
+    assert_readmission_denial(world.application.compare_and_commit(
         retry,
-        idempotency(52, 52),
+        CommitPlan::ordinary(idempotency(52, 52)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
 }

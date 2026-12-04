@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{CompleteReadSetInternalPort as _, EffectProgramInternalPort as _};
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::transition_replay::PreparedWorkflowAdvanceTransitionReplayExt as _;
@@ -207,13 +208,11 @@ where
             operation_receipt_identity,
             progress_update,
         };
-        let outcome = self.compare_and_commit_application_for_program_action(
-            execution,
-            phase,
-            &presented,
+        let outcome = self.compare_and_commit(
             program,
-            idempotency,
-            crate::domain_computation::application_aftermath::ApplicationCommitCausality::Ordinary,
+            CommitPlan::ordinary(idempotency)
+                .within_request(phase, execution)
+                .for_program_action(&presented),
             crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         );
         completion.finish(self, execution, outcome)

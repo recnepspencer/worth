@@ -1,128 +1,23 @@
-//! Thin forwarding shims for `application_attempt` methods onto `worth-query-execution-query`.
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::facade::primary_graph::CommitPlan;
+use worth_query_execution_query::facade::primary_graph::application_attempt::{
+    WorthQueryApplicationCommitOutcome, WorthQueryApplicationEffectProgram,
+    WorthQueryApplicationIdempotencyBinding,
+};
+use worth_query_installation::facade::ApplicationSchema;
 
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_attempt_provider_execution_entry_application_commit {
-    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcome;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEffectProgram;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub fn compare_and_commit_application<Operation, Input, Scope>(
-            &self,
-            program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        ) -> WorthQueryApplicationCommitOutcome
-        where
-            Operation: 'static,
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .compare_and_commit_application::<Operation, Input, Scope>(
-                    program,
-                    idempotency,
-                    allocation_policy,
-                )
-        }
-        #[doc(hidden)]
-        pub fn compare_and_commit_application_in_advancement<Operation, Input, Scope>(
-            &self,
-            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-            program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        ) -> WorthQueryApplicationCommitOutcome
-        where
-            Operation: 'static,
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .compare_and_commit_application_in_advancement::<Operation, Input, Scope>(
-                    phase,
-                    program,
-                    idempotency,
-                    allocation_policy,
-                )
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_attempt_provider_execution_entry_output_source {
-    use crate::domain_computation::primary_graph::application_attempt::effect_program::candidate_planning::EffectProgramCandidatePlanningExt as _;
-    use crate::domain_computation::application_aftermath::ApplicationCommitCausality;
-    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcome;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEffectProgram;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use crate::domain_computation::primary_graph::program_occurrence::WorthQueryPresentedProgram;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        #[allow(clippy::too_many_arguments)]
-        pub fn compare_and_commit_application_for_required_output_source<Operation, Input, Scope>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            presented: &WorthQueryPresentedProgram<'_>,
-            program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            causality: ApplicationCommitCausality,
-            allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        ) -> WorthQueryApplicationCommitOutcome
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner.compare_and_commit_application_for_required_output_source::<Operation, Input, Scope>(execution, phase, presented, program, idempotency, causality, allocation_policy)
-        }
-        #[allow(clippy::too_many_arguments)]
-        pub fn compare_and_commit_application_for_program_output_producer<Operation, Input, Scope>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            selected_program: Option<(
-                &worth_query_declaration::facade::application_program::ApplicationProgramIdentity,
-                &worth_query_declaration::facade::application_program::ApplicationProgramRevision,
-            )>,
-        ) -> WorthQueryApplicationCommitOutcome
-        where
-            Operation: 'static,
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner.compare_and_commit_application_for_program_output_producer::<Operation, Input, Scope>(execution, phase, program, idempotency, selected_program)
-        }
-        #[allow(clippy::too_many_arguments)]
-        pub fn compare_and_commit_application_for_program_action<Operation, Input, Scope>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            presented: &WorthQueryPresentedProgram,
-            program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            causality: ApplicationCommitCausality,
-            allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        ) -> WorthQueryApplicationCommitOutcome
-        where
-            Operation: 'static,
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .compare_and_commit_application_for_program_action::<Operation, Input, Scope>(
-                    execution,
-                    phase,
-                    presented,
-                    program,
-                    idempotency,
-                    causality,
-                    allocation_policy,
-                )
-        }
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn compare_and_commit<Operation: 'static, Input, Scope>(
+        &self,
+        program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+        plan: CommitPlan<'_, Schema>,
+        allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+    ) -> WorthQueryApplicationCommitOutcome
+    where
+        Input: Clone + Send + Sync + 'static,
+    {
+        self.inner
+            .compare_and_commit(program, plan, allocation_policy)
     }
 }
 

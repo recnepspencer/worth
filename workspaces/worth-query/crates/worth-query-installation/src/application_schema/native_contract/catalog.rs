@@ -116,6 +116,18 @@ impl WorthQueryInstalledApplicationSchemaContractCatalog {
             .flat_map(|aspects| aspects.values())
     }
 
+    pub fn record_formats(
+        &self,
+    ) -> impl Iterator<Item = &worth_foundational::facade::CanonicalRecordFormat> {
+        self.contracts()
+            .filter_map(|installed| match installed.contract().shape() {
+                worth_foundational::facade::AspectShape::Struct(shape) => Some(shape.fields()),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|field| field.record_format())
+    }
+
     pub fn len(&self) -> usize {
         self.contracts
             .values()

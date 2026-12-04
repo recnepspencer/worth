@@ -1,4 +1,5 @@
 //! Bypass only authoring inside its owner, then exercise public commit lowering.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::effect_program::model::WorthQueryApplicationRealizedEffect;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
@@ -53,13 +54,11 @@ fn unobserved_effect_keeps_coordinates_at_public_lowering_without_idempotency_re
             AspectValue::String("unobserved-label".into()),
         )]),
     });
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            program,
-            idempotency(14, 14),
-            ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        program,
+        CommitPlan::ordinary(idempotency(14, 14)),
+        ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("public lowering must refuse the unobserved field");
     };
     assert_eq!(
@@ -101,9 +100,9 @@ fn unobserved_effect_keeps_coordinates_at_public_lowering_without_idempotency_re
         .unwrap();
     assert!(
         matches!(
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 lawful,
-                idempotency(14, 14),
+                CommitPlan::ordinary(idempotency(14, 14)),
                 ExecutionAllocationPolicy::SystemAllocation,
             ),
             WorthQueryApplicationCommitOutcome::Committed(_)

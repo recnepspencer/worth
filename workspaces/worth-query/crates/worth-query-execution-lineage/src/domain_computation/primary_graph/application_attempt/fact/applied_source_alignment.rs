@@ -6,7 +6,8 @@
 //! between two images exactly when no marked append lies between them.
 use std::sync::{Arc, Mutex, PoisonError};
 use worth_relational::facade::{
-    identity::EntityId, mvcc::ManagedIndexParentReadFootprint,
+    identity::EntityId,
+    mvcc::{ManagedIndexParentReadFootprint, RelationalAuthoredCoupledCandidate},
     runtime::RelationalAppliedCandidateReadIdentity as Image,
 };
 
@@ -56,17 +57,49 @@ impl AppliedSourceAlignment {
             }),
         }
     }
-    /// Starts a Native assembly round for the authored prefix. Marks from an
-    /// abandoned round say nothing about the replacement candidate.
-    pub fn replace_authored_prefix(&self, after_own: &Image) -> bool {
-        if !self.rebindable {
+    /// Starts the live Native assembly round at its authored prefix. Marks
+    /// from an abandoned round say nothing about the replacement candidate.
+    ///
+    /// ```
+    /// use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_attempt::AppliedSourceAlignment;
+    /// use worth_relational::facade::{mvcc::RelationalAuthoredCoupledCandidate, runtime::RelationalAppliedCandidateReadIdentity};
+    /// fn reset(alignment: &AppliedSourceAlignment, round: &RelationalAuthoredCoupledCandidate<'_>, image: &RelationalAppliedCandidateReadIdentity) -> bool {
+    ///     alignment.replace_authored_prefix(round, image)
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0061
+    /// use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_attempt::AppliedSourceAlignment;
+    /// use worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity;
+    /// fn reset(alignment: &AppliedSourceAlignment, image: &RelationalAppliedCandidateReadIdentity) {
+    ///     alignment.replace_authored_prefix(image);
+    /// }
+    /// ```
+    pub fn replace_authored_prefix(
+        &self,
+        round: &RelationalAuthoredCoupledCandidate<'_>,
+        after_own: &Image,
+    ) -> bool {
+        if !self.can_replace_authored_prefix(round, after_own) {
             return false;
         }
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.observed = Some(after_own.clone());
-        state.changed.clear();
+        let replacement = AlignmentState {
+            observed: Some(after_own.clone()),
+            changed: Vec::new(),
+        };
+        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = replacement;
         true
     }
+
+    /// Preflight the complete set of alignments before replacing any of them.
+    pub fn can_replace_authored_prefix(
+        &self,
+        round: &RelationalAuthoredCoupledCandidate<'_>,
+        after_own: &Image,
+    ) -> bool {
+        self.rebindable && round.is_authored_prefix(after_own)
+    }
+
     pub fn source(&self) -> &str {
         &self.source
     }

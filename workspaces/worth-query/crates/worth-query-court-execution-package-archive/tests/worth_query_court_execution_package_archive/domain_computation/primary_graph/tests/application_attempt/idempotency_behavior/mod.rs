@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -60,9 +61,9 @@ fn equivalent_retry_prepared_at_the_original_product_recovers_exact_owner_eviden
     let binding = idempotency(93, 93);
 
     let WorthQueryApplicationCommitOutcome::Committed(committed) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            binding,
+            CommitPlan::ordinary(binding),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -79,9 +80,9 @@ fn equivalent_retry_prepared_at_the_original_product_recovers_exact_owner_eviden
         })
         .expect("the fixture read owns its installed host call");
 
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         stale_retry,
-        binding,
+        CommitPlan::ordinary(binding),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) = outcome else {
@@ -125,10 +126,10 @@ fn same_caller_intent_cannot_cross_installed_operation_identity() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(10, 10),
-            ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(10, 10)),
+            ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -220,10 +221,10 @@ fn same_operation_intent_cannot_cross_an_admitted_scope() {
         .expect("the fixture read owns its installed host call");
 
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(11, 11),
-            ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(11, 11)),
+            ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -257,13 +258,11 @@ fn same_operation_intent_cannot_cross_an_admitted_scope() {
             )
         })
         .expect("the fixture read owns its installed host call");
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            second,
-            idempotency(11, 11),
-            ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        second,
+        CommitPlan::ordinary(idempotency(11, 11)),
+        ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("reusing one operation intent across scopes must deny");
     };
     assert_eq!(

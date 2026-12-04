@@ -73,13 +73,13 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         before_pin: &worth_relational::facade::runtime::RelationalPinnedRead,
         candidate: &mut RelationalAuthoredCoupledCandidate<'_>,
         physical: usize,
+        capture: &CapturedAuthoredEditStage<S>,
     ) -> Result<DeclaredCoupledOutputDemands, CoupledSourceReadStop> {
         let context = AuthoredEditStageContext {
             phase: self.phase,
             application: self.application,
             outer_application: self.outer_application,
         };
-        let capture = &self.stage_captures()[physical];
         let pin = candidate.pin_source(execution)?;
         let (prepared, reads) = self.deciding(|| {
             capture.executor.prepare(
@@ -130,7 +130,10 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                             .identity
                             .ordinal()
                     } else {
-                        self.stage_captures()[position - 1].identity.ordinal()
+                        self.authored.borrow()[position - 1]
+                            .capture
+                            .identity
+                            .ordinal()
                     }
                 };
                 return Err(WorthQueryOutputDemandDenial::new(

@@ -9,6 +9,7 @@ pub use std::time::SystemTime;
 pub use worth_execution::ExecutionAllocationPolicy;
 pub use worth_execution::ExecutionAllocationPolicy as AllocationPolicy;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub use worth_query_admission::facade::authenticated_principal::*;
 pub use worth_query_declaration::facade::application_schema::OperationEmits;
@@ -179,9 +180,12 @@ impl InboundWorld {
         key[8] = 1;
         let mut fingerprint = key;
         fingerprint[8] = 2;
-        match self.application.compare_and_commit_application(
+        match self.application.compare_and_commit(
             program,
-            WorthQueryApplicationIdempotencyBinding::new_for_test(key, fingerprint),
+            CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::new_for_test(
+                key,
+                fingerprint,
+            )),
             ExecutionAllocationPolicy::SystemAllocation,
         ) {
             WorthQueryApplicationCommitOutcome::Committed(receipt) => receipt,
@@ -330,12 +334,12 @@ impl InboundWorld {
                 effects.finish().unwrap()
             })
             .expect("the fixture preparation owns its host call");
-        self.application.compare_and_commit_application(
+        self.application.compare_and_commit(
             program,
-            WorthQueryApplicationIdempotencyBinding::new_for_test(
+            CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::new_for_test(
                 [seed; 32],
                 [seed.wrapping_add(1); 32],
-            ),
+            )),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     }

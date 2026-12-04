@@ -1,4 +1,5 @@
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_installation::facade::ApplicationScalarValueBinding;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
@@ -37,9 +38,9 @@ fn parent_revocation_after_program_admission_denies_final_commit() {
         .with_host_advancement(|phase| revoke_parent(&phase, &world))
         .expect("the fixture read owns its installed host call");
 
-    assert_decision_read_set_denial(world.application.compare_and_commit_application(
+    assert_decision_read_set_denial(world.application.compare_and_commit(
         program,
-        idempotency(71, 71),
+        CommitPlan::ordinary(idempotency(71, 71)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
 }
@@ -67,13 +68,11 @@ fn parent_revocation_denies_idempotency_receipt_inspection() {
             admitted_capability_program(&phase, &world, &principal, &request, "committed").0
         })
         .expect("the fixture read owns its installed host call");
-    let WorthQueryApplicationCommitOutcome::Committed(_) =
-        world.application.compare_and_commit_application(
-            first,
-            idempotency(72, 72),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Committed(_) = world.application.compare_and_commit(
+        first,
+        CommitPlan::ordinary(idempotency(72, 72)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("the current delegated program must establish the idempotency receipt");
     };
 
@@ -82,9 +81,9 @@ fn parent_revocation_denies_idempotency_receipt_inspection() {
         .with_host_advancement(|phase| revoke_parent(&phase, &world))
         .expect("the fixture read owns its installed host call");
 
-    assert_decision_read_set_denial(world.application.compare_and_commit_application(
+    assert_decision_read_set_denial(world.application.compare_and_commit(
         retry,
-        idempotency(72, 72),
+        CommitPlan::ordinary(idempotency(72, 72)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
 }
