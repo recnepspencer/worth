@@ -52,8 +52,8 @@ pub struct ResolvedSubjectReach {
 }
 
 pub struct SubjectReachCache {
-    answers: KeptAnswers<SubjectReachCacheKey, BTreeSet<EntityId>>,
-    ordered_keys: KeptAnswers<ScopeKeyIndexKey, ScopeKeyIndex>,
+    answers: KeptAnswers<SubjectReachCacheKey, KeptAnswer<BTreeSet<EntityId>>>,
+    ordered_keys: KeptAnswers<ScopeKeyIndexKey, KeptAnswer<ScopeKeyIndex>>,
 }
 
 impl Default for SubjectReachCache {

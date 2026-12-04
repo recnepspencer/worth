@@ -3,6 +3,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use worth_relational_branch::internal_port::history::data::positioned_canonical_commit::PositionedCanonicalCommit;
 
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::descriptive_touches::RelationalDescriptiveTouch;
+
 use super::{BranchId, CommitId, CommitTouchInterest, PatchStreamPosition};
 
 #[derive(Clone, Copy)]
@@ -21,8 +23,16 @@ impl<'a> CommitTouchPublication<'a> {
         &self.0.envelope().commit.branch_id
     }
 
-    pub fn touches(self) -> Option<&'a [worth_relational_branch::internal_port::history::data::canonical_commit_envelope::descriptive_touches::RelationalDescriptiveTouch]>{
+    pub fn first_parent(self) -> Option<CommitId> {
+        self.0.envelope().commit.parents.first().copied()
+    }
+
+    pub fn touches(self) -> Option<&'a [RelationalDescriptiveTouch]> {
         self.0.envelope().descriptive_touches().exact_touches()
+    }
+
+    pub fn aggregate_touches(self) -> Option<&'a [RelationalDescriptiveTouch]> {
+        self.0.envelope().aggregate_touches()
     }
 
     pub fn matches(self, interest: CommitTouchInterest<'_>) -> bool {

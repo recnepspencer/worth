@@ -19,7 +19,7 @@ use super::super::invariant_projection::{
 use super::projection::{InspectProjectionReader, WorthQueryApplicationProjectionAuthority};
 use super::reading::WorthQueryReading;
 use super::reading_key::{ReadingMemoAddress, ReadingMemoKey};
-use super::reading_memo::{InstalledReadingMemo, KeptReading};
+use super::reading_memo::InstalledReadingMemo;
 use super::reading_table::InstalledReading;
 use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
@@ -96,8 +96,8 @@ struct Observed<Observation> {
 impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     /// The answer of reading `R` at the admitted basis.
     ///
-    /// Complexity: O(log capacity) and O(touches since the kept answer) on a
-    /// hit; otherwise the observation and the computation the reading runs.
+    /// A hit checks the memo's addresses regardless of intervening history.
+    /// A miss runs the observation and the computation the reading declares.
     pub fn read_admitted_reading<R, A>(
         &self,
         request: AdmittedReading<'_, A, R::Parameters>,
@@ -109,9 +109,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         A: TypedAdmittedOperationPort<Schema, Operation = R::Operation, Scope = R::Scope>,
     {
         use WorthQueryReadingDenial as Denial;
-        let InstalledReading { reading, memo } = self
-            .readings()
-            .and_then(|readings| readings.installed::<Schema, R>())
+        let readings = self.readings().ok_or(Denial::NotInstalled)?;
+        let InstalledReading { reading, memo } = readings
+            .installed::<Schema, R>()
             .ok_or(Denial::NotInstalled)?;
         let AdmittedReading {
             phase,
@@ -150,7 +150,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             .transpose()
             .map_err(Denial::Parameters)?;
         if let Some((memo, key)) = &key {
-            if let Some(value) = self.kept_answer::<R::Value>(&execution, memo, key, product) {
+            if let Some(value) = Self::kept_answer::<R::Value>(memo, key, product) {
                 execution.record_work(WorkLedgerEvent::ReadingCacheHit, R::IDENTITY);
                 return Ok(value);
             }
@@ -160,6 +160,14 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 reading.observe(reader, root, parameters)
             })
             .map_err(Denial::Projection)?;
+        let branch = key.as_ref().map(|_| {
+            product
+                .relational_basis()
+                .observation()
+                .identity()
+                .branch_id()
+                .clone()
+        });
         // Release the admission after the graph loan and before computing.
         drop(admission);
         let Observed {
@@ -175,20 +183,26 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             })
             .map_err(Denial::Computation)?,
         );
-        if let (Some((memo, key)), Some(footprint)) = (key, footprint)
+        if let (Some((memo, key)), Some(branch), Some(footprint)) = (key, branch, footprint)
             && let Some(bytes) = R::memo_footprint(&value)
         {
             let value_bytes = bytes.saturating_add(
                 worth_foundational::allocation_layout::arc_bytes::<R::Value>()
                     .expect("live reading answer layout"),
             );
+            if !readings.epochs.is_listening() {
+                self.graph.with_runtime(&execution, |runtime| {
+                    readings
+                        .epochs
+                        .listen(runtime.publication().commit_touches());
+                });
+            }
             memo.insert(
                 key,
-                KeptReading {
-                    basis,
-                    footprint: Some(Arc::new(footprint)),
-                    value: Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
-                },
+                &readings.epochs,
+                (branch, basis),
+                footprint,
+                Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
                 value_bytes,
             );
         }
@@ -198,22 +212,14 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
     /// The kept answer, when the branch proves it still holds. Anything short
     /// of proof is a miss.
     fn kept_answer<Value: Send + Sync + 'static>(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
         memo: &InstalledReadingMemo,
         key: &ReadingMemoAddress,
         product: &WorthQueryProductBranchLease,
     ) -> Option<Arc<Value>> {
         let kept = memo.probe(key)?;
         let basis = product.relational_basis().observation().commit_id();
-        if kept.basis != basis {
-            let holds = self.graph.with_runtime(execution, |runtime| {
-                kept.holds_at(execution, runtime, basis)
-            });
-            if !holds {
-                return None;
-            }
-            memo.advance(key, &kept, basis);
+        if !kept.holds_at(basis) {
+            return None;
         }
         Arc::clone(&kept.value).downcast().ok()
     }

@@ -205,19 +205,19 @@ pub struct CapturedReadFootprint {
 }
 
 impl CapturedReadFootprint {
-    pub(super) fn retained_bytes(&self) -> usize {
-        use worth_foundational::allocation_layout::{arc_bytes, vec_bytes};
+    pub(crate) fn retained_address_bytes(&self) -> usize {
         self.addresses.iter().fold(
-            arc_bytes::<Self>()
-                .expect("read footprint layout")
-                .saturating_add(
-                    vec_bytes::<Key>(self.addresses.len()).expect("live address layout"),
-                ),
+            worth_foundational::allocation_layout::vec_bytes::<Key>(self.addresses.len())
+                .expect("live address layout"),
             |bytes, key| bytes.saturating_add(key.owned_retained_bytes()),
         )
     }
 
-    pub(super) fn requires_aggregate_touches(&self) -> bool {
+    pub(in crate::domain_computation::primary_graph) fn addresses(&self) -> &[Key] {
+        &self.addresses
+    }
+
+    pub(crate) fn requires_aggregate_touches(&self) -> bool {
         self.requires_aggregate_touches
     }
 

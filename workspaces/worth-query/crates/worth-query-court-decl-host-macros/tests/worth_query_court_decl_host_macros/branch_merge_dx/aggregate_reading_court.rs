@@ -130,8 +130,8 @@ fn aggregate_reading_invalidates_an_aba_and_tracks_undo_and_redo() {
 }
 
 #[test]
-fn aggregate_reading_refuses_a_span_beyond_retention() {
-    in_memory(|room| {
+fn aggregate_reading_keeps_its_answer_across_unrelated_commit_epochs() {
+    on_each_medium("movement-census-epochs", |room| {
         let main = room.main();
         let session = room.session();
         room.edit_with_key(main, "bolt", Edit::Move(5), 1001);
@@ -139,8 +139,13 @@ fn aggregate_reading_refuses_a_span_beyond_retention() {
         for value in 0..257 {
             room.edit(main, "nut", Edit::Retitle(format!("nut {value}")));
         }
-        assert_census(&session, (5, 1), 1);
         assert_census(&session, (5, 1), 0);
+        room.edit(
+            main,
+            "bolt",
+            Edit::UpdateMovement("bolt-1001".to_owned(), 8),
+        );
+        assert_census(&session, (8, 1), 1);
     });
 }
 

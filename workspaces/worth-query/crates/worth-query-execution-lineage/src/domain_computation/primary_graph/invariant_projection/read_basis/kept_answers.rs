@@ -13,6 +13,9 @@ use worth_relational::facade::history::CommitId;
 use worth_relational::facade::publication::{CommitTouchSpan, CommitTouchSpanVerdict};
 use worth_relational::facade::runtime::RelationalRuntime;
 
+/// Work limit for authorization caches that validate from retained history.
+const MAXIMUM_JUDGED_COMMITS: usize = 256;
+
 /// One answer and everything needed to prove it still holds.
 pub struct KeptAnswer<V: ?Sized> {
     pub basis: Option<CommitId>,
@@ -21,16 +24,6 @@ pub struct KeptAnswer<V: ?Sized> {
 }
 
 impl<V: ?Sized> KeptAnswer<V> {
-    pub fn retained_bytes(&self) -> usize {
-        worth_foundational::allocation_layout::arc_bytes::<Self>()
-            .expect("kept answer layout")
-            .saturating_add(
-                self.footprint
-                    .as_ref()
-                    .map_or(0, |footprint| footprint.retained_bytes()),
-            )
-    }
-
     /// Whether this answer holds at `basis`: it was read there, or every
     /// commit since moved nothing it observed. Anything short of proof is no.
     pub fn holds_at(
@@ -54,7 +47,7 @@ impl<V: ?Sized> KeptAnswer<V> {
                 CommitTouchSpan {
                     after,
                     through,
-                    maximum_commits: usize::MAX,
+                    maximum_commits: MAXIMUM_JUDGED_COMMITS,
                     requires_aggregate_touches: footprint.requires_aggregate_touches(),
                     intersects: &|touch| footprint.intersects(touch),
                 },
@@ -63,26 +56,26 @@ impl<V: ?Sized> KeptAnswer<V> {
     }
 }
 
-struct Slot<V: ?Sized> {
+struct Slot<Answer> {
     used: u64,
     bytes: usize,
-    kept: Arc<KeptAnswer<V>>,
+    kept: Arc<Answer>,
 }
 
-struct Kept<K, V: ?Sized> {
+struct Kept<K, Answer> {
     clock: u64,
     bytes: usize,
-    slots: BTreeMap<K, Slot<V>>,
+    slots: BTreeMap<K, Slot<Answer>>,
     recency: BTreeMap<u64, K>,
 }
 
-impl<K: Ord + Clone, V: ?Sized> Kept<K, V> {
+impl<K: Ord + Clone, Answer> Kept<K, Answer> {
     fn tick(&mut self) -> u64 {
         self.clock += 1;
         self.clock
     }
 
-    fn touch<Q: Ord + ?Sized>(&mut self, key: &Q) -> Option<Arc<KeptAnswer<V>>>
+    fn touch<Q: Ord + ?Sized>(&mut self, key: &Q) -> Option<Arc<Answer>>
     where
         K: Borrow<Q>,
     {
@@ -96,7 +89,7 @@ impl<K: Ord + Clone, V: ?Sized> Kept<K, V> {
         Some(Arc::clone(&slot.kept))
     }
 
-    fn insert(&mut self, key: K, kept: Arc<KeptAnswer<V>>, bytes: usize) {
+    fn insert(&mut self, key: K, kept: Arc<Answer>, bytes: usize) {
         let used = self.tick();
         self.slots.insert(key.clone(), Slot { used, kept, bytes });
         self.recency.insert(used, key);
@@ -123,13 +116,13 @@ impl<K: Ord + Clone, V: ?Sized> Kept<K, V> {
 
 /// At most `capacity` kept answers, least recently used out first. Held only
 /// for point operations: no read, verdict or compute runs under this lock.
-pub struct KeptAnswers<K, V: ?Sized> {
+pub struct KeptAnswers<K, Answer> {
     capacity: NonZeroUsize,
     byte_limit: usize,
-    kept: Mutex<Kept<K, V>>,
+    kept: Mutex<Kept<K, Answer>>,
 }
 
-impl<K: Ord + Clone, V: ?Sized> KeptAnswers<K, V> {
+impl<K: Ord + Clone, Answer> KeptAnswers<K, Answer> {
     pub fn new(capacity: NonZeroUsize) -> Self {
         Self::with_limit(capacity, usize::MAX)
     }
@@ -152,20 +145,42 @@ impl<K: Ord + Clone, V: ?Sized> KeptAnswers<K, V> {
     }
 
     /// A panicked holder leaves at worst a missing answer, never a wrong one.
-    fn lock(&self) -> MutexGuard<'_, Kept<K, V>> {
+    fn lock(&self) -> MutexGuard<'_, Kept<K, Answer>> {
         self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The answer kept under `key`, now the most recently used.
     ///
     /// Complexity: O(log capacity) comparisons of the full key.
-    pub fn probe<Q: Ord + ?Sized>(&self, key: &Q) -> Option<Arc<KeptAnswer<V>>>
+    pub fn probe<Q: Ord + ?Sized>(&self, key: &Q) -> Option<Arc<Answer>>
     where
         K: Borrow<Q>,
     {
         self.lock().touch(key)
     }
 
+    /// Keep one answer in a count-bounded cache.
+    pub fn insert(&self, key: K, kept: Answer) {
+        self.insert_charged(key, NonZeroUsize::MIN, || kept);
+    }
+
+    /// Replace a key and evict oldest entries before charging its new answer.
+    /// An oversized answer removes any stale entry under that key.
+    pub fn insert_charged(&self, key: K, bytes: NonZeroUsize, retain: impl FnOnce() -> Answer) {
+        let bytes = bytes.get();
+        let mut slots = self.lock();
+        slots.remove(&key);
+        if bytes == usize::MAX || bytes > self.byte_limit {
+            return;
+        }
+        while slots.slots.len() == self.capacity.get() || bytes > self.byte_limit - slots.bytes {
+            slots.evict_least_recent();
+        }
+        slots.insert(key, Arc::new(retain()), bytes);
+    }
+}
+
+impl<K: Ord + Clone, V: ?Sized> KeptAnswers<K, KeptAnswer<V>> {
     /// Record that `proved` still holds at `basis`, unless it was replaced.
     ///
     /// Complexity: O(log capacity) comparisons of the full key.
@@ -187,25 +202,5 @@ impl<K: Ord + Clone, V: ?Sized> KeptAnswers<K, V> {
                 });
             }
         }
-    }
-
-    /// Keep one answer in a count-bounded cache.
-    pub fn insert(&self, key: K, kept: KeptAnswer<V>) {
-        self.insert_charged(key, kept, NonZeroUsize::MIN);
-    }
-
-    /// Replace a key and evict oldest entries before charging its new answer.
-    /// An oversized answer removes any stale entry under that key.
-    pub fn insert_charged(&self, key: K, kept: KeptAnswer<V>, bytes: NonZeroUsize) {
-        let bytes = bytes.get();
-        let mut slots = self.lock();
-        slots.remove(&key);
-        if bytes == usize::MAX || bytes > self.byte_limit {
-            return;
-        }
-        while slots.slots.len() == self.capacity.get() || bytes > self.byte_limit - slots.bytes {
-            slots.evict_least_recent();
-        }
-        slots.insert(key, Arc::new(kept), bytes);
     }
 }
