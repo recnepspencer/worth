@@ -44,7 +44,7 @@ pub(crate) enum SelectionAnswer {
 }
 
 impl SelectionAnswer {
-    pub fn label(&self) -> &'static str {
+    pub(crate) fn label(&self) -> &'static str {
         match self {
             Self::ObsoleteSource => "obsolete-source",
             Self::Missing => "missing",
@@ -53,7 +53,7 @@ impl SelectionAnswer {
         }
     }
 
-    pub fn entities(&self) -> &[EntityId] {
+    pub(crate) fn entities(&self) -> &[EntityId] {
         match self {
             Self::Unique(entity) => std::slice::from_ref(entity),
             Self::Ambiguous(entities) => entities,
@@ -64,10 +64,10 @@ impl SelectionAnswer {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct FamilySelectionAddress {
-    pub runtime: u64,
-    pub schema: ApplicationSchemaBindingIdentity,
-    pub scope: Scope,
-    pub family: &'static str,
+    pub(crate) runtime: u64,
+    pub(crate) schema: ApplicationSchemaBindingIdentity,
+    pub(crate) scope: Scope,
+    pub(crate) family: &'static str,
 }
 
 pub(crate) struct SelectedFamilyFrontier {
@@ -144,7 +144,7 @@ impl SelectedFamilyFrontier {
         let (state, historical) = owner
             .selection_image(&selected)
             .map_err(publication_admission_stop)?;
-        if state.is_none() && selected.position() != self.selected.position() {
+        if state.is_none() && (historical || selected.position() != self.selected.position()) {
             return Ok(false);
         }
         let permits_equal_outputs = !answer.entities().is_empty() && self.excluded.is_empty();
@@ -237,7 +237,7 @@ fn same_output(equality: Option<&MarkState>, observed: &Publication, actual: &Pu
         })
 }
 
-pub struct ObservedCurrentOutput {
+pub(crate) struct ObservedCurrentOutput {
     pub(crate) address: FamilySelectionAddress,
     pub(crate) producer: EntityId,
     pub(crate) producer_kind: KindId,

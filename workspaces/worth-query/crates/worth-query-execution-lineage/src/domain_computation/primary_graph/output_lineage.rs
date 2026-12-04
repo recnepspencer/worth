@@ -22,7 +22,7 @@ pub use input_cutoff::executed_adoption::{
 };
 pub mod current_candidate;
 pub mod current_output;
-pub mod current_selection;
+pub(crate) mod current_selection;
 pub mod original_publication;
 pub use current_output::RetainedOutputCurrentnessRead;
 pub mod denial;

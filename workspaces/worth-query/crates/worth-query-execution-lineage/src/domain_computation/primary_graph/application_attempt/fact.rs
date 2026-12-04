@@ -130,6 +130,10 @@ pub enum WorthQueryApplicationObservedFact {
     },
     /// Certified selection of a producer's current output family at one scope.
     CurrentOutput {
+        #[expect(
+            private_interfaces,
+            reason = "Other crates classify this fact through its variant and verify it through the fact API"
+        )]
         observation:
             std::sync::Arc<super::super::output_lineage::current_selection::ObservedCurrentOutput>,
     },
