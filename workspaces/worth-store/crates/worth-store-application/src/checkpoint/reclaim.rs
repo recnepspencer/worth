@@ -24,7 +24,9 @@ use std::time::Duration;
 use worth_execution::{
     ExecutionInterruptionView, ExecutionRequest, MonotonicClock, WorkCeilingDenial,
 };
-use worth_store::physical_runtime::{PhysicalMutationDeadline, ServingPhysicalRuntime};
+use worth_store::physical_runtime::{
+    PhysicalMutationDeadline, PhysicalSealedRepackCeiling, ServingPhysicalRuntime,
+};
 
 /// How long reclamation waits, across all its slices, for in-flight commits
 /// to leave the writer.
@@ -48,17 +50,19 @@ pub(crate) fn after_checkpoint(
     };
     let mut writer = WriterWait::new();
     let mut schedule = ReclaimSchedule::new();
+    let mut round_ceiling = None;
     while let Some(slice) = schedule.next_slice() {
         if execution.consult().is_err() {
             return Ok(());
         }
+        let round = schedule.round();
         let Some(outcome) = writer.excluding(serving, &interruption, || {
-            run_slice(serving, execution, slice)
+            run_slice(serving, execution, round, slice, &mut round_ceiling)
         }) else {
             return Ok(());
         };
         schedule.record(outcome?)?;
-        if schedule.next_slice().is_some() {
+        if schedule.next_slice().is_some() && serving.has_waiting_home_journal_writer() {
             yield_writer();
         }
     }
@@ -86,14 +90,31 @@ pub(crate) fn retain_interruption_view(
 fn run_slice(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
+    round: usize,
     slice: Slice,
+    round_ceiling: &mut Option<(usize, Option<PhysicalSealedRepackCeiling>)>,
 ) -> Result<SliceOutcome, Failure> {
     let placement = crate::open::physical_admission::placement();
     match slice {
-        Slice::Repack { generations } => continued(
-            serving.repack_sealed_pages_within_request(execution, placement, generations),
-            SliceOutcome::Repacked,
-        ),
+        Slice::Repack { generations } => {
+            let ceiling = match *round_ceiling {
+                Some((captured, ceiling)) if captured == round => ceiling,
+                _ => {
+                    let ceiling = serving.sealed_repack_ceiling();
+                    *round_ceiling = Some((round, ceiling));
+                    ceiling
+                }
+            };
+            continued(
+                serving.repack_sealed_pages_within_request_below(
+                    execution,
+                    placement,
+                    generations,
+                    ceiling,
+                ),
+                SliceOutcome::Repacked,
+            )
+        }
         Slice::Evacuate { moves } => continued(
             serving.evacuate_arenas_within_request(execution, placement, moves),
             SliceOutcome::Evacuated,

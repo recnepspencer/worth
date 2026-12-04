@@ -168,13 +168,24 @@ pub(super) fn member_reads(home: &WorldHome) -> u64 {
 }
 
 /// Bytes of the files in one physical record family directory.
+/// Queries live file handle metadata rather than `DirEntry::metadata` so
+/// Windows NTFS does not report stale `0`-byte directory-entry sizes for a
+/// freshly written segment whose cloned handle is still retained by
+/// `FileMutationSequences`.
 fn family_bytes(root: &Path, family: &str) -> u64 {
     let Ok(entries) = std::fs::read_dir(root.join("families/records").join(family)) else {
         return 0;
     };
     entries
         .flatten()
-        .filter_map(|entry| entry.metadata().ok().filter(|meta| meta.is_file()))
+        .filter_map(|entry| {
+            let path = entry.path();
+            std::fs::File::open(&path)
+                .and_then(|file| file.metadata())
+                .or_else(|_| std::fs::metadata(&path))
+                .ok()
+                .filter(|meta| meta.is_file())
+        })
         .map(|meta| meta.len())
         .sum()
 }

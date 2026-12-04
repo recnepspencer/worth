@@ -21,9 +21,19 @@ fn evacuated(moved_extents: u64, end: EvacuationEnd) -> SliceOutcome {
 }
 
 fn reclaimed(retired_artifacts: u64, retired_bytes: u64, end: ReclaimEnd) -> SliceOutcome {
+    reclaimed_with_discovery(retired_artifacts, 0, retired_bytes, end)
+}
+
+fn reclaimed_with_discovery(
+    retired_artifacts: u64,
+    discovered_superseded: u64,
+    retired_bytes: u64,
+    end: ReclaimEnd,
+) -> SliceOutcome {
     SliceOutcome::Reclaimed(PhysicalReclaimPass {
         retired_artifacts,
         retired_bytes,
+        discovered_superseded,
         end,
     })
 }
@@ -235,4 +245,50 @@ fn only_denials_a_later_checkpoint_clears_are_deferred() {
             assert_eq!(held.len(), 3, "{denial:?}");
         }
     }
+}
+
+#[test]
+fn discovery_saturated_reclaim_slices_spend_full_monolithic_pass_quota() {
+    let mut schedule = ReclaimSchedule::new();
+    schedule.record(repacked(0, RepackEnd::Idle)).unwrap();
+    schedule.record(evacuated(0, EvacuationEnd::Idle)).unwrap();
+    let mut slices = 0u64;
+    let mut discovered_total = 0u64;
+    while let Some(slice) = schedule.next_slice() {
+        let Slice::Reclaim(budget) = slice else {
+            panic!("expected reclaim slice, got {slice:?}");
+        };
+        slices += 1;
+        discovered_total += budget.max_artifacts();
+        schedule
+            .record(reclaimed_with_discovery(
+                0,
+                budget.max_artifacts(),
+                0,
+                ReclaimEnd::BudgetExhausted,
+            ))
+            .unwrap();
+    }
+    assert_eq!(discovered_total, PASSES as u64 * PASS_ARTIFACTS);
+    assert_eq!(slices, PASSES as u64 * (PASS_ARTIFACTS / SLICE_ARTIFACTS));
+}
+
+#[test]
+fn out_of_contract_counts_saturate_without_overflow_panic() {
+    let mut schedule = ReclaimSchedule::new();
+    schedule
+        .record(repacked(u64::MAX, RepackEnd::BudgetExhausted))
+        .unwrap();
+    schedule
+        .record(evacuated(u64::MAX, EvacuationEnd::BudgetExhausted))
+        .unwrap();
+    schedule
+        .record(reclaimed_with_discovery(
+            u64::MAX,
+            u64::MAX,
+            u64::MAX,
+            ReclaimEnd::BudgetExhausted,
+        ))
+        .unwrap();
+    assert!(schedule.next_slice().is_some());
 }

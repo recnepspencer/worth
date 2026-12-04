@@ -266,6 +266,8 @@ pub(in crate::physical_runtime) struct OrderedJournalState {
     unresolved: BTreeMap<OrderedJournalName, std::ops::RangeInclusive<u64>>,
     admitting: bool,
     admitting_done: std::sync::Arc<std::sync::Condvar>,
+    /// Writers currently waiting in `admit_home_writer` for the writer lock.
+    writer_waiters: usize,
     active: Option<std::sync::Weak<JournalPublicationShared>>,
     /// Entries staged to ride in the next admitted writer's WAL member.
     staged: Vec<publication::StagedJournalEntry>,

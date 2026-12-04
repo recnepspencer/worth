@@ -5,30 +5,44 @@ slices that each fit one short Home journal writer hold.
 Mirrors
   workspaces/worth-store/crates/worth-store-application/src/checkpoint/
     reclaim/schedule.rs  the constants                       -> `Budget`, `prod`
-                         `ReclaimSchedule::next_slice`         -> `nextSlice`
-                         `ReclaimSchedule::record`             -> `recordWith deferrable`
-                         `ReclaimSchedule::after_round`        -> `afterRound`
+                         `ReclaimSchedule::{next_slice, round, record, after_round}`
+                                                             -> `nextSlice`, `recordWith`, `afterRound`
                          `ReclaimPassProgress::{slice, after_spent}`
-                                                               -> `nextSlice`, `afterSpentReclaim`
-                         `after_repack`, `after_evacuation`    -> `afterRepack`, `afterEvacuation`
+                                                             -> `nextSlice`, `afterSpentReclaim`
+                         `after_repack`, `after_evacuation`  -> `afterRepack`, `afterEvacuation`
                          `repack_slice`, `evacuation_slice`, `reclaim_slice`
-    reclaim.rs           `after_checkpoint` loop, `continued`  -> `runWith record`
+    reclaim.rs           `after_checkpoint` loop, `run_slice`, `continued`,
+                         `WriterWait::excluding`             -> `runWith`, `roundCeiling`
+  workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/
+    publication/director/arena_retirement.rs
+                         `expose_arena_retirement`           -> `exposeArenaAdmits`
+    lifecycle/serving_runtime/repack.rs
+                         `sealed_repack_ceiling`,
+                         `repack_sealed_pages_within_request_below`
+                                                             -> `repackCandidateAdmitted`
+    lifecycle/serving_runtime/retirement.rs
+                         `reclaim_checked` discovery report  -> `Outcome.reclaimed`
+    publication/director/superseded_inline.rs
+                         `charge_superseded_inline_generations` -> `discovered`
 
-`Phase.reclaim progressed pass retired bytes` flattens `Phase::Reclaim` and its
-`ReclaimPassProgress`.
-
-The Store passes are abstracted to what the schedule reads: a count, the
-reported end, and (for reclaim) retired bytes. The invariant theorems hold
-for any reported count, so they do not assume the Store honours its budget.
+`Phase.reclaim progressed pass spent bytes` flattens `Phase::Reclaim` and its
+`ReclaimPassProgress`, where `spent` monotonically accumulates
+`max retired discovered` per slice so discovery-saturated slices conserve the
+full monolithic 64-entry-per-pass (256-per-round) superseded-inline throughput
+while bounding both retired artifacts and discovery steps.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:19-35 sha256:8d407c7abaffc3c91ce73f6d806c4f1647f7d43201bbfeb683d443a6947216dc
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:89-154 sha256:9e32932f3d61eb39a164a61c998b0504bf855d81635d38a75302fa57838b5d7c
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:156-191 sha256:cec7d13580aa69e703815048a951781a3b1d19a61529904777c396f059d6888d
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:193-231 sha256:ce3dcb8d70c86861a46573c322b81d7dc0e77cbde19993fde0b50b2308578137
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:39-66 sha256:87cf28aacda4249d17f3cea7b0769c21931ec8f0de321a8df04122603f335d3e
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:86-117 sha256:24a2e23f7c91d31af9780aafcf8f0ec4cb4ded64ae39da2c28019a8c8af99d1a
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:140-156 sha256:eb2274104e5bf3361bfa3da0c5ddfe32195b7f6f0d229565e31681f76331198b
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:90-159 sha256:b2e6fe18f642e453873c57019bdfe55ee2711b988210058a48f6197bb43f3b45
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:161-200 sha256:1d246c9c6ce31eae4acf36cf14416a83a4ec8cd65b88101041c6b7eebd86168e
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:202-240 sha256:f4dd911c9b38dae4640774da525fd1c4e6744c245464bf14d07901da8c67132e
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:41-70 sha256:473059d9f018b8bf53ee0c5904c907efc1c6e23d16c3458816c8053ad45b6f85
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:90-138 sha256:d3d6db216dbfc943fd6c5e1b7253cf551ac1291a0cbbe17d091272a7060ccb91
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:161-178 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_retirement.rs:84-105 sha256:99a07062310ca9af8c316d960f439417320a521b7f7a7f1debc0267bca306389
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:45-126 sha256:39ffb029d4a3da2a829c46fba04144ca3a4f24023a653e9003c53e3306b6a73c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/retirement.rs:79-111 sha256:5e2e8959b6ddccda20dca384fceb069a14116204d5ee760bf0f42d0b35063424
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/superseded_inline.rs:86-108 sha256:de8930e7b50d46a53e7793b789c5afe22c42a52a264f68ca70d0034940ed6cf3
 
 namespace ReclaimSliceBounds
 
@@ -83,7 +97,7 @@ inductive Slice
 inductive Outcome
   | repacked (count : Nat) (ending : RepackEnd)
   | evacuated (count : Nat) (ending : EvacuationEnd)
-  | reclaimed (artifacts bytes : Nat) (ending : ReclaimEnd)
+  | reclaimed (retired discovered bytes : Nat) (ending : ReclaimEnd)
   | stopped
   deriving DecidableEq, Repr
 
@@ -95,7 +109,7 @@ inductive Failure | retirement | execution | unanswered
 inductive Phase
   | repack (repacked : Nat)
   | evacuate (repacked : Bool) (moved : Nat)
-  | reclaim (progressed : Bool) (pass retired bytes : Nat)
+  | reclaim (progressed : Bool) (pass spent bytes : Nat)
   | done
   deriving DecidableEq, Repr
 
@@ -121,15 +135,15 @@ def repackSlice (b : Budget) (repacked : Nat) : Nat :=
 def evacuationSlice (b : Budget) (moved : Nat) : Nat :=
   min b.sliceMoves (b.evacuationMoves - moved)
 
-def reclaimSlice (b : Budget) (retired : Nat) : Nat :=
-  min b.sliceArtifacts (b.passArtifacts - retired)
+def reclaimSlice (b : Budget) (spent : Nat) : Nat :=
+  min b.sliceArtifacts (b.passArtifacts - spent)
 
 /-- `next_slice`. -/
 def nextSlice (b : Budget) (s : Schedule) : Option Slice :=
   match s.phase with
   | .repack r => some (.repack (repackSlice b r))
   | .evacuate _ m => some (.evacuate (evacuationSlice b m))
-  | .reclaim _ _ r bytes => some (.reclaim (reclaimSlice b r) (b.passBytes - bytes))
+  | .reclaim _ _ spent bytes => some (.reclaim (reclaimSlice b spent) (b.passBytes - bytes))
   | .done => none
 
 /-- `after_round`. -/
@@ -150,23 +164,28 @@ def afterEvacuation (b : Budget) (repacked : Bool) (m count : Nat) (ending : Eva
   if full && m + count < b.evacuationMoves then .evacuate repacked (m + count)
   else .reclaim (repacked || decide (m + count > 0) || ending == .awaitingRetirement) 0 0 0
 
-/-- `ReclaimPassProgress::after_spent`, with `record`'s `None => after_round`. -/
-def afterSpentReclaim (b : Budget) (s : Schedule) (progressed : Bool) (pass r bytes count spent : Nat) :
-    Schedule :=
-  let full := count == reclaimSlice b r
-  if full && r + count < b.passArtifacts && bytes + spent < b.passBytes then
-    ⟨s.round, .reclaim progressed pass (r + count) (bytes + spent)⟩
+/-- `ReclaimPassProgress::after_spent`, with `record`'s `None => after_round`.
+Parameterized by `stepWorkFn` so the retired-only discovery-collapse mutant
+runs on the same schedule logic. -/
+def afterSpentReclaimWith (stepWorkFn : Nat → Nat → Nat) (b : Budget) (s : Schedule)
+    (progressed : Bool) (pass spent bytes retired discovered spentBytes : Nat) : Schedule :=
+  let stepWork := stepWorkFn retired discovered
+  let full := stepWork == reclaimSlice b spent
+  if full && spent + stepWork < b.passArtifacts && bytes + spentBytes < b.passBytes then
+    ⟨s.round, .reclaim progressed pass (spent + stepWork) (bytes + spentBytes)⟩
   else if pass + 1 < b.passes then ⟨s.round, .reclaim progressed (pass + 1) 0 0⟩
   else afterRound b s progressed
+
+def afterSpentReclaim := afterSpentReclaimWith max
 
 /-- The denials `record` defers to a later checkpoint. -/
 def deferrable : Denial → Bool
   | .absent | .protectedRoot | .waiting | .arenaIndexCapacity => true
   | .fatal => false
 
-/-- `record`, with the deferral classification as a parameter so the
-blind-deferral mutant is the same code. -/
-def recordWith (defers : Denial → Bool) (b : Budget) (s : Schedule) : Outcome → Recorded
+/-- `record`, parameterized by deferral and reclaim-work accounting. -/
+def recordWith (defers : Denial → Bool) (stepWorkFn : Nat → Nat → Nat)
+    (b : Budget) (s : Schedule) : Outcome → Recorded
   | .stopped => .next ⟨s.round, .done⟩
   | .repacked count ending =>
     match s.phase with
@@ -176,29 +195,25 @@ def recordWith (defers : Denial → Bool) (b : Budget) (s : Schedule) : Outcome 
     match s.phase with
     | .evacuate repacked m => .next ⟨s.round, afterEvacuation b repacked m count ending⟩
     | _ => .failed .unanswered
-  | .reclaimed count spent ending =>
+  | .reclaimed retired discovered spentBytes ending =>
     match s.phase with
-    | .reclaim progressed pass r bytes =>
+    | .reclaim progressed pass spent bytes =>
       match ending with
-      | .budgetExhausted => .next (afterSpentReclaim b s progressed pass r bytes count spent)
+      | .budgetExhausted =>
+        .next (afterSpentReclaimWith stepWorkFn b s progressed pass spent bytes retired discovered spentBytes)
       | .drained => .next (afterRound b s progressed)
       | .denied d => if defers d then .next (afterRound b s progressed) else .failed .retirement
     | _ => .failed .unanswered
 
-def record := recordWith deferrable
+def record := recordWith deferrable max
 
 /-! ## The `after_checkpoint` loop -/
 
-/-- One loop iteration's environment: whether `consult` is live, whether the
-writer was admitted before the remaining wait, and the Store's answer to the
-slice (`.error .execution` for `Failure::Execution`). -/
 structure Step where
   live : Bool
   admitted : Bool
   answer : Slice → Except Failure Outcome
 
-/-- The slices held, in order, and how reclamation ended. Running out of
-steps stands for the remaining checkpoint work being deferred. -/
 def runWith (rec : Budget → Schedule → Outcome → Recorded) (b : Budget) :
     Schedule → List Step → List Slice × Ending
   | _, [] => ([], .ended)
@@ -221,7 +236,6 @@ def run := runWith record
 
 /-! ## Per-hold bound -/
 
-/-- What one writer hold may run. -/
 def WithinHold (b : Budget) : Slice → Prop
   | .repack g => g ≤ b.sliceGenerations
   | .evacuate m => m ≤ b.sliceMoves
@@ -233,7 +247,6 @@ theorem nextSlice_within_hold (b : Budget) (s : Schedule) (slice : Slice)
   split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
     simp only [WithinHold, repackSlice, evacuationSlice, reclaimSlice] <;> omega
 
-/-- Every hold of every run executes one slice within the hold bound. -/
 theorem run_holds_within_hold (b : Budget) (s : Schedule) (steps : List Step) :
     ∀ slice ∈ (runWith record b s steps).1, WithinHold b slice := by
   induction steps generalizing s with
@@ -259,11 +272,10 @@ theorem run_holds_within_hold (b : Budget) (s : Schedule) (steps : List Step) :
 
 /-! ## Budget conservation -/
 
-/-- The state invariant: every running phase still has budget left. -/
 def PhaseInv (b : Budget) : Phase → Prop
   | .repack r => r < b.repackGenerations
   | .evacuate _ m => m < b.evacuationMoves
-  | .reclaim _ pass r bytes => pass < b.passes ∧ r < b.passArtifacts ∧ bytes < b.passBytes
+  | .reclaim _ pass spent bytes => pass < b.passes ∧ spent < b.passArtifacts ∧ bytes < b.passBytes
   | .done => True
 
 def Inv (b : Budget) (s : Schedule) : Prop := s.round < b.rounds ∧ PhaseInv b s.phase
@@ -272,18 +284,19 @@ def PositiveBudget (b : Budget) : Prop :=
   0 < b.rounds ∧ 0 < b.repackGenerations ∧ 0 < b.evacuationMoves ∧ 0 < b.passes ∧
   0 < b.passArtifacts ∧ 0 < b.passBytes
 
+def PositiveSlices (b : Budget) : Prop :=
+  0 < b.sliceGenerations ∧ 0 < b.sliceMoves ∧ 0 < b.sliceArtifacts
+
 theorem start_inv (b : Budget) (hb : PositiveBudget b) : Inv b start := by
   exact ⟨hb.1, hb.2.1⟩
 
-/-- A slice never asks past what is left of its round's or pass's ceiling, and
-always asks for something. -/
 theorem nextSlice_within_remaining (b : Budget) (s : Schedule)
-    (hs : 0 < b.sliceGenerations ∧ 0 < b.sliceMoves ∧ 0 < b.sliceArtifacts) (hi : Inv b s) :
+    (hs : PositiveSlices b) (hi : Inv b s) :
     match s.phase with
     | .repack r => 0 < repackSlice b r ∧ r + repackSlice b r ≤ b.repackGenerations
     | .evacuate _ m => 0 < evacuationSlice b m ∧ m + evacuationSlice b m ≤ b.evacuationMoves
-    | .reclaim _ _ r bytes =>
-      0 < reclaimSlice b r ∧ r + reclaimSlice b r ≤ b.passArtifacts ∧
+    | .reclaim _ _ spent bytes =>
+      0 < reclaimSlice b spent ∧ spent + reclaimSlice b spent ≤ b.passArtifacts ∧
         bytes + (b.passBytes - bytes) = b.passBytes
     | .done => True := by
   obtain ⟨_, hp⟩ := hi
@@ -300,9 +313,6 @@ theorem afterRound_inv (b : Budget) (s : Schedule) (p : Bool) (hb : PositiveBudg
     simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq, not_or] at h
     exact ⟨show s.round + 1 < b.rounds by omega, hb.2.1⟩
 
-/-- `record` keeps the invariant for every Store answer, whatever count it
-reports: a phase continues only after a slice spent exactly its share and
-below the ceiling, so no running total reaches past its ceiling. -/
 theorem record_inv (b : Budget) (s s' : Schedule) (o : Outcome)
     (hb : PositiveBudget b) (hi : Inv b s) (hr : record b s o = .next s') : Inv b s' := by
   obtain ⟨hround, hp⟩ := hi
@@ -329,16 +339,17 @@ theorem record_inv (b : Budget) (s s' : Schedule) (o : Outcome)
     · rename_i h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       simp only [PhaseInv]; exact h.2
     · simp only [PhaseInv]; exact ⟨hb.2.2.2.1, hb.2.2.2.2.1, hb.2.2.2.2.2⟩
-  | reclaimed count spent ending =>
+  | reclaimed retired discovered spentBytes ending =>
     cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
-    rename_i progressed pass r bytes
+    rename_i progressed pass spent bytes
     simp only [hph, PhaseInv] at hp
     cases ending with
     | budgetExhausted =>
       simp only [Recorded.next.injEq] at hr; subst hr
-      simp only [afterSpentReclaim]
-      by_cases hfull : (count == reclaimSlice b r && decide (r + count < b.passArtifacts) &&
-          decide (bytes + spent < b.passBytes)) = true
+      simp only [afterSpentReclaimWith]
+      by_cases hfull : ((max retired discovered == reclaimSlice b spent) &&
+          decide (spent + max retired discovered < b.passArtifacts) &&
+          decide (bytes + spentBytes < b.passBytes)) = true
       · simp only [hfull, ↓reduceIte]
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hfull
         exact ⟨hround, hp.1, hfull.1.2, hfull.2⟩
@@ -354,13 +365,241 @@ theorem record_inv (b : Budget) (s s' : Schedule) (o : Outcome)
         exact afterRound_inv b s progressed hb hround
       · simp only [hd, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hr
 
-/-- A full-slice Store: every pass spends exactly what its slice gave it. -/
+/-! ## Universal termination and hold-count upper bound -/
+
+/-- Ceiling division `⌈n / d⌉` for positive `d`. -/
+def ceilDiv (n d : Nat) : Nat := (n + d - 1) / d
+
+theorem ceilDiv_pos (n d : Nat) (hn : 0 < n) (hd : 0 < d) : 0 < ceilDiv n d := by
+  unfold ceilDiv
+  exact Nat.div_pos (by omega) hd
+
+theorem ceilDiv_step_lt (n d : Nat) (hn : 0 < n) (hd : 0 < d) (hgt : d < n) :
+    ceilDiv (n - d) d < ceilDiv n d := by
+  unfold ceilDiv
+  have hrew : n + d - 1 = (n - d + d - 1) + d := by omega
+  rw [hrew, Nat.add_div_right _ hd]
+  omega
+
+/-- Maximum writer holds one round can ever execute. -/
+def roundMaxHolds (b : Budget) : Nat :=
+  ceilDiv b.repackGenerations b.sliceGenerations +
+    ceilDiv b.evacuationMoves b.sliceMoves +
+    b.passes * ceilDiv b.passArtifacts b.sliceArtifacts
+
+/-- Strict lexicographic upper bound on remaining holds from schedule state `s`. -/
+def phaseMeasure (b : Budget) (s : Schedule) : Nat :=
+  let tailRounds := (b.rounds - 1 - s.round) * roundMaxHolds b
+  let passHolds := ceilDiv b.passArtifacts b.sliceArtifacts
+  match s.phase with
+  | .done => 0
+  | .reclaim _ pass spent _ =>
+    ceilDiv (b.passArtifacts - spent) b.sliceArtifacts +
+      (b.passes - 1 - pass) * passHolds + tailRounds
+  | .evacuate _ m =>
+    ceilDiv (b.evacuationMoves - m) b.sliceMoves +
+      b.passes * passHolds + tailRounds
+  | .repack r =>
+    ceilDiv (b.repackGenerations - r) b.sliceGenerations +
+      ceilDiv b.evacuationMoves b.sliceMoves +
+      b.passes * passHolds + tailRounds
+
+theorem afterRound_measure_le (b : Budget) (s : Schedule) (p : Bool)
+    (hr : s.round < b.rounds) :
+    phaseMeasure b (afterRound b s p) ≤ (b.rounds - 1 - s.round) * roundMaxHolds b := by
+  unfold afterRound
+  split
+  · simp [phaseMeasure]
+  · rename_i h
+    simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq, not_or] at h
+    have hlt : s.round + 1 < b.rounds := by omega
+    have hmul :
+        (b.rounds - 1 - s.round) * roundMaxHolds b =
+          roundMaxHolds b + (b.rounds - 1 - (s.round + 1)) * roundMaxHolds b := by
+      have hsub : b.rounds - 1 - s.round = (b.rounds - 1 - (s.round + 1)) + 1 := by omega
+      rw [hsub, Nat.add_mul, Nat.one_mul, Nat.add_comm]
+    simp only [phaseMeasure, Nat.sub_zero, roundMaxHolds] at hmul ⊢
+    omega
+
+/-- Every valid non-terminal transition strictly decreases `phaseMeasure`,
+including adversarial 0-progress `budgetExhausted` outcomes. -/
+theorem record_decreases_measure (b : Budget) (s s' : Schedule) (o : Outcome)
+    (hb : PositiveBudget b) (hs : PositiveSlices b) (hi : Inv b s)
+    (hne : s.phase ≠ .done) (hr : record b s o = .next s') :
+    phaseMeasure b s' < phaseMeasure b s := by
+  obtain ⟨hround, hp⟩ := hi
+  obtain ⟨hs1, hs2, hs3⟩ := hs
+  unfold record recordWith at hr
+  cases o with
+  | stopped =>
+    simp only [Recorded.next.injEq] at hr; subst hr
+    cases hph : s.phase with
+    | done => exact absurd hph hne
+    | repack r =>
+      simp only [hph, PhaseInv] at hp
+      have hpos := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
+      simp only [phaseMeasure, hph]; omega
+    | evacuate _ m =>
+      simp only [hph, PhaseInv] at hp
+      have hpos := ceilDiv_pos (b.evacuationMoves - m) b.sliceMoves (by omega) hs2
+      simp only [phaseMeasure, hph]; omega
+    | reclaim _ pass spent _ =>
+      simp only [hph, PhaseInv] at hp
+      have hpos := ceilDiv_pos (b.passArtifacts - spent) b.sliceArtifacts (by omega) hs3
+      simp only [phaseMeasure, hph]; omega
+  | repacked count ending =>
+    cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
+    rename_i r
+    simp only [hph, PhaseInv] at hp
+    simp only [Recorded.next.injEq] at hr; subst hr
+    simp only [afterRepack]
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+      have hcnt : count = b.sliceGenerations := by
+        have := h.1.2; unfold repackSlice at this; omega
+      have hlt := ceilDiv_step_lt (b.repackGenerations - r) b.sliceGenerations (by omega) hs1 (by omega)
+      have hsub : b.repackGenerations - (r + count) = b.repackGenerations - r - b.sliceGenerations := by omega
+      simp only [phaseMeasure, hph, hsub]; omega
+    · have hpos := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
+      simp only [phaseMeasure, hph, Nat.sub_zero]; omega
+  | evacuated count ending =>
+    cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
+    rename_i repacked m
+    simp only [hph, PhaseInv] at hp
+    simp only [Recorded.next.injEq] at hr; subst hr
+    simp only [afterEvacuation]
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+      have hcnt : count = b.sliceMoves := by
+        have := h.1.2; unfold evacuationSlice at this; omega
+      have hlt := ceilDiv_step_lt (b.evacuationMoves - m) b.sliceMoves (by omega) hs2 (by omega)
+      have hsub : b.evacuationMoves - (m + count) = b.evacuationMoves - m - b.sliceMoves := by omega
+      simp only [phaseMeasure, hph, hsub]; omega
+    · have hpos := ceilDiv_pos (b.evacuationMoves - m) b.sliceMoves (by omega) hs2
+      have hpass : b.passes * ceilDiv b.passArtifacts b.sliceArtifacts =
+          ceilDiv b.passArtifacts b.sliceArtifacts + (b.passes - 1) * ceilDiv b.passArtifacts b.sliceArtifacts := by
+        have h1 : b.passes = (b.passes - 1) + 1 := by have := hb.2.2.2.1; omega
+        conv => lhs; rw [h1, Nat.add_mul, Nat.one_mul, Nat.add_comm]
+      simp only [phaseMeasure, hph, Nat.sub_zero]; omega
+  | reclaimed retired discovered spentBytes ending =>
+    cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
+    rename_i progressed pass spent bytes
+    simp only [hph, PhaseInv] at hp
+    have hpos := ceilDiv_pos (b.passArtifacts - spent) b.sliceArtifacts (by omega) hs3
+    cases ending with
+    | budgetExhausted =>
+      simp only [Recorded.next.injEq] at hr; subst hr
+      simp only [afterSpentReclaimWith]
+      by_cases hfull : ((max retired discovered == reclaimSlice b spent) &&
+          decide (spent + max retired discovered < b.passArtifacts) &&
+          decide (bytes + spentBytes < b.passBytes)) = true
+      · simp only [hfull, ↓reduceIte]
+        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hfull
+        have hstep : max retired discovered = b.sliceArtifacts := by
+          have := hfull.1.1; unfold reclaimSlice at this; omega
+        have hlt := ceilDiv_step_lt (b.passArtifacts - spent) b.sliceArtifacts (by omega) hs3 (by omega)
+        have hsub : b.passArtifacts - (spent + max retired discovered) =
+            b.passArtifacts - spent - b.sliceArtifacts := by omega
+        simp only [phaseMeasure, hph, hsub]; omega
+      · simp only [hfull, Bool.false_eq_true, ↓reduceIte]
+        by_cases hpass : pass + 1 < b.passes
+        · simp only [hpass, ↓reduceIte]
+          have hmul :
+              (b.passes - 1 - pass) * ceilDiv b.passArtifacts b.sliceArtifacts =
+                ceilDiv b.passArtifacts b.sliceArtifacts +
+                  (b.passes - 1 - (pass + 1)) * ceilDiv b.passArtifacts b.sliceArtifacts := by
+            have h1 : b.passes - 1 - pass = (b.passes - 1 - (pass + 1)) + 1 := by omega
+            rw [h1, Nat.add_mul, Nat.one_mul, Nat.add_comm]
+          simp only [phaseMeasure, hph, Nat.sub_zero]; omega
+        · simp only [hpass, ↓reduceIte]
+          have har := afterRound_measure_le b s progressed hround
+          simp only [phaseMeasure, hph] at har ⊢; omega
+    | drained =>
+      simp only [Recorded.next.injEq] at hr; subst hr
+      have har := afterRound_measure_le b s progressed hround
+      simp only [phaseMeasure, hph] at har ⊢; omega
+    | denied d =>
+      by_cases hd : deferrable d = true
+      · simp only [hd, ↓reduceIte, Recorded.next.injEq] at hr; subst hr
+        have har := afterRound_measure_le b s progressed hround
+        simp only [phaseMeasure, hph] at har ⊢; omega
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hr
+
+/-- Universal termination & hold-count upper bound over arbitrary `Step` lists. -/
+theorem run_holds_le_measure (b : Budget) (s : Schedule) (steps : List Step)
+    (hb : PositiveBudget b) (hs : PositiveSlices b) (hi : Inv b s) :
+    (run b s steps).1.length ≤ phaseMeasure b s := by
+  induction steps generalizing s with
+  | nil => simp [run, runWith]
+  | cons step rest ih =>
+    simp only [run, runWith]
+    cases hn : nextSlice b s with
+    | none => simp
+    | some slice =>
+      have hne : s.phase ≠ .done := by
+        intro hd; simp [nextSlice, hd] at hn
+      have hpos : 0 < phaseMeasure b s := by
+        obtain ⟨_, hp⟩ := hi
+        obtain ⟨hs1, hs2, hs3⟩ := hs
+        cases hph : s.phase with
+        | done => exact absurd hph hne
+        | repack r =>
+          simp only [hph, PhaseInv] at hp
+          have h := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
+          simp only [phaseMeasure, hph]; omega
+        | evacuate _ m =>
+          simp only [hph, PhaseInv] at hp
+          have h := ceilDiv_pos (b.evacuationMoves - m) b.sliceMoves (by omega) hs2
+          simp only [phaseMeasure, hph]; omega
+        | reclaim _ pass spent _ =>
+          simp only [hph, PhaseInv] at hp
+          have h := ceilDiv_pos (b.passArtifacts - spent) b.sliceArtifacts (by omega) hs3
+          simp only [phaseMeasure, hph]; omega
+      simp only
+      split
+      · simp
+      · cases ha : step.answer slice with
+        | error f => simp; omega
+        | ok outcome =>
+          cases hrec : record b s outcome with
+          | failed f =>
+            simp [hrec]; omega
+          | next s' =>
+            have hinv' := record_inv b s s' outcome hb hi hrec
+            have hdec := record_decreases_measure b s s' outcome hb hs hi hne hrec
+            have hih := ih s' hinv'
+            simp only [run] at hih
+            simp only [hrec, List.length_cons]
+            omega
+
+/-- Production schedule never executes more than 224 writer holds on any input
+sequence, adversarial zero-progress answers included. -/
+theorem prod_run_holds_le_224 (steps : List Step) :
+    (run prod start steps).1.length ≤ 224 := by
+  have hb : PositiveBudget prod := by
+    simp [PositiveBudget, prod]
+  have hs : PositiveSlices prod := by
+    simp [PositiveSlices, prod]
+  have h := run_holds_le_measure prod start steps hb hs (start_inv prod hb)
+  have hm : phaseMeasure prod start = 224 := by decide
+  omega
+
+/-! ## Monolithic ceiling & discovery throughput conservation -/
+
 def fullAnswer : Slice → Except Failure Outcome
   | .repack g => .ok (.repacked g .budgetExhausted)
   | .evacuate m => .ok (.evacuated m .budgetExhausted)
-  | .reclaim a _ => .ok (.reclaimed a 0 .budgetExhausted)
+  | .reclaim a _ => .ok (.reclaimed a 0 0 .budgetExhausted)
+
+def discoveryOnlyAnswer : Slice → Except Failure Outcome
+  | .repack _ => .ok (.repacked 0 .idle)
+  | .evacuate _ => .ok (.evacuated 0 .idle)
+  | .reclaim a _ => .ok (.reclaimed 0 a 0 .budgetExhausted)
 
 def fullSteps (n : Nat) : List Step := List.replicate n ⟨true, true, fullAnswer⟩
+def discoverySteps (n : Nat) : List Step := List.replicate n ⟨true, true, discoveryOnlyAnswer⟩
 
 def repackTotal : List Slice → Nat
   | [] => 0
@@ -377,8 +616,6 @@ def reclaimTotal : List Slice → Nat
   | .reclaim a _ :: rest => a + reclaimTotal rest
   | _ :: rest => reclaimTotal rest
 
-/-- The monolithic ceiling of one checkpoint: the totals `ROUNDS` monolithic
-rounds may request. -/
 def ceiling (b : Budget) : Nat × Nat × Nat :=
   (b.rounds * b.repackGenerations, b.rounds * b.evacuationMoves,
     b.rounds * b.passes * b.passArtifacts)
@@ -387,29 +624,82 @@ def slicedTotals (b : Budget) (holds : Nat) : Nat × Nat × Nat :=
   let held := (run b start (fullSteps holds)).1
   (repackTotal held, evacuationTotal held, reclaimTotal held)
 
-/-- No debt laundering: when every slice spends its whole share, the sliced
-schedule requests exactly the monolithic ceiling (2 × 16 generations, 2 × 64
-moves, 2 × 4 × 64 artifacts) over 224 holds, then ends. -/
 theorem full_slices_reach_the_monolithic_ceiling :
     slicedTotals prod 300 = ceiling prod ∧ (run prod start (fullSteps 300)).1.length = 224 ∧
       (run prod start (fullSteps 300)).2 = .ended := by
   decide +kernel
 
-/-- A pass's byte window is the monolithic one: a reclaim slice may spend
-what its pass has left of `PASS_BYTES`, and a new pass starts with all of it. -/
-theorem reclaim_slice_bytes_are_the_pass_window (b : Budget) (p : Bool) (round pass r bytes : Nat) :
-    nextSlice b ⟨round, .reclaim p pass r bytes⟩ =
-      some (.reclaim (reclaimSlice b r) (b.passBytes - bytes)) := rfl
+/-- Discovery-saturated reclaim slices (`retired = 0, discovered = 8`) still
+drain the full monolithic 4 × 64 = 256 superseded-inline entries per round. -/
+theorem discovery_only_slices_reach_monolithic_pass_quota :
+    reclaimTotal (run prod start (discoverySteps 64)).1 = prod.passes * prod.passArtifacts ∧
+      (run prod start (discoverySteps 64)).2 = .ended := by
+  decide +kernel
+
+theorem reclaim_slice_bytes_are_the_pass_window (b : Budget) (p : Bool) (round pass spent bytes : Nat) :
+    nextSlice b ⟨round, .reclaim p pass spent bytes⟩ =
+      some (.reclaim (reclaimSlice b spent) (b.passBytes - bytes)) := rfl
+
+/-! ## Cross-slice Store contracts -/
+
+/-- Round-scoped repack ceiling (`repack.rs`, `sealed_page_scan.rs:250`):
+a candidate sealed generation is admitted only when it does not exceed the
+round's captured ceiling. -/
+def repackCandidateAdmitted (ceiling : Option Nat) (candidate : Nat) : Bool :=
+  match ceiling with
+  | none => true
+  | some limit => decide (candidate ≤ limit)
+
+/-- Fresh sparse outputs (`candidate > limit`) created during a round are
+skipped by every later slice in the same round. -/
+theorem round_ceiling_skips_fresh_outputs (limit candidate : Nat) (h : limit < candidate) :
+    repackCandidateAdmitted (some limit) candidate = false := by
+  simp [repackCandidateAdmitted]; omega
+
+/-- Mutant: recomputing the ceiling to `tail = limit + 1` on the next slice
+admits the previous slice's fresh sparse output `limit + 1`. -/
+theorem mutant_recomputed_ceiling_chases_fresh_output (limit : Nat) :
+    repackCandidateAdmitted (some (limit + 1)) (limit + 1) = true := by
+  simp [repackCandidateAdmitted]
+
+/-- Cross-slice arena retirement (`arena_retirement.rs:84-101`): an arena
+excluded from allocation and proven empty at `emptyAt` remains eligible for
+retirement at any root generation `current ≥ emptyAt`. -/
+def exposeArenaAdmits (progressArena targetArena : Nat) (emptyAt : Option Nat) (current : Nat) : Bool :=
+  progressArena == targetArena &&
+    match emptyAt with
+    | none => false
+    | some e => decide (e ≤ current)
+
+theorem interleaved_commit_preserves_arena_retirement (arena e delta : Nat) :
+    exposeArenaAdmits arena arena (some e) (e + delta) = true := by
+  simp [exposeArenaAdmits]
+
+theorem arena_retirement_refuses_wrong_arena_or_unproven_emptiness
+    (a1 a2 e current : Nat) (hne : a1 ≠ a2) (hlt : current < e) :
+    exposeArenaAdmits a1 a2 (some e) current = false ∧
+    exposeArenaAdmits a1 a1 none current = false ∧
+    exposeArenaAdmits a1 a1 (some e) current = false := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp [exposeArenaAdmits, hne]
+  · simp [exposeArenaAdmits]
+  · simp [exposeArenaAdmits]; omega
+
+/-- Mutant: exact root equality `emptyAt == some current` falsely rejects
+retirement whenever an interleaved commit advances `current = e + 1`. -/
+def exposeArenaExactMutant (progressArena targetArena : Nat) (emptyAt : Option Nat) (current : Nat) : Bool :=
+  progressArena == targetArena && emptyAt == some current
+
+theorem mutant_exact_root_equality_rejects_interleaved_commit (arena e : Nat) :
+    exposeArenaExactMutant arena arena (some e) (e + 1) = false := by
+  simp [exposeArenaExactMutant]
 
 /-! ## Stop, cancellation and failure -/
 
-/-- A stopped request ends reclamation: no further slice is named. -/
 theorem stopped_names_no_slice (b : Budget) (s : Schedule) :
     record b s .stopped = .next ⟨s.round, .done⟩ ∧ nextSlice b ⟨s.round, .done⟩ = none :=
   ⟨rfl, rfl⟩
 
-/-- Cancellation or a busy writer at a slice boundary ends reclamation with no
-further hold. -/
 theorem boundary_stop_takes_no_hold (b : Budget) (s : Schedule) (step : Step) (rest : List Step)
     (h : step.live = false ∨ step.admitted = false) :
     run b s (step :: rest) = ([], .ended) := by
@@ -418,54 +708,48 @@ theorem boundary_stop_takes_no_hold (b : Budget) (s : Schedule) (step : Step) (r
   | none => rfl
   | some _ => rcases h with h | h <;> simp [h]
 
-/-- A Store answer the request stopped ends reclamation after that hold. -/
 theorem stopped_answer_ends_after_one_hold (b : Budget) (s : Schedule) (slice : Slice)
     (step : Step) (rest : List Step) (hn : nextSlice b s = some slice)
     (hl : step.live = true) (ha : step.admitted = true) (hs : step.answer slice = .ok .stopped) :
     run b s (step :: rest) = ([slice], .ended) := by
-  have hdone : runWith (recordWith deferrable) b ⟨s.round, .done⟩ rest = ([], .ended) := by
+  have hdone : runWith (recordWith deferrable max) b ⟨s.round, .done⟩ rest = ([], .ended) := by
     cases rest <;> rfl
   simp [run, runWith, hn, hl, ha, hs, record, recordWith, hdone]
 
-/-- `Failure::Execution` propagates from the hold that met it. -/
 theorem execution_failure_propagates (b : Budget) (s : Schedule) (slice : Slice) (step : Step)
     (rest : List Step) (hn : nextSlice b s = some slice) (hl : step.live = true)
     (ha : step.admitted = true) (he : step.answer slice = .error .execution) :
     run b s (step :: rest) = ([slice], .failed .execution) := by
   simp [run, runWith, hn, hl, ha, he]
 
-/-- A denial no later checkpoint can clear fails reclamation instead of being
-deferred, and the failure leaves the loop from the hold that met it. -/
-theorem fatal_denial_propagates (b : Budget) (s : Schedule) (p : Bool) (pass r bytes count spent : Nat)
-    (hs : s.phase = .reclaim p pass r bytes) :
-    record b s (.reclaimed count spent (.denied .fatal)) = .failed .retirement := by
+theorem fatal_denial_propagates (b : Budget) (s : Schedule) (p : Bool)
+    (pass spent bytes retired discovered spentBytes : Nat)
+    (hs : s.phase = .reclaim p pass spent bytes) :
+    record b s (.reclaimed retired discovered spentBytes (.denied .fatal)) = .failed .retirement := by
   simp [record, recordWith, hs, deferrable]
 
 theorem fatal_denial_leaves_the_loop (b : Budget) (s : Schedule) (slice : Slice) (step : Step)
     (rest : List Step) (hn : nextSlice b s = some slice) (hl : step.live = true)
-    (ha : step.admitted = true) (p : Bool) (pass r bytes count spent : Nat)
-    (hs : s.phase = .reclaim p pass r bytes)
-    (he : step.answer slice = .ok (.reclaimed count spent (.denied .fatal))) :
+    (ha : step.admitted = true) (p : Bool) (pass spent bytes retired discovered spentBytes : Nat)
+    (hs : s.phase = .reclaim p pass spent bytes)
+    (he : step.answer slice = .ok (.reclaimed retired discovered spentBytes (.denied .fatal))) :
     run b s (step :: rest) = ([slice], .failed .retirement) := by
-  have hf := fatal_denial_propagates b s p pass r bytes count spent hs
+  have hf := fatal_denial_propagates b s p pass spent bytes retired discovered spentBytes hs
   simp only [run] at hf ⊢
   simp [runWith, hn, hl, ha, he, hf]
 
-/-- Every deferrable denial ends the round instead of failing. -/
 theorem deferrable_denial_ends_the_round (b : Budget) (s : Schedule) (p : Bool)
-    (pass r bytes count spent : Nat) (d : Denial) (hd : deferrable d = true)
-    (hs : s.phase = .reclaim p pass r bytes) :
-    record b s (.reclaimed count spent (.denied d)) = .next (afterRound b s p) := by
+    (pass spent bytes retired discovered spentBytes : Nat) (d : Denial) (hd : deferrable d = true)
+    (hs : s.phase = .reclaim p pass spent bytes) :
+    record b s (.reclaimed retired discovered spentBytes (.denied d)) = .next (afterRound b s p) := by
   simp [record, recordWith, hs, hd]
 
-/-- A round that neither repacked nor evacuated is the last. -/
 theorem idle_round_is_last (b : Budget) (s : Schedule) :
     (afterRound b s false).phase = .done := by
   simp [afterRound]
 
 /-! ## Mutants -/
 
-/-- Monolithic hold: one slice is a whole round's phase. -/
 def monolithic : Budget :=
   { prod with sliceGenerations := 16, sliceMoves := 64, sliceArtifacts := 64 }
 
@@ -473,55 +757,51 @@ theorem mutant_monolithic_hold_exceeds_the_hold_bound :
     ∃ s slice, nextSlice monolithic s = some slice ∧ ¬ WithinHold prod slice :=
   ⟨start, .repack 16, rfl, by simp [WithinHold, prod]⟩
 
-/-- Shrunk total: halving the round's repack ceiling. -/
 def shrunk : Budget := { prod with repackGenerations := 8 }
 
 theorem mutant_shrunk_total_misses_the_ceiling :
     slicedTotals shrunk 300 ≠ ceiling prod := by
   decide +kernel
 
-/-- Blind deferral: every denial deferred to the next checkpoint. -/
 theorem mutant_blind_deferral_swallows_fatal_denials :
-    recordWith (fun _ => true) prod ⟨0, .reclaim true 0 0 0⟩ (.reclaimed 0 0 (.denied .fatal)) ≠
+    recordWith (fun _ => true) max prod ⟨0, .reclaim true 0 0 0⟩ (.reclaimed 0 0 0 (.denied .fatal)) ≠
       .failed .retirement := by
   decide
 
+/-- Mutant: counting only `retired` (ignoring `discovered_superseded`) collapses
+discovery-only throughput 8× from 256 to 32 entries per round. -/
+theorem mutant_retired_only_collapses_discovery :
+    reclaimTotal (runWith (recordWith deferrable (fun retired _ => retired)) prod start (discoverySteps 64)).1 = 32 := by
+  decide +kernel
+
 /-! ## Vectors replayed by `schedule_reproduces_the_lean_model_vectors` -/
 
-/-- Scripted answers, consumed in order; `.stopped` once exhausted. -/
 def scripted : List Outcome → List Slice × Ending
   | outcomes =>
     let steps := outcomes.map fun o => (⟨true, true, fun _ => .ok o⟩ : Step)
     run prod start steps
 
-/-- Idle Store: one slice per phase, one round. -/
 theorem vector_idle :
-    scripted [.repacked 0 .idle, .evacuated 0 .idle, .reclaimed 0 0 .drained] =
+    scripted [.repacked 0 .idle, .evacuated 0 .idle, .reclaimed 0 0 0 .drained] =
       ([.repack 1, .evacuate 1, .reclaim 8 67108864], .ended) := by decide
 
-/-- Two full repack slices then scan exhaustion; one evacuation that leaves an
-arena awaiting retirement; a reclaim slice spends its share and 1 MiB, the
-next drains; the round progressed, so round two runs and ends idle. -/
 theorem vector_progressing_round :
     scripted [.repacked 1 .budgetExhausted, .repacked 1 .budgetExhausted,
       .repacked 0 .budgetExhausted, .evacuated 0 .awaitingRetirement,
-      .reclaimed 8 1048576 .budgetExhausted, .reclaimed 3 0 .drained,
-      .repacked 0 .idle, .evacuated 0 .idle, .reclaimed 0 0 .drained] =
+      .reclaimed 8 0 1048576 .budgetExhausted, .reclaimed 3 0 0 .drained,
+      .repacked 0 .idle, .evacuated 0 .idle, .reclaimed 0 0 0 .drained] =
       ([.repack 1, .repack 1, .repack 1, .evacuate 1, .reclaim 8 67108864,
         .reclaim 8 66060288, .repack 1, .evacuate 1, .reclaim 8 67108864], .ended) := by decide
 
-/-- A partial reclaim slice (an artifact past the pass's byte window) starts
-the next pass with a fresh window; a fatal denial then fails. -/
 theorem vector_fatal_after_new_pass :
     scripted [.repacked 0 .idle, .evacuated 0 .idle,
-      .reclaimed 2 67000000 .budgetExhausted, .reclaimed 0 0 (.denied .fatal)] =
+      .reclaimed 2 0 67000000 .budgetExhausted, .reclaimed 0 0 0 (.denied .fatal)] =
       ([.repack 1, .evacuate 1, .reclaim 8 67108864, .reclaim 8 67108864],
         .failed .retirement) := by decide
 
-/-- A stop mid-evacuation ends reclamation after that hold. -/
 theorem vector_stopped_mid_round :
     scripted [.repacked 1 .budgetExhausted, .repacked 0 .refused, .evacuated 1 .budgetExhausted,
-      .stopped, .reclaimed 0 0 .drained] =
+      .stopped, .reclaimed 0 0 0 .drained] =
       ([.repack 1, .repack 1, .evacuate 1, .evacuate 1], .ended) := by decide
 
 end ReclaimSliceBounds

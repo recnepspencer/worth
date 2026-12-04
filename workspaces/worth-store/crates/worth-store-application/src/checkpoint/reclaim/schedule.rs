@@ -77,12 +77,13 @@ enum Phase {
     Done,
 }
 
-/// Which of the round's reclaim passes the next slice continues, and what
-/// that pass retired so far.
+/// Which of the round's reclaim passes the next slice continues, and how much
+/// of that pass's item quota (retirement or superseded-inline discovery) and
+/// byte window have been spent so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ReclaimPassProgress {
     index: usize,
-    retired: u64,
+    spent: u64,
     bytes: u64,
 }
 
@@ -92,6 +93,10 @@ impl ReclaimSchedule {
             round: 0,
             phase: Phase::Repack { repacked: 0 },
         }
+    }
+
+    pub(super) const fn round(&self) -> usize {
+        self.round
     }
 
     /// The next slice, or `None` once this checkpoint's reclamation ended.
@@ -156,27 +161,31 @@ impl ReclaimSchedule {
 impl ReclaimPassProgress {
     const FIRST: Self = Self {
         index: 0,
-        retired: 0,
+        spent: 0,
         bytes: 0,
     };
 
     /// What is left of this pass's artifacts, at most one slice's share,
     /// and all that is left of its byte window.
     fn slice(self) -> PhysicalReclaimBudget {
-        PhysicalReclaimBudget::new(reclaim_slice(self.retired), PASS_BYTES - self.bytes)
+        PhysicalReclaimBudget::new(reclaim_slice(self.spent), PASS_BYTES - self.bytes)
     }
 
     /// After a slice that spent its budget: the same pass when the slice
-    /// spent its whole share, otherwise the round's next pass; `None` once
-    /// the round ran `PASSES` passes.
+    /// spent its whole share (by retiring artifacts or discovering superseded
+    /// inline generations), otherwise the round's next pass; `None` once the
+    /// round ran `PASSES` passes.
     fn after_spent(self, reclaimed: PhysicalReclaimPass) -> Option<Self> {
-        let full = reclaimed.retired_artifacts == reclaim_slice(self.retired);
-        let retired = self.retired + reclaimed.retired_artifacts;
+        let step_work = reclaimed
+            .retired_artifacts
+            .max(reclaimed.discovered_superseded);
+        let full = step_work == reclaim_slice(self.spent);
+        let spent = self.spent.saturating_add(step_work);
         let bytes = self.bytes.saturating_add(reclaimed.retired_bytes);
-        if full && retired < PASS_ARTIFACTS && bytes < PASS_BYTES {
+        if full && spent < PASS_ARTIFACTS && bytes < PASS_BYTES {
             Some(Self {
                 index: self.index,
-                retired,
+                spent,
                 bytes,
             })
         } else if self.index + 1 < PASSES {
@@ -194,7 +203,7 @@ impl ReclaimPassProgress {
 fn after_repack(repacked: u64, pass: PhysicalSealedPageRepackPass) -> Phase {
     let full = pass.end == RepackEnd::BudgetExhausted
         && pass.repacked_generations == repack_slice(repacked);
-    let repacked = repacked + pass.repacked_generations;
+    let repacked = repacked.saturating_add(pass.repacked_generations);
     if full && repacked < REPACK_GENERATIONS {
         return Phase::Repack { repacked };
     }
@@ -208,7 +217,7 @@ fn after_repack(repacked: u64, pass: PhysicalSealedPageRepackPass) -> Phase {
 fn after_evacuation(repacked: bool, moved: u64, pass: PhysicalArenaEvacuationPass) -> Phase {
     let full =
         pass.end == EvacuationEnd::BudgetExhausted && pass.moved_extents == evacuation_slice(moved);
-    let moved = moved + pass.moved_extents;
+    let moved = moved.saturating_add(pass.moved_extents);
     if full && moved < EVACUATION_MOVES {
         return Phase::Evacuate { repacked, moved };
     }
@@ -226,8 +235,8 @@ fn evacuation_slice(moved: u64) -> u64 {
     SLICE_MOVES.min(EVACUATION_MOVES - moved)
 }
 
-fn reclaim_slice(retired: u64) -> u64 {
-    SLICE_ARTIFACTS.min(PASS_ARTIFACTS - retired)
+fn reclaim_slice(spent: u64) -> u64 {
+    SLICE_ARTIFACTS.min(PASS_ARTIFACTS - spent)
 }
 
 #[cfg(test)]
