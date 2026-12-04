@@ -1,0 +1,77 @@
+//! Exact identity of a derived Signal entry within an admitted branch basis.
+use crate::data::handle::NodeId;
+use worth_foundational::facade::CanonicalDigestId;
+
+/// Canonical digest of the input dependency snapshot in declaration order.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct InputDependencyDigest(CanonicalDigestId);
+
+/// One member of the complete dependency snapshot, in canonical order.
+pub enum OverlayInputDependency {
+    Branched(CanonicalDigestId),
+    Volatile,
+}
+
+impl InputDependencyDigest {
+    /// A volatile dependency makes the entire result ineligible for persistence.
+    pub fn from_inputs(inputs: &[OverlayInputDependency]) -> Option<Self> {
+        let mut digest = worth_foundational::Sha256Digest::default();
+        digest.update(b"worth:signal-overlay-inputs:v1");
+        for input in inputs {
+            let OverlayInputDependency::Branched(input) = input else {
+                return None;
+            };
+            digest.update(input.bytes());
+        }
+        Some(Self(CanonicalDigestId::new(digest.finish())))
+    }
+}
+
+/// Canonical digest of the complete admitted disclosure scope.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct DisclosureScopeKey(pub CanonicalDigestId);
+
+/// Canonical identity of the installed schema and authored Signal program.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct SchemaVersionDigest(pub CanonicalDigestId);
+
+impl SchemaVersionDigest {
+    pub fn from_program(schema: CanonicalDigestId, revision: CanonicalDigestId) -> Self {
+        let mut digest = worth_foundational::Sha256Digest::default();
+        digest.update(b"worth:signal-overlay-program:v1");
+        digest.update(schema.bytes());
+        digest.update(revision.bytes());
+        Self(CanonicalDigestId::new(digest.finish()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct OverlayEntryKey {
+    pub node_id: NodeId,
+    pub input_dependency_digest: InputDependencyDigest,
+    pub disclosure_scope_key: DisclosureScopeKey,
+    pub schema_version_digest: SchemaVersionDigest,
+}
+
+pub(super) const KEY_BYTES: usize = 104;
+
+impl OverlayEntryKey {
+    // Keep this destructure exhaustive. Extending the key must break the
+    // encoder until the new dimension is included in the wire identity.
+    #[deny(unused_variables)]
+    pub(super) fn encode(self) -> [u8; KEY_BYTES] {
+        let Self {
+            node_id,
+            input_dependency_digest: InputDependencyDigest(input_dependency_digest),
+            disclosure_scope_key: DisclosureScopeKey(disclosure_scope_key),
+            schema_version_digest: SchemaVersionDigest(schema_version_digest),
+        } = self;
+        let mut bytes = [0; KEY_BYTES];
+        bytes[..4].copy_from_slice(&node_id.index().to_be_bytes());
+        bytes[4..8].copy_from_slice(&node_id.generation().to_be_bytes());
+        bytes[8..40].copy_from_slice(input_dependency_digest.bytes());
+        bytes[40..72].copy_from_slice(disclosure_scope_key.bytes());
+        bytes[72..104].copy_from_slice(schema_version_digest.bytes());
+        bytes
+    }
+}

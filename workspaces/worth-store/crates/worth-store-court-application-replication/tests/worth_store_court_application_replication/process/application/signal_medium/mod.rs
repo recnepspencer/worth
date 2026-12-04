@@ -3,6 +3,7 @@ mod bridge_owner;
 mod composite_owner;
 mod home_image_capture_probe;
 mod medium_fixture;
+mod overlay_pages;
 mod owner_admission;
 mod owner_candidate_refusal;
 mod owner_definition_projection;

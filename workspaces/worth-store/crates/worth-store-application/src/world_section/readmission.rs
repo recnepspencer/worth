@@ -23,6 +23,8 @@ pub use signal::{
     prepare_query_home_source, readmit_query_signal, PreparedQueryHomeSource,
     SignalReadmittedApplicationHome,
 };
+mod signal_overlay;
+pub use signal_overlay::DirectorySignalOverlay;
 mod refusal;
 pub(in crate::world_section) mod standalone_signal;
 mod transition;

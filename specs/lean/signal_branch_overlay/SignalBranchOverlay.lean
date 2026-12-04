@@ -1,6 +1,13 @@
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:17-62 sha256:c5be903362da976f04d56152666f0b06d07aa3df706bffe35cd87b2ae8ba2bbf
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page.rs:25-65 sha256:6123d45b93e518459e5b43d9bc76ad7390f31b267325491cfb7e0de7f3489273
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page_position.rs:7-21 sha256:f674c196d4078f9cdfb8c52e1af7cfbf08aa92a17c99f5e16d7a9cf9412f25ee
+-- proof-mirror: crates/worth-signal/src/durability/overlay/basis.rs:32-46 sha256:308610d19246498f73817805b70cbc411ac9af6af0b8d2f85efc4c99e66f625d
+-- proof-mirror: crates/worth-signal/src/durability/overlay/key.rs:58-76 sha256:186180ebd9341a35417b938d60345dc4abf0a86a97f64e97749e4576bd18af2e
+-- proof-mirror: crates/worth-signal/src/durability/overlay/page.rs:104-134 sha256:a93339d85b7312aecb3f5aaa54cf98131534543304ac158111cd76dd3df0f529
+-- proof-mirror: crates/worth-execution/src/framing.rs:85-97 sha256:4c1b703eedb8888ce4872dc76d415657acea99b623aef4b624dae7772347fa96
+-- proof-mirror: crates/worth-execution/src/framing.rs:137-154 sha256:3dd527dbbff7e4e05c9554cda7f6d3d536171cbb159d9dd6e2b7ec50b35d210a
+-- proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:148-160 sha256:e05dce45e1109317e752ad4126fd5ca1d4de8df7e5e68a78e25cfe12b59b76ad
+-- proof-mirror: crates/worth-signal/src/logic/invalidation/causality/dependency_admission.rs:122-174 sha256:5ff86af1b1460db417deacc39440563d847d7738785d5042b6b8b6e2a80ccfa4
 -- The indexed in-memory page representation of Signal's branch storage.
 import Std
 
@@ -68,5 +75,99 @@ theorem appended_slots_never_fall_back (page : Page α)
     (offset firstBaseIndex secondBaseIndex : Nat) (appended : page.baseLength ≤ offset) :
     read page firstBaseIndex offset = read page secondBaseIndex offset := by
   simp [read, appendedPosition, Nat.not_lt_of_ge appended]
+
+-- A subtree under an unchanged output is not scheduled. An edge visits
+-- its consumer plus the remaining subscribers of the producer.
+inductive DirtyCone
+  | empty
+  | resolve (changed : Bool) (subscribers : DirtyCone)
+  | edge (consumer remaining : DirtyCone)
+
+def dirtyNodes : DirtyCone → Nat
+  | .empty => 0
+  | .resolve changed next => 1 + (if changed then dirtyNodes next else 0)
+  | .edge consumer remaining => dirtyNodes consumer + dirtyNodes remaining
+
+def touchedEdges : DirtyCone → Nat
+  | .empty => 0
+  | .resolve changed next => if changed then touchedEdges next else 0
+  | .edge consumer remaining => 1 + touchedEdges consumer + touchedEdges remaining
+
+def invalidate : DirtyCone → TimeM Unit
+  | .empty => ⟨(), 0⟩
+  | .resolve false _ => ⟨(), 1⟩
+  | .resolve true next => ⟨(), 1 + (invalidate next).steps⟩
+  | .edge consumer remaining =>
+    ⟨(), 2 + (invalidate consumer).steps + (invalidate remaining).steps⟩
+
+theorem invalidate_cone_bounded_by_dirty_cut (cone : DirtyCone) :
+    (invalidate cone).steps ≤ dirtyNodes cone + 2 * touchedEdges cone := by
+  induction cone with
+  | empty => simp [invalidate, dirtyNodes, touchedEdges]
+  | resolve changed next bounded =>
+    cases changed <;> simp [invalidate, dirtyNodes, touchedEdges] at * <;> omega
+  | edge consumer remaining consumerBound remainingBound =>
+    simp only [invalidate, dirtyNodes, touchedEdges]
+    omega
+
+structure OverlayEntryKey where
+  node : Nat
+  dependencies : Nat
+  scope : Nat
+  schema : Nat
+  deriving DecidableEq
+
+def lookupOverlay (key : OverlayEntryKey) : List (OverlayEntryKey × α) → Option α
+  | [] => none
+  | (recorded, value) :: rest =>
+    if key = recorded then some value else lookupOverlay key rest
+
+def lookupOrInherited (key : OverlayEntryKey) (rows : List (OverlayEntryKey × α))
+    (inherited : Option α) : Option α :=
+  (lookupOverlay key rows).orElse (fun _ => inherited)
+
+theorem lookup_overlay_refines_base_fallback (key : OverlayEntryKey)
+    (rows : List (OverlayEntryKey × α)) (inherited : Option α) :
+    lookupOrInherited key rows inherited =
+      ((rows.find? (fun row => decide (key = row.1))).map Prod.snd).orElse
+        (fun _ => inherited) := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    obtain ⟨recorded, value⟩ := row
+    by_cases hit : key = recorded
+    · simp [lookupOrInherited, lookupOverlay, List.find?, hit]
+    · simpa [lookupOrInherited, lookupOverlay, List.find?, hit] using ih
+
+structure SidecarBasis where
+  branch : Nat
+  commit : Nat
+  schema : Nat
+  deriving DecidableEq
+
+structure Sidecar (α : Type) where
+  basis : SidecarBasis
+  checksum : Nat
+  body : α
+
+def readmitSidecar (expected : SidecarBasis) (digest : SidecarBasis → α → Nat)
+    (page : Sidecar α) : Option α :=
+  if page.checksum = digest page.basis page.body then
+    if page.basis = expected then some page.body else none
+  else none
+
+theorem corrupted_or_mismatched_sidecar_fails_closed (expected : SidecarBasis)
+    (digest : SidecarBasis → α → Nat) (page : Sidecar α) :
+    readmitSidecar expected digest page = none ↔
+      page.checksum ≠ digest page.basis page.body ∨
+      page.basis.branch ≠ expected.branch ∨
+      page.basis.commit ≠ expected.commit ∨
+      page.basis.schema ≠ expected.schema := by
+  cases page with
+  | mk basis checksum body =>
+    cases basis
+    cases expected
+    simp [readmitSidecar, SidecarBasis.mk.injEq]
+    omega
 
 end SignalBranchOverlay

@@ -6,6 +6,7 @@ mod node_preparation;
 mod node_publication;
 mod prevalidation;
 mod produced_delta;
+mod propagation;
 #[cfg(test)]
 mod publication_work_tests;
 mod retained_publication;
@@ -34,6 +35,7 @@ use super::{
     PreparedParallelApplyCommitPacket, SignalGraph,
 };
 use epoch_head::OutputCommitHead;
+use propagation::{output_propagation, OutputPropagation};
 
 /// Final storage-facing preparation never leaves this exclusive publication
 /// boundary. Parallel workers retain only semantic ApplyCommitPacket data;
@@ -143,14 +145,16 @@ impl SignalGraph {
             artifact_write,
             produced_delta,
         } = self.prepare_output_commit_head(apply, comparator_resolver, &mut probe, work)?;
-        let direct_causes = match (produced_delta.as_ref(), &apply.effect.operational.verdict) {
-            (Some(delta), _) => Some(self.prepare_direct_output_causes_from_work(
-                delta,
-                comparator_resolver,
-                work,
-            )?),
-            (None, EvaluationVerdict::Deferred { .. }) => None,
-            (None, _) => {
+        let deferred = matches!(
+            apply.effect.operational.verdict,
+            EvaluationVerdict::Deferred { .. }
+        );
+        let direct_causes = match output_propagation(produced_delta.as_ref(), deferred) {
+            OutputPropagation::Changed(delta) => Some(
+                self.prepare_direct_output_causes_from_work(delta, comparator_resolver, work)?,
+            ),
+            OutputPropagation::Deferred => None,
+            OutputPropagation::Stable => {
                 Some(self.prepare_stable_output_resolution(apply.effect.operational.node)?)
             }
         };

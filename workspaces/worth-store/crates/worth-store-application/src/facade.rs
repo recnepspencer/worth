@@ -128,3 +128,5 @@ pub use crate::world_section::{
     prepare_query_home_source, readmit_query_signal, PreparedQueryHomeSource,
     SignalReadmittedApplicationHome,
 };
+
+pub use crate::world_section::DirectorySignalOverlay;

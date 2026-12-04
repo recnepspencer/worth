@@ -1,84 +1,191 @@
 // proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:37-62 sha256:cb7ce216fc3fffcf443610faba8037aa2d5b8792cdf98a02f7fe3a14b3e68412
 // proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page.rs:25-65 sha256:6123d45b93e518459e5b43d9bc76ad7390f31b267325491cfb7e0de7f3489273
-// proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:141-155 sha256:d58a4c70c754ee9056289491f5c692d598bdfac508f6e8b3192de5fd7421a988
-// Warm fork, sparse lookup and stable-output cutoff. The two-node graph uses
-// a derived parity reading so that a real input change can hit the cutoff.
+// proof-mirror: crates/worth-signal/src/durability/overlay/key.rs:16-27 sha256:03b7690cb1f8426cd3e37ebe48ae7918ae5ce48386dd9b1668cd9c90376d477f
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs:28-52 sha256:c997a00751e721636a18aca5575d1f4348dcbd101da50b594aa5c41fba05675a
+// proof-mirror: crates/worth-signal/src/durability/overlay/basis.rs:32-46 sha256:308610d19246498f73817805b70cbc411ac9af6af0b8d2f85efc4c99e66f625d
+// proof-mirror: crates/worth-signal/src/durability/overlay/key.rs:58-76 sha256:186180ebd9341a35417b938d60345dc4abf0a86a97f64e97749e4576bd18af2e
+// proof-mirror: crates/worth-signal/src/durability/overlay/page.rs:104-134 sha256:a93339d85b7312aecb3f5aaa54cf98131534543304ac158111cd76dd3df0f529
+// proof-mirror: crates/worth-execution/src/framing.rs:85-97 sha256:4c1b703eedb8888ce4872dc76d415657acea99b623aef4b624dae7772347fa96
+// proof-mirror: crates/worth-execution/src/framing.rs:137-154 sha256:3dd527dbbff7e4e05c9554cda7f6d3d536171cbb159d9dd6e2b7ec50b35d210a
+// proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:148-160 sha256:e05dce45e1109317e752ad4126fd5ca1d4de8df7e5e68a78e25cfe12b59b76ad
+// Warm fork, cutoff, exact cache identity, discardable pages and branch lifetime.
 module signal_branch_overlay {
-  const EAGER_FORK: bool
-  const MISSING_FALLBACK: bool
-  const IGNORE_CUTOFF: bool
-
+  const MUTANT: int
   type Entry = { value: int, allocation: int }
+  type Key = { node: int, input: int, scope: int, schema: int }
+  type Page = { branch: int, commit: int, schema: int, stored: int, checksum: int }
+  type Observation = { lookup: int, wake: bool }
 
   var state: {
     branches: int -> int,
     roots: int -> (int -> Entry),
     authored: int -> int,
+    schemas: int -> int,
+    volatileInputs: int -> int,
+    pages: int -> Page,
+    openWatches: Set[int],
+    closedWatches: Set[int],
     nextRoot: int,
-    forked: bool,
+    lastFork: bool,
     lastWrite: { branch: int, previousRoot: int, previousInput: int },
   }
 
   pure def derived(source: int): int = source % 2
-
   pure def lookup(page: int -> Entry, slot: int): int =
     if (page.keys().contains(slot)) page.get(slot).value
-    else if (MISSING_FALLBACK) -1 else 0
+    else if (MUTANT == 2) -1 else 0
+
+  // Both worlds have the same visible dependency and distinct hidden data.
+  // The visible key must never find the hidden observation.
+  pure def overlayKey(node: int, input: int, scope: int, schema: int): Key = {
+    node: node, input: input,
+    scope: if (MUTANT == 4) 0 else scope,
+    schema: if (MUTANT == 5) 0 else schema,
+  }
+
+  pure def observed(world: int, input: int, schema: int): Observation = {
+    val visible = overlayKey(1, input, 0, schema)
+    val hidden = overlayKey(1, input, 1, schema)
+    val cache = Map(hidden -> world)
+    val value = if (cache.keys().contains(visible)) cache.get(visible) else derived(input)
+    { lookup: value, wake: value != derived(input) }
+  }
+
+  pure def modelChecksum(branch: int, commit: int, schema: int, stored: int): int =
+    branch + 5 * commit + 131 * schema + 257 * stored
+
+  pure def admissible(page: Page, branch: int, commit: int, schema: int): bool =
+    (MUTANT == 9 or page.branch == branch and page.commit == commit)
+    and page.schema == schema
+    and (MUTANT == 8 or page.checksum == modelChecksum(page.branch, page.commit, page.schema, page.stored))
 
   action init = state' = {
-    branches: Map(0 -> 0), roots: Map(0 -> Map()), authored: Map(0 -> 0),
-    nextRoot: 1, forked: false, lastWrite: { branch: 0, previousRoot: 0, previousInput: 0 },
+    branches: Map(0 -> 0),
+    roots: Map(0 -> Map()),
+    authored: Map(0 -> 0),
+    schemas: Map(0 -> 0),
+    volatileInputs: Map(0 -> 0),
+    pages: Map(),
+    openWatches: Set(0),
+    closedWatches: Set(),
+    nextRoot: 1,
+    lastFork: false,
+    lastWrite: { branch: 0, previousRoot: 0, previousInput: 0 },
   }
 
   action fork = all {
     not(state.branches.keys().contains(1)),
+    not(state.closedWatches.contains(1)),
     state' = {
       ...state,
-      branches: state.branches.put(1, if (EAGER_FORK) state.nextRoot else state.branches.get(0)),
+      branches: state.branches.put(1, if (MUTANT == 1) state.nextRoot else state.branches.get(0)),
       authored: state.authored.put(1, state.authored.get(0)),
-      roots: if (EAGER_FORK)
+      schemas: state.schemas.put(1, state.schemas.get(0)),
+      volatileInputs: state.volatileInputs.put(1, 0),
+      openWatches: state.openWatches.union(Set(1)),
+      roots: if (MUTANT == 1)
         state.roots.put(state.nextRoot, state.roots.get(state.branches.get(0)))
         else state.roots,
-      nextRoot: state.nextRoot + (if (EAGER_FORK) 1 else 0),
-      forked: true,
+      nextRoot: state.nextRoot + (if (MUTANT == 1) 1 else 0),
+      lastFork: true,
     },
   }
 
   action write(branch: int, input: int): bool = {
     val previousRoot = state.branches.get(branch)
     val previous = state.roots.get(previousRoot)
-    val cut = not(IGNORE_CUTOFF) and lookup(previous, 1) == derived(input)
+    val cut = MUTANT != 3 and lookup(previous, 1) == derived(input)
     val updated = previous.put(0, { value: input, allocation: state.nextRoot })
     val produced = { value: derived(input), allocation: state.nextRoot }
     all {
       state.authored.get(branch) != input,
       state' = {
+        ...state,
         branches: state.branches.put(branch, state.nextRoot),
         roots: state.roots.put(state.nextRoot, if (cut) updated else updated.put(1, produced)),
         authored: state.authored.put(branch, input),
         nextRoot: state.nextRoot + 1,
-        forked: false,
+        lastFork: false,
         lastWrite: { branch: branch, previousRoot: previousRoot, previousInput: state.authored.get(branch) },
       },
     }
   }
 
+  action setVolatile(branch: int, value: int): bool =
+    state' = { ...state, volatileInputs: state.volatileInputs.put(branch, value) }
+
+  action persist(branch: int): bool = {
+    val schema = state.schemas.get(branch)
+    val commit = state.branches.get(branch)
+    val steady = derived(state.authored.get(branch)) + schema
+    val stored = steady + (if (MUTANT == 6) state.volatileInputs.get(branch) else 0)
+    val page = { branch: branch, commit: commit, schema: schema, stored: stored,
+      checksum: modelChecksum(branch, commit, schema, stored) }
+    state' = { ...state, pages: state.pages.put(branch, page) }
+  }
+
+  action corrupt(branch: int): bool = {
+    val page = state.pages.get(branch)
+    state' = { ...state, pages: state.pages.put(branch, { ...page, stored: page.stored + 1 }) }
+  }
+
+  action upgrade(branch: int): bool = all {
+    state.schemas.get(branch) == 0,
+    state' = { ...state, schemas: state.schemas.put(branch, 1) },
+  }
+
+  action coldReopen(branch: int): bool =
+    state' = { ...state, volatileInputs: state.volatileInputs.put(branch, 0) }
+
+  action retire = all {
+    state.branches.keys().contains(1),
+    state' = {
+      ...state,
+      branches: state.branches.keys().exclude(Set(1)).mapBy(branch => state.branches.get(branch)),
+      authored: state.authored.keys().exclude(Set(1)).mapBy(branch => state.authored.get(branch)),
+      schemas: state.schemas.keys().exclude(Set(1)).mapBy(branch => state.schemas.get(branch)),
+      volatileInputs: state.volatileInputs.keys().exclude(Set(1)).mapBy(branch => state.volatileInputs.get(branch)),
+      pages: if (MUTANT == 7) state.pages else state.pages.keys().exclude(Set(1)).mapBy(branch => state.pages.get(branch)),
+      openWatches: if (MUTANT == 7) state.openWatches else state.openWatches.exclude(Set(1)),
+      closedWatches: state.closedWatches.union(Set(1)),
+      lastFork: false,
+      lastWrite: {
+        branch: 0,
+        previousRoot: state.branches.get(0),
+        previousInput: state.authored.get(0),
+      },
+    },
+  }
+
   action step = any {
     fork,
+    retire,
     {
       nondet branch = state.branches.keys().oneOf()
       nondet input = 0.to(3).oneOf()
-      write(branch, input)
+      any { write(branch, input), setVolatile(branch, input), persist(branch), upgrade(branch), coldReopen(branch) }
+    },
+    {
+      nondet branch = state.pages.keys().oneOf()
+      corrupt(branch)
     },
   }
 
   val OverlayMatchesFullRecompute = state.authored.keys().forall(branch => {
-    val actual = state.roots.get(state.branches.get(branch))
+    val commit = state.branches.get(branch)
+    val actual = state.roots.get(commit)
     val input = state.authored.get(branch)
-    lookup(actual, 0) == input and lookup(actual, 1) == derived(input)
+    val schema = state.schemas.get(branch)
+    val authoritative = derived(input) + schema
+    val recovered = if (state.pages.keys().contains(branch)) {
+      val page = state.pages.get(branch)
+      if (admissible(page, branch, commit, schema)) page.stored else authoritative
+    } else authoritative
+    lookup(actual, 0) == input and lookup(actual, 1) == derived(input) and recovered == authoritative
   })
-  val ZeroCopyForkInvariant =
-    state.forked implies state.branches.get(1) == state.branches.get(0)
+
+  val ZeroCopyForkInvariant = state.lastFork implies state.branches.get(1) == state.branches.get(0)
+
   pure def sameResidentEntry(left: int -> Entry, right: int -> Entry): bool =
     if (left.keys().contains(1)) right.keys().contains(1) and left.get(1) == right.get(1)
     else not(right.keys().contains(1))
@@ -87,13 +194,38 @@ module signal_branch_overlay {
     val write = state.lastWrite
     val previous = state.roots.get(write.previousRoot)
     val current = state.roots.get(state.branches.get(write.branch))
-    (not(state.forked) and derived(write.previousInput) == derived(state.authored.get(write.branch)))
+    (not(state.lastFork) and derived(write.previousInput) == derived(state.authored.get(write.branch)))
       implies sameResidentEntry(previous, current)
   }
 
+  val DisclosureNonInterference = state.authored.keys().forall(branch => {
+    val input = state.authored.get(branch)
+    val schema = state.schemas.get(branch)
+    observed(2, input, schema) == observed(3, input, schema)
+  })
+
+  val NoSchemaVersionCrossTalk = state.authored.keys().forall(branch => {
+    val input = state.authored.get(branch)
+    val schema = state.schemas.get(branch)
+    val cached = Map(overlayKey(1, input, 0, schema) -> (derived(input) + schema))
+    not(cached.keys().contains(overlayKey(1, input, 0, schema + 1)))
+  })
+
+  val NoVolatilePersistence = state.pages.keys().forall(branch => {
+    val page = state.pages.get(branch)
+    admissible(page, branch, state.branches.get(branch), state.schemas.get(branch))
+      implies page.stored == derived(state.authored.get(branch)) + page.schema
+  })
+
+  val CleanBranchReclamation = state.closedWatches.forall(branch =>
+    not(state.openWatches.contains(branch))
+      and not(state.branches.keys().contains(branch))
+      and not(state.pages.keys().contains(branch)))
+
   val Invariants = OverlayMatchesFullRecompute and ZeroCopyForkInvariant and CutoffStopsOverlayAllocation
+    and DisclosureNonInterference and NoSchemaVersionCrossTalk and NoVolatilePersistence and CleanBranchReclamation
 }
 
 module SignalBranchOverlay {
-  import signal_branch_overlay(EAGER_FORK = false, MISSING_FALLBACK = false, IGNORE_CUTOFF = false).*
+  import signal_branch_overlay(MUTANT = 0).*
 }
