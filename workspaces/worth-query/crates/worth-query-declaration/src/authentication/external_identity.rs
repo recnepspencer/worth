@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use worth_foundational::facade::{AspectValue, InternedString, ScalarAspectType};
 
 use crate::application_schema::{
@@ -17,8 +19,8 @@ const MAX_SUBJECT_BYTES: usize = 1_024;
 /// resolve the pair without a lossy digest or issuer-wide scan.
 #[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct WorthQueryExternalPrincipalIdentity {
-    issuer: String,
-    subject: String,
+    issuer: Arc<str>,
+    subject: Arc<str>,
 }
 crate::worth_query_portable_type!(
     WorthQueryExternalPrincipalIdentity => "worth.query.external_principal_identity.v1"
@@ -45,16 +47,19 @@ impl WorthQueryExternalPrincipalIdentity {
                 "a declared principal issuer names a non-empty bounded identity"
             )
         };
-        Self::from_components(Issuer::ISSUER.to_owned(), subject.into())
+        Self::from_components(Issuer::ISSUER, &subject.into())
     }
 
     /// Decodes stored components; only this owner's codec reaches it.
     fn from_components(
-        issuer: String,
-        subject: String,
+        issuer: &str,
+        subject: &str,
     ) -> Result<Self, WorthQueryExternalPrincipalIdentityDenial> {
-        Self::validate_components(&issuer, &subject)?;
-        Ok(Self { issuer, subject })
+        Self::validate_components(issuer, subject)?;
+        Ok(Self {
+            issuer: Arc::from(issuer),
+            subject: Arc::from(subject),
+        })
     }
 
     pub fn validate_components(
@@ -73,31 +78,9 @@ impl WorthQueryExternalPrincipalIdentity {
         &self.subject
     }
 
-    /// Backing and initialized-copy work of the current index conversion:
-    /// two component String clones followed by one length-framed String.
-    /// Both components are constructor-bounded, so these sums fit usize.
-    pub fn index_encoding_copy_requirements(&self) -> (usize, usize) {
-        let components = self.issuer.len() + self.subject.len();
-        let encoded = self.encoded_index_len();
-        let bytes = components + encoded;
-        (bytes, bytes)
-    }
-
-    /// The length-framed portable text of this identity: what its scalar
-    /// binding stores and decodes.
+    /// The length-framed portable text of this identity, also used by the
+    /// scalar binding.
     pub fn portable_text(&self) -> String {
-        self.clone().into_index_value()
-    }
-
-    fn encoded_index_len(&self) -> usize {
-        self.issuer.len()
-            + self.subject.len()
-            + decimal_digits(self.issuer.len())
-            + decimal_digits(self.subject.len())
-            + 2
-    }
-
-    fn into_index_value(self) -> String {
         use std::fmt::Write;
 
         let mut encoded = String::with_capacity(self.encoded_index_len());
@@ -107,20 +90,28 @@ impl WorthQueryExternalPrincipalIdentity {
         encoded.push_str(&self.subject);
         encoded
     }
+
+    fn encoded_index_len(&self) -> usize {
+        self.issuer.len()
+            + self.subject.len()
+            + decimal_digits(self.issuer.len())
+            + decimal_digits(self.subject.len())
+            + 2
+    }
 }
 
 /// Serialized as its validated `issuer` and `subject`; deserialization
 /// revalidates both, so a decoded identity carries the constructor's bounds.
 impl serde::Serialize for WorthQueryExternalPrincipalIdentity {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        (&self.issuer, &self.subject).serialize(serializer)
+        (self.issuer(), self.subject()).serialize(serializer)
     }
 }
 
 impl<'de> serde::Deserialize<'de> for WorthQueryExternalPrincipalIdentity {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let (issuer, subject) = <(String, String)>::deserialize(deserializer)?;
-        Self::from_components(issuer, subject).map_err(serde::de::Error::custom)
+        Self::from_components(&issuer, &subject).map_err(serde::de::Error::custom)
     }
 }
 
@@ -152,7 +143,7 @@ impl ApplicationScalarValueBinding for WorthQueryExternalPrincipalIdentityBindin
 
     fn encode(value: &Self::Value) -> Result<AspectValue, ApplicationValueEncodeDenial> {
         Ok(AspectValue::String(InternedString::from(
-            value.clone().into_index_value(),
+            value.portable_text(),
         )))
     }
 }
@@ -179,13 +170,7 @@ fn decode_index_value(encoded: &str) -> Option<WorthQueryExternalPrincipalIdenti
     let issuer = decode_index_component(encoded, &mut offset)?;
     let subject = decode_index_component(encoded, &mut offset)?;
     (offset == encoded.len())
-        .then(|| {
-            WorthQueryExternalPrincipalIdentity::from_components(
-                issuer.to_owned(),
-                subject.to_owned(),
-            )
-            .ok()
-        })
+        .then(|| WorthQueryExternalPrincipalIdentity::from_components(issuer, subject).ok())
         .flatten()
 }
 
@@ -267,13 +252,13 @@ mod tests {
         subject: impl Into<String>,
     ) -> Result<WorthQueryExternalPrincipalIdentity, WorthQueryExternalPrincipalIdentityDenial>
     {
-        WorthQueryExternalPrincipalIdentity::from_components(issuer.into(), subject.into())
+        WorthQueryExternalPrincipalIdentity::from_components(&issuer.into(), &subject.into())
     }
 
     #[test]
     fn length_delimited_pairs_do_not_alias() {
-        let left = parts("ab", "c").unwrap().into_index_value();
-        let right = parts("a", "bc").unwrap().into_index_value();
+        let left = parts("ab", "c").unwrap().portable_text();
+        let right = parts("a", "bc").unwrap().portable_text();
         assert_ne!(left, right);
     }
 
@@ -285,27 +270,6 @@ mod tests {
             WorthQueryExternalPrincipalIdentityBinding::decode(&encoded).unwrap(),
             identity
         );
-    }
-
-    #[test]
-    fn index_copy_forecast_uses_initialized_component_bytes() {
-        let mut issuer = String::with_capacity(512);
-        issuer.push_str("https://identity.example/realm/production-issuer");
-        let mut subject = String::with_capacity(384);
-        subject.push_str("account:regional-team:operator-123456789");
-        let identity = parts(issuer, subject).unwrap();
-        let (bytes, work) = identity.index_encoding_copy_requirements();
-        let encoded = WorthQueryExternalPrincipalIdentityBinding::encode(&identity).unwrap();
-        let Some(encoded) = (encoded).raw_text() else {
-            panic!("the installed identity binding must encode a raw String");
-        };
-        assert_eq!(encoded.len(), identity.encoded_index_len());
-        assert_eq!(
-            bytes,
-            identity.issuer().len() + identity.subject().len() + encoded.len()
-        );
-        assert_eq!(work, bytes);
-        assert!(bytes < 512);
     }
 
     #[test]

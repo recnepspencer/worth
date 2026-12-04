@@ -173,14 +173,14 @@ where
     };
     if let Some(material) = &material {
         material
-            .original_metadata(plan.query.name(), basis_identity.branch_id())
+            .original_metadata(plan.query.name())
             .map_err(material_failure)?;
     }
     let query_identifier = std::sync::Arc::new(plan.query.name().to_owned());
     let result_set_footprint = set_footprint.materialize();
     let invocation_managed_source = result_set_footprint.maintained_source().cloned();
     let invocation_source_authorization = result_set_footprint.source_authorization().cloned();
-    let branch = std::sync::Arc::new(basis_identity.branch_id().clone());
+    let branch = std::sync::Arc::clone(basis_identity.descriptor().shared_branch_id());
     let mut source_comparisons = crate::domain_computation::primary_graph::source_read_equivalence::SourceReadEquivalence::default();
     let meanings = source_meanings::SourceMeanings {
         execution,

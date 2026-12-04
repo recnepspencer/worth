@@ -1,7 +1,7 @@
 //! Select the installed read operands before handing off to the read implementation.
-use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 use super::*;
 use crate::visibility::materialization::read_records::reader::context::VisibilityReadContext;
+use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 
 impl<'runtime> VisibilityReadContext<'runtime> {
     pub(crate) fn project_branch_head(
@@ -60,6 +60,13 @@ impl<'runtime> VisibilityReadContext<'runtime> {
             self.runtime(),
             crate::visibility::snapshot_states::SnapshotStateBasis::Historical(basis),
         ))
+    }
+
+    /// Whether this runtime can project the handle's exact selected root.
+    pub fn snapshot_is_readable(&self, handle: &SnapshotHandle) -> bool {
+        let directory: crate::visibility::snapshot_states::resolution::SnapshotReadDirectory<'_> =
+            self.runtime().into();
+        directory.snapshot_is_readable(handle)
     }
 
     /// Retain immutable basis metadata; record reads consult their request.

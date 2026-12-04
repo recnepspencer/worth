@@ -83,6 +83,7 @@ impl RuntimeSymbolTable {
     fn pending_meaning(&self, value: &str) -> Option<Arc<ReservedSymbolMeaning>> {
         let directory = self
             .reservations
+            .get()?
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let meaning = directory.pending.get(value).and_then(Weak::upgrade);
@@ -264,9 +265,8 @@ impl PendingSymbolMeanings {
                 None,
             )
         } else {
-            let mut directory = self
-                .owner
-                .reservations
+            let reservations = self.owner.reservations.get_or_init(Arc::default);
+            let mut directory = reservations
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             let reservation = match directory.pending.get(value).and_then(Weak::upgrade) {
@@ -279,7 +279,7 @@ impl PendingSymbolMeanings {
                     let reservation = Arc::new(ReservedSymbolMeaning {
                         symbol,
                         text: value.to_owned().into(),
-                        directory: Arc::downgrade(&self.owner.reservations),
+                        directory: Arc::downgrade(reservations),
                     });
                     directory
                         .pending

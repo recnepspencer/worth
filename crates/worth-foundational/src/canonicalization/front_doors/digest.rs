@@ -125,6 +125,22 @@ impl CanonicalDigestFrontDoor {
         admit_canonical_export_digest_derivation_with_budget(export, slot, budget)
     }
 
+    /// Project the digest and work from admitted material when the caller
+    /// already retains the canonical basis and needs no input description.
+    pub fn value_with_work(
+        self,
+        ready: CanonicalDigestDerivationReadyArtifact,
+    ) -> (
+        crate::identities::CanonicalDigestId,
+        crate::canonicalization::CanonicalDigestWorkEvidence,
+    ) {
+        let input = ready.payload();
+        (
+            crate::identities::CanonicalDigestId::new(input.digest()),
+            input.work(),
+        )
+    }
+
     pub fn derive(self, ready: CanonicalDigestDerivationReadyArtifact) -> CanonicalDerivedDigest {
         derive_canonical_digest(ready)
     }

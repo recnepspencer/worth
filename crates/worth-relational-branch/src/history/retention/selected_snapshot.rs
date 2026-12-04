@@ -63,10 +63,12 @@ impl VisibilitySnapshotBasis {
 
     /// The same selection with a fresh residency for one read operation.
     pub fn reading(&self) -> Self {
-        Self {
-            residency: Default::default(),
-            ..self.clone()
-        }
+        self.clone().into_reading()
+    }
+
+    pub(crate) fn into_reading(mut self) -> Self {
+        self.residency = Default::default();
+        self
     }
 
     pub fn head_selection(&self) -> SnapshotHeadSelection {

@@ -31,7 +31,7 @@ pub(super) fn collect<E>(
     let count = rows.map_or(0, |rows| rows.len());
     let examined = count.min(limit);
     read.prepare_results(examined)?;
-    let mut seen = Vec::with_capacity(examined);
+    let mut seen = smallvec::SmallVec::<[EntityId; 1]>::with_capacity(examined);
     let mut candidates = Vec::with_capacity(examined);
     if let Some(rows) = rows {
         for (ordinal, entity) in rows.iter().take(limit).enumerate() {

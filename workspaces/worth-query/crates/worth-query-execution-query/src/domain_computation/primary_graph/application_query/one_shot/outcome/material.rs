@@ -28,16 +28,10 @@ impl<'a, 'request, 'authority> MaterialCompletion<'a, 'request, 'authority> {
     pub fn slots<T>(&self, count: usize) -> Result<(), Cause> {
         self.allocation.claim_slice::<T>(self.execution, count)
     }
-    pub fn original_metadata(
-        &self,
-        query: &str,
-        branch: &worth_relational::facade::history::BranchId,
-    ) -> Result<(), Cause> {
+    pub fn original_metadata(&self, query: &str) -> Result<(), Cause> {
         self.arc::<super::super::super::observed_source::WorthQueryRetainedObservedParameters>()?;
         self.arc::<String>()?;
-        self.text(query)?;
-        self.arc::<worth_relational::facade::history::BranchId>()?;
-        self.text(&branch.0)
+        self.text(query)
     }
     pub fn source_headers<Query>(
         &self,

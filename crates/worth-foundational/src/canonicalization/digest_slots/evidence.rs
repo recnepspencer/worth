@@ -39,7 +39,7 @@ impl CanonicalDigestDerivationInput {
         &self.evidence
     }
 
-    pub(super) fn digest(&self) -> [u8; 32] {
+    pub(in crate::canonicalization) fn digest(&self) -> [u8; 32] {
         self.digest
     }
 

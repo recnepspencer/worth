@@ -38,9 +38,8 @@ pub struct WorthQueryApplicationBasisObserver {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryApplicationBasisIdentity {
     runtime_instance_id: u64,
-    branch_id: BranchId,
     snapshot_id: SnapshotId,
-    descriptor: RelationalBranchBasisDescriptor,
+    descriptor: Arc<RelationalBranchBasisDescriptor>,
     selection: WorthQueryApplicationBasisSelectionIdentity,
 }
 
@@ -52,26 +51,19 @@ pub enum WorthQueryApplicationBasisSelectionIdentity {
 }
 
 impl WorthQueryApplicationBasisIdentity {
-    /// Physical Relational clone backing; world selection custody remains shared.
+    /// Descriptive backing retained by a clone, independent of native custody.
     pub fn retained_clone_heap_bytes(&self) -> Option<u64> {
-        Self::clone_heap_bytes(&self.branch_id, &self.descriptor)
+        Self::descriptor_backing_bytes(&self.descriptor)
     }
 
-    /// Price the actual selected descriptor before constructing its Query identity.
+    /// Price the retained descriptor before constructing the Query identity.
     pub fn retained_basis_clone_heap_bytes(basis: &AdmittedRelationalBranchBasis) -> Option<u64> {
-        Self::clone_heap_bytes(basis.identity().branch_id(), basis.descriptor())
+        Self::descriptor_backing_bytes(basis.descriptor())
     }
 
-    fn clone_heap_bytes(
-        branch_id: &BranchId,
-        descriptor: &RelationalBranchBasisDescriptor,
-    ) -> Option<u64> {
-        let strings = branch_id
-            .0
-            .len()
-            .checked_add(descriptor.branch_id().owned_retained_bytes())?
-            .checked_add(descriptor.reference().branch_id().owned_retained_bytes())?;
-        let parents = match descriptor.reference().target() {
+    fn descriptor_backing_bytes(descriptor: &RelationalBranchBasisDescriptor) -> Option<u64> {
+        let reference = descriptor.reference();
+        let parent_bytes = match reference.target() {
             worth_foundational::FoundationalBranchTarget::Empty => 0,
             worth_foundational::FoundationalBranchTarget::Basis(target) => {
                 std::alloc::Layout::array::<u64>(target.parent_commit_ids().len())
@@ -79,21 +71,23 @@ impl WorthQueryApplicationBasisIdentity {
                     .size()
             }
         };
-        u64::try_from(strings.checked_add(parents)?).ok()
+        let bytes =
+            worth_foundational::allocation_layout::arc_bytes::<RelationalBranchBasisDescriptor>()?
+                .checked_add(reference.branch_id().owned_retained_bytes())?
+                .checked_add(parent_bytes)?;
+        u64::try_from(bytes).ok()
     }
 
     pub fn new(
         runtime_instance_id: u64,
-        branch_id: BranchId,
         snapshot_id: SnapshotId,
         descriptor: RelationalBranchBasisDescriptor,
         selection: WorthQueryApplicationBasisSelectionIdentity,
     ) -> Self {
         Self {
             runtime_instance_id,
-            branch_id,
             snapshot_id,
-            descriptor,
+            descriptor: Arc::new(descriptor),
             selection,
         }
     }
@@ -103,7 +97,7 @@ impl WorthQueryApplicationBasisIdentity {
     }
 
     pub fn branch_id(&self) -> &BranchId {
-        &self.branch_id
+        self.descriptor.branch_id()
     }
 
     pub const fn snapshot_id(&self) -> SnapshotId {
