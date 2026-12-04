@@ -3,8 +3,8 @@
 //! above the checkpoint cutoff instead of trusting the plan's edge kind.
 
 use worth_store_physical_format::{
-    decode_canonical_redo_v3, decode_canonical_redo_v3_with_storage,
-    PhysicalRecordFormatDeclaration, PhysicalRecoveryProjectionDecodeLimits,
+    decode_canonical_redo_v3_with_storage, BoundedDecodeStorage, PhysicalRecordFormatDeclaration,
+    PhysicalRecoveryProjectionDecodeLimits,
 };
 use worth_store_wal::WalLsnRange;
 
@@ -37,16 +37,17 @@ pub(super) fn member_leaves(
             if bound.checked_mul(4).ok_or(Denial::BoundExceeded)? > maximum_decode_scratch_bytes {
                 return Err(Denial::BoundExceeded);
             }
-            let (_, projection) = decode_canonical_redo_v3(
+            let mut storage = BoundedDecodeStorage::new(maximum_decode_scratch_bytes);
+            let (_, projection) = decode_canonical_redo_v3_with_storage(
                 bytes,
                 range.start().get(),
                 range.end_exclusive().get(),
                 bound,
-                None,
                 limits,
                 format,
+                &mut storage,
             )
-            .map_err(|_| Denial::WalFate)?;
+            .map_err(super::ordinary_member::bounded_decode_denial)?;
             Ok(projection.source_root_generation())
         },
     )

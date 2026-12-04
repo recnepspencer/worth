@@ -8,9 +8,11 @@ record, and the member already carries that record as a redo record. Inside a
 member such a frame is written as its header plus a reference to the slice,
 and decoding restores the identical frame. Any frame whose payload differs from
 its record slice, and every frame outside a member, is written literally.
-On the wire (`store.physical.recovery-projection.v18`) a referring frame is
+On the wire (`store.physical.recovery-projection.v18` and later) a referring frame is
 subject kind 3 followed by its 112-byte chunk header; literal frames keep
 kinds 1 (inline page) and 2 (extent chunk) and their exact previous length.
+Since v19 an inline page frame may instead be written without its zero gap
+(kind 4, `specs/lean/inline_page_zero_gap`); extent chunk frames are unchanged.
 
 For a 1-row Directory Home commit this removes the second copy of the
 Relational canonical commit record (about 25 KB) from every WAL member.

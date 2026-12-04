@@ -2,9 +2,9 @@
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    decode_canonical_redo_v3, PersistedPhysicalRecoveryOperation,
-    PersistedPhysicalRecoveryProjection, PhysicalRecordFormatDeclaration,
-    PhysicalRecoveryProjectionDecodeLimits,
+    decode_canonical_redo_v3_with_storage, BoundedDecodeStorage,
+    PersistedPhysicalRecoveryOperation, PersistedPhysicalRecoveryProjection,
+    PhysicalRecordFormatDeclaration, PhysicalRecoveryProjectionDecodeLimits,
 };
 use worth_store_recovery_physics::{RecoveryOperationFate, VerifiedHistoricalPendingWalBatch};
 
@@ -112,16 +112,17 @@ pub(super) fn match_batch(
         total_entries: bound.saturating_mul(3),
         inline_allocations: bound,
     };
-    let (_, projection) = decode_canonical_redo_v3(
+    let mut storage = BoundedDecodeStorage::new(max_decode_scratch);
+    let (_, projection) = decode_canonical_redo_v3_with_storage(
         member.canonical_redo(),
         witness.lsn_start(),
         witness.lsn_end_exclusive(),
         bound,
-        None,
         limits,
         format,
+        &mut storage,
     )
-    .map_err(|_| Denial::WalFate)?;
+    .map_err(super::super::ordinary_member::bounded_decode_denial)?;
     let PersistedPhysicalRecoveryOperation::RecordsDropped { binding, .. } = projection.operation()
     else {
         return Err(Denial::WalFate);

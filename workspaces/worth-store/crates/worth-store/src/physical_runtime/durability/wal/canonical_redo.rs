@@ -265,6 +265,10 @@ fn write_field(target: &mut Vec<u8>, bytes: &[u8]) {
 mod extent_chunk_reference_tests;
 
 #[cfg(test)]
+#[path = "canonical_redo/inline_page_gap_tests.rs"]
+mod inline_page_gap_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{encode, field_len, write_field, RedoRecord, REDO_DOMAIN};
     use crate::physical_runtime::durability::{PhysicalDataFrameIdentity, PhysicalRedoTargetClaim};

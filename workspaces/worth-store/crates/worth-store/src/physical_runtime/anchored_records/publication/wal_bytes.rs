@@ -2,7 +2,8 @@
 //!
 //! Canonical redo carries each extent payload once. Its recovery projection
 //! writes a fixed chunk header and refers to those bytes. Inline records
-//! pay for a whole page and segment update apiece as a bound on co-packing.
+//! pay for a literal page and segment update apiece as a bound on co-packing.
+//! Eliding a page gap removes at least 16 bytes and adds one length field.
 //! The field widths follow canonical redo, the projection and the envelope.
 
 use worth_store_physical_format::integrity_declarations::families::{
@@ -37,7 +38,7 @@ const ATTEMPT_BINDING: u64 = 12 * FIELD
     + 2 * 4;
 const ROOT_STATE_MAX: u64 = 8 + 1 + 2 + 8 + 1 + RECORD_ID + 1 + 16;
 const RECOVERY_PROJECTION: u64 = FIELD
-    + b"store.physical.recovery-projection.v18".len() as u64
+    + b"store.physical.recovery-projection.v19".len() as u64
     + 8
     + FIELD
     + ROOT_STATE_MAX

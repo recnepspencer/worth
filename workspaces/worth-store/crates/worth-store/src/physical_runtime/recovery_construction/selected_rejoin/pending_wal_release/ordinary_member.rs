@@ -3,9 +3,9 @@
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    decode_canonical_redo_v3, decode_canonical_redo_v3_with_storage,
+    decode_canonical_redo_v3_with_storage, BoundedDecodeStorage, DecodeStorageBudgetExceeded,
     PersistedPhysicalRecoveryProjection, PhysicalRecordFormatDeclaration,
-    PhysicalRecoveryProjectionDecodeLimits,
+    PhysicalRecoveryDecodeFailure, PhysicalRecoveryProjectionDecodeLimits,
 };
 use worth_store_recovery_physics::{
     ObservedOrdinaryRootMember, PhysicalRedoGroupBinding, RecoveryOperationFate,
@@ -102,10 +102,18 @@ pub(super) fn match_step(
             if retained > maximum_decode_scratch_bytes {
                 return Err(Denial::BoundExceeded);
             }
-            let (_, projection) =
-                decode_canonical_redo_v3(bytes, start, end, bound, None, limits, format)
-                    .map_err(|_| Denial::WalFate)?;
-            Ok((projection, retained))
+            let mut storage = BoundedDecodeStorage::new(maximum_decode_scratch_bytes);
+            let (_, projection) = decode_canonical_redo_v3_with_storage(
+                bytes,
+                start,
+                end,
+                bound,
+                limits,
+                format,
+                &mut storage,
+            )
+            .map_err(bounded_decode_denial)?;
+            Ok((projection, retained.max(storage.used_bytes())))
         },
     )
 }
@@ -231,6 +239,20 @@ fn match_step_inner(
         lsn_range: range,
         retained_scratch_bytes,
     })
+}
+
+/// Maps a byte-budgeted decode failure onto the rejoin denial vocabulary.
+pub(super) fn bounded_decode_denial(
+    failure: PhysicalRecoveryDecodeFailure<DecodeStorageBudgetExceeded>,
+) -> Denial {
+    match failure {
+        PhysicalRecoveryDecodeFailure::Allocation(_)
+        | PhysicalRecoveryDecodeFailure::AllocationFailed { .. }
+        | PhysicalRecoveryDecodeFailure::AllocatorExceededReservation { .. }
+        | PhysicalRecoveryDecodeFailure::SizeOverflow => Denial::BoundExceeded,
+        PhysicalRecoveryDecodeFailure::Canonical(_)
+        | PhysicalRecoveryDecodeFailure::Projection(_) => Denial::WalFate,
+    }
 }
 
 /// One member's projection may hold no more entries of any kind than its

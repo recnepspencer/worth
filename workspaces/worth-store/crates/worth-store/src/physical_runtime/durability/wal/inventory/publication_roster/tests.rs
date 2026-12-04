@@ -183,7 +183,7 @@ fn the_same_valid_member_admits_with_sufficient_grant_and_denies_with_one_entry_
     let payload = redo.len() as u64 * 4;
     assert!(decode_metadata(&redo, range_lsn(), format, payload + per_entry * 4).is_ok());
     let mut unsupported = redo.clone();
-    let domain = b"store.physical.recovery-projection.v18";
+    let domain = b"store.physical.recovery-projection.v19";
     let domain_offset = unsupported
         .windows(domain.len())
         .position(|window| window == domain)
@@ -215,11 +215,100 @@ fn wal_open_does_not_yet_admit_a_terminal_head_retirement_member() {
         inline_allocations: bound,
     };
     // The member itself is well formed; the roster is what refuses it.
-    assert!(decode_canonical_redo_v3(&redo, 1, 2, bound, None, limits, format).is_ok());
+    assert!(worth_store_physical_format::decode_canonical_redo_v3(
+        &redo, 1, 2, bound, None, limits, format
+    )
+    .is_ok());
     assert_eq!(
         decode_metadata(&redo, range_lsn(), format, u64::MAX),
         Err(PhysicalWalOpenFailure::MemberPayloadRejected)
     );
+}
+
+#[test]
+fn decode_metadata_refuses_gapped_page_exceeding_reopen_allocation_grant() {
+    use crate::physical_runtime::durability::{
+        wal::CanonicalRedoRecords, PhysicalDataFrameIdentity, PhysicalRedoTargetClaim,
+    };
+    use worth_proof::CanonicalVec;
+    use worth_store_physical_format::{
+        encode_inline_page, InlineRecordAppend, PersistedPhysicalDataFrameSubject,
+        PersistedPhysicalRecoveryFrame, PersistedPhysicalRecoveryProjection,
+        PersistedPhysicalRecoveryRootState, PersistedRecordIdentity, PhysicalGeneration,
+        PhysicalGenerationAuthority, PhysicalPageId, PhysicalPageSizeClass,
+        PhysicalRecordFormatVersion, PhysicalRecordSlot, PhysicalSegmentId, RecordArtifactFile,
+    };
+    let format = PhysicalRecordFormatDeclaration::builder()
+        .format_version(PhysicalRecordFormatVersion::V2)
+        .page_size(PhysicalPageSizeClass::KiB64)
+        .admit()
+        .unwrap();
+    let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
+    let cell = authority
+        .page_cell(
+            PhysicalSegmentId::from_raw(1).unwrap(),
+            PhysicalPageId::from_raw(2).unwrap(),
+        )
+        .with_page_generation(PhysicalGeneration::from_raw(3).unwrap());
+    let slot = authority
+        .slot_cell(
+            PhysicalSegmentId::from_raw(1).unwrap(),
+            PhysicalPageId::from_raw(2).unwrap(),
+            PhysicalRecordSlot::from_raw(1).unwrap(),
+        )
+        .with_slot_generation(PhysicalGeneration::from_raw(3).unwrap());
+    let record = PersistedRecordIdentity::new([9; 16], 1).unwrap();
+    let page = encode_inline_page(
+        format,
+        cell,
+        &[InlineRecordAppend::new(record, slot, &[5; 32])],
+    )
+    .unwrap();
+    let root = PersistedPhysicalRecoveryRootState::new(65_536, 1, 32, vec![], None, None).unwrap();
+    let artifact = RecordArtifactFile::Segment {
+        segment: 1,
+        generation: 1,
+    };
+    let target =
+        PhysicalDataFrameIdentity::inline_page(cell, artifact, 0, page.len() as u32).unwrap();
+    let claim = PhysicalRedoTargetClaim::new(target, Sha256::digest(&page).into());
+    let frame = PersistedPhysicalRecoveryFrame::new(
+        PersistedPhysicalDataFrameSubject::InlinePage(cell),
+        target.coordinate(),
+        &page,
+    )
+    .unwrap();
+    let projection = PersistedPhysicalRecoveryProjection::new(
+        1,
+        root,
+        vec![record],
+        vec![frame],
+        vec![],
+        vec![],
+        vec![],
+    )
+    .unwrap();
+    let targets = [CanonicalVec::try_from_sorted(vec![claim]).unwrap()];
+    let redo = CanonicalRedoRecords::from_prepared_records(
+        vec![vec![5; 32]],
+        range_lsn(),
+        &targets,
+        &projection,
+    );
+    let redo_bytes = redo.encoded();
+    assert!(
+        redo_bytes.len() < 4_096,
+        "gapped 64 KiB member must stay compact on wire"
+    );
+    // Grant comfortably exceeds 4 * redo.len() + entry envelope, yet is smaller
+    // than the restored 64 KiB inline page frame.
+    let tight_grant = (redo_bytes.len() as u64) * 4 + 32_768;
+    assert!(tight_grant < 65_536);
+    assert!(matches!(
+        decode_metadata(redo_bytes, range_lsn(), format, tight_grant),
+        Err(PhysicalWalOpenFailure::ReopenAllocationLimitExceeded { admitted, required })
+            if admitted == tight_grant && required > tight_grant
+    ));
 }
 
 fn range_lsn() -> WalLsnRange {

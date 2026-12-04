@@ -6,8 +6,11 @@
 //! reference to the slice, and decoding restores the identical bytes. Each
 //! record target's resulting digest is checked against the restored frame by
 //! the member decoder, so a reference can never stand for different bytes.
-//! Every other frame, and every frame outside a member, is written literally.
+//! An inline page frame, inside or outside a member, is written without its
+//! longest zero run (`inline_page_gap`). Every other frame is written
+//! literally.
 use super::frame_coordinate::FrameBytes;
+use super::inline_page_gap::{elide_zero_gap, restored_gap};
 use super::*;
 use crate::{DURABLE_EXTENT_FRAME_HEADER_BYTES, EXTENT_CHUNK_METADATA_BYTES};
 
@@ -58,19 +61,41 @@ pub(super) fn write_frame(
     frame: &PersistedPhysicalRecoveryFrame,
     roster: &[PersistedRecordIdentity],
     records: Option<RedoMemberRecords<'_>>,
+    encoded_prefix_bytes: usize,
+    used_gap_bytes: &mut usize,
 ) {
-    match records.and_then(|records| record_slice_header(frame, roster, records)) {
-        Some(header) => {
-            let bytes = FrameBytes::ChunkRecordSlice;
-            write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
-            field(target, header);
-        }
-        None => {
-            let bytes = FrameBytes::Literal;
-            write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
-            field(target, frame.bytes());
-        }
+    if let Some(header) = records.and_then(|records| record_slice_header(frame, roster, records)) {
+        let bytes = FrameBytes::ChunkRecordSlice;
+        write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
+        field(target, header);
+    } else if let Some((gap, next_used)) = inline_page_zero_gap(frame).and_then(|gap| {
+        let elided = frame.bytes().len() - gap.head.len() - gap.tail.len();
+        let next_used = used_gap_bytes.checked_add(elided)?;
+        (next_used <= super::inline_page_gap::gap_budget(encoded_prefix_bytes))
+            .then_some((gap, next_used))
+    }) {
+        *used_gap_bytes = next_used;
+        let bytes = FrameBytes::ZeroGap;
+        write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
+        field(target, gap.head);
+        field(target, gap.tail);
+    } else {
+        let bytes = FrameBytes::Literal;
+        write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
+        field(target, frame.bytes());
     }
+}
+
+/// An inline page frame split around the zero run it elides.
+fn inline_page_zero_gap(
+    frame: &PersistedPhysicalRecoveryFrame,
+) -> Option<super::inline_page_gap::ZeroGap<'_>> {
+    matches!(
+        frame.subject,
+        PersistedPhysicalDataFrameSubject::InlinePage(_)
+    )
+    .then(|| elide_zero_gap(frame.bytes()))
+    .flatten()
 }
 
 /// The chunk header of an extent chunk frame whose payload is exactly the
@@ -92,11 +117,16 @@ pub(super) fn read_frame<S: PhysicalRecoveryDecodeStorage>(
     roster: &[PersistedRecordIdentity],
     records: Option<RedoMemberRecords<'_>>,
     remaining_slice_bytes: &mut usize,
+    remaining_gap_bytes: &mut usize,
     storage: &mut S,
 ) -> Result<PersistedPhysicalRecoveryFrame, PhysicalRecoveryDecodeFailure<S::Denial>> {
     let mut cursor = Cursor::new(bytes);
     let (subject, coordinate, bytes) = read_subject_coordinate(&mut cursor)?;
     let written = cursor.field()?;
+    let tail = match bytes {
+        FrameBytes::ZeroGap => cursor.field()?,
+        FrameBytes::Literal | FrameBytes::ChunkRecordSlice => &[],
+    };
     cursor.end()?;
     match bytes {
         FrameBytes::Literal => {
@@ -111,6 +141,21 @@ pub(super) fn read_frame<S: PhysicalRecoveryDecodeStorage>(
                 subject,
                 coordinate,
                 [written, payload],
+                0,
+                storage,
+            )
+        }
+        FrameBytes::ZeroGap => {
+            let gap = restored_gap(coordinate.length() as usize, written.len(), tail.len())
+                .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)?;
+            *remaining_gap_bytes = remaining_gap_bytes
+                .checked_sub(gap)
+                .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)?;
+            PersistedPhysicalRecoveryFrame::joined_with_storage(
+                subject,
+                coordinate,
+                [written, tail],
+                gap,
                 storage,
             )
         }

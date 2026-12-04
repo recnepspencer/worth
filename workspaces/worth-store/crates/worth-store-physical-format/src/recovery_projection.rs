@@ -22,7 +22,10 @@ mod released_directory_replacement;
 mod retained_storage;
 mod root_state;
 mod source_copy;
-pub use decode_storage::{PhysicalRecoveryDecodeFailure, PhysicalRecoveryDecodeStorage};
+pub use decode_storage::{
+    BoundedDecodeStorage, DecodeStorageBudgetExceeded, PhysicalRecoveryDecodeFailure,
+    PhysicalRecoveryDecodeStorage,
+};
 pub use head_effect::PersistedReleaseCustodyHeadEffectV1;
 pub use operation::{
     PersistedBlobSemanticRecordBinding, PersistedDerivedDirectoryRecordBinding,
@@ -36,7 +39,7 @@ pub use root_state::{PersistedInlineSegmentAllocation, PersistedPhysicalRecovery
 pub use source_copy::PersistedExtentCopyRecipe;
 
 const PROJECTION_DOMAIN_PREFIX: &[u8] = b"store.physical.recovery-projection.v";
-const CURRENT_RECOVERY_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v18";
+const CURRENT_RECOVERY_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v19";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersistedDerivedDirectoryRetirement {
