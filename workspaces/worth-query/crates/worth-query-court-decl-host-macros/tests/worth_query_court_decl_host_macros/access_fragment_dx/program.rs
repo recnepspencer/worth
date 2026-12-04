@@ -67,17 +67,17 @@ fn seed(
         let key = WorthQueryApplicationEntityKey::new(format!("bin-{id}")).unwrap();
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Bin::reference(), key)
-                .field(BinFacts::bin_id(), id)
-                .field(BinFacts::on_hand(), on_hand)
-                .field(BinFacts::label(), "seeded".to_owned()),
+                .field(BinRow::COL.bin_id, id)
+                .field(BinRow::COL.on_hand, on_hand)
+                .field(BinRow::COL.label, "seeded".to_owned()),
         )?;
     }
     let (lot, quantity) = LOT;
     let key = WorthQueryApplicationEntityKey::new(format!("lot-{lot}")).unwrap();
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Lot::reference(), key)
-            .field(LotFacts::lot_id(), lot)
-            .field(LotFacts::lot_quantity(), quantity),
+            .field(LotRow::COL.lot_id, lot)
+            .field(LotRow::COL.lot_quantity, quantity),
     )?;
     Ok(())
 }

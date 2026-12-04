@@ -35,7 +35,7 @@ worth_query_decl::facade::worth_query_principal_issuer!(pub BoardIssuer);
 worth_query_decl::facade::worth_query_authentication_audience!(pub BoardAudience);
 worth_query_decl::facade::worth_query_authentication_method!(pub LocalProcess);
 
-fixture_owner_authorization!(FixtureOwnerAuthorization for BoardSchema in Records, Owner where OwnerFacts::owner_id => 1;
+fixture_owner_authorization!(FixtureOwnerAuthorization for BoardSchema in Records, Owner where super::schema::OwnerRow::COL.owner_id => 1;
     project_access::GrantScopeAccessOperation, project_access::RevokeScopeAccessOperation, RenameProjectOp,
 );
 
@@ -52,7 +52,7 @@ worth_query_application_program! {
             query(ProjectIndexSourceBinding) { definition: ProjectIndexSourceQuery::definition(); };
             query(FindSharedProjectBinding) {
                 definition: FindSharedProjectQuery::definition().use_field_by(
-                    ProjectFacts::listing(),
+                    ProjectRow::COL.listing,
                     project_access::scope_view(),
                     ApplicationQueryInfluenceContract::permit_all(),
                 );
@@ -102,7 +102,7 @@ impl worth_query_host::InstallableProgram for BoardProgram {
             ApplicationAbilityRef::<BoardSchema, FixtureOwnerAuthorization, Owner>::from_schema_identifiers(
                 "RunFixtureOperations", "Owner",
             ),
-            OwnerFacts::owner_id(),
+            OwnerRow::COL.owner_id,
             1_u64,
         )
         };
@@ -154,9 +154,9 @@ fn seed(
             Project::reference(),
             WorthQueryApplicationEntityKey::new(PROJECT).unwrap(),
         )
-        .field(ProjectFacts::project_id(), PROJECT.to_owned())
-        .field(ProjectFacts::name(), "Launch".to_owned())
-        .field(ProjectFacts::listing(), "draft".to_owned()),
+        .field(ProjectRow::COL.project_id, PROJECT.to_owned())
+        .field(ProjectRow::COL.name, "Launch".to_owned())
+        .field(ProjectRow::COL.listing, "draft".to_owned()),
     )?;
     let project = || WorthQueryApplicationEntityKey::new(PROJECT).unwrap();
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(

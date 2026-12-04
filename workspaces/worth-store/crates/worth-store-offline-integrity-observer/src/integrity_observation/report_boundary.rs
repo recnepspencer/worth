@@ -133,8 +133,9 @@ fn remaining_elapsed(
     started: Instant,
     limits: OfflineIntegrityObservationLimits,
 ) -> Result<Duration, OfflineIntegrityReportBoundaryDenial> {
-    let remaining = Duration::from_millis(limits.maximum_elapsed_milliseconds())
-        .saturating_sub(started.elapsed());
+    let remaining = Duration::from_millis(limits.maximum_elapsed_milliseconds()).saturating_sub(
+        crate::integrity_observation::observation_clock::monotonic_now().duration_since(started),
+    );
     (!remaining.is_zero())
         .then_some(remaining)
         .ok_or(OfflineIntegrityReportBoundaryDenial::ElapsedBoundExceeded)

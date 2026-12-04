@@ -111,13 +111,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 let mut raw = read_bounded_root_rows(runtime, execution, layout, plan, None)
                     .map_err(WorthQueryAuthorizedApplicationReadDenial::Read)
                     .map_err(Denial::from)?;
-                if SubjectResult::<Schema, History>::PROJECTS_PERSISTENT_NAMES {
+                if SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,
                         execution,
                         plan,
                         &mut raw,
-                        SubjectResult::<Schema, History>::PROJECTS_GROUP_NAMES,
+                        SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok::<_, Denial>(raw)

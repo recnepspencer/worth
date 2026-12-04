@@ -1,3 +1,4 @@
+mod clock_rules;
 mod config;
 mod document_rules;
 mod domain_values;
@@ -59,8 +60,9 @@ fn main() {
     }
     let outcome = match result {
         Ok(input) => thread::scope(|s| {
-            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 6] = [
+            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 7] = [
                 graph_rules::check,
+                clock_rules::check,
                 text_rules::check,
                 document_rules::check,
                 seal_rules::check,

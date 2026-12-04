@@ -52,16 +52,14 @@ pub(super) fn parse(
             reject_path_inside_store(root, &cancel, "recovery yieldpoint cancel marker")?;
             Some(match deadline_ms {
                 Some(deadline_ms) => {
-                    worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint::new_with_wait_deadline(
-                        stage,
+                    worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint::new_with_wait_deadline(worth_execution::MonotonicClock::system(), stage,
                         reached,
                         release,
                         cancel,
                         std::time::Duration::from_millis(deadline_ms),
                     )
                 }
-                None => worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint::new(
-                    stage, reached, release, cancel,
+                None => worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint::new(worth_execution::MonotonicClock::system(), stage, reached, release, cancel,
                 ),
             })
         }

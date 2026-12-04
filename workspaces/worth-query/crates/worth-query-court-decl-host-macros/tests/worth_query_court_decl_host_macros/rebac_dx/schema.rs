@@ -140,14 +140,14 @@ pub struct CaseSite;
 pub struct CaseAuthor;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User)]
 pub struct UserRow {
     #[worth_query(equality, read_only)]
     pub user_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -156,7 +156,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site)]
 pub struct SiteRow {
     #[worth_query(equality, unique, read_only)]
     pub site_id: u64,
@@ -164,7 +164,7 @@ pub struct SiteRow {
 
 /// A role held at one site, with a qualification level.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment)]
 pub struct AssignmentRow {
     #[worth_query(equality)]
     pub role: StaffRole,
@@ -175,7 +175,7 @@ pub struct AssignmentRow {
 /// `author_id` records the author's user id as a field, beside the
 /// `CaseAuthor` edge, so a principal-field condition can compare it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = CaseFacts, fragment = Records, entity = Case, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = CaseFacts, fragment = Records, entity = Case)]
 pub struct CaseRow {
     #[worth_query(equality, unique, read_only)]
     pub case_id: u64,
@@ -193,10 +193,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub UserBinding in RebacSchema, mapping Mapping => User {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingUser,
-        principal: UserId = UserFacts::user_id(),
+        principal: UserRow::COL.user_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(REBAC, idempotency),
@@ -207,9 +207,9 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = RebacSchema, root = Case, namespace = REBAC, member)]
 pub struct CaseView {
-    #[worth_query(field = CaseId)]
+    #[worth_query(field = CaseRow::COL.case_id)]
     pub id: u64,
-    #[worth_query(field = Note)]
+    #[worth_query(field = CaseRow::COL.note)]
     pub note: u64,
 }
 
@@ -217,7 +217,7 @@ pub struct CaseView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = RebacSchema, context = Desktop, namespace = REBAC, member,
-    result = CaseView, root = Case, scope = CaseId, cardinality = ExactlyOne, limits = 1,
+    result = CaseView, root = Case, scope = CaseRow::COL.case_id, cardinality = ExactlyOne, limits = 1,
     ability = case_ability::ReadCase::reference(),
 )]
 pub struct ReadCase {
@@ -233,7 +233,7 @@ pub struct ReadCase {
     delivery = CaseAnnotated, body, program, reads(Case)
 )]
 pub struct AnnotateCase {
-    #[worth_query(scope = CaseId)]
+    #[worth_query(scope = CaseRow::COL.case_id)]
     pub case: u64,
     pub note: u64,
 }
@@ -246,7 +246,7 @@ pub struct AnnotateCase {
     delivery = CaseClosed, body, program, reads(Case), authorize(case_ability::Close)
 )]
 pub struct CloseCase {
-    #[worth_query(scope = CaseId)]
+    #[worth_query(scope = CaseRow::COL.case_id)]
     pub case: u64,
     pub note: u64,
 }
@@ -260,7 +260,7 @@ pub fn annotate_operation(
 ) -> ApplicationOperationDefinition<RebacSchema, AnnotateCaseOp, AnnotateCase> {
     AnnotateCaseOp::reference()
         .typed_body()
-        .assign_input(CaseFacts::note(), AnnotateCase::note_input())
+        .assign_input(CaseRow::COL.note, AnnotateCase::note_input())
         .finish_pure_definition()
         .expect("annotate body admits")
 }
@@ -268,7 +268,7 @@ pub fn annotate_operation(
 pub fn close_operation() -> ApplicationOperationDefinition<RebacSchema, CloseCaseOp, CloseCase> {
     CloseCaseOp::reference()
         .typed_body()
-        .assign_input(CaseFacts::note(), CloseCase::note_input())
+        .assign_input(CaseRow::COL.note, CloseCase::note_input())
         .finish_pure_definition()
         .expect("close body admits")
 }

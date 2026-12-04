@@ -1,5 +1,4 @@
 //! A conservative index with case-sensitive row-local title refinement.
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use super::schema::*;
 use super::{add, ids, open, owner, titled, SparseHome};
 use std::convert::Infallible;
@@ -7,6 +6,7 @@ use worth_query_decl::facade::{
     application_query::{ApplicationManagedIndexMembership, ApplicationManagedIndexRefinement},
     WorthManagedIndex, WorthQuery,
 };
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     ordered_index::WorthQueryOrderedKeyField,
@@ -35,7 +35,7 @@ pub struct RefinedTitleIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    scope = InboxId, managed_index = RefinedTitleIndex, managed_index_refined, lanes = OneShot,
+    scope = InboxRow::COL.inbox_id, managed_index = RefinedTitleIndex, managed_index_refined, lanes = OneShot,
     order_by(TaskView::id(), Ascending), limits = 64,
 )]
 pub struct FindExactTitle {

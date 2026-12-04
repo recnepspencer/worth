@@ -37,7 +37,7 @@ fn observe(
     let question = WorthQueryScopeEligibilityQuestion::new(
         Desktop,
         ReadUnlessBlocked::reference(),
-        DocumentFacts::doc_id(),
+        DocumentRow::COL.doc_id,
     );
     let after = DOCUMENTS
         .get(cursor as usize)
@@ -68,7 +68,7 @@ fn observe(
     let shallow = WorthQueryScopeEligibilityQuestion::new(
         Desktop,
         ReadUnlessUncertain::reference(),
-        DocumentFacts::doc_id(),
+        DocumentRow::COL.doc_id,
     );
     let shallow_stopped = alice
         .accessible_scopes(&shallow, NonZeroUsize::MIN, None)

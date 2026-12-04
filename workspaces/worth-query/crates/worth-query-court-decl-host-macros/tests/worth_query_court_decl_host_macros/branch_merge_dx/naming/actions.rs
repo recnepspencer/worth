@@ -25,12 +25,12 @@ pub enum Change {
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
     input = EditPartInput, operation = EditPartOp, binding = EditPartBinding,
-    scope = OwnerId, scope_const = 1, delivery = PartEdited,
+    scope = OwnerRow::COL.owner_id, scope_const = 1, delivery = PartEdited,
     result = UnitApplicationValueBinding, decision = Decision, program, principal_only,
     access(
         read_entities: [Part];
-        read_fields: [PartFacts::part_number(), PartFacts::value()];
-        writes: [PartFacts::part_number(), PartFacts::value()];
+        read_fields: [PartRow::COL.part_number, PartRow::COL.value];
+        writes: [PartRow::COL.part_number, PartRow::COL.value];
         creates: [Part];
         deletes: [Part];
         links: [PartLink];
@@ -40,8 +40,6 @@ pub struct EditPart {
     pub number: String,
     pub change: Change,
 }
-
-impl OperationWrites<EditPartOp> for Value {}
 
 #[derive(Clone, Debug, Eq, PartialEq, ApplicationNameDiscriminator)]
 #[worth_query(identity = "branch-merge.part-piece.v1")]
@@ -70,9 +68,9 @@ impl OperationHandler<PartSchema, EditPartBinding> for PartEditor {
         if matches!(input.change, Change::Birth { .. }) {
             return Ok(None);
         }
-        let part = reader.resolve_entity(PartFacts::part_number(), input.number.clone())?;
+        let part = reader.resolve_entity(PartRow::COL.part_number, input.number.clone())?;
         reader.entity(&part, Part::reference())?;
-        reader.field(&part, PartFacts::value())?;
+        reader.field(&part, PartRow::COL.value)?;
         let name = if matches!(
             input.change,
             Change::Split(_) | Change::Group | Change::GroupWith(_) | Change::DissolveGroup
@@ -88,7 +86,7 @@ impl OperationHandler<PartSchema, EditPartBinding> for PartEditor {
         };
         let link_to = match &input.change {
             Change::Link(number) => {
-                let other = reader.resolve_entity(PartFacts::part_number(), number.clone())?;
+                let other = reader.resolve_entity(PartRow::COL.part_number, number.clone())?;
                 reader.entity(&other, Part::reference())?;
                 Some(reader.mutation_target(&other)?)
             }
@@ -96,7 +94,7 @@ impl OperationHandler<PartSchema, EditPartBinding> for PartEditor {
         };
         let group_member = match &input.change {
             Change::GroupWith(number) => {
-                let other = reader.resolve_entity(PartFacts::part_number(), number.clone())?;
+                let other = reader.resolve_entity(PartRow::COL.part_number, number.clone())?;
                 Some(
                     reader
                         .reader()
@@ -143,14 +141,14 @@ fn author(
     match &input.change {
         Change::Birth { occurrence } => {
             let part = writer.create_entity(Part::reference(), target(&input.number))?;
-            writer.initialize_field(&part, PartFacts::part_number(), input.number.clone())?;
-            writer.initialize_field(&part, PartFacts::value(), 1)?;
+            writer.initialize_field(&part, PartRow::COL.part_number, input.number.clone())?;
+            writer.initialize_field(&part, PartRow::COL.value, 1)?;
             writer
                 .name_created_entity(&part, WorthQueryOutputBirth::new(occurrence, "authored"))?;
         }
         Change::Amend(value) => {
             let part = writer.projected_entity(&decision.unwrap().target)?;
-            writer.write_field(&part, PartFacts::value(), *value)?;
+            writer.write_field(&part, PartRow::COL.value, *value)?;
         }
         Change::Delete => {
             let part = writer.projected_entity(&decision.unwrap().target)?;
@@ -188,8 +186,8 @@ fn author(
             for side in *first..*first + 2 {
                 let number = format!("{}-{side}", input.number);
                 let part = writer.create_entity(Part::reference(), target(&number))?;
-                writer.initialize_field(&part, PartFacts::part_number(), number)?;
-                writer.initialize_field(&part, PartFacts::value(), side)?;
+                writer.initialize_field(&part, PartRow::COL.part_number, number)?;
+                writer.initialize_field(&part, PartRow::COL.value, side)?;
                 let birth = WorthQueryOutputBirth::new(&input.number, "piece")
                     .with_discriminator(&Piece { side });
                 children.push((part, birth));

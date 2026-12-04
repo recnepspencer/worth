@@ -30,8 +30,11 @@ pub(super) fn coordination_with_wal_bytes(
     PhysicalRecoveryCoordination,
 ) {
     let root = tempfile::tempdir().unwrap();
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
+            .unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

@@ -6,6 +6,7 @@ pub(crate) fn main() {
     assert_standard_error::<AdmissionError>();
 
     let admission = PhysicalRuntimeAdmission::new(
+        worth_execution::MonotonicClock::system(),
         std::env::temp_dir().join("worth-store-ui-supported-admission"),
     )
     .unwrap();

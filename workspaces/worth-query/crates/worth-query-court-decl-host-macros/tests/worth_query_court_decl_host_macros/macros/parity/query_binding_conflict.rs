@@ -36,7 +36,7 @@ const CONFLICT_NS: ApplicationIdentityNamespace =
     name = "duplicate_query",
 )]
 pub struct DuplicateReq {
-    #[worth_query(scope = ProjectKey)]
+    #[worth_query(scope = ProjectFactsValue::COL.key)]
     pub project: u64,
 }
 
@@ -66,7 +66,7 @@ mod conflicting {
         name = "conflict_query",
     )]
     pub struct ConflictReqA {
-        #[worth_query(scope = ProjectKey)]
+        #[worth_query(scope = ProjectFactsValue::COL.key)]
         pub project: u64,
     }
 
@@ -85,7 +85,7 @@ mod conflicting {
         identity worth_query_identity!(CONFLICT_NS, binding),
         input ConflictInputB,
         query ConflictQuery,
-        scope ProjectKey, field ProjectFactsValue::select_key(), value project_of,
+        scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector, field ProjectFactsValue::COL.key, value project_of,
         limits results 9
     );
 

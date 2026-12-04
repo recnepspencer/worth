@@ -180,6 +180,7 @@ pub(crate) fn recover_child_at(label: OsString) {
     let location = std::path::PathBuf::from(std::env::var_os(LOCATION_ENV).unwrap());
     let markers = std::path::PathBuf::from(std::env::var_os(MARKERS_ENV).unwrap());
     let yieldpoint = worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint::new(
+        worth_execution::MonotonicClock::system(),
         stage,
         markers.join("reached"),
         markers.join("release"),

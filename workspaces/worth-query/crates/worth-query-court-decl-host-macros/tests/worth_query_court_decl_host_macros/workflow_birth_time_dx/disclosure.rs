@@ -55,11 +55,11 @@ impl<C: SubjectAction> ApplicationCapabilityRequest<BirthSchema, C> for RequestS
         let request = ApplicationEncodedScalarValue::try_new(self.request)
             .map_err(|_| ApplicationCapabilityRequestProjectionDenial::input_variant("request"))?;
         let company = ApplicationCapabilityEntitySelector::new(
-            CompanyFacts::company_id(),
+            CompanyRow::COL.company_id,
             grants::encoded(&self.company),
         )?;
         Ok(ApplicationCapabilityRequestProjection::new(
-            ApplicationCapabilityEntitySelector::new(RequestFacts::request_id(), request)?,
+            ApplicationCapabilityEntitySelector::new(RequestRow::COL.request_id, request)?,
             grants::encoded(C::ACTION),
             grants::encoded("purchase-request"),
             ApplicationCapabilityRequestContext::new(CompanyWorkflowContext::reference())
@@ -128,7 +128,7 @@ where
         Cap::ACTION,
         grants::composition(allow, Cap::recorded_actor()),
         resource,
-        field(RequestFacts::company_code()),
+        field(RequestRow::COL.company_code),
     )
 }
 
@@ -147,9 +147,9 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(subject, 128)
-        .operation_read_field(subject, CompanyFacts::company_id())
-        .operation_read_field(subject, RequestFacts::request_id())
-        .operation_read_field(subject, RequestFacts::company_code())
+        .operation_read_field(subject, CompanyRow::COL.company_id)
+        .operation_read_field(subject, RequestRow::COL.request_id)
+        .operation_read_field(subject, RequestRow::COL.company_code)
         .capability(subject_contract(
             SubjectReadCapability::reference(),
             subject,
@@ -162,7 +162,7 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(definition, 64)
-        .operation_read_field(definition, CompanyFacts::company_id())
+        .operation_read_field(definition, CompanyRow::COL.company_id)
         .capability(grants::contract::<_, _, CompanyControl>(
             DefinitionReadCapability::reference(),
             definition,

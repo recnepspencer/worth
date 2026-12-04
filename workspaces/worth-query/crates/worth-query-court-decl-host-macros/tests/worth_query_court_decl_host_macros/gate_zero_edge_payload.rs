@@ -53,7 +53,7 @@ struct Mapping;
 struct MapsTo;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = EdgeBindings, aspect = MappingFacts, fragment = Graph, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = EdgeBindings, aspect = MappingFacts, fragment = Graph, entity = Mapping)]
 struct MappingRow {
     #[worth_query(equality)]
     external_id: WorthQueryExternalPrincipalIdentity,
@@ -62,7 +62,7 @@ struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = EdgeBindings, aspect = ItemFacts, fragment = Graph, entity = Item, legacy_aliases)]
+#[worth_query(bindings = EdgeBindings, aspect = ItemFacts, fragment = Graph, entity = Item)]
 struct ItemRow {
     #[worth_query(equality, read_only)]
     item_key: u64,
@@ -70,10 +70,10 @@ struct ItemRow {
 
 worth_query_principal_binding! {
     EdgePrincipal in Graph, mapping Mapping => Item {
-        identity: MappingFacts::external_id(),
-        status: MappingFacts::status(),
+        identity: MappingRow::COL.external_id,
+        status: MappingRow::COL.status,
         target: MapsTo,
-        principal: ItemKey = ItemFacts::item_key(),
+        principal: ItemRow::COL.item_key,
     }
 }
 
@@ -108,7 +108,7 @@ where
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = Graph, context = EdgeContext, namespace = EDGE, member, root = Item,
-    scope = ItemKey, result = ItemView, cardinality = ExactlyOne, limits = 1, audit_history)]
+    scope = ItemRow::COL.item_key, result = ItemView, cardinality = ExactlyOne, limits = 1, audit_history)]
 struct ReadItem {
     #[worth_query(scope)]
     key: u64,

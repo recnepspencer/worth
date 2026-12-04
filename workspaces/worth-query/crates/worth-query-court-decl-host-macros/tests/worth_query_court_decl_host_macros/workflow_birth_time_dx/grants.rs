@@ -42,7 +42,7 @@ pub fn request(
     action: &str,
 ) -> Result<Projection, ApplicationCapabilityRequestProjectionDenial> {
     let selector =
-        ApplicationCapabilityEntitySelector::new(CompanyFacts::company_id(), encoded(company))
+        ApplicationCapabilityEntitySelector::new(CompanyRow::COL.company_id, encoded(company))
             .map_err(|_| ApplicationCapabilityRequestProjectionDenial::input_variant("company"))?;
     Ok(ApplicationCapabilityRequestProjection::new(
         selector,
@@ -108,7 +108,7 @@ where
     Input: ApplicationCapabilityRequest<BirthSchema, Cap> + 'static,
 {
     let resource = ApplicationCapabilityRelationBinding::from_reference(GrantResource::reference());
-    let company = field(CompanyFacts::company_id());
+    let company = field(CompanyRow::COL.company_id);
     scoped_contract(
         capability,
         operation,
@@ -140,25 +140,25 @@ where
 {
     ApplicationCapabilityContractBuilder::new(capability, operation, Grant::reference())
         .target(ApplicationCapabilityTargetDefinition::new(
-            value(GrantFacts::action(), action),
+            value(GrantRow::COL.action, action),
             resource,
             ApplicationCapabilityRelationDimension::not_applicable(),
             ApplicationCapabilityFieldDimension::not_applicable(),
-            value(GrantFacts::purpose(), PURPOSE),
+            value(GrantRow::COL.purpose, PURPOSE),
         ))
         .constraints(ApplicationCapabilityConstraintDefinition::new(
             ApplicationCapabilityMagnitudeDimension::not_applicable(),
             ApplicationCapabilityCardinalityDimension::One,
             ApplicationCapabilityCurrentnessDefinition::new(
-                value(GrantFacts::status(), ACTIVE),
+                value(GrantRow::COL.status, ACTIVE),
                 ApplicationCapabilityWorkflowDefinition::new(
-                    field(GrantFacts::workflow()),
+                    field(GrantRow::COL.workflow),
                     workflow,
                 ),
                 ApplicationCapabilityValidityDefinition::new(
                     ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                    field(GrantFacts::not_before()),
-                    field(GrantFacts::not_after()),
+                    field(GrantRow::COL.not_before),
+                    field(GrantRow::COL.not_after),
                 ),
             ),
             CompanyWorkflowContext::reference(),
@@ -167,7 +167,7 @@ where
             ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
             ApplicationCapabilityRelationBinding::from_reference(Grantor::reference()),
             ApplicationCapabilityRelationBinding::from_reference(Grantee::reference()),
-            field(GrantFacts::delegation_limit()),
+            field(GrantRow::COL.delegation_limit),
             CompanyWorkflowProvenance::reference(),
         ))
         .composition(composition)

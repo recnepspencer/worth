@@ -71,7 +71,7 @@ macro_rules! child_phase {
             use super::*;
             worth_query_operation!(pub $operation for Schema, input InputBinding; access {
                 read_entities: [Model, Member];
-                read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+                read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
                 read_relations: [ModelMember];
                 writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
                 creates: [Member]; links: [ModelMember];
@@ -105,7 +105,7 @@ macro_rules! child_phase {
                 ) -> Result<Decision, HandlerFailure<edit::Denial>> {
                     let result = (|| {
                         let source = reader.resolve_entity(model_key(), input.key.clone())?;
-                        reader.field(&source, ModelFactsRow::select_modelvalue())?;
+                        reader.field(&source, ModelFactsRow::COL.modelvalue)?;
                         let reference = reader
                             .resolve_entity(select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), "reference".to_owned())?;
                         reader.field(&reference, select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"))?;
@@ -159,12 +159,10 @@ macro_rules! prior {
         None
     };
     ($reader:ident, Preserve) => {{
-        let prior = $reader.prior_output_preserved_or_created::<
-                                Binding,
-                                Primary,
-                                super::initial::Binding,
-                                super::initial::Primary,
-                            >()?;
+        use super::initial::{Binding as InitialBinding, Primary as InitialPrimary};
+        let prior = $reader
+            .prior_output_preserved_or_created::<Binding, Primary, InitialBinding, InitialPrimary>(
+            )?;
         $reader.field(
             &prior,
             select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue"),

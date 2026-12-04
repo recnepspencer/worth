@@ -46,7 +46,14 @@ use worth_query_host::facade::eligibility::{
 use worth_query_host::facade::{WorthQueryCommitWatchGuard, WorthQueryHostSession};
 
 type Session<'home> = WorthQueryHostSession<'home, QmsSchema, program::QmsProgram>;
-type ApproveQuestion = WorthQueryEligibilityQuestion<QmsSchema, Qms, Approve, DocumentId>;
+type ApproveQuestion = WorthQueryEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    Approve,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("document_id") },
+    >>::Selector,
+>;
 
 fn temp_home_path(label: &str) -> PathBuf {
     let mut path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("rebac-qms-{label}"));
@@ -68,7 +75,7 @@ fn approve(document: &str) -> ApproveQuestion {
     WorthQueryEligibilityQuestion::new(
         Qms,
         Approve::reference(),
-        DocumentFacts::document_id(),
+        DocumentRow::COL.document_id,
         document.to_owned(),
     )
 }

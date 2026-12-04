@@ -19,7 +19,6 @@ pub use crate::domain_computation::primary_graph::application_installation::home
     WorthQueryHomeProgramTransitionTarget,
 };
 pub use crate::domain_computation::primary_graph::application_runtime::emergency_elevation_audit::attach_emergency_elevation_audit;
-pub use crate::domain_computation::primary_graph::value_decode::decode_request_cause;
 pub use worth_runtime_world::facade::RuntimeWorldOwnerUnavailable;
 
 pub use crate::domain_computation::application_aftermath::dispatch_journal::{

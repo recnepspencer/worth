@@ -15,7 +15,7 @@ pub const OUTLINE: ApplicationIdentityNamespace =
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Project, namespace = OUTLINE)]
 pub struct ProjectOutline {
-    #[worth_query(field = ProjectKey)]
+    #[worth_query(field = ProjectFactsValue::COL.key)]
     pub key: u64,
     #[worth_query(relation = Contains, nested = NestedBinding)]
     pub tasks: Vec<OutlinedTask>,
@@ -26,9 +26,9 @@ pub struct ProjectOutline {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Task, namespace = OUTLINE)]
 pub struct OutlinedTask {
-    #[worth_query(field = TaskKey, name = "task_key", selector = task_key)]
+    #[worth_query(field = TaskFactsValue::COL.key, name = "task_key", selector = task_key)]
     key: u64,
-    #[worth_query(field = Title)]
+    #[worth_query(field = TaskFactsValue::COL.title)]
     pub title: String,
     #[worth_query(relation = Contains, reverse_from = Project, nested = NestedBinding,
         name = "owner", slot = "macros.projects.owner.v1")]
@@ -43,7 +43,7 @@ impl OutlinedTask {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Project, namespace = OUTLINE)]
 pub struct ProjectKeyOnly {
-    #[worth_query(field = ProjectKey, name = "owner_key")]
+    #[worth_query(field = ProjectFactsValue::COL.key, name = "owner_key")]
     pub key: u64,
 }
 
@@ -103,5 +103,5 @@ fn outline_project(input: Outline) -> u64 {
 worth_query_query_binding!(pub OutlineQueryBinding for Outline, schema Schema, context BoardContext,
     identity worth_query_identity!(OUTLINE, binding), input OutlineInput, query OutlineQuery,
     parameters ParametersBinding => |_| ApplicationQueryParameterSet::new(), result OutlineBinding,
-    scope ProjectKey, field ProjectFactsValue::select_key(), value outline_project, limits results 1
+    scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector, field ProjectFactsValue::COL.key, value outline_project, limits results 1
 );

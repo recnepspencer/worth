@@ -73,19 +73,29 @@ impl std::error::Error for AdmissionError {}
 
 /// Complete validated request for one physical runtime incarnation.
 pub struct PhysicalRuntimeAdmission {
+    clock: worth_execution::MonotonicClock,
     declared_root: DeclaredStoreRoot,
 }
 
 impl PhysicalRuntimeAdmission {
-    pub fn new(declared_root: impl Into<PathBuf>) -> Result<Self, AdmissionError> {
+    pub fn new(
+        clock: worth_execution::MonotonicClock,
+        declared_root: impl Into<PathBuf>,
+    ) -> Result<Self, AdmissionError> {
         record_admission_attempt();
         let declared_root = validate_declared_store_root(declared_root.into())?;
 
-        Ok(Self { declared_root })
+        Ok(Self {
+            declared_root,
+            clock,
+        })
     }
 
     pub fn cancel(self) -> CancelledPhysicalRuntimeAdmission {
-        let Self { declared_root } = self;
+        let Self {
+            declared_root,
+            clock: _,
+        } = self;
         record_admission_cancellation();
         CancelledPhysicalRuntimeAdmission { declared_root }
     }
@@ -125,7 +135,10 @@ fn admit_with_runtime_identity_source(
     admission: PhysicalRuntimeAdmission,
     runtime_identity_source: impl FnOnce() -> Option<RuntimeIdentity>,
 ) -> Result<AdmittedPhysicalRuntime, AdmissionError> {
-    let PhysicalRuntimeAdmission { declared_root } = admission;
+    let PhysicalRuntimeAdmission {
+        declared_root,
+        clock,
+    } = admission;
     let root_admission = RootAdmission::admit(declared_root).inspect_err(|_| {
         record_admission_denial();
     })?;
@@ -135,7 +148,7 @@ fn admit_with_runtime_identity_source(
         AdmissionError::RuntimeIdentityExhausted
     })?;
     let admitted_runtime =
-        AdmittedPhysicalRuntime::from_admission(runtime_identity, root_admission);
+        AdmittedPhysicalRuntime::from_admission(runtime_identity, root_admission, clock);
     record_admitted_incarnation();
     assembly.complete();
 
@@ -237,7 +250,7 @@ mod tests {
 
         for (path, expected_kind) in cases {
             assert!(matches!(
-                PhysicalRuntimeAdmission::new(path),
+                PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), path),
                 Err(AdmissionError::InvalidDeclaredStoreRoot { kind, .. })
                     if kind == expected_kind
             ));
@@ -262,7 +275,7 @@ mod tests {
             ),
         ] {
             assert!(matches!(
-                PhysicalRuntimeAdmission::new(path),
+                PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), path),
                 Err(AdmissionError::InvalidDeclaredStoreRoot { kind, .. })
                     if kind == expected_kind
             ));
@@ -276,7 +289,9 @@ mod tests {
             std::process::id()
         ));
         let before = PhysicalStore::diagnostics();
-        let admission = PhysicalRuntimeAdmission::new(root.clone()).unwrap();
+        let admission =
+            PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.clone())
+                .unwrap();
         let panic = catch_unwind(AssertUnwindSafe(|| {
             let _ = admit_with_runtime_identity_source(admission, || {
                 panic!("controlled assembly panic")
@@ -289,8 +304,10 @@ mod tests {
             "the process-global panic counter must include this controlled unwind"
         );
 
-        let readmitted = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap())
-            .expect("the unwind guard must release the reserved root");
+        let readmitted = PhysicalStore::admit(
+            PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+        )
+        .expect("the unwind guard must release the reserved root");
         readmitted.abort();
     }
 }

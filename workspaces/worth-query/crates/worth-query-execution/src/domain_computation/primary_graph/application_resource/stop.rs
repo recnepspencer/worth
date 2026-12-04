@@ -251,6 +251,8 @@ impl ResourceCausePort for ResourceCause {
     }
 }
 
+mod report;
+
 impl From<ResourceCause> for WorthQueryResourceActionDenial {
     fn from(cause: ResourceCause) -> Self {
         Self::from_cause_port(Box::new(cause), None)

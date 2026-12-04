@@ -19,13 +19,13 @@ pub enum WorthQueryScopeGrantRefusal {
 /// worth_query_scope_access! {
 ///     pub mod project_access for Schema {
 ///         context: DesktopContext,
-///         scope: Inbox => InboxId = InboxFacts::inbox_id(),
-///         principal: Owner => OwnerFacts::owner_id(),
+///         scope: Inbox => InboxRow::COL.inbox_id,
+///         principal: Owner => OwnerRow::COL.owner_id,
 ///         mapping: Mapping {
-///             identity: MappingFacts::external_identity(),
-///             status: MappingFacts::mapping_status(),
+///             identity: MappingRow::COL.external_identity,
+///             status: MappingRow::COL.mapping_status,
 ///         } => MappingOwner,
-///         reads: [InboxFacts::inbox_id(), InboxFacts::inbox_name()],
+///         reads: [InboxRow::COL.inbox_id, InboxRow::COL.inbox_name],
 ///     }
 /// }
 /// ```
@@ -54,13 +54,13 @@ macro_rules! worth_query_scope_access {
     (
         $vis:vis mod $module:ident for $Schema:ident {
             context: $Context:ident,
-            scope: $Scope:ident => $ScopeKey:ident = $ScopeFacts:ident :: $scope_key:ident (),
-            principal: $Principal:ident => $PrincipalFacts:ident :: $principal_id:ident (),
+            scope: $Scope:ident => $ScopeRow:ident :: COL . $scope_key:ident,
+            principal: $Principal:ident => $PrincipalRow:ident :: COL . $principal_id:ident,
             mapping: $Mapping:ident {
-                identity: $IdentityFacts:ident :: $mapping_identity:ident (),
-                status: $StatusFacts:ident :: $mapping_status:ident () $(,)?
+                identity: $IdentityRow:ident :: COL . $mapping_identity:ident,
+                status: $StatusRow:ident :: COL . $mapping_status:ident $(,)?
             } => $MappingTarget:ident,
-            reads: [$($ReadFacts:ident :: $read:ident ()),+ $(,)?] $(,)?
+            reads: [$($ReadRow:ident :: COL . $read:ident),+ $(,)?] $(,)?
         }
     ) => {
         $vis mod $module {
@@ -76,13 +76,13 @@ macro_rules! worth_query_scope_access {
 
             $crate::__worth_query_scope_access_schema!($Schema, $Scope, $Principal);
             $crate::__worth_query_scope_access_contracts!(
-                $Schema, $Scope, $Principal, $ScopeFacts::$scope_key,
-                [$($ReadFacts::$read),+]
+                $Schema, $Scope, $Principal, $ScopeRow::COL.$scope_key,
+                [$($ReadRow::COL.$read),+]
             );
             $crate::__worth_query_scope_access_actions!(
-                $Schema, $Context, $Scope, $ScopeKey, $ScopeFacts::$scope_key,
-                $Principal, $PrincipalFacts::$principal_id,
-                $Mapping, $IdentityFacts::$mapping_identity, $StatusFacts::$mapping_status,
+                $Schema, $Context, $Scope, $ScopeRow::COL.$scope_key,
+                $Principal, $PrincipalRow::COL.$principal_id,
+                $Mapping, $IdentityRow::COL.$mapping_identity, $StatusRow::COL.$mapping_status,
                 $MappingTarget
             );
         }

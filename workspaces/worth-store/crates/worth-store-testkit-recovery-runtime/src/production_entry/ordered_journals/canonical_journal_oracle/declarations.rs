@@ -139,7 +139,11 @@ impl PreparedFaultMediaAdmission {
             activations,
         } = self;
         let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-            worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+            worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+                worth_execution::MonotonicClock::system(),
+                root,
+            )
+            .unwrap(),
         )
         .unwrap();
         let worth_proof::TransitionOutcome::Success(media) =

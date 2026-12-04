@@ -23,7 +23,7 @@ pub const APP: ApplicationIdentityNamespace =
     reads(Task),
 )]
 pub struct RenameTask {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.task_key)]
     pub task: u64,
     pub title: String,
 }
@@ -32,7 +32,7 @@ pub fn rename_task_definition(
 ) -> ApplicationOperationDefinition<DaymarkSchema, RenameTaskOperation, RenameTask> {
     RenameTaskOperation::reference()
         .typed_body()
-        .assign_input(TaskFacts::title(), RenameTask::title_input())
+        .assign_input(TaskFactsValue::COL.title, RenameTask::title_input())
         .finish_pure_definition()
         .expect("rename_task body admits")
 }

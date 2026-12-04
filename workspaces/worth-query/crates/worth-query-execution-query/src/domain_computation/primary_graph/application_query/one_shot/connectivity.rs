@@ -84,13 +84,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     selection,
                     budget,
                 )?;
-                if Row::PROJECTS_PERSISTENT_NAMES {
+                if Row::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,
                         &execution,
                         plan,
                         &mut raw,
-                        Row::PROJECTS_GROUP_NAMES,
+                        Row::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok((raw, connectivity))

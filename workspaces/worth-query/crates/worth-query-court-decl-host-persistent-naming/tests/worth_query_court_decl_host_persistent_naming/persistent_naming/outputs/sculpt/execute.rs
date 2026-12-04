@@ -45,7 +45,7 @@ pub(super) fn execute(
         let named_owner = plan.owners.iter().find(|(member, _)| member == key);
         let named_owner = match named_owner {
             Some((_, owner)) if !plan.issued => {
-                Some(writer.resolve_entity(ModelFactsRow::select_modelkey(), owner.clone())?)
+                Some(writer.resolve_entity(ModelFactsRow::COL.modelkey, owner.clone())?)
             }
             _ => None,
         };
@@ -67,8 +67,8 @@ pub(super) fn execute(
         members.entry(key.clone()).or_insert(existing);
     }
     for (key, from, to) in &plan.moves {
-        let from = writer.resolve_entity(ModelFactsRow::select_modelkey(), from.clone())?;
-        let to = writer.resolve_entity(ModelFactsRow::select_modelkey(), to.clone())?;
+        let from = writer.resolve_entity(ModelFactsRow::COL.modelkey, from.clone())?;
+        let to = writer.resolve_entity(ModelFactsRow::COL.modelkey, to.clone())?;
         writer.unlink(ModelMember::reference(), &from, &members[key])?;
         writer.link(
             ModelMember::reference(),

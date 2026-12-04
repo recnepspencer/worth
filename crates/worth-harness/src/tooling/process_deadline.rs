@@ -72,7 +72,9 @@ pub fn output_with_deadline_and_stdin(
                 "{}",
                 expiry_report(
                     bound,
-                    started.elapsed(),
+                    worth_execution::MonotonicClock::system()
+                        .now()
+                        .duration_since(started),
                     &killed,
                     &reaped,
                     &stdout.lock().unwrap(),
@@ -113,7 +115,9 @@ impl Drop for RunningChild {
             if killed.is_err() || !matches!(reaped, Ok(Some(_))) {
                 eprintln!(
                     "child cleanup elapsed={:?}; kill={killed:?}; reap={reaped:?}",
-                    started.elapsed()
+                    worth_execution::MonotonicClock::system()
+                        .now()
+                        .duration_since(started)
                 );
             }
         }

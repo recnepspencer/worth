@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! let question = WorthQueryAuthorityQuestion::new(
-//!     Desktop, auditor_identity, SiteFacts::site_id(), "north".into(), ViewAuditors::reference(),
+//!     Desktop, auditor_identity, SiteRow::COL.site_id, "north".into(), ViewAuditors::reference(),
 //! );
 //! let inventory = session.explain_principal_authority(&question)?;
 //! for entry in inventory.entries() { /* authority, Allowed { through } or Denied(cause) */ }

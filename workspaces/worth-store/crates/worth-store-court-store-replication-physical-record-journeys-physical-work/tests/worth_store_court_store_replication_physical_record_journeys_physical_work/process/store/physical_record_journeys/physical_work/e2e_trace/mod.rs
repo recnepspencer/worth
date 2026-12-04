@@ -43,7 +43,11 @@ fn joined_pressure_trace_covers_disjoint_io_blocking_scheduler_exhaustion_and_ef
         )])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root.path()).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.path(),
+        )
+        .unwrap(),
     )
     .unwrap();
     let media = match runtime

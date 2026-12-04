@@ -45,7 +45,7 @@ pub fn resolve(
             .typed_entity(Request::reference())
             .ok_or("request")?,
         created_at: resolver
-            .typed_field(RequestFacts::created_at())
+            .typed_field(RequestRow::COL.created_at)
             .ok_or("created")?,
     })
 }

@@ -105,7 +105,6 @@ mod predicate_refusal_fixtures {
         aspect = UnitMappingFacts,
         fragment = UnitFragment,
         entity = UnitMapping,
-        legacy_aliases
     )]
     pub struct UnitMappingValue {
         #[worth_query(column = "ExtId", equality)]
@@ -120,7 +119,6 @@ mod predicate_refusal_fixtures {
         aspect = UnitPersonFacts,
         fragment = UnitFragment,
         entity = UnitPerson,
-        legacy_aliases
     )]
     pub struct UnitPersonValue {
         #[worth_query(column = "PersonId", equality, read_only)]
@@ -133,7 +131,6 @@ mod predicate_refusal_fixtures {
         aspect = BeamFacts,
         fragment = UnitFragment,
         entity = Beam,
-        legacy_aliases
     )]
     pub struct BeamFactsValue {
         #[worth_query(column = "BeamKey", equality, read_only)]
@@ -147,7 +144,7 @@ mod predicate_refusal_fixtures {
     #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
     #[worth_query(schema = UnitSchema, root = Beam, namespace = UNIT_NS)]
     pub struct BeamRow {
-        #[worth_query(field = BeamKey)]
+        #[worth_query(field = BeamFactsValue::COL.beam_key)]
         pub beam_key: u64,
     }
 
@@ -165,16 +162,16 @@ mod predicate_refusal_fixtures {
                 "UnitPrincipal",
                 ApplicationPrincipalBindingRequirements {
                     mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                        UnitMappingValue::select_identity(),
+                        UnitMappingValue::COL.identity,
                     ),
                     mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                        UnitMappingValue::select_status(),
+                        UnitMappingValue::COL.status,
                     ),
                     target: ApplicationPrincipalTargetRequirement::from_relation(
                         UnitMappingTarget::reference(),
                     ),
                     principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                        UnitPersonValue::select_person_id(),
+                        UnitPersonValue::COL.person_id,
                     ),
                 },
             )
@@ -224,9 +221,8 @@ mod predicate_refusal_fixtures {
         namespace = UNIT_NS,
         result = BeamRow,
         root = Beam,
-        scope = BeamKey,
-        fields = BeamFacts,
-        where_gt(length = Meter(5)),
+        scope = BeamFactsValue::COL.beam_key,
+        where_gt(BeamFactsValue::COL.length = Meter(5)),
         limits = 16,
     )]
     pub struct UnitLengthCompare {
@@ -241,10 +237,9 @@ mod predicate_refusal_fixtures {
         namespace = DUP_NS,
         result = BeamRow,
         root = Beam,
-        scope = BeamKey,
-        fields = BeamFacts,
-        where_gt(priority = 1),
-        where_gt(priority = 1),
+        scope = BeamFactsValue::COL.beam_key,
+        where_gt(BeamFactsValue::COL.priority = 1),
+        where_gt(BeamFactsValue::COL.priority = 1),
         limits = 16,
     )]
     pub struct DuplicateFilterClause {
@@ -259,10 +254,9 @@ mod predicate_refusal_fixtures {
         namespace = RANGE_NS,
         result = BeamRow,
         root = Beam,
-        scope = BeamKey,
-        fields = BeamFacts,
-        where_gt(priority = 0),
-        where_lt(priority = 3),
+        scope = BeamFactsValue::COL.beam_key,
+        where_gt(BeamFactsValue::COL.priority = 0),
+        where_lt(BeamFactsValue::COL.priority = 3),
         limits = 16,
     )]
     pub struct LegalPriorityRange {
@@ -296,14 +290,14 @@ fn unit_bearing_and_duplicate_filter_refuse_without_panic_and_range_admits() {
     let direct_dup = ApplicationQueryWhereFilterClauses::<ReadyTasksQuery, Task>::new()
         .compare_literal(
             ApplicationQueryComparisonOp::GreaterThan,
-            TaskFacts::priority(),
+            super::schema::TaskFactsValue::COL.priority,
             encoded_one,
         )
         .ok()
         .expect("first clause admits")
         .compare_literal(
             ApplicationQueryComparisonOp::GreaterThan,
-            TaskFacts::priority(),
+            super::schema::TaskFactsValue::COL.priority,
             encoded_one_again,
         )
         .err()

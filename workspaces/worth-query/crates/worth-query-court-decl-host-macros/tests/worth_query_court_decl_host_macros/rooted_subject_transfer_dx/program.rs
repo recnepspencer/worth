@@ -148,12 +148,12 @@ fn grant(
     let grant_id = format!("grant-{grantee}-{site}-{action}");
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Grant::reference(), key(&grant_id))
-            .field(GrantFacts::grant_id(), grant_id.clone())
-            .field(GrantFacts::action(), action.to_owned())
-            .field(GrantFacts::purpose(), PURPOSE.to_owned())
-            .field(GrantFacts::status(), "active".to_owned())
-            .field(GrantFacts::not_before(), 0_u64)
-            .field(GrantFacts::not_after(), u64::MAX),
+            .field(GrantRow::COL.grant_id, grant_id.clone())
+            .field(GrantRow::COL.action, action.to_owned())
+            .field(GrantRow::COL.purpose, PURPOSE.to_owned())
+            .field(GrantRow::COL.status, "active".to_owned())
+            .field(GrantRow::COL.not_before, 0_u64)
+            .field(GrantRow::COL.not_after, u64::MAX),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         Grantee::reference(),
@@ -184,8 +184,8 @@ fn seed(
     for site in [BWI, ZRH] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Site::reference(), key(site))
-                .field(SiteFacts::site_code(), site.to_owned())
-                .field(SiteFacts::active(), true),
+                .field(SiteRow::COL.site_code, site.to_owned())
+                .field(SiteRow::COL.active, true),
         )?;
     }
     let site_actions = [PUBLISH, START, PROPOSE, READ_SUBJECT, READ_DEFINITION];

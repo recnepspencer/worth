@@ -38,11 +38,11 @@ use worth_query_host::facade::{
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DaymarkSchema, root = Task, namespace = ROW_NS)]
 pub struct TaskRow {
-    #[worth_query(field = TaskKey)] pub task_key: u64,
-    #[worth_query(field = Title)]   pub title: String,
-    #[worth_query(field = State)]   pub state: String,
-    #[worth_query(field = Priority)] pub priority: u64,
-    #[worth_query(field = DueDate)] pub due_date: Option<CanonicalDate>,
+    #[worth_query(field = TaskFactsValue::COL.task_key)] pub task_key: u64,
+    #[worth_query(field = TaskFactsValue::COL.title)]   pub title: String,
+    #[worth_query(field = TaskFactsValue::COL.state)]   pub state: String,
+    #[worth_query(field = TaskFactsValue::COL.priority)] pub priority: u64,
+    #[worth_query(field = TaskFactsValue::COL.due_date)] pub due_date: Option<CanonicalDate>,
 }
 
 // 2. Unified query derive: literal equality, Option<T> predicates, related-record
@@ -50,12 +50,12 @@ pub struct TaskRow {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DaymarkSchema, context = DaymarkContext, namespace = READY_NS,
-    result = TaskRow, root = Task, scope = ProjectKey, fields = TaskFacts,
+    result = TaskRow, root = Task, scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
-    where_equal(state = "OPEN"),
-    where_optional(priority = priority),
-    where_lte_optional(due_date = due_before),
-    where_no_related(BlockedBy, state = "OPEN"),
+    where_equal(TaskFactsValue::COL.state = "OPEN"),
+    where_optional(TaskFactsValue::COL.priority = priority),
+    where_lte_optional(TaskFactsValue::COL.due_date = due_before),
+    where_no_related(BlockedBy, TaskFactsValue::COL.state = "OPEN"),
     order_by(TaskRow::task_key(), Ascending),
     live = whole_result,
     limits = 64,
@@ -952,7 +952,8 @@ one arrived does not compile. Nothing is ever inferred from a name's text.
   the row's root entity carries; `Option<WorthQueryName<Root>>` projects
   `None` for a record that carries no name. The read observes its rows'
   names in the same kernel pass, only for a projection that declares a name
-  slot (`PROJECTS_PERSISTENT_NAMES`), and a nested row projects its own. A
+  slot, and a nested row projects its own. `SessionNaming::read` requires the
+  derived `ProjectsPersistentNames` marker. A
   required name on an unnamed record refuses `PersistentNameMissing`, a name
   of another kind `PersistentNameKindMismatch`, and a read lane that does
   not observe names `PersistentNamesUnavailable`: one-shot reads and
@@ -960,7 +961,7 @@ one arrived does not compile. Nothing is ever inferred from a name's text.
   reads do not yet. A projected name adds no dependency: a record's name
   changes only when its lineage ends, which ends the record the row's
   footprint already tracks. A hand-written projection declares
-  `const PROJECTS_PERSISTENT_NAMES: bool = true` on its
+  `const NAME_REQUIREMENT: ProjectionNameRequirement = ProjectionNameRequirement::Group` on its
   `WorthQueryApplicationProjection` impl and reads the same value with
   `row.name::<Entity>()` / `row.optional_name::<Entity>()`.
 - **Owner-scoped resolution.** `reader.resolve_in(&owner, &held, &selection)`
@@ -1080,8 +1081,8 @@ worth_query_access_fragment! {
     /// Every stock posting resolves its bin and moves its balance.
     stock_posting_access {
         read_entities: [crate::schema::Bin, crate::schema::StockBalance];
-        read_fields: [crate::schema::BinFacts::bin_key(), crate::schema::StockBalanceFacts::on_hand()];
-        writes: [crate::schema::StockBalanceFacts::on_hand()];
+        read_fields: [crate::schema::BinRow::COL.bin_key, crate::schema::StockBalanceRow::COL.on_hand];
+        writes: [crate::schema::StockBalanceRow::COL.on_hand];
         creates: [crate::schema::StockMovement];
         links: [crate::schema::BalanceMovements];
     }
@@ -1097,8 +1098,8 @@ pub struct MoveStock { /* .. */ }
 worth_query_operation!(pub Transfer for StockSchema, input TransferInput;
     access {
         include: [super::posting::stock_posting_access];
-        read_fields: [TransferFacts::transfer_id()];
-        writes: [TransferFacts::status()];
+        read_fields: [TransferRow::COL.transfer_id];
+        writes: [TransferRow::COL.status];
     }
 );
 ```
@@ -1825,10 +1826,7 @@ also names `::worth_query_host`.
   `from = Entity`) without repeating the `relation` role flag.
 - `WorthQueryRecord` on a row declares its `aspect = Marker` and its `Record`
   for `bindings = Codecs`. With `fragment = F, entity = E` it also declares one
-  selector per column, `Row::COL.<field>`. `legacy_aliases` adds one
-  module-level `FieldSelection` alias per column, named after the column, with
-  zero-string const selectors on the row (`Row::select_<field>()`,
-  `Row::<FIELD>`) and its aspect (`Aspect::<field>()`, `Aspect::<FIELD>`).
+  selector per column, `Row::COL.<field>`.
   Columns default to the field name in PascalCase; `column = ".."`, `equality`,
   `read_only` and `unique` are per field, and `Option<T>` is an optional
   column. A unit struct, like an empty braced one, is a presence record.
@@ -3925,7 +3923,7 @@ commits nothing and advances no sequence:
 use worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion;
 
 let approve = WorthQueryEligibilityQuestion::new(
-    Qms, Approve::reference(), DocumentFacts::document_id(), "D1".to_owned(),
+    Qms, Approve::reference(), DocumentRow::COL.document_id, "D1".to_owned(),
 );
 if session.eligibility(&approve)?.is_eligible() {
     // show the Approve button
@@ -4017,7 +4015,7 @@ not the rest?" is one call:
 // Illustrative: not compiled. The compiled court is
 // .../standing_grant_dx/authority_inventory.rs.
 let question = WorthQueryAuthorityQuestion::new(
-    Desktop, auditor, SiteFacts::site_id(), "north".to_owned(), ViewAuditors::reference(),
+    Desktop, auditor, SiteRow::COL.site_id, "north".to_owned(), ViewAuditors::reference(),
 );
 let inventory = session.explain_principal_authority(&question)?;
 for entry in inventory.entries() {
@@ -4066,9 +4064,7 @@ worth_query_principal_registry! {
 }
 ```
 
-Each column is the record's nominal `Row::COL.field` selector. A record that
-still declares `legacy_aliases` may name its alias and accessor instead:
-`principal: Operator => OperatorId = OperatorFacts::operator_id()`.
+Each column is the record's nominal `Row::COL.field` selector.
 
 It generates the `PrincipalAccount` record, whose external identity is
 declared `unique` so no write path can map one identity twice; the `Registry`
@@ -4140,8 +4136,8 @@ Then install one rule per ability over exactly the roles that grant it:
 fn at_case_site(roles: &[StaffRole], level: u64) -> ApplicationAuthorizationPathSet<QmsSchema, User, Case> {
     ApplicationAuthorizationPathBuilder::from_principal(User::reference())
         .forward(UserAssignments::reference())
-        .when(AssignmentFacts::role().one_of(roles.iter().copied()))
-        .when(AssignmentFacts::level().ge(level))
+        .when(AssignmentRow::COL.role.one_of(roles.iter().copied()))
+        .when(AssignmentRow::COL.level.ge(level))
         .forward(AssignmentSite::reference())
         .reverse(CaseSite::reference())
         .allow(Case::reference())
@@ -7134,7 +7130,7 @@ fn evaluate(&self, context: &WorthQueryApplicationInvariantContext<'_, '_, S>, l
 ```
 
 A declarative creation body stamps the same instant without a handler:
-`creation.initialize_from_admission_time(TicketFacts::created_at())` writes the
+`creation.initialize_from_admission_time(TicketRow::COL.created_at)` writes the
 operation's trusted admission instant into the created row's required
 `CanonicalTimestamp` in the same commit, so a workflow-enrolled birth (which is
 body-only) records a trusted `created_at` atomically with its instance. The
@@ -7145,8 +7141,8 @@ OpenTicketOp::reference()
     .typed_body()
     .in_scope(Desk::reference())
     .create_in_scope(Ticket::reference(), "ticket")
-    .initialize_input(TicketFacts::ticket_id(), OpenTicket::ticket_input())
-    .initialize_from_admission_time(TicketFacts::created_at())
+    .initialize_input(TicketRow::COL.ticket_id, OpenTicket::ticket_input())
+    .initialize_from_admission_time(TicketRow::COL.created_at)
     .finish_pure_definition()?
 ```
 
@@ -7211,8 +7207,8 @@ ApplicationCapabilityContractBuilder::new(ReviewCapability::reference(), ReviewO
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::standing(
             grant_is_active,
-            // or ::local_date(RoleGrantFacts::first_day(), RoleGrantFacts::last_day())
-            ApplicationCapabilityValidityDefinition::utc(RoleGrantFacts::valid_from(), RoleGrantFacts::valid_until())?,
+            // or ::local_date(RoleGrantRow::COL.first_day, RoleGrantRow::COL.last_day)
+            ApplicationCapabilityValidityDefinition::utc(RoleGrantRow::COL.valid_from, RoleGrantRow::COL.valid_until)?,
         )
         .require_active(site_is_active), // rooted revocation, one line per entity kind
         SiteContext::reference(),
@@ -7276,23 +7272,23 @@ worth_query_standing_grants! {
     pub mod site_roles for QmsSchema {
         principal: Member,
         request: SiteRequest => SiteRequestInput, input.site,
-        scope: Site = SiteFacts::site_id(),
+        scope: Site = SiteRow::COL.site_id,
         context: SiteContext,
         provenance: SiteRoleProvenance,
         grant: RoleGrant {
             holder: RoleHolder,
             resource: GrantSite,
-            role: RoleGrantFacts::role(),
-            purpose: RoleGrantFacts::purpose() => GrantPurpose::Quality,
-            active: RoleGrantFacts::grant_status() => ACTIVE,
+            role: RoleGrantRow::COL.role,
+            purpose: RoleGrantRow::COL.purpose => GrantPurpose::Quality,
+            active: RoleGrantRow::COL.grant_status => ACTIVE,
         },
-        require_active: [SiteFacts::site_status() => ACTIVE],
+        require_active: [SiteRow::COL.site_status => ACTIVE],
         work_budget: 64,
         roles: [
             pub ReviewCapability / ReviewOp = REVIEW,
-                utc(RoleGrantFacts::valid_from(), RoleGrantFacts::valid_until());
+                utc(RoleGrantRow::COL.valid_from, RoleGrantRow::COL.valid_until);
             pub AuditCapability / AuditOp = AUDIT,
-                until(RoleGrantFacts::valid_until()), allow through_enabled_assignment();
+                until(RoleGrantRow::COL.valid_until), allow through_enabled_assignment();
             pub ObserveCapability / ObserveOp = OBSERVE, unbounded();
         ],
     }
@@ -7526,11 +7522,11 @@ optional context slots and one read list for every control operation:
 <!-- illustrative -->
 ```rust,ignore
     grant: {
-        action: ControlGrantFacts::action() => ControlAction::Manage,   // a vocabulary
-        purpose: ControlGrantFacts::purpose() => ControlPurpose::Approval,
+        action: ControlGrantRow::COL.action => ControlAction::Manage,   // a vocabulary
+        purpose: ControlGrantRow::COL.purpose => ControlPurpose::Approval,
     },
-    context_slots: [ControlSite = SiteFacts::site_id(), input.site],
-    reads: [PaymentFacts::payment_id(), PaymentFacts::amount()],
+    context_slots: [ControlSite = SiteRow::COL.site_id, input.site],
+    reads: [PaymentRow::COL.payment_id, PaymentRow::COL.amount],
 ```
 
 A typed grant also gives the context `grant_action()` and `grant_purpose()`,

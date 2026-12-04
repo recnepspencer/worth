@@ -22,13 +22,13 @@ pub const TITLE_SEARCH: ApplicationIdentityNamespace =
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 pub struct TaskRow {
-    #[worth_query(field = TaskKey)]
+    #[worth_query(field = TaskFactsValue::COL.key)]
     pub key: u64,
-    #[worth_query(field = Title)]
+    #[worth_query(field = TaskFactsValue::COL.title)]
     pub title: String,
-    #[worth_query(field = Done)]
+    #[worth_query(field = TaskFactsValue::COL.done)]
     pub done: bool,
-    #[worth_query(field = Due)]
+    #[worth_query(field = TaskFactsValue::COL.due)]
     pub due: Option<CanonicalDate>,
 }
 worth_query_structured_value_binding!(pub RowBinding for TaskRow {
@@ -73,8 +73,8 @@ fn tasks<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = RowBinding>>(
 
 pub fn search() -> ApplicationQueryDefinitionBuilder<Schema, SearchQuery, (), TaskRow, Project> {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("title", TaskFactsValue::select_title())
-        .and_then(|operands| operands.field("notes", TaskFactsValue::select_notes()))
+        .field("title", TaskFactsValue::COL.title)
+        .and_then(|operands| operands.field("notes", TaskFactsValue::COL.notes))
         .and_then(|operands| operands.parameter("q", text()))
         .and_then(|operands| {
             operands.parse(
@@ -90,7 +90,7 @@ pub fn search() -> ApplicationQueryDefinitionBuilder<Schema, SearchQuery, (), Ta
 
 pub fn due() -> ApplicationQueryDefinitionBuilder<Schema, DueQuery, (), TaskRow, Project> {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("due", TaskFactsValue::select_due())
+        .field("due", TaskFactsValue::COL.due)
         .and_then(|operands| operands.parameter("max_due", max_due()))
         .and_then(|operands| operands.parse("is_some(due) && unwrap(due) <= max_due"))
         .expect("the date range admits statically");
@@ -134,12 +134,12 @@ fn due_project(input: DueBy) -> u64 {
 worth_query_query_binding!(pub SearchBinding for Search, schema Schema, context BoardContext,
     identity worth_query_identity!(SEARCH, binding), input SearchInput, query SearchQuery,
     parameters ParametersBinding => search_parameters, result RowBinding,
-    scope ProjectKey, field ProjectFactsValue::select_key(), value search_project, limits results 32
+    scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector, field ProjectFactsValue::COL.key, value search_project, limits results 32
 );
 worth_query_query_binding!(pub DueBinding for DueBy, schema Schema, context BoardContext,
     identity worth_query_identity!(DUE, binding), input DueInput, query DueQuery,
     parameters => due_parameters,
-    scope ProjectKey, field ProjectFactsValue::select_key(), value due_project, limits results 32
+    scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector, field ProjectFactsValue::COL.key, value due_project, limits results 32
 );
 
 /// Parameterized read derived in one item via `#[derive(WorthQuery)]`.
@@ -158,7 +158,7 @@ worth_query_query_binding!(pub DueBinding for DueBy, schema Schema, context Boar
     rollup(summary = u64, identity = 0, fold = sum_keys, key = bool, group_by = |row: &TaskRow| row.due.is_some()),
 )]
 pub struct TitleSearch {
-    #[worth_query(scope = ProjectKey)]
+    #[worth_query(scope = ProjectFactsValue::COL.key)]
     pub project: u64,
     pub q: String,
 }
@@ -170,7 +170,7 @@ fn sum_keys(total: &mut u64, row: &TaskRow) {
 pub fn title_search(
 ) -> ApplicationQueryDefinitionBuilder<Schema, TitleSearchQuery, (), TaskRow, Project> {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("title", TaskFacts::title())
+        .field("title", TaskFactsValue::COL.title)
         .and_then(|operands| operands.parameter("q", TitleSearchQuery::q()))
         .and_then(|operands| operands.parse("contains_ignore_ascii_case(title, q)"))
         .expect("title search filter admits");

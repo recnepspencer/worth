@@ -53,11 +53,11 @@ pub struct NegativeSchema;
 #[derive(Clone, Debug, PartialEq, Eq, WorthQueryProjection)]
 #[worth_query(schema = NegativeSchema, root = Task, namespace = NEG_ROW)]
 pub struct NegativeRow {
-    #[worth_query(field = TaskKey)]
+    #[worth_query(field = TaskFactsValue::COL.key)]
     pub key: u64,
-    #[worth_query(field = Title)]
+    #[worth_query(field = TaskFactsValue::COL.title)]
     pub title: String,
-    #[worth_query(field = Notes)]
+    #[worth_query(field = TaskFactsValue::COL.notes)]
     pub notes: Option<String>,
 }
 worth_query_structured_value_binding!(pub NegativeRowBinding for NegativeRow {
@@ -123,7 +123,7 @@ fn reject_forbidden_input(input: &GuardedSearch) -> Result<(), &'static str> {
     name = "guarded_search",
 )]
 pub struct GuardedSearch {
-    #[worth_query(scope = ProjectKey)]
+    #[worth_query(scope = ProjectFactsValue::COL.key)]
     pub project: u64,
     #[worth_query(binding = NonBlockedFilterBinding)]
     pub q: String,
@@ -133,7 +133,7 @@ fn guarded_search_definition(
 ) -> ApplicationQueryDefinitionBuilder<NegativeSchema, GuardedSearchQuery, (), NegativeRow, Project>
 {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("title", TaskFacts::title())
+        .field("title", TaskFactsValue::COL.title)
         .and_then(|ops| ops.parameter("q", GuardedSearchQuery::q()))
         .and_then(|ops| ops.parse("contains_ignore_ascii_case(title, q)"))
         .expect("guarded filter admits");
@@ -169,7 +169,7 @@ fn default_title() -> String {
 )]
 #[allow(non_snake_case)]
 pub struct RenameWireTitle {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     #[serde(
         alias = "legacy_title",
@@ -186,8 +186,11 @@ fn renamed_wire_definition(
     let _ = default_title();
     RenamedWireTask::reference()
         .typed_body()
-        .assign_input(TaskFacts::title(), RenameWireTitle::new_title_input())
-        .assign_optional_input(TaskFacts::notes(), RenameWireTitle::fooBar_input())
+        .assign_input(
+            TaskFactsValue::COL.title,
+            RenameWireTitle::new_title_input(),
+        )
+        .assign_optional_input(TaskFactsValue::COL.notes, RenameWireTitle::fooBar_input())
         .finish_pure_definition()
         .expect("renamed-wire body admits")
 }
@@ -234,20 +237,20 @@ fn seed_negative(
                 entity(Board, Project),
                 neg_key("project", project),
             )
-            .field(ProjectFactsValue::select_key(), project),
+            .field(ProjectFactsValue::COL.key, project),
         )?;
     }
     for (task, project, title, notes, due) in TASKS {
         let mut seed =
             WorthQueryApplicationEntitySeed::new(entity(Board, Task), neg_key("task", task))
-                .field(TaskFacts::key(), task)
-                .field(TaskFacts::title(), title.to_owned())
-                .field(TaskFacts::done(), false);
+                .field(TaskFactsValue::COL.key, task)
+                .field(TaskFactsValue::COL.title, title.to_owned())
+                .field(TaskFactsValue::COL.done, false);
         if let Some(notes) = notes {
-            seed = seed.field(TaskFacts::notes(), notes.to_owned());
+            seed = seed.field(TaskFactsValue::COL.notes, notes.to_owned());
         }
         if let Some(due) = due {
-            seed = seed.field(TaskFacts::due(), day(due));
+            seed = seed.field(TaskFactsValue::COL.due, day(due));
         }
         graph.bind_entity(seed)?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(

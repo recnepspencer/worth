@@ -97,7 +97,11 @@ pub(crate) fn assert_policy_mismatch_refusal(
         .admit(format)
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let worth_proof::TransitionOutcome::Success(media) = runtime

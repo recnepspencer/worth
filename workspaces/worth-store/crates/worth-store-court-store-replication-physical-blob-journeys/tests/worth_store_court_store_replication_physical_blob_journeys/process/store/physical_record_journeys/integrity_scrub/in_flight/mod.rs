@@ -104,10 +104,28 @@ fn close_waits_for_in_flight_window_before_releasing_media() {
 }
 
 #[test]
-fn deadline_after_effect_counts_bytes_but_does_not_claim_intact() {
+fn injected_monotonic_deadline_after_read_keeps_bytes_without_claiming_integrity() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
+    use std::{sync::Arc, time::Duration};
+    use worth_execution::{
+        time::{ControlledTime, TimeSampler},
+        MonotonicClock,
+    };
+    use worth_store_testkit_store::physical_record_journeys::{
+        configuration, durability, media_with_clock, success, PhysicalRecordInitialization,
+    };
+
+    let source = Arc::new(ControlledTime::at_unix_secs(0));
+    source.set_wall_available(false);
+    let clock = MonotonicClock::from_sampler(Arc::new(TimeSampler::new(source.clone())));
+    source.advance(Duration::from_secs(7));
+    let (format, placement, access) = configuration();
+    let media = media_with_clock(parent.path(), clock);
+    let durability = durability(&media);
+    let serving = success(
+        media.initialize_record_store(PhysicalRecordInitialization::new(
+            format, placement, access, durability,
+        )),
     );
     let target = target(&serving, parent.path());
     let request = worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest::new(
@@ -115,7 +133,7 @@ fn deadline_after_effect_counts_bytes_but_does_not_claim_intact() {
         [target],
         65_536,
         65_536,
-        std::time::Duration::from_secs(1),
+        Duration::from_secs(1),
     )
     .unwrap();
     let mut handle = serving.start_physical_integrity_scrub(request).unwrap();
@@ -126,7 +144,7 @@ fn deadline_after_effect_counts_bytes_but_does_not_claim_intact() {
         (handle, observation)
     });
     assert!(gate.await_arrival());
-    std::thread::sleep(std::time::Duration::from_millis(1050));
+    source.advance(Duration::from_secs(1));
     gate.release();
     let (mut handle, observation) = worker.join().unwrap();
     assert!(

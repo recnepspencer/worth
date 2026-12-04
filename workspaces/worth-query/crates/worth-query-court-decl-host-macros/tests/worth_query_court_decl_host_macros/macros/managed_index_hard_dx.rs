@@ -66,7 +66,7 @@ pub struct MappingTarget;
 pub struct HasEquipment;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = MappingFacts, fragment = Shop, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = MappingFacts, fragment = Shop, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_id: WorthQueryExternalPrincipalIdentity,
@@ -74,19 +74,19 @@ pub struct MappingRow {
     pub status: WorthQueryPrincipalMappingStatus,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = PrincipalFacts, fragment = Shop, entity = Principal, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = PrincipalFacts, fragment = Shop, entity = Principal)]
 pub struct PrincipalRow {
     #[worth_query(equality, read_only)]
     pub principal_id: u64,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = FloorFacts, fragment = Shop, entity = Floor, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = FloorFacts, fragment = Shop, entity = Floor)]
 pub struct FloorRow {
     #[worth_query(column = "FloorId", equality, read_only)]
     pub floor_id: String,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = EquipmentFacts, fragment = Shop, entity = Equipment, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = EquipmentFacts, fragment = Shop, entity = Equipment)]
 pub struct EquipmentFactsRow {
     #[worth_query(equality)]
     pub equip_key: u64,
@@ -100,17 +100,17 @@ pub struct EquipmentFactsRow {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = ShopSchema, root = Equipment, namespace = ROW_NS)]
 pub struct EquipmentRow {
-    #[worth_query(field = EquipKey)]
+    #[worth_query(field = EquipmentFactsRow::COL.equip_key)]
     pub key: u64,
-    #[worth_query(field = Title)]
+    #[worth_query(field = EquipmentFactsRow::COL.title)]
     pub title: String,
-    #[worth_query(field = MinX)]
+    #[worth_query(field = EquipmentFactsRow::COL.min_x)]
     pub min_x: i64,
-    #[worth_query(field = MinY)]
+    #[worth_query(field = EquipmentFactsRow::COL.min_y)]
     pub min_y: i64,
-    #[worth_query(field = MaxX)]
+    #[worth_query(field = EquipmentFactsRow::COL.max_x)]
     pub max_x: i64,
-    #[worth_query(field = MaxY)]
+    #[worth_query(field = EquipmentFactsRow::COL.max_y)]
     pub max_y: i64,
 }
 worth_query_structured_value_binding!(pub EquipmentRowBinding for EquipmentRow {
@@ -134,16 +134,16 @@ impl ShopPrincipal {
             "ShopPrincipal",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    MappingRow::select_external_id(),
+                    MappingRow::COL.external_id,
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingRow::select_status(),
+                    MappingRow::COL.status,
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalRow::select_principal_id(),
+                    PrincipalRow::COL.principal_id,
                 ),
             },
         )
@@ -180,7 +180,7 @@ use super::managed_index_hard_dx_probes::{QueryBox2D, QueryBox2DBinding};
     namespace = SOURCE_NS,
     result = EquipmentRowBinding,
     root = Equipment,
-    scope = FloorId,
+    scope = FloorRow::COL.floor_id,
     limits = 64,
 )]
 pub struct EquipmentSource {
@@ -215,7 +215,7 @@ fn native_refuse_cold_is_a_typed_managed_index_posture() {
     schema = ShopSchema,
     context = ShopContext,
     namespace = FIND_BOX_NS,
-    scope = FloorId,
+    scope = FloorRow::COL.floor_id,
     managed_index = EquipmentBoxIndex,
     lanes = OneShotAndLive,
     limits = 64,
@@ -232,7 +232,7 @@ pub struct FindEquipmentInBox {
     schema = ShopSchema,
     context = ShopContext,
     namespace = FIND_TITLE_NS,
-    scope = FloorId,
+    scope = FloorRow::COL.floor_id,
     managed_index = EquipmentTitleIndex,
     lanes = OneShotAndLive,
     limits = 64,

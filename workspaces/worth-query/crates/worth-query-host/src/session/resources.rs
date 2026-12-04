@@ -1,7 +1,5 @@
 //! The installed resource family under the session's principal and execution policy.
 use super::WorthQueryHostSession;
-use worth_execution::report::{DenialClass, Reportable};
-use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_query::ApplicationQueryBinding,
@@ -15,7 +13,7 @@ use worth_query_execution::facade::{
     primary_graph::{
         WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryApplicationResource,
         WorthQueryApplicationResourcesRequest, WorthQueryClosedResource,
-        WorthQueryResourceActionDenial, WorthQueryResourceStopKind,
+        WorthQueryResourceActionDenial,
     },
 };
 use worth_query_publication::facade::application_entry::{
@@ -65,57 +63,12 @@ pub enum SessionResourceCloseDenial {
     Close(Box<WorthQueryResourceActionDenial>),
 }
 
-/// Borrow the original reportable error when the resource owner exposes one.
-fn resource_close_source(denial: &WorthQueryResourceActionDenial) -> Option<&dyn Reportable> {
-    if let Some(cause) = denial.advancement_denial() {
-        return Some(cause);
-    }
-    if let Some(cause) = denial.execution_stop() {
-        return Some(cause);
-    }
-    if let Some(cause) = denial.selection_denial() {
-        return Some(cause);
-    }
-    denial
-        .recovery_denial()
-        .map(|cause| cause as &dyn Reportable)
-}
-
-fn opaque_resource_close_class(denial: &WorthQueryResourceActionDenial) -> DenialClass {
-    use WorthQueryResourceStopKind as Stop;
-    match denial.request_interruption() {
-        Some(WorthQueryRequestInterruption::Cancelled) => DenialClass::Cancelled,
-        Some(WorthQueryRequestInterruption::DeadlineExceeded) => DenialClass::DeadlineElapsed,
-        None => match denial.kind() {
-            Stop::StaleIncarnation => DenialClass::Conflict,
-            Stop::Capacity => DenialClass::Exhausted,
-            Stop::Admission if denial.action_authorization_denial_kind().is_some() => {
-                DenialClass::Authorization
-            }
-            _ => DenialClass::Unavailable,
-        },
-    }
-}
-
 worth_query_admission::query_denial_report!(
-    SessionResourceCloseDenial, denial => {
-        use worth_query_admission::query_denial_description as describe;
-        const CODE: worth_execution::report::ReportCode = describe!(@code "query.host.resources.close");
-        const SUMMARY: &str = "The resource occurrence could not close.";
-        use worth_query_admission::integration::denial_report::DenialDescription;
-        match denial {
-            SessionResourceCloseDenial::Funding(cause) => DenialDescription::from_cause(CODE, SUMMARY, cause),
-            SessionResourceCloseDenial::Close(cause) => match resource_close_source(cause) {
-                Some(source) => DenialDescription::from_cause(CODE, SUMMARY, source),
-                None => DenialDescription::new(CODE, opaque_resource_close_class(cause), SUMMARY),
-            },
-        }
-    };
-    denial => match denial {
-        SessionResourceCloseDenial::Funding(cause) => Some(cause),
-        SessionResourceCloseDenial::Close(cause) => {
-            resource_close_source(cause).map(|source| source as &dyn std::error::Error)
-        }
+    SessionResourceCloseDenial, "query.host.resources.close",
+    "The resource occurrence could not close.",
+    match {
+        Self::Funding(cause) => (from cause),
+        Self::Close(cause) => (from cause.as_ref()),
     }
 );
 

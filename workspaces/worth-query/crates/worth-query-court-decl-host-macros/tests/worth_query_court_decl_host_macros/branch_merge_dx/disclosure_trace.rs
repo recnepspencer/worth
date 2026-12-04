@@ -75,7 +75,7 @@ fn scoped_preview_trace_tracks_only_the_shown_title() {
                 trace,
                 "outsideGrant",
                 branches.preview_merge_within(
-                    &reviewable().column(ItemFacts::shelf()),
+                    &reviewable().column(ItemRow::COL.shelf),
                     &target,
                     &source,
                 ),

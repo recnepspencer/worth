@@ -98,8 +98,7 @@ where
         let resolved = match read {
             Read::Anywhere(held, selection) => reader.resolve(held, selection),
             Read::In(model, held) => {
-                let owner =
-                    reader.resolve_entity(ModelFactsRow::select_modelkey(), model.clone())?;
+                let owner = reader.resolve_entity(ModelFactsRow::COL.modelkey, model.clone())?;
                 reader.resolve_in(&owner, held, &NameSelection::Exact)
             }
             Read::Exhaust(held) => exhaust(reader, held),
@@ -162,7 +161,7 @@ where
             for candidate in &candidates {
                 let mut keys = Vec::new();
                 for owner in candidate.owners() {
-                    let model = reader.field(owner, ModelFactsRow::select_modelkey())?;
+                    let model = reader.field(owner, ModelFactsRow::COL.modelkey)?;
                     keys.push(model.unwrap_or_default());
                 }
                 owners.push(keys);

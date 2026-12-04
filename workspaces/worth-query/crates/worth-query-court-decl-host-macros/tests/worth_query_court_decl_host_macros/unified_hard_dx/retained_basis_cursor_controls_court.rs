@@ -7,9 +7,9 @@
 //! 3. Unordered root windows charge identity-order heap-sort comparisons to the
 //!    caller's execution work meter.
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::num::NonZeroUsize;
 use worth_query_host::facade::PreviewMode;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_foundational::facade::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
@@ -51,7 +51,7 @@ const UNORDERED_NS: ApplicationIdentityNamespace =
     namespace = UNORDERED_NS,
     result = TaskRow,
     root = Task,
-    scope = ProjectKey,
+    scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
     limits = 64,
 )]

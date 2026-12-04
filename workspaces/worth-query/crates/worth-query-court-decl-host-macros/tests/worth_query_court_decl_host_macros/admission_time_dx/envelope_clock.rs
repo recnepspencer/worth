@@ -99,7 +99,7 @@ fn a_later_stage_precondition_refusal_leaves_the_envelope_unpublished() {
     envelope.push_stage::<ApplicationNoOutputGraph, _>(stamp(1));
     let impossible = TypedMutationPreconditions::new()
         .expect_fact(
-            LotFacts::expires_on(),
+            super::schema::LotRow::COL.expires_on,
             ApplicationEncodedScalarValue::try_new(date(2036, 1, 1)).unwrap(),
         )
         .unwrap();

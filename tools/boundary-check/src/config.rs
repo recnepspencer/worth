@@ -17,6 +17,7 @@ pub fn workspace_manifest(directory: &str) -> String {
 pub enum Code {
     Dependency,
     Clippy,
+    Clock,
     Control,
     Construction,
     Reconstruction,
@@ -33,6 +34,7 @@ impl Code {
         match self {
             Self::Dependency => "BC2001_BAND_DEPENDENCY_VIOLATION",
             Self::Clippy => "BC7009_CANONICAL_ORDER",
+            Self::Clock => "BC7015_MONOTONIC_CLOCK",
             Self::Control => "BC7012_CONTROL_SEAL",
             Self::Construction => "BC7013_CERTIFICATION_CONSTRUCTION_SEAL",
             Self::Reconstruction => "BC7014_RECONSTRUCTION_LANE_SEAL",
@@ -49,6 +51,7 @@ impl Code {
         match self {
             Self::Dependency => "tools/boundary-check/config/road1.toml [rule_contracts]",
             Self::Clippy => "tools/boundary-check/src/text_rules.rs; local Clippy configuration must include every root setting",
+            Self::Clock => "tools/boundary-check/src/clock_rules.rs; sample the installed clock explicitly",
             Self::Control => "tools/boundary-check/src/seal_rules.rs; Law 1, reach: control references belong only to owners and closed test/certification callers",
             Self::Construction => "tools/boundary-check/config/certification-construction-callers.txt; sealed construction references belong only to owners and the closed caller paths",
             Self::Reconstruction => "tools/boundary-check/config/reconstruction-callers.txt; only exact trust-boundary files may mint reconstruction lanes",

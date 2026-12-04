@@ -63,7 +63,9 @@ pub(super) fn seed_initial_history(
     )?;
     eprintln!(
         "C8 writer seeded {total} operations and two checkpoints in {:?}",
-        started.elapsed()
+        worth_execution::MonotonicClock::system()
+            .now()
+            .duration_since(started)
     );
     Ok(())
 }

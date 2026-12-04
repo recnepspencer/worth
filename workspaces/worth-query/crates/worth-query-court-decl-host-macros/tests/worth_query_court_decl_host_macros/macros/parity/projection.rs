@@ -17,12 +17,12 @@ pub const LEGACY: ApplicationIdentityNamespace =
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Task, namespace = LEGACY)]
 pub struct LegacyRow {
-    #[worth_query(field = TaskKey)]
+    #[worth_query(field = TaskFactsValue::COL.key)]
     pub key: u64,
     /// Keeps the slot identity and output name already on the wire.
-    #[worth_query(field = Title, name = "heading", slot = "board.row.title.v1")]
+    #[worth_query(field = TaskFactsValue::COL.title, name = "heading", slot = "board.row.title.v1")]
     pub title: String,
-    #[worth_query(field = Due)]
+    #[worth_query(field = TaskFactsValue::COL.due)]
     pub due: Option<CanonicalDate>,
 }
 worth_query_structured_value_binding!(pub LegacyRowBinding for LegacyRow {
@@ -44,8 +44,8 @@ mod written {
     worth_query_portable_type!(HeadingSlot => "board.row.title.v1");
     worth_query_portable_type!(DueSlot => "macros.tasks.legacy.v1.slot.due");
 
-    pub fn heading() -> ApplicationQueryResultFieldRef<LegacyQuery, HeadingSlot, Schema, Title> {
-        ApplicationQueryResultFieldRef::new("heading", TaskFactsValue::select_title())
+    pub fn heading() -> ApplicationQueryResultFieldRef<LegacyQuery, HeadingSlot, Schema, <TaskFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("title") }>>::Selector>{
+        ApplicationQueryResultFieldRef::new("heading", TaskFactsValue::COL.title)
     }
     pub fn shape(
     ) -> TypedApplicationQueryResultShape<Schema, LegacyQuery, Task, LegacyRow, LegacyRowBinding>
@@ -55,15 +55,15 @@ mod written {
                 LegacyQuery,
                 KeySlot,
                 Schema,
-                TaskKey,
-            >::new("key", TaskFactsValue::select_key()))
+                <TaskFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector,
+            >::new("key", TaskFactsValue::COL.key))
             .field(heading())
             .optional_field(ApplicationQueryOptionalResultFieldRef::<
                 LegacyQuery,
                 DueSlot,
                 Schema,
-                Due,
-            >::new("due", TaskFactsValue::select_due()))
+                <TaskFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("due") }>>::Selector,
+            >::new("due", TaskFactsValue::COL.due))
             .build()
     }
 }

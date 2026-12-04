@@ -30,7 +30,7 @@ impl Registration<DaymarkSchema> for DaymarkOwnerAuthorization {
             entity(DaymarkFragment, Principal);
         let owner = ApplicationAuthorizationPathBuilder::from_principal(principal)
             .where_equal(
-                PrincipalFactsValue::select_principal_id(),
+                PrincipalFactsValue::COL.principal_id,
                 ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(
                     OWNER_PRINCIPAL_IDENTITY,
                 )
@@ -83,7 +83,7 @@ pub(super) fn governs_scope(
     worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion::new(
         DaymarkContext,
         ApplicationAbilityRef::from_schema_identifiers("AdministerDaymark", "Principal"),
-        PrincipalFactsValue::select_principal_id(),
+        PrincipalFactsValue::COL.principal_id,
         scope,
     )
 }

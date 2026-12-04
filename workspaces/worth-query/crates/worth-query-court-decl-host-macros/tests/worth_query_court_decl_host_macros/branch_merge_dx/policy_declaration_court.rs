@@ -34,7 +34,7 @@ macro_rules! program {
 program!(
     CountsText,
     "branch-merge.dx.counts-text.v1",
-    MergePolicies::new().monotonic_counter(ItemFacts::title())
+    MergePolicies::new().monotonic_counter(ItemRow::COL.title)
 );
 program!(
     CountsRelationText,
@@ -55,13 +55,13 @@ program!(
     DeclaresTwice,
     "branch-merge.dx.declares-twice.v1",
     MergePolicies::new()
-        .monotonic_counter(ItemFacts::on_hand())
-        .monotonic_counter(ItemFacts::on_hand())
+        .monotonic_counter(ItemRow::COL.on_hand)
+        .monotonic_counter(ItemRow::COL.on_hand)
 );
 program!(
     Declares,
     "branch-merge.dx.declares.v1",
-    MergePolicies::new().monotonic_counter(ItemFacts::on_hand())
+    MergePolicies::new().monotonic_counter(ItemRow::COL.on_hand)
 );
 
 /// Why a Directory Home of this program is not opened, and whether anything of

@@ -34,7 +34,7 @@
 //! #[worth_query(relation, to = Principal, from = Mapping, reference(Schema, Board))]
 //! pub struct Target;
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping, legacy_aliases)]
+//! #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping)]
 //! pub struct MappingRow {
 //!     #[worth_query(equality)]
 //!     pub identity: WorthQueryExternalPrincipalIdentity,
@@ -42,13 +42,13 @@
 //!     pub status: WorthQueryPrincipalMappingStatus,
 //! }
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal, legacy_aliases)]
+//! #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal)]
 //! pub struct PrincipalRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub principal_key: u64,
 //! }
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! pub struct TaskRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub task_key: u64,
@@ -90,7 +90,7 @@
 //!     decision = (), reads(Task), access(read_fields: [TaskRow::COL.title];), authorize(RenameTaskAbility), validate = titled,
 //!     rename = "RenameTaskV1", legacy_ids(input = "doc.board.rename.input.v1"))]
 //! pub struct Rename<const N: usize> {
-//!     #[worth_query(scope = TaskKey)]
+//!     #[worth_query(scope = TaskRow::COL.task_key)]
 //!     pub task: u64,
 //!     pub title: String,
 //! }
@@ -144,13 +144,13 @@
 //! # #[worth_query(relation, to = Principal, from = Mapping, reference(Schema, Board))]
 //! # pub struct Target;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping)]
 //! # pub struct MappingRow { #[worth_query(equality)] pub identity: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub status: WorthQueryPrincipalMappingStatus }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal)]
 //! # pub struct PrincipalRow { #[worth_query(equality, read_only)] pub principal_key: u64 }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskRow { #[worth_query(equality, read_only)] pub task_key: u64, pub title: String }
 //! # pub struct Owner;
 //! # impl Owner {
@@ -185,7 +185,7 @@
 //!     operation = RenameTask, binding = RenameBinding, result = Done, decision = (),
 //!     validate = titled)]
 //! pub struct Rename {
-//!     #[worth_query(scope = TaskKey)]
+//!     #[worth_query(scope = TaskRow::COL.task_key)]
 //!     pub task: u64,
 //!     pub title: String,
 //! }
@@ -223,13 +223,13 @@
 //! # #[worth_query(relation, to = Principal, from = Mapping, reference(Schema, Board))]
 //! # pub struct Target;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping)]
 //! # pub struct MappingRow { #[worth_query(equality)] pub identity: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub status: WorthQueryPrincipalMappingStatus }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal)]
 //! # pub struct PrincipalRow { #[worth_query(equality, read_only)] pub principal_key: u64 }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskRow { #[worth_query(equality, read_only)] pub task_key: u64, pub title: String }
 //! # pub struct Owner;
 //! # impl Owner {
@@ -263,7 +263,7 @@
 //! #[worth_query(schema = Schema, context = Context, namespace = RENAME, input = RenameInput,
 //!     operation = RenameTask, binding = RenameBinding, result = Done, decision = ())]
 //! pub struct Rename {
-//!     #[worth_query(scope = TaskKey)]
+//!     #[worth_query(scope = TaskRow::COL.task_key)]
 //!     pub task: String,
 //!     pub title: String,
 //! }
@@ -308,12 +308,12 @@
 //!     #[worth_query(entity, aspects(TaskFacts))]
 //!     struct Task;
 //!     #[derive(WorthQueryRecord)]
-//!     #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//!     #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //!     struct TaskRow {
 //!         task_key: u64,
 //!     }
 //! }
-//! let _ = board::TaskRow::select_task_key();
+//! let _ = board::TaskRow::COL.task_key;
 //! ```
 //!
 //! The same declarations made `pub` expose them:
@@ -329,10 +329,25 @@
 //!     #[worth_query(entity, aspects(TaskFacts))]
 //!     pub struct Task;
 //!     #[derive(WorthQueryRecord)]
-//!     #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//!     #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //!     pub struct TaskRow {
 //!         pub task_key: u64,
 //!     }
 //! }
-//! assert_eq!(board::TaskRow::select_task_key().path(), "TaskKey");
+//! use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+//! assert_eq!(board::TaskRow::COL.task_key.field(), "TaskKey");
 //! ```
+
+#[doc = concat!(
+    "```compile_fail\n",
+    "use worth_query_decl::facade::{application_schema::fragment::NativeScalars, WorthQueryRecord, WorthQuerySchema};\n",
+    "#[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(fragment, bindings = NativeScalars, members(Item))] pub struct Records;\n",
+    "#[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(ItemFacts))] pub struct Item;\n",
+    "#[derive(WorthQueryRecord)]\n",
+    "#[worth_query(bindings = NativeScalars, aspect = ItemFacts, fragment = Records, entity = Item, legacy_",
+    "aliases)]\n",
+    "pub struct ItemRow { pub key: u64 }\n",
+    "```"
+)]
+#[allow(dead_code, reason = "rustdoc owns the record grammar fence")]
+struct RemovedRecordSelectorOption;

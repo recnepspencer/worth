@@ -36,26 +36,26 @@ worth_query_standing_grants! {
     pub mod site_roles for QmsSchema {
         principal: Member,
         request: SiteRequest => SiteRequestInput, input.site,
-        scope: Site = SiteFacts::site_id(),
+        scope: Site = SiteRow::COL.site_id,
         context: SiteContext,
         provenance: SiteRoleProvenance,
         grant: RoleGrant {
             holder: RoleHolder,
             resource: GrantSite,
-            role: RoleGrantFacts::role(),
-            purpose: RoleGrantFacts::purpose() => GrantPurpose::Quality,
-            active: RoleGrantFacts::grant_status() => ACTIVE,
+            role: RoleGrantRow::COL.role,
+            purpose: RoleGrantRow::COL.purpose => GrantPurpose::Quality,
+            active: RoleGrantRow::COL.grant_status => ACTIVE,
         },
-        require_active: [SiteFacts::site_status() => ACTIVE],
+        require_active: [SiteRow::COL.site_status => ACTIVE],
         work_budget: 64,
         roles: [
             pub ReviewCapability / ReviewOp = REVIEW,
-                utc(RoleGrantFacts::valid_from(), RoleGrantFacts::valid_until());
+                utc(RoleGrantRow::COL.valid_from, RoleGrantRow::COL.valid_until);
             pub ApproveCapability / ApproveOp = APPROVE,
-                local_date(RoleGrantFacts::first_day(), RoleGrantFacts::last_day());
+                local_date(RoleGrantRow::COL.first_day, RoleGrantRow::COL.last_day);
             pub AuditCapability / AuditOp = AUDIT,
-                until(RoleGrantFacts::valid_until()), allow through_enabled_assignment();
-            pub WitnessCapability / WitnessOp = WITNESS, from(RoleGrantFacts::first_day());
+                until(RoleGrantRow::COL.valid_until), allow through_enabled_assignment();
+            pub WitnessCapability / WitnessOp = WITNESS, from(RoleGrantRow::COL.first_day);
             pub ObserveCapability / ObserveOp = OBSERVE, unbounded();
         ],
     }
@@ -74,7 +74,7 @@ fn through_review_grant() -> ApplicationAuthorizationPath {
     let review = ApplicationEncodedScalarValue::try_new(REVIEW.to_owned()).expect("encodes");
     ApplicationAuthorizationPathBuilder::from_principal(Member::reference())
         .forward(RoleHolder::reference())
-        .where_equal(RoleGrantFacts::role(), review)
+        .where_equal(RoleGrantRow::COL.role, review)
         .expect("the grant role is equality-queryable")
         .forward(GrantSite::reference())
         .allow(Site::reference())
@@ -85,7 +85,7 @@ fn through_enabled_assignment() -> ApplicationAuthorizationPath {
     let enabled = ApplicationEncodedScalarValue::try_new(ENABLED.to_owned()).expect("encodes");
     ApplicationAuthorizationPathBuilder::from_principal(Member::reference())
         .forward(AssignmentHolder::reference())
-        .where_equal(AssignmentFacts::assignment_status(), enabled)
+        .where_equal(AssignmentRow::COL.assignment_status, enabled)
         .expect("assignment status is equality-queryable")
         .forward(AssignmentSite::reference())
         .allow(Site::reference())

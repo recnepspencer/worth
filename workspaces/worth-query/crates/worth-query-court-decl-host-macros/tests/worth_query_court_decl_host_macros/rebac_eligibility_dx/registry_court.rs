@@ -1,11 +1,12 @@
 //! A registry onboards a brand-new user on an open Home: authority is granted
 //! through ordinary relationships, eligibility and execution follow, a
 //! duplicate identity can never map twice, and all of it survives reopen.
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection as _;
 use worth_query_decl::facade::application_schema::{ApplicationSchema, ApplicationSchemaMember};
 use worth_query_host::facade::eligibility::WorthQueryAbilityEligibility as Verdict;
 use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
 use worth_query_host::facade::principal_registry::WorthQueryPrincipalRegistryRefusal as Refusal;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     WorthQueryRefusalCategory, WorthQuerySessionRunDenial, WorthQueryUserFacingRefusal,
 };
@@ -129,7 +130,7 @@ fn a_duplicate_identity_or_principal_is_refused_before_any_effect() {
     // The registry declares the mapping identity unique: a duplicate cannot
     // be written by any path, not only refused by this handler.
     let declaration = <QmsSchema as ApplicationSchema>::declaration().expect("the schema declares");
-    let identity = accounts::PrincipalAccountFacts::external_identity();
+    let identity = accounts::PrincipalAccountRow::COL.external_identity;
     assert!(declaration.erased().members().iter().any(|member| matches!(
         member,
         ApplicationSchemaMember::Field { entity, field, unique: true, .. }

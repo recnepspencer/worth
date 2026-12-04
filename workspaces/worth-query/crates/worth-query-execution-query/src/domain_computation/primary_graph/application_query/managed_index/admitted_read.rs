@@ -87,13 +87,13 @@ where
                 Some(&spent),
                 ReadInterruption::Query(plan.controls.request_scope()),
             )?;
-            if ResultValue::<S, B>::PROJECTS_PERSISTENT_NAMES {
+            if ResultValue::<S, B>::NAME_REQUIREMENT.reads_names() {
                 read_execution::persistent_names::observe_persistent_names(
                     runtime,
                     execution,
                     plan,
                     &mut raw,
-                    ResultValue::<S, B>::PROJECTS_GROUP_NAMES,
+                    ResultValue::<S, B>::NAME_REQUIREMENT.reads_groups(),
                 );
             }
             Ok(raw)

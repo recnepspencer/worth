@@ -193,9 +193,11 @@ impl OfflineInspectionSession {
             self.clock.as_ref(),
         )?;
         if let Some(limit) = self.budget.max_elapsed() {
-            let elapsed = self
-                .elapsed_before_resume
-                .saturating_add(self.started_at.elapsed());
+            let elapsed = self.elapsed_before_resume.saturating_add(
+                worth_execution::MonotonicClock::system()
+                    .now()
+                    .duration_since(self.started_at),
+            );
             if elapsed >= limit {
                 return Err(OfflineInspectionDenial::DeadlineExceeded { elapsed, limit });
             }

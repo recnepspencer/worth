@@ -3,6 +3,7 @@
 use super::super::schema::*;
 use super::board;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection as _;
 use worth_query_decl::facade::{
     application_operation::*, application_program::*, application_schema::*, worth_query_identity,
     worth_query_identity_namespace, worth_query_mutation_binding, worth_query_operation,
@@ -28,7 +29,7 @@ fn inbox_task_key(_: &PinInboxTitle) -> u64 {
     operation = PinInboxTask,
     binding = PinInboxBinding,
     delivery = PinnedInbox,
-    scope = TaskKey,
+    scope = TaskFactsValue::COL.key,
     scope_value = inbox_task_key,
     body,
     program,
@@ -54,7 +55,7 @@ pub struct PinInboxTitle {
     reads(Task),
 )]
 pub struct EditDue {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     pub due: Option<CanonicalDate>,
 }
@@ -79,7 +80,7 @@ mod written {
         fields: [required("expected", expected: String), required("title", title: String)]
     });
     worth_query_operation!(pub PinInboxTask for Schema, input PinInboxInput;
-        access { read_fields: [TaskFactsValue::select_key()]; };
+        access { read_fields: [TaskFactsValue::COL.key]; };
         reads [Task]
     );
     worth_query_mutation_binding!(pub PinInboxBinding for WrittenPinInboxTitle, schema Schema,
@@ -92,7 +93,7 @@ mod written {
         handler identity worth_query_identity!(FIXED_ACTION, body),
         program required,
         outputs NoApplicationMutationOutputs,
-        scope TaskKey, field TaskFactsValue::select_key(), value written_inbox_task_key,
+        scope TaskFactsValue::COL.key, value written_inbox_task_key,
     );
     pub struct PinnedInbox;
     impl ApplicationActionDelivery<Schema, PinInboxBinding> for PinnedInbox {
@@ -105,7 +106,7 @@ mod written {
         let body = PinInboxTask::reference()
             .body()
             .expect_input(
-                TaskFactsValue::select_title(),
+                TaskFactsValue::COL.title,
                 worth_query_host::facade::declaration::application_schema::InputMember::required(
                     "expected",
                     |input: &WrittenPinInboxTitle| &input.expected,
@@ -113,14 +114,14 @@ mod written {
             )
             .unwrap()
             .assign_input(
-                TaskFactsValue::select_title(),
+                TaskFactsValue::COL.title,
                 worth_query_host::facade::declaration::application_schema::InputMember::required(
                     "title",
                     |input: &WrittenPinInboxTitle| &input.title,
                 ),
             )
             .unwrap()
-            .assign_optional_input(TaskFactsValue::select_due(), "due")
+            .assign_optional_input(TaskFactsValue::COL.due, "due")
             .unwrap()
             .finish()
             .unwrap();
@@ -137,28 +138,28 @@ mod written {
 #[test]
 fn zero_string_selectors_match_manual_at_selections() {
     assert_eq!(
-        TaskFacts::title().path(),
-        TaskFactsValue::select_title().path()
+        TaskFactsValue::COL.title.field(),
+        TaskFactsValue::COL.title.field()
     );
     assert_eq!(
-        TaskFacts::TITLE.binding_recipe(),
-        TaskFactsValue::select_title().binding_recipe()
+        TaskFactsValue::COL.title.expected_recipe(),
+        TaskFactsValue::COL.title.expected_recipe()
     );
     assert_eq!(
-        TaskFactsValue::select_title().binding_recipe(),
-        TaskFactsValue::select_title().binding_recipe()
+        TaskFactsValue::COL.title.expected_recipe(),
+        TaskFactsValue::COL.title.expected_recipe()
     );
     assert_eq!(
-        TaskFactsValue::TITLE.binding_recipe(),
-        TaskFactsValue::select_title().binding_recipe()
+        TaskFactsValue::COL.title.expected_recipe(),
+        TaskFactsValue::COL.title.expected_recipe()
     );
     assert_eq!(
-        TaskFacts::due().binding_recipe(),
-        TaskFactsValue::select_due().binding_recipe()
+        TaskFactsValue::COL.due.expected_recipe(),
+        TaskFactsValue::COL.due.expected_recipe()
     );
     assert_eq!(
-        TaskFactsValue::select_key().binding_recipe(),
-        TaskFactsValue::select_key().binding_recipe()
+        TaskFactsValue::COL.key.expected_recipe(),
+        TaskFactsValue::COL.key.expected_recipe()
     );
 }
 
@@ -166,9 +167,9 @@ fn zero_string_selectors_match_manual_at_selections() {
 fn typed_body_builder_and_scope_value_action_match_manual_declarations() {
     let typed_def = PinInboxTask::reference()
         .typed_body()
-        .expect_input(TaskFacts::title(), PinInboxTitle::expected_input())
-        .assign_input(TaskFacts::TITLE, PinInboxTitle::title_input())
-        .assign_optional_input(TaskFactsValue::select_due(), PinInboxTitle::due_input())
+        .expect_input(TaskFactsValue::COL.title, PinInboxTitle::expected_input())
+        .assign_input(TaskFactsValue::COL.title, PinInboxTitle::title_input())
+        .assign_optional_input(TaskFactsValue::COL.due, PinInboxTitle::due_input())
         .finish_pure_definition()
         .expect("typed body admits");
 
@@ -197,8 +198,8 @@ fn typed_body_builder_and_scope_value_action_match_manual_declarations() {
     // Negative twin: omitting the optional due assignment changes canonical schema.
     let shorter_def = PinInboxTask::reference()
         .typed_body()
-        .expect_input(TaskFacts::title(), PinInboxTitle::expected_input())
-        .assign_input(TaskFacts::title(), PinInboxTitle::title_input())
+        .expect_input(TaskFactsValue::COL.title, PinInboxTitle::expected_input())
+        .assign_input(TaskFactsValue::COL.title, PinInboxTitle::title_input())
         .finish_pure_definition()
         .expect("shorter body admits");
     let twin = board()
@@ -212,8 +213,8 @@ fn typed_body_builder_and_scope_value_action_match_manual_declarations() {
     // even when a later step is valid.
     let refusal = EditDueOp::reference()
         .typed_body()
-        .assign_input(TaskFacts::key(), EditDue::task_input())
-        .assign_optional_input(TaskFacts::due(), EditDue::due_input())
+        .assign_input(TaskFactsValue::COL.key, EditDue::task_input())
+        .assign_optional_input(TaskFactsValue::COL.due, EditDue::due_input())
         .finish();
     assert_eq!(
         refusal.err(),

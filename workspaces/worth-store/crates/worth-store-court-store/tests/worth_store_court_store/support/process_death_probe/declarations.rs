@@ -21,8 +21,11 @@ pub(crate) fn run_child_mode() -> bool {
     let root = std::path::PathBuf::from(
         std::env::var_os(CHILD_ROOT).expect("child root must be supplied"),
     );
-    let admission = worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root)
-        .expect("child root must validate");
+    let admission = worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+        worth_execution::MonotonicClock::system(),
+        root,
+    )
+    .expect("child root must validate");
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(admission)
         .expect("child runtime must admit");
     println!(

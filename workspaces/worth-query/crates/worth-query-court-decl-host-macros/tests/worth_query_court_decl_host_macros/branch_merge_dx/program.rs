@@ -50,7 +50,7 @@ impl Registration<StockSchema> for Governance {
         let path = |id: u64| {
             ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
                 .where_equal(
-                    OwnerFacts::owner_id(),
+                    OwnerRow::COL.owner_id,
                     ApplicationEncodedScalarValue::try_new(id).expect("an owner id encodes"),
                 )
                 .expect("the owner id is an equality column")
@@ -190,12 +190,12 @@ impl worth_query_host::InstallableProgram for StockProgram {
 
     fn merge_policies() -> MergePolicies<StockSchema> {
         MergePolicies::new()
-            .monotonic_counter(ItemFacts::on_hand())
-            .monotonic_counter(ItemFacts::balance())
+            .monotonic_counter(ItemRow::COL.on_hand)
+            .monotonic_counter(ItemRow::COL.balance)
             .monotonic_counter(pin_weight())
             .monotonic_counter(pin_tally())
             .custom(
-                ItemFacts::notes(),
+                ItemRow::COL.notes,
                 CustomPolicyIdentity {
                     name: "longer-notes",
                     version: 1,
@@ -226,20 +226,34 @@ fn longer(values: ComparedValues<'_>) -> ComparatorVerdict {
     }
 }
 
-fn governs() -> WorthQueryEligibilityQuestion<StockSchema, Desktop, GovernBranches, OwnerId> {
+fn governs() -> WorthQueryEligibilityQuestion<
+    StockSchema,
+    Desktop,
+    GovernBranches,
+    <OwnerRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("owner_id") },
+    >>::Selector,
+> {
     WorthQueryEligibilityQuestion::new(
         Desktop,
         GovernBranches::reference(),
-        OwnerFacts::owner_id(),
+        OwnerRow::COL.owner_id,
         OWNER,
     )
 }
 
-fn reviews() -> WorthQueryEligibilityQuestion<StockSchema, Desktop, ReviewStock, OwnerId> {
+fn reviews() -> WorthQueryEligibilityQuestion<
+    StockSchema,
+    Desktop,
+    ReviewStock,
+    <OwnerRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("owner_id") },
+    >>::Selector,
+> {
     WorthQueryEligibilityQuestion::new(
         Desktop,
         ReviewStock::reference(),
-        OwnerFacts::owner_id(),
+        OwnerRow::COL.owner_id,
         COUNSEL,
     )
 }
@@ -250,12 +264,12 @@ fn reviews() -> WorthQueryEligibilityQuestion<StockSchema, Desktop, ReviewStock,
 pub fn reviewable() -> DisclosureScope<StockSchema> {
     DisclosureScope::new()
         .entity(Item::reference())
-        .column(ItemFacts::sku())
-        .column(ItemFacts::barcode())
-        .column(ItemFacts::title())
-        .column(ItemFacts::on_hand())
+        .column(ItemRow::COL.sku)
+        .column(ItemRow::COL.barcode)
+        .column(ItemRow::COL.title)
+        .column(ItemRow::COL.on_hand)
         .entity(Label::reference())
-        .column(LabelFacts::label_text())
+        .column(LabelRow::COL.label_text)
         .relation(Labelled::reference())
 }
 
@@ -294,20 +308,20 @@ fn seed(
     for label in LABELS {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Label::reference(), key(label))
-                .field(LabelFacts::label_text(), label.to_owned()),
+                .field(LabelRow::COL.label_text, label.to_owned()),
         )?;
     }
     let untouched = (0..unrelated).map(|item| format!("untouched-{item}"));
     for item in ITEMS.map(str::to_owned).into_iter().chain(untouched) {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Item::reference(), key(&item))
-                .field(ItemFacts::sku(), item.clone())
-                .field(ItemFacts::barcode(), item.clone())
-                .field(ItemFacts::title(), item.clone())
-                .field(ItemFacts::shelf(), "A1".to_owned())
-                .field(ItemFacts::on_hand(), 100)
-                .field(ItemFacts::notes(), String::new())
-                .field(ItemFacts::balance(), 0),
+                .field(ItemRow::COL.sku, item.clone())
+                .field(ItemRow::COL.barcode, item.clone())
+                .field(ItemRow::COL.title, item.clone())
+                .field(ItemRow::COL.shelf, "A1".to_owned())
+                .field(ItemRow::COL.on_hand, 100)
+                .field(ItemRow::COL.notes, String::new())
+                .field(ItemRow::COL.balance, 0),
         )?;
     }
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(

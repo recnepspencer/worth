@@ -12,6 +12,7 @@ pub fn dispatch_recovery_interruption_child() {
     let root = std::path::PathBuf::from(std::env::var_os(RECOVERY_ROOT_ENV).unwrap());
     let markers = std::path::PathBuf::from(std::env::var_os(RECOVERY_MARKERS_ENV).unwrap());
     let yieldpoint = worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint::new(
+        worth_execution::MonotonicClock::system(),
         stage,
         markers.join("reached"),
         markers.join("release"),

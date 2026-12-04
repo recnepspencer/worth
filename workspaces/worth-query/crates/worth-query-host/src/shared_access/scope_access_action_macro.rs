@@ -3,10 +3,10 @@
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __worth_query_scope_access_actions {
-    ($Schema:ident, $Context:ident, $Scope:ident, $ScopeKey:ident, $ScopeFacts:ident :: $scope_key:ident,
-     $Principal:ident, $PrincipalFacts:ident :: $principal_id:ident,
-     $Mapping:ident, $IdentityFacts:ident :: $mapping_identity:ident,
-     $StatusFacts:ident :: $mapping_status:ident, $MappingTarget:ident) => {
+    ($Schema:ident, $Context:ident, $Scope:ident, $ScopeRow:ident :: COL . $scope_key:ident,
+     $Principal:ident, $PrincipalRow:ident :: COL . $principal_id:ident,
+     $Mapping:ident, $IdentityRow:ident :: COL . $mapping_identity:ident,
+     $StatusRow:ident :: COL . $mapping_status:ident, $MappingTarget:ident) => {
         const GRANT_NAMESPACE: $crate::facade::declaration::application_identity::ApplicationIdentityNamespace =
             $crate::facade::worth_query_identity_namespace!("worth.scope_access.grant.v1");
         const REVOKE_NAMESPACE: $crate::facade::declaration::application_identity::ApplicationIdentityNamespace =
@@ -21,20 +21,20 @@ macro_rules! __worth_query_scope_access_actions {
             result = UnitApplicationValueBinding, decision = ScopeGrantDecision, program,
             access(
                 read_entities: [$Principal, $Mapping, $Scope];
-                read_fields: [$PrincipalFacts::$principal_id(), $IdentityFacts::$mapping_identity(),
-                    $StatusFacts::$mapping_status(), $ScopeFacts::$scope_key()];
+                read_fields: [$PrincipalRow::COL.$principal_id, $IdentityRow::COL.$mapping_identity,
+                    $StatusRow::COL.$mapping_status, $ScopeRow::COL.$scope_key];
                 read_relations: [$MappingTarget];
-                writes: [ScopeGrantFacts::grant_id(), ScopeGrantFacts::action(),
-                    ScopeGrantFacts::purpose(), ScopeGrantFacts::disclosure(),
-                    ScopeGrantFacts::access(), ScopeGrantFacts::active(),
-                    ScopeGrantFacts::workflow(), ScopeGrantFacts::not_before(),
-                    ScopeGrantFacts::not_after(), ScopeGrantFacts::delegation_limit()];
+                writes: [ScopeGrantRow::COL.grant_id, ScopeGrantRow::COL.action,
+                    ScopeGrantRow::COL.purpose, ScopeGrantRow::COL.disclosure,
+                    ScopeGrantRow::COL.access, ScopeGrantRow::COL.active,
+                    ScopeGrantRow::COL.workflow, ScopeGrantRow::COL.not_before,
+                    ScopeGrantRow::COL.not_after, ScopeGrantRow::COL.delegation_limit];
                 creates: [ScopeGrant];
                 links: [ScopeGrantor, ScopeGrantee, ScopeGrantResource];
             )
         )]
         pub struct GrantScopeAccess {
-            #[worth_query(scope = $ScopeKey)]
+            #[worth_query(scope = $ScopeRow::COL.$scope_key)]
             pub scope: ::std::string::String,
             pub grant_id: ::std::string::String,
             pub grantee: $crate::facade::declaration::authentication::WorthQueryExternalPrincipalIdentity,
@@ -64,9 +64,9 @@ macro_rules! __worth_query_scope_access_actions {
                 };
                 (|| -> ::core::result::Result<ScopeGrantDecision, HandlerExecutionDenial> {
                     let requester = reader.principal_identity().clone();
-                    let grantor = reader.resolve_entity($PrincipalFacts::$principal_id(), requester)?;
-                    let mapping = reader.resolve_entity($IdentityFacts::$mapping_identity(), input.grantee.clone())?;
-                    if reader.field(&mapping, $StatusFacts::$mapping_status())?
+                    let grantor = reader.resolve_entity($PrincipalRow::COL.$principal_id, requester)?;
+                    let mapping = reader.resolve_entity($IdentityRow::COL.$mapping_identity, input.grantee.clone())?;
+                    if reader.field(&mapping, $StatusRow::COL.$mapping_status)?
                         != ::core::option::Option::Some(WorthQueryPrincipalMappingStatus::Enabled)
                     {
                         return ::core::result::Result::Err(HandlerExecutionDenial::new(Refusal::GranteeMappingDisabled));
@@ -79,7 +79,7 @@ macro_rules! __worth_query_scope_access_actions {
                         .pop()
                         .ok_or_else(|| HandlerExecutionDenial::new(Refusal::GranteeUnmapped))?
                         .into_to();
-                    let scope = reader.resolve_entity($ScopeFacts::$scope_key(), input.scope.clone())?;
+                    let scope = reader.resolve_entity($ScopeRow::COL.$scope_key, input.scope.clone())?;
                     ::core::result::Result::Ok(ScopeGrantDecision {
                         grantor: reader.mutation_target(&grantor)?,
                         grantee: reader.mutation_target(&grantee)?,
@@ -106,16 +106,16 @@ macro_rules! __worth_query_scope_access_actions {
                     let key = WorthQueryApplicationEntityKey::new(input.grant_id.clone())
                         .map_err(|_| HandlerExecutionDenial::new(Refusal::InvalidGrantKey))?;
                     let grant = writer.create_entity_in_context(&scope, ScopeGrant::reference(), key)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::grant_id(), input.grant_id.clone())?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::action(), ScopeGrantAction::Access)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::purpose(), ScopeGrantPurpose::Shared)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::disclosure(), ScopeGrantDisclosure::ScopeView)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::access(), input.access)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::active(), true)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::workflow(), input.scope.clone())?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::not_before(), 0_u64)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::not_after(), u64::MAX)?;
-                    writer.initialize_field(&grant, ScopeGrantFacts::delegation_limit(), 0_u64)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.grant_id, input.grant_id.clone())?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.action, ScopeGrantAction::Access)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.purpose, ScopeGrantPurpose::Shared)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.disclosure, ScopeGrantDisclosure::ScopeView)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.access, input.access)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.active, true)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.workflow, input.scope.clone())?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.not_before, 0_u64)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.not_after, u64::MAX)?;
+                    writer.initialize_field(&grant, ScopeGrantRow::COL.delegation_limit, 0_u64)?;
                     let id = &input.grant_id;
                     writer.link(ScopeGrantor::reference(), ::std::format!("grantor-{id}"), &grantor, &grant)?;
                     writer.link(ScopeGrantee::reference(), ::std::format!("grantee-{id}"), &grantee, &grant)?;
@@ -137,17 +137,15 @@ macro_rules! __worth_query_scope_access_actions {
             program,
             access(
                 read_entities: [ScopeGrant];
-                read_fields: [ScopeGrantFacts::grant_id(), ScopeGrantFacts::active()];
-                writes: [ScopeGrantFacts::active()];
+                read_fields: [ScopeGrantRow::COL.grant_id, ScopeGrantRow::COL.active];
+                writes: [ScopeGrantRow::COL.active];
             )
         )]
         pub struct RevokeScopeAccess {
-            #[worth_query(scope = GrantId)]
+            #[worth_query(scope = ScopeGrantRow::COL.grant_id)]
             pub grant_id: ::std::string::String,
         }
 
-        impl $crate::facade::declaration::application_schema::OperationWrites<RevokeScopeAccessOperation>
-            for Active {}
 
         /// Assigns one grant inactive.
         pub struct ScopeRevokeHandler;
@@ -158,8 +156,8 @@ macro_rules! __worth_query_scope_access_actions {
                 reader: &mut $crate::facade::primary_graph::DecisionReader<'_, '_, '_, $Schema, RevokeScopeAccessBinding>,
             ) -> ::core::result::Result<$crate::facade::primary_graph::WorthQueryInvariantMutationTarget<$Schema, ScopeGrant>, $crate::facade::primary_graph::HandlerFailure<$crate::facade::primary_graph::WorthQueryOperationBodyDenial>> {
                 (|| {
-                    let grant = reader.resolve_entity(ScopeGrantFacts::grant_id(), input.grant_id.clone())?;
-                    reader.field(&grant, ScopeGrantFacts::active())?;
+                    let grant = reader.resolve_entity(ScopeGrantRow::COL.grant_id, input.grant_id.clone())?;
+                    reader.field(&grant, ScopeGrantRow::COL.active)?;
                     reader.mutation_target(&grant)
                 })()
                 .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
@@ -173,7 +171,7 @@ macro_rules! __worth_query_scope_access_actions {
             ) -> ::core::result::Result<(), $crate::facade::primary_graph::HandlerFailure<$crate::facade::primary_graph::WorthQueryOperationBodyDenial>> {
                 (|| -> ::core::result::Result<(), $crate::facade::primary_graph::HandlerExecutionDenial> {
                     let grant = writer.projected_entity(&grant)?;
-                    writer.write_field(&grant, ScopeGrantFacts::active(), false)?;
+                    writer.write_field(&grant, ScopeGrantRow::COL.active, false)?;
                     ::core::result::Result::Ok(())
                 })()
                 .map_err($crate::facade::primary_graph::HandlerFailure::Execution)

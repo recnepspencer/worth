@@ -15,30 +15,48 @@ use super::schema::*;
 
 const ALL_DOCS: [&str; 6] = ["D0", "D1", "D2", "D3", "D4", "D_SELF"];
 
-fn folder_q() -> WorthQueryScopeEligibilityQuestion<TransitiveSchema, Desktop, ReadViaFolder, DocId>
-{
+fn folder_q() -> WorthQueryScopeEligibilityQuestion<
+    TransitiveSchema,
+    Desktop,
+    ReadViaFolder,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("doc_id") },
+    >>::Selector,
+> {
     WorthQueryScopeEligibilityQuestion::new(
         Desktop,
         ReadViaFolder::reference(),
-        DocumentFacts::doc_id(),
+        DocumentRow::COL.doc_id,
     )
 }
 
-fn strict_q() -> WorthQueryScopeEligibilityQuestion<TransitiveSchema, Desktop, ReadStrictSub, DocId>
-{
+fn strict_q() -> WorthQueryScopeEligibilityQuestion<
+    TransitiveSchema,
+    Desktop,
+    ReadStrictSub,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("doc_id") },
+    >>::Selector,
+> {
     WorthQueryScopeEligibilityQuestion::new(
         Desktop,
         ReadStrictSub::reference(),
-        DocumentFacts::doc_id(),
+        DocumentRow::COL.doc_id,
     )
 }
 
-fn cleared_q() -> WorthQueryScopeEligibilityQuestion<TransitiveSchema, Desktop, ReadCleared, DocId>
-{
+fn cleared_q() -> WorthQueryScopeEligibilityQuestion<
+    TransitiveSchema,
+    Desktop,
+    ReadCleared,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("doc_id") },
+    >>::Selector,
+> {
     WorthQueryScopeEligibilityQuestion::new(
         Desktop,
         ReadCleared::reference(),
-        DocumentFacts::doc_id(),
+        DocumentRow::COL.doc_id,
     )
 }
 
@@ -68,7 +86,7 @@ fn transitive_cycles_depth_ceiling_and_ne_actor_match_across_all_host_apis() {
             .eligibility(&WorthQueryEligibilityQuestion::new(
                 Desktop,
                 ReadViaFolder::reference(),
-                DocumentFacts::doc_id(),
+                DocumentRow::COL.doc_id,
                 doc.to_owned(),
             ))
             .unwrap();
@@ -117,7 +135,7 @@ fn through_all_mid_chain_cache_invalidation_pin_after_head_and_branch_isolation(
             .eligibility(&WorthQueryEligibilityQuestion::new(
                 Desktop,
                 ReadCleared::reference(),
-                DocumentFacts::doc_id(),
+                DocumentRow::COL.doc_id,
                 "D0".to_owned(),
             ))
             .unwrap(),
@@ -253,31 +271,47 @@ fn installed_transitive_and_universal_denies_override_all_grants() {
     let home = open_memory(&clock);
     let alice = home.session(principal(&home, &clock, "alice"));
     let question = WorthQueryScopeEligibilityQuestion::new(
-        Desktop, ReadUnlessBlocked::reference(), DocumentFacts::doc_id(),
+        Desktop,
+        ReadUnlessBlocked::reference(),
+        DocumentRow::COL.doc_id,
     );
-    let page = alice.accessible_scopes(&question, NonZeroUsize::new(10).unwrap(), None).unwrap();
+    let page = alice
+        .accessible_scopes(&question, NonZeroUsize::new(10).unwrap(), None)
+        .unwrap();
     assert_eq!(page.scopes(), &docs(&["D0", "D3", "D4", "D_SELF"]));
     let candidates = docs(&["D0", "D1", "D2"]);
     let batch = alice.eligible_scopes(&question, &candidates).unwrap();
     assert_eq!(
         batch.into_entries(),
-        [(candidates[0].clone(), Verdict::Eligible),
-         (candidates[1].clone(), Verdict::Denied),
-         (candidates[2].clone(), Verdict::Denied)]
+        [
+            (candidates[0].clone(), Verdict::Eligible),
+            (candidates[1].clone(), Verdict::Denied),
+            (candidates[2].clone(), Verdict::Denied)
+        ]
     );
     for doc in ["D1", "D2"] {
         let point = WorthQueryEligibilityQuestion::new(
-            Desktop, ReadUnlessBlocked::reference(), DocumentFacts::doc_id(), doc.to_owned(),
+            Desktop,
+            ReadUnlessBlocked::reference(),
+            DocumentRow::COL.doc_id,
+            doc.to_owned(),
         );
         assert_eq!(alice.eligibility(&point).unwrap(), Verdict::Denied);
     }
 
     let uncertain = WorthQueryScopeEligibilityQuestion::new(
-        Desktop, ReadUnlessUncertain::reference(), DocumentFacts::doc_id(),
+        Desktop,
+        ReadUnlessUncertain::reference(),
+        DocumentRow::COL.doc_id,
     );
-    assert!(alice.accessible_scopes(&uncertain, NonZeroUsize::new(10).unwrap(), None).is_err());
+    assert!(alice
+        .accessible_scopes(&uncertain, NonZeroUsize::new(10).unwrap(), None)
+        .is_err());
     let point = WorthQueryEligibilityQuestion::new(
-        Desktop, ReadUnlessUncertain::reference(), DocumentFacts::doc_id(), "D2".to_owned(),
+        Desktop,
+        ReadUnlessUncertain::reference(),
+        DocumentRow::COL.doc_id,
+        "D2".to_owned(),
     );
     assert!(alice.eligibility(&point).is_err());
 }

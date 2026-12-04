@@ -112,29 +112,19 @@ impl PhysicalMutationPauseGate {
     }
 
     pub fn await_arrival(&self) -> bool {
-        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
-        let mut progress = self
+        let progress = self
             .shared
             .progress
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        while !progress.arrived {
-            let Some(remaining) =
-                deadline.checked_duration_since(worth_execution::MonotonicClock::system().now())
-            else {
-                return false;
-            };
-            let (next, wait) = self
-                .shared
-                .changed
-                .wait_timeout(progress, remaining)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            progress = next;
-            if wait.timed_out() && !progress.arrived {
-                return false;
-            }
-        }
-        true
+        let (progress, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(progress, Duration::from_secs(5), |progress| {
+                !progress.arrived
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        progress.arrived
     }
 
     pub fn release(&self) {

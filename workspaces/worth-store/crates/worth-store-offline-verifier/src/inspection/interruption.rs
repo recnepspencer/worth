@@ -16,7 +16,9 @@ pub(crate) fn reject_inspection_interruption_at(
 ) -> Result<(), crate::OfflineInspectionDenial> {
     reject_inspection_cancellation_or_deadline(budget, cancellation, clock)?;
     if let Some(limit) = budget.max_elapsed() {
-        let elapsed = started_at.elapsed();
+        let elapsed = worth_execution::MonotonicClock::system()
+            .now()
+            .duration_since(started_at);
         if elapsed >= limit {
             return Err(crate::OfflineInspectionDenial::DeadlineExceeded { elapsed, limit });
         }

@@ -6,9 +6,9 @@
 //! 3. Budget enforcement on the final projected typed `Row` (refusing an
 //!    application projector that expands a tiny stored row past `streaming_window_bytes`).
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
 use worth_query_decl::facade::application_query::{
@@ -100,12 +100,22 @@ pub(super) fn assert_cross_substitution_refused<Intent>(
     let width = NonZeroUsize::new(page_limit).unwrap();
     let wrong_p1 = req_b
         .clone()
-        .execute_in_session(session, None, Some(WorthQueryApplicationRootWindow::first(width)), None)
+        .execute_in_session(
+            session,
+            None,
+            Some(WorthQueryApplicationRootWindow::first(width)),
+            None,
+        )
         .unwrap()
         .into_root_window_page()
         .unwrap();
     let wrong_p2 = req_b
-        .execute_in_session(session, None, Some(WorthQueryApplicationRootWindow::first(width)), None)
+        .execute_in_session(
+            session,
+            None,
+            Some(WorthQueryApplicationRootWindow::first(width)),
+            None,
+        )
         .unwrap()
         .into_root_window_page()
         .unwrap();
@@ -115,7 +125,6 @@ pub(super) fn assert_cross_substitution_refused<Intent>(
         snapshot_version: wrong_p1.progress().snapshot_version(),
     };
     let contract = expected_contract(session, &req_a, schema);
-
     let mut cur = store
         .open_admitted_query_cursor(
             exec,
@@ -132,7 +141,6 @@ pub(super) fn assert_cross_substitution_refused<Intent>(
         HistoricalReadDenial::UnsupportedHistoricalMeaning { .. }
     ));
     drop(cur);
-
     let mut legit = home
         .open_historical_query_cursor(
             session,
@@ -227,7 +235,9 @@ fn retained_basis_cursor_rejects_cross_substituted_parameter_and_scope_receipts(
     );
 
     drop((store, session, me));
-    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -285,7 +295,7 @@ impl<Query: ApplicationQueryMarkerIdentity<DaymarkSchema>>
     namespace = EXPANDING_NS,
     result = ExpandingRow,
     root = Task,
-    scope = ProjectKey,
+    scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
     order_by(TaskRow::task_key(), Ascending),
     limits = 8,
@@ -341,7 +351,10 @@ fn retained_basis_cursor_enforces_streaming_window_during_materialization_and_ex
         HistoricalReadDenial::MemoryExhausted { requested_bytes, allowance_bytes: 512 } if requested_bytes >= 32 * 1024
     ));
     drop((cur, session, me));
-    home_huge.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    home_huge
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(&path);
 
     let path2 = temp_home_path("retained-basis-expanding-projector");
@@ -379,6 +392,9 @@ fn retained_basis_cursor_enforces_streaming_window_during_materialization_and_ex
         "expanding projector must refuse MemoryExhausted with >=4096 B, got {exp_err:?}"
     );
     drop((exp_cur, session2, me2));
-    home_exp.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    home_exp
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(&path2);
 }

@@ -248,10 +248,14 @@ impl JournalPublicationShared {
         }
     }
     /// Observes this original's attempt until its terminal is visible or `deadline`.
-    pub(super) fn wait_until(&self, deadline: std::time::Instant) {
+    pub(super) fn wait_until(
+        &self,
+        clock: &worth_execution::MonotonicClock,
+        deadline: std::time::Instant,
+    ) {
         let attempt = self.state().attempt.upgrade();
         if let Some(attempt) = attempt {
-            attempt.terminal_visible_by(deadline);
+            attempt.terminal_visible_by(clock, deadline);
         }
     }
 }

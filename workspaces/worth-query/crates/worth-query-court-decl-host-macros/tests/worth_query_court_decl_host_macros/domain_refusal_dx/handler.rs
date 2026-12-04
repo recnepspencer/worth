@@ -28,11 +28,11 @@ impl OperationHandler<StockSchema, ShipLotBinding> for ShipLotHandler {
         reader: &mut DecisionReader<'_, '_, '_, StockSchema, ShipLotBinding>,
     ) -> Result<ShipDecision, HandlerFailure<Denial>> {
         let observed = reader
-            .resolve_entity(LotFacts::lot_id(), input.lot)
+            .resolve_entity(LotRow::COL.lot_id, input.lot)
             .and_then(|lot| {
                 let target = reader.write_target(&lot)?;
-                let state = reader.field(&lot, LotFacts::state())?;
-                let on_hand = reader.field(&lot, LotFacts::quantity())?;
+                let state = reader.field(&lot, LotRow::COL.state)?;
+                let on_hand = reader.field(&lot, LotRow::COL.quantity)?;
                 Ok((
                     target,
                     state.unwrap_or_default(),
@@ -44,8 +44,14 @@ impl OperationHandler<StockSchema, ShipLotBinding> for ShipLotHandler {
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match state.as_str() {
-            "EXPIRED" => Err(HandlerFailure::domain_refusal(LOT_EXPIRED, &expired_message(input.lot))),
-            "MISLABELED" => Err(HandlerFailure::domain_refusal("lot_mislabeled", &mislabeled_message())),
+            "EXPIRED" => Err(HandlerFailure::domain_refusal(
+                LOT_EXPIRED,
+                &expired_message(input.lot),
+            )),
+            "MISLABELED" => Err(HandlerFailure::domain_refusal(
+                "lot_mislabeled",
+                &mislabeled_message(),
+            )),
             _ => match on_hand.checked_sub(input.quantity) {
                 Some(remaining) => Ok(ShipDecision { target, remaining }),
                 None => Err(HandlerFailure::domain_refusal(
@@ -64,10 +70,12 @@ impl OperationHandler<StockSchema, ShipLotBinding> for ShipLotHandler {
     ) -> Result<(), HandlerFailure<Denial>> {
         let written = writer
             .projected_entity(&decision.target)
-            .and_then(|lot| writer.write_field(&lot, LotFacts::quantity(), decision.remaining));
+            .and_then(|lot| writer.write_field(&lot, LotRow::COL.quantity, decision.remaining));
         match written {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

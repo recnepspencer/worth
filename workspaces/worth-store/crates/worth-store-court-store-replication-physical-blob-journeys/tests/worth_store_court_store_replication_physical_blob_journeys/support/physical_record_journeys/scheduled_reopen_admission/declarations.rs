@@ -69,6 +69,7 @@ pub(crate) fn recovery_coordination(
                 1 << 20,
                 16,
                 1 << 20,
+                1 << 20,
             )
             .unwrap(),
             worth_store::physical_runtime::AdmittedPhysicalRecordResidencyPolicy::canonical(

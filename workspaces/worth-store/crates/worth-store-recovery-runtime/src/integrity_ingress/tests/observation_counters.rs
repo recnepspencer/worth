@@ -103,9 +103,11 @@ fn counters_preserve_every_validator_and_binding_rejection_class() {
 fn observed_artifact() -> worth_store::physical_runtime::ObservedRecoveryArtifact {
     let parent = tempfile::tempdir().expect("test parent");
     let root = parent.path().join("ingress-rejection-observation");
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.clone()).expect("declared root"))
-            .expect("ordinary runtime admission");
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.clone())
+            .expect("declared root"),
+    )
+    .expect("ordinary runtime admission");
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     let media = match runtime.try_admit_filesystem_media(admission).into_raw() {

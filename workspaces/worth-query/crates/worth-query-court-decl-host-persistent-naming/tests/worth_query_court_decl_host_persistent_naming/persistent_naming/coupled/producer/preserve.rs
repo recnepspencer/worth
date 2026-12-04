@@ -6,7 +6,7 @@ use worth_query_decl::facade::application_schema::fragment::select_field;
 
 worth_query_operation!(pub PiecesPreserve for Schema, input InputBinding; access {
     read_entities: [Model, Member];
-    read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+    read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     read_relations: [ModelMember, Seam];
     writes: [select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
 });
@@ -62,7 +62,7 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<Decision, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let source = reader.resolve_entity(model_key(), input.key.clone())?;
-            reader.field(&source, ModelFactsRow::select_modelvalue())?;
+            reader.field(&source, ModelFactsRow::COL.modelvalue)?;
             super::before_reads::decide(reader, input.value)?;
             let primary = reader.prior_output_preserved_or_created::<
                 Binding,

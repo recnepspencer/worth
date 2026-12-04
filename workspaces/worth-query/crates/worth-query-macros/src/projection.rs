@@ -22,15 +22,15 @@
 //!
 //! The derive declares a `<row>_slots` module of slot markers, their
 //! `WorthQueryPortableType` impls, one query-generic selector per field, a
-//! query-generic `result_shape()`, `PROJECTS_PERSISTENT_NAMES` (whether this
-//! row or a related row projects a name) and `WorthQueryApplicationProjection`
-//! for every query whose result binding carries this row.
+//! query-generic `result_shape()` and a naming dependency for the row and
+//! its nested projections.
 use proc_macro2::TokenStream;
 use syn::DeriveInput;
 
 mod emit;
 mod grammar;
 mod hygiene;
+mod naming;
 mod one_of;
 mod project_impl;
 #[cfg(test)]

@@ -51,11 +51,11 @@ fn seed_backlog(
         let task_key = || WorthQueryApplicationEntityKey::new(format!("task-{task}")).unwrap();
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Task::reference(), task_key())
-                .field(TaskFactsValue::select_task_key(), task)
-                .field(TaskFactsValue::select_title(), format!("Backlog {task}"))
-                .field(TaskFactsValue::select_state(), "OPEN".to_owned())
-                .field(TaskFactsValue::select_priority(), task % 3)
-                .field(TaskFactsValue::select_due_date(), due),
+                .field(TaskFactsValue::COL.task_key, task)
+                .field(TaskFactsValue::COL.title, format!("Backlog {task}"))
+                .field(TaskFactsValue::COL.state, "OPEN".to_owned())
+                .field(TaskFactsValue::COL.priority, task % 3)
+                .field(TaskFactsValue::COL.due_date, due),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             Contains::reference(),

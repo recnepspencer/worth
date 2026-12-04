@@ -1,5 +1,5 @@
 //! A purchasing desk declared the way an application writes it: records
-//! selected by `Row::COL`, with no `legacy_aliases` and no nameable field types.
+//! selected by `Row::COL`, without naming field types.
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace, application_schema::fragment::*,
     authentication::*, worth_query_identity, worth_query_identity_namespace,

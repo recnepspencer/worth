@@ -332,8 +332,11 @@ pub(crate) enum RootSnapshot {
 }
 
 pub(crate) fn valid_admission(root: PathBuf) -> PhysicalRuntimeAdmission {
-    worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root)
-        .expect("the fixed root declaration should validate")
+    worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+        worth_execution::MonotonicClock::system(),
+        root,
+    )
+    .expect("the fixed root declaration should validate")
 }
 
 pub(crate) fn unique_absent_root(label: &str) -> PathBuf {

@@ -42,7 +42,11 @@ fn serving_observers_stale_before_media_release_can_block() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("terminating-store");
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(&root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            &root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let admission = worth_store::physical_runtime::FilesystemMediaAdmission::production(

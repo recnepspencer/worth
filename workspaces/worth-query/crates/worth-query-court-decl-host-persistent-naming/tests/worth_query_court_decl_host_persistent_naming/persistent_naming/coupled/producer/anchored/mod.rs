@@ -192,7 +192,7 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.touch.v1" });
 worth_query_operation!(pub Touch for Schema, input Input; access {
-    read_fields: [ModelFactsRow::select_modelkey(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+    read_fields: [ModelFactsRow::COL.modelkey, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     writes: [select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
 });
 fn scope(input: &Intent) -> String {
@@ -204,7 +204,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     handler identity "persistent-naming.touch-handler.v1", program required,
     outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
+    scope ModelFactsRow::COL.modelkey, value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {

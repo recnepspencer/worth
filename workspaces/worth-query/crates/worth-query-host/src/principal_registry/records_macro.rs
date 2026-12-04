@@ -69,7 +69,6 @@ macro_rules! __worth_query_principal_registry_records {
             aspect = PrincipalAccountFacts,
             fragment = RegistryRecords,
             entity = PrincipalAccount,
-            legacy_aliases
         )]
         pub struct PrincipalAccountRow {
             #[worth_query(equality, unique, read_only)]
@@ -80,8 +79,8 @@ macro_rules! __worth_query_principal_registry_records {
 
         $crate::facade::worth_query_principal_binding! {
             pub Registry in $Schema, mapping PrincipalAccount => $Principal {
-                identity: PrincipalAccountFacts::external_identity(),
-                status: PrincipalAccountFacts::status(),
+                identity: PrincipalAccountRow::COL.external_identity,
+                status: PrincipalAccountRow::COL.status,
                 target: PrincipalAccountTarget,
                 principal: $($PrincipalKey)+ = $($principal_id)+,
             }

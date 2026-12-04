@@ -45,9 +45,9 @@ const payload: () = ();
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = BoardSchema, root = Project, namespace = SHARED, member = "row")]
 pub struct SharedProject {
-    #[worth_query(field = ProjectId)]
+    #[worth_query(field = ProjectRow::COL.project_id)]
     pub id: String,
-    #[worth_query(field = Name)]
+    #[worth_query(field = ProjectRow::COL.name)]
     pub name: String,
 }
 worth_query_remote_codec!(SharedProject { id, name });
@@ -55,7 +55,7 @@ worth_query_remote_codec!(SharedProject { id, name });
 #[derive(Clone, Debug, Eq, PartialEq, WorthQuery)]
 #[worth_query(
     schema = WorthLiveSchema, context = Desktop, namespace = SHARED, member,
-    result = SharedProject, root = Project, scope = ProjectId,
+    result = SharedProject, root = Project, scope = ProjectRow::COL.project_id,
     cardinality = ExactlyOne, limits = 1,
     disclosure = project_access::disclosure(), disclose_by = project_access::scope_view(),
     live = effect(
@@ -77,7 +77,7 @@ pub struct SharedProjectRead {
     body, program, reads(Project), emits(ProjectRenamedEffect)
 )]
 pub struct RenameProject {
-    #[worth_query(scope = ProjectId)]
+    #[worth_query(scope = ProjectRow::COL.project_id)]
     pub project: String,
     pub name: String,
     pub listing: String,
@@ -98,8 +98,8 @@ pub fn rename_project_operation(
 ) -> ApplicationOperationDefinition<BoardSchema, RenameProjectOp, RenameProject> {
     RenameProjectOp::reference()
         .typed_body()
-        .assign_input(ProjectFacts::name(), RenameProject::name_input())
-        .assign_input(ProjectFacts::listing(), RenameProject::listing_input())
+        .assign_input(ProjectRow::COL.name, RenameProject::name_input())
+        .assign_input(ProjectRow::COL.listing, RenameProject::listing_input())
         .emit_effect(ProjectRenamedEffect::reference())
         .finish_pure_definition()
         .expect("rename body admits")

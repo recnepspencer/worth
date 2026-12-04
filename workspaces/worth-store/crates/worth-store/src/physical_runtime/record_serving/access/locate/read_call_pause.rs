@@ -52,14 +52,7 @@ impl CertificationPhysicalReadCallPauseGate {
 
     /// Observes the real shutdown drain blocked by the admitted read call.
     pub fn await_shutdown_drain(&self) -> bool {
-        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
-        while worth_execution::MonotonicClock::system().now() < deadline {
-            if self.execution.read_call_drain_is_waiting() {
-                return true;
-            }
-            std::thread::yield_now();
-        }
-        false
+        self.execution.await_read_call_drain(Duration::from_secs(5))
     }
 
     pub fn release(mut self) {

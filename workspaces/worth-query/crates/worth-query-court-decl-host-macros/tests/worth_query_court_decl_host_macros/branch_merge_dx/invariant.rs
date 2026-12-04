@@ -54,7 +54,7 @@ fn resolve(
     Ok(Rule {
         item: resolver.typed_entity(Item::reference()).ok_or("item")?,
         on_hand: resolver
-            .typed_field(ItemFacts::on_hand())
+            .typed_field(ItemRow::COL.on_hand)
             .ok_or("on hand")?,
     })
 }

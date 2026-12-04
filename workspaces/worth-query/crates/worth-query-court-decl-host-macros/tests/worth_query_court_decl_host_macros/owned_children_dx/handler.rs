@@ -205,7 +205,7 @@ fn build(
         }
         Verb::Rename { to, .. } => {
             let element = element.expect("rename observed its element");
-            writer.write_field(&element, ElementFacts::element_key(), to.clone())
+            writer.write_field(&element, ElementRow::COL.element_key, to.clone())
         }
         Verb::Move { key, sketch: to } => {
             let element = element.expect("move observed its element");
@@ -217,7 +217,7 @@ fn build(
         }
         Verb::Annotate { .. } => {
             let element = element.expect("annotate observed its element");
-            writer.write_field(&element, ElementFacts::note(), next_stamp())
+            writer.write_field(&element, ElementRow::COL.note, next_stamp())
         }
         Verb::Label { key, label } => {
             let element = element.expect("label observed its element");
@@ -251,7 +251,7 @@ fn build(
             writer.link(Uses::reference(), link, &extrude, &element)
         }
         Verb::Lookup { .. } | Verb::List | Verb::Census { .. } | Verb::Stamp => {
-            writer.write_field(&sketch, SketchFacts::stamp(), next_stamp())
+            writer.write_field(&sketch, SketchRow::COL.stamp, next_stamp())
         }
         Verb::DeleteSketch => writer.delete_entity(Sketch::reference(), &sketch),
     }

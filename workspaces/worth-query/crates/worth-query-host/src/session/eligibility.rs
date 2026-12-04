@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! let approve = WorthQueryEligibilityQuestion::new(
-//!     Desktop, Approve::reference(), DocumentFacts::document_id(), doc_id,
+//!     Desktop, Approve::reference(), DocumentRow::COL.document_id, doc_id,
 //! );
 //! if session.eligibility(&approve)?.is_eligible() { /* show the button */ }
 //! let roster = session.eligible_among(&approve, ViewApprovers::reference(), &candidates)?;
@@ -131,7 +131,8 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Field: RecordSelection,
         Field::Value: Clone,
     {
-        self.authority().eligible_among(question, disclosure, candidates)
+        self.authority()
+            .eligible_among(question, disclosure, candidates)
     }
 }
 

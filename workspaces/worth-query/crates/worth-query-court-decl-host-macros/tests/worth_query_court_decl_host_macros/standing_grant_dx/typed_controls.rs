@@ -30,14 +30,14 @@ worth_query_workflow_controls! {
     input: Escalate => EscalateInput,
     result: () => UnitApplicationValueBinding,
     denial: <BodyDenial as ApplicationStructuredValueBinding>::Value => BodyDenial,
-    scope: Site, field SiteId = SiteFacts::site_id(), input.site,
+    scope: Site, field <SiteRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("site_id") }>>::Selector = SiteRow::COL.site_id, input.site,
     capability_context: pub EscalationContext = "standing-grant.dx.escalation-context.v1",
     grant: {
-        action: RoleGrantFacts::role() => REVIEW,
-        purpose: RoleGrantFacts::purpose() => GrantPurpose::Safety,
+        action: RoleGrantRow::COL.role => REVIEW,
+        purpose: RoleGrantRow::COL.purpose => GrantPurpose::Safety,
     },
-    context_slots: [EscalationSite = SiteFacts::site_id(), input.site],
-    reads: [SiteFacts::site_id(), SiteFacts::site_status()],
+    context_slots: [EscalationSite = SiteRow::COL.site_id, input.site],
+    reads: [SiteRow::COL.site_id, SiteRow::COL.site_status],
     controls: [
         pub EscalationOpen = "standing-grant.dx.escalation-open" {
             EscalationOpenOperation, EscalationOpenBinding, EscalationOpenIntent,
@@ -93,7 +93,7 @@ worth_query_workflow_controls! {
     input: Escalate => EscalateInput,
     result: () => UnitApplicationValueBinding,
     denial: <BodyDenial as ApplicationStructuredValueBinding>::Value => BodyDenial,
-    scope: Site, field SiteId = SiteFacts::site_id(), input.site,
+    scope: Site, field <SiteRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("site_id") }>>::Selector = SiteRow::COL.site_id, input.site,
     capability_context: pub LiteralContext = "standing-grant.dx.literal-context.v1",
     grant: "review" for "quality",
     controls: [

@@ -71,8 +71,10 @@ pub use worth_relational::facade::{
 
 pub use crate::domain_computation::primary_graph::{
     compute_admitted_request_binding_digest, compute_resume_anchor_proof, one_of_heap_bytes,
-    ExecutionRequest, KnownProjectedHeapBytes, VerificationCapacityStop,
-    WholeResultLiveStageForTest, WorthQueryAdmittedApplicationCapabilityAccess,
+    DerivedEntityNames, DerivedGroupNames, DerivedNoNames, DerivedProjectionNames,
+    ExecutionRequest, KnownProjectedHeapBytes, ProjectionNameRequirement, ProjectionNames,
+    ProjectsPersistentNames, VerificationCapacityStop, WholeResultLiveStageForTest,
+    WorthQueryAdmittedApplicationCapabilityAccess,
     WorthQueryAdmittedApplicationConditionalDefinition,
     WorthQueryAdmittedApplicationHistoryCapture, WorthQueryAdmittedApplicationOperation,
     WorthQueryAdmittedApplicationQueryControls, WorthQueryAdmittedApplicationQueryPlan,
@@ -395,5 +397,4 @@ pub use worth_runtime_bridge::facade::{
     BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
     DeliveryCoalescing,
 };
-
 pub use worth_signal::facade::ObservationPolicy;

@@ -162,15 +162,15 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(EA), reference(S, F))] pub struct E;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = EA, fragment = F, entity = E, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = EA, fragment = F, entity = E)]
 //! pub struct ERow { #[worth_query(equality, read_only)] pub k: u64, pub title: String }
 //! #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 //! #[worth_query(schema = S, root = E, namespace = R_NS)]
-//! pub struct Row { #[worth_query(field = K)] pub k: u64, #[worth_query(field = Title)] pub title: String }
+//! pub struct Row { #[worth_query(field = ERow::COL.k)] pub k: u64, #[worth_query(field = ERow::COL.title)] pub title: String }
 //! worth_query_structured_value_binding!(pub RowB for Row { identity: "doc.mi_hyg.rowb.v1" });
 //! worth_query_structured_value_binding!(pub DenB for () { identity: "doc.mi_hyg.denb.v1" });
 //! pub struct PB;
@@ -183,7 +183,7 @@
 //!     fn principal_binding() -> ApplicationPrincipalBindingRef<S, PB, M, P, u64, U64ApplicationValueBinding> { unimplemented!() }
 //! }
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = K, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = ERow::COL.k, limits = 8)]
 //! pub struct Src { #[worth_query(scope)] pub k: u64 }
 //! #[derive(WorthManagedIndex)]
 //! #[worth_index(
@@ -208,19 +208,18 @@ pub use worth_query_execution::facade::ordered_index::{
     map_text_read_denial, prefix_bounds_may_match_field, prefix_bounds_may_match_metered,
     prefix_matches_text_field, prefix_order_metered, prefix_watch_bounds_may_match_field,
     prefix_watch_bounds_may_match_metered, probe_and, probe_exact, probe_or, probe_range,
-    read_ordered_field, reopen_persisted_pages, root_summary, seal_persisted_pages,
-    tf_norm_quant, top_k_bm25, AdmittedOrderedIndexFold, AuthorityReopenContext, Bm25BlockSummary,
+    read_ordered_field, reopen_persisted_pages, root_summary, seal_persisted_pages, tf_norm_quant,
+    top_k_bm25, AdmittedOrderedIndexFold, AuthorityReopenContext, Bm25BlockSummary,
     Bm25CorpusStats, MultikeyPostingIndex, PersistedIndexReopenOutcome,
     PersistedMultikeyIndexManifest, PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp,
-    PersistedPostingPageHeader, PostingBlock,
-    PostingEntry, RowDocMeta, ScoredRow, TopKResult, WalRowDelta, WorthQueryAxisEnvelope,
-    WorthQueryBox2D, WorthQueryBox2DBinding, WorthQueryBox2DDomain, WorthQueryBox2DEnvelope,
-    WorthQueryBox2DF64, WorthQueryBox2DF64Binding, WorthQueryBox2DIndex, WorthQueryBox2DProbe,
-    WorthQueryBox3D, WorthQueryBox3DBinding, WorthQueryBox3DDomain, WorthQueryBox3DEnvelope,
-    WorthQueryBox3DF64, WorthQueryBox3DF64Binding, WorthQueryBox3DIndex, WorthQueryBox3DProbe,
-    WorthQueryInterval1D, WorthQueryInterval1DBinding, WorthQueryInterval1DDomain,
-    WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex, WorthQueryInterval1DProbe,
-    WorthQueryManagedIndexFold, WorthQueryManagedIndexRangeFold,
+    PersistedPostingPageHeader, PostingBlock, PostingEntry, RowDocMeta, ScoredRow, TopKResult,
+    WalRowDelta, WorthQueryAxisEnvelope, WorthQueryBox2D, WorthQueryBox2DBinding,
+    WorthQueryBox2DDomain, WorthQueryBox2DEnvelope, WorthQueryBox2DF64, WorthQueryBox2DF64Binding,
+    WorthQueryBox2DIndex, WorthQueryBox2DProbe, WorthQueryBox3D, WorthQueryBox3DBinding,
+    WorthQueryBox3DDomain, WorthQueryBox3DEnvelope, WorthQueryBox3DF64, WorthQueryBox3DF64Binding,
+    WorthQueryBox3DIndex, WorthQueryBox3DProbe, WorthQueryInterval1D, WorthQueryInterval1DBinding,
+    WorthQueryInterval1DDomain, WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex,
+    WorthQueryInterval1DProbe, WorthQueryManagedIndexFold, WorthQueryManagedIndexRangeFold,
     WorthQueryManagedIndexRowRefinement, WorthQueryMultikeyIndexAdapter,
     WorthQueryMultikeyIndexDomain, WorthQueryMultikeyProbe, WorthQueryMultikeyRootNode,
     WorthQueryMultikeyRowEmission, WorthQueryOrderedChildKey, WorthQueryOrderedCoord,
@@ -232,4 +231,6 @@ pub use worth_query_execution::facade::ordered_index::{
     WorthQueryTextPrefixIndex, POSTING_BLOCK_SIZE,
 };
 
-pub use worth_relational::facade::runtime::{ManagedIndexCheckpointArtifact, ManagedIndexCheckpointPosition};
+pub use worth_relational::facade::runtime::{
+    ManagedIndexCheckpointArtifact, ManagedIndexCheckpointPosition,
+};

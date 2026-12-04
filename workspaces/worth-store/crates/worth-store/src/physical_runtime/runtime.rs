@@ -14,6 +14,7 @@ pub struct AdmittedPhysicalRuntime {
 }
 
 pub(super) struct PhysicalRuntimeCore {
+    clock: worth_execution::MonotonicClock,
     runtime_identity: RuntimeIdentity,
     resource_lifecycle: ResourceLifecycle,
     diagnostics: RuntimeDiagnostics,
@@ -24,12 +25,14 @@ impl AdmittedPhysicalRuntime {
     pub(crate) fn from_admission(
         runtime_identity: RuntimeIdentity,
         root_admission: RootAdmission,
+        clock: worth_execution::MonotonicClock,
     ) -> Self {
         let diagnostics = RuntimeDiagnostics::admitted(runtime_identity);
         let resource_lifecycle = ResourceLifecycle::new(diagnostics.counter_cells());
         let shutdown = ShutdownCoordinator::admitted(root_admission, diagnostics.counter_cells());
         Self {
             core: PhysicalRuntimeCore {
+                clock,
                 runtime_identity,
                 resource_lifecycle,
                 diagnostics,
@@ -100,6 +103,10 @@ impl AdmittedPhysicalRuntime {
 }
 
 impl PhysicalRuntimeCore {
+    pub(super) fn clock(&self) -> &worth_execution::MonotonicClock {
+        &self.clock
+    }
+
     pub(super) const fn runtime_identity(&self) -> RuntimeIdentity {
         self.runtime_identity
     }
@@ -146,6 +153,7 @@ impl PhysicalRuntimeCore {
             resource_lifecycle,
             diagnostics,
             shutdown,
+            clock: _,
         } = self;
         let closed = shutdown.close(runtime_identity);
         drop((resource_lifecycle, diagnostics));
@@ -158,6 +166,7 @@ impl PhysicalRuntimeCore {
             resource_lifecycle,
             diagnostics,
             shutdown,
+            clock: _,
         } = self;
         let aborted = shutdown.abort(runtime_identity);
         drop((resource_lifecycle, diagnostics));

@@ -27,11 +27,13 @@ impl OperationHandler<DatedSchema, StampLotBinding> for StampLotHandler {
                 ))
             }
             (Err(cause), _) | (_, Err(cause)) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
         let target = reader
-            .resolve_entity(LotFacts::lot_id(), input.lot)
+            .resolve_entity(LotRow::COL.lot_id, input.lot)
             .and_then(|lot| reader.write_target(&lot));
         match target {
             Ok(target) => Ok(StampDecision { target, stamped_at }),
@@ -46,13 +48,15 @@ impl OperationHandler<DatedSchema, StampLotBinding> for StampLotHandler {
         writer: &mut CandidateWriter<'_, DatedSchema, StampLotBinding>,
     ) -> Result<(), HandlerFailure<Denial>> {
         let written = writer.projected_entity(&decision.target).and_then(|lot| {
-            writer.write_field(&lot, LotFacts::effective_on(), input.effective_on)?;
-            writer.write_field(&lot, LotFacts::expires_on(), input.expires_on)?;
-            writer.write_field(&lot, LotFacts::stamped_at(), decision.stamped_at)
+            writer.write_field(&lot, LotRow::COL.effective_on, input.effective_on)?;
+            writer.write_field(&lot, LotRow::COL.expires_on, input.expires_on)?;
+            writer.write_field(&lot, LotRow::COL.stamped_at, decision.stamped_at)
         });
         match written {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

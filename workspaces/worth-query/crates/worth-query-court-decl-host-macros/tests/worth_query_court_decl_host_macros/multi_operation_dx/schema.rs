@@ -61,14 +61,14 @@ pub struct Counter;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -77,7 +77,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = CounterFacts, fragment = Records, entity = Counter, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = CounterFacts, fragment = Records, entity = Counter)]
 pub struct CounterRow {
     #[worth_query(column = "CounterCounterId", equality, unique, read_only)]
     pub counter_id: u64,
@@ -93,10 +93,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in BoardSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desk {
         idempotency: u64 = worth_query_identity!(BOARD, idempotency),
@@ -107,11 +107,11 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = BoardSchema, root = Counter, namespace = BOARD, member)]
 pub struct CounterView {
-    #[worth_query(field = CounterCounterId)]
+    #[worth_query(field = CounterRow::COL.counter_id)]
     pub id: u64,
-    #[worth_query(field = Label)]
+    #[worth_query(field = CounterRow::COL.label)]
     pub label: String,
-    #[worth_query(field = Value)]
+    #[worth_query(field = CounterRow::COL.value)]
     pub value: u64,
 }
 
@@ -119,7 +119,7 @@ pub struct CounterView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
-    result = CounterView, root = Counter, scope = CounterCounterId,
+    result = CounterView, root = Counter, scope = CounterRow::COL.counter_id,
     cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadCounter {
@@ -131,7 +131,7 @@ pub struct ReadCounter {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
-    result = CounterView, root = Counter, scope = Label, limits = 8,
+    result = CounterView, root = Counter, scope = CounterRow::COL.label, limits = 8,
 )]
 pub struct CountersByLabel {
     #[worth_query(scope)]
@@ -145,7 +145,7 @@ pub struct CountersByLabel {
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
     input = ResetMainInput, operation = ResetMainOp, binding = ResetMainBinding,
     delivery = MainReset, body, program, reads(Counter),
-    scope = CounterCounterId, scope_const = MAIN_COUNTER,
+    scope = CounterRow::COL.counter_id, scope_const = MAIN_COUNTER,
 )]
 pub struct ResetMain {
     pub value: u64,
@@ -155,7 +155,7 @@ pub fn reset_main_operation() -> ApplicationOperationDefinition<BoardSchema, Res
 {
     ResetMainOp::reference()
         .typed_body()
-        .assign_input(CounterFacts::value(), ResetMain::value_input())
+        .assign_input(CounterRow::COL.value, ResetMain::value_input())
         .finish_pure_definition()
         .expect("reset body admits")
 }
@@ -168,7 +168,7 @@ pub fn reset_main_operation() -> ApplicationOperationDefinition<BoardSchema, Res
     delivery = LabelSet, body, program, reads(Counter),
 )]
 pub struct SetByLabel {
-    #[worth_query(scope = Label)]
+    #[worth_query(scope = CounterRow::COL.label)]
     pub label: String,
     pub value: u64,
 }
@@ -177,7 +177,7 @@ pub fn set_by_label_operation(
 ) -> ApplicationOperationDefinition<BoardSchema, SetByLabelOp, SetByLabel> {
     SetByLabelOp::reference()
         .typed_body()
-        .assign_input(CounterFacts::value(), SetByLabel::value_input())
+        .assign_input(CounterRow::COL.value, SetByLabel::value_input())
         .finish_pure_definition()
         .expect("set-by-label body admits")
 }

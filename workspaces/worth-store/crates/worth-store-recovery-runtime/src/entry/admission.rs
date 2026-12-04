@@ -281,7 +281,8 @@ mod tests {
     }
 
     fn wait_for(path: &Path) {
-        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(20);
+        let deadline =
+            worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(20);
         while !path.exists() {
             assert!(
                 worth_execution::MonotonicClock::system().now() < deadline,
@@ -295,7 +296,11 @@ mod tests {
         root: &Path,
     ) -> worth_store_physical_format::store_namespace::StableStoreIdentity {
         let runtime = PhysicalStore::admit(
-            PhysicalRuntimeAdmission::new(root.to_path_buf()).expect("declared root"),
+            PhysicalRuntimeAdmission::new(
+                worth_execution::MonotonicClock::system(),
+                root.to_path_buf(),
+            )
+            .expect("declared root"),
         )
         .expect("ordinary runtime admission");
         let admission = FilesystemMediaAdmission::production(
