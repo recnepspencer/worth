@@ -49,6 +49,8 @@ impl Witness {
 pub(in crate::internal_port::authorization) struct Context<'r, 'v> {
     pub(in crate::internal_port::authorization) aspect_plans: &'r AspectContractPlanCatalog,
     pub(in crate::internal_port::authorization) view: &'v VisibilityProjectionView,
+    pub(in crate::internal_port::authorization) closures:
+        &'r crate::authorization::RelationalAuthorizationReachabilityIndexes,
 }
 pub(in crate::internal_port::authorization) struct State<'a, A> {
     pub(super) dependencies: RelationalAuthorizationDependencySets,
@@ -102,6 +104,19 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
         self.dependencies.adjacencies.insert(adjacency);
         Ok(())
     }
+    pub(super) fn reachability(
+        &mut self,
+        read: crate::authorization::RelationalAuthorizationReachabilityDependency,
+    ) -> ObservationResult<(), A> {
+        admission::ordered_insert::<A, crate::authorization::RelationalAuthorizationReachabilityDependency>(
+            self.admission,
+            self.dependencies.reachability.len(),
+            1,
+            0,
+        )?;
+        self.dependencies.reachability.insert(read);
+        Ok(())
+    }
     pub(super) fn field(
         &mut self,
         entity: EntityId,
@@ -144,6 +159,10 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
         admission::array::<A, (EntityId, AspectFieldLocator)>(
             self.admission,
             self.dependencies.fields.len(),
+        )?;
+        admission::array::<A, crate::authorization::RelationalAuthorizationReachabilityDependency>(
+            self.admission,
+            self.dependencies.reachability.len(),
         )?;
         Ok(self.dependencies.finish())
     }

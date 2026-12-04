@@ -44,7 +44,6 @@ pub use authority::{PrincipalModel, SessionAuthority};
 mod authority_inventory;
 mod batch;
 pub use batch::SessionBatch;
-pub use owned_batch::OwnedSessionBatch;
 pub(crate) mod auto_key;
 pub(crate) mod branch_divergence;
 mod capability_eligibility;
@@ -75,7 +74,6 @@ mod live_subscription;
 mod managed_index;
 mod naming;
 pub use naming::{SessionNaming, SessionNamingReadDenial};
-mod owned_batch;
 mod owned_live_subscription;
 mod owned_session;
 pub(crate) mod page;
@@ -134,7 +132,8 @@ pub use managed_index::{
 };
 pub use owned_live_subscription::WorthQueryOwnedLiveSubscription;
 pub use owned_session::{
-    OwnedSessionIndex, OwnedSessionWorkspace, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
+    OwnedSessionWorkspace, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
+    WorthQueryOwnedSessionSnapshot,
 };
 pub use page::{WorthQueryPage, WorthQueryPageCursor};
 pub use preview::{WorthQueryPreviewSubscription, WorthQueryPreviewSubscriptionDenial};

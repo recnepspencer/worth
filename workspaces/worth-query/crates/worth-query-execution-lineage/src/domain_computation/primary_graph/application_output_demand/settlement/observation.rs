@@ -6,8 +6,8 @@ pub mod provenance;
 use crate::basis::WorthQueryProductBranchReadIdentity;
 use crate::domain_computation::primary_graph::{
     output_lineage::RecordedSettlementIdentity,
-    source_disclosure::OriginalSourceInspectionDisclosure,
-    WorthQueryApplicationCommittedChanges, WorthQueryApplicationOutputCorrespondence,
+    source_disclosure::OriginalSourceInspectionDisclosure, WorthQueryApplicationCommittedChanges,
+    WorthQueryApplicationOutputCorrespondence,
 };
 use std::sync::Arc;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
@@ -75,10 +75,6 @@ impl OriginalSettledProducerObservation {
 
     pub fn correspondence(&self) -> &Arc<WorthQueryApplicationOutputCorrespondence> {
         &self.correspondence
-    }
-
-    pub fn retain_correspondence(&self) -> Arc<WorthQueryApplicationOutputCorrespondence> {
-        Arc::clone(&self.correspondence)
     }
 
     pub fn read(&self) -> &WorthQueryProductBranchReadIdentity {

@@ -30,6 +30,7 @@ pub enum Code {
     DomainValue,
     TestNaming,
     ExecutionBoundary,
+    HostRefusal,
 }
 impl Code {
     pub fn as_str(self) -> &'static str {
@@ -49,6 +50,7 @@ impl Code {
             Self::DomainValue => "BC9019_DOMAIN_VALUE_REFERENCE",
             Self::TestNaming => "BC9020_SEMANTIC_TEST_NAMING",
             Self::ExecutionBoundary => "BC9021_EXECUTION_BOUNDARY",
+            Self::HostRefusal => "BC9022_HOST_REFUSAL_SUMMARY",
         }
     }
     fn legal_home(self) -> &'static str {
@@ -66,6 +68,7 @@ impl Code {
             Self::Topology => "docs/coding-guidelines/iteration_laws.md; plans/database-foundation/test-convention.md; tools/boundary-check/config/test-workspaces.txt; src-court-baseline.json records existing source courts",
             Self::InputFailure => "tools/boundary-check/src/inputs.rs; restore readable Git inputs and offline Cargo metadata before judging boundaries",
             Self::DomainValue => "tools/boundary-check/config/domain-values.toml; domain bindings require a closed source type without references, keys or names",
+            Self::HostRefusal => "worth-query-host; provide a disclosure-safe WorthQueryUserFacingRefusal implementation",
             Self::ExecutionBoundary => "tools/boundary-check/config/execution-source-twins.toml; converge the execution split at the responsibility owner",
             Self::TestNaming => "scripts/ci/check_test_naming.py; name Rust source and test modules after the property or behavior they protect, not review rounds",
         }

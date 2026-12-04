@@ -14,7 +14,7 @@ fn a_stale_undo_refuses_and_leaves_the_other_editors_commit() {
         studio
             .with_step_label("Studio: receive")
             .expect("a label")
-            .run(stock_edit("bolt", Edit::Receive(5)))
+            .try_with_session(|session| session.run(stock_edit("bolt", Edit::Receive(5))))
             .expect("the studio edits");
         let seen = studio.undo().cursor().expect("the cursor reads");
         assert!(matches!(
@@ -24,7 +24,7 @@ fn a_stale_undo_refuses_and_leaves_the_other_editors_commit() {
 
         mcp.with_step_label("MCP: adjust")
             .expect("a label")
-            .run(stock_edit("bolt", Edit::Receive(-2)))
+            .try_with_session(|session| session.run(stock_edit("bolt", Edit::Receive(-2))))
             .expect("the agent edits");
         let refused = studio.undo().undo(seen.head);
         let Err(UndoDenial::HeadMoved { expected, actual }) = refused else {

@@ -50,14 +50,17 @@ pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
         witnesses.push(witness);
     }
 
-    let closure_memo = ClosureMemo::default().walk(
-        execution,
-        context,
-        traversal,
-        &mut roots.keys().copied(),
-        bounds,
-        state,
-    )?;
+    let closure_memo = match super::indexed::IndexedStep::select(context, traversal) {
+        Some(step) => indexed_closures(execution, step, roots.keys().copied(), bounds, state)?,
+        None => ClosureMemo::default().walk(
+            execution,
+            context,
+            traversal,
+            &mut roots.keys().copied(),
+            bounds,
+            state,
+        )?,
+    };
     let mut next = BTreeSet::new();
     for (root, witnesses) in roots {
         admission::ordered_lookup(state.admission, closure_memo.len(), 1)?;
@@ -76,6 +79,30 @@ pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
         }
     }
     Ok(next)
+}
+
+/// Each root's set read from the step's maintained closure.
+fn indexed_closures<A: RelationalAuthorizationObservationAdmission>(
+    execution: &ExecutionRequest<'_, '_>,
+    step: super::indexed::IndexedStep<'_>,
+    roots: impl Iterator<Item = EntityId>,
+    bounds: Bounds,
+    state: &mut State<'_, A>,
+) -> ObservationResult<BTreeMap<EntityId, BTreeSet<EntityId>>, A> {
+    let mut closures = BTreeMap::new();
+    for root in roots {
+        let reached = step
+            .range(execution, root, step.forward(), bounds, &mut { usize::MAX }, state)?
+            .expect(/* Proof: no range holds usize::MAX entries. */ "an unbounded range read completes");
+        admission::ordered_insert::<A, (EntityId, BTreeSet<EntityId>)>(
+            state.admission,
+            closures.len(),
+            1,
+            0,
+        )?;
+        closures.insert(root, reached);
+    }
+    Ok(closures)
 }
 
 /// Live adjacency per expanded vertex at one traversal step and exact basis.

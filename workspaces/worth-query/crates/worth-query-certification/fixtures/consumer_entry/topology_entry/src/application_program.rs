@@ -246,15 +246,6 @@ impl PlanarOutputDemand {
     pub fn body_key(&self) -> &str {
         &self.body_key
     }
-
-    /// Arm only this authored demand, including its owned descendants.
-    #[doc(hidden)]
-    pub fn panic_on_next_clone_for_test(mut self) -> Self {
-        self.clone_panic = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
-            true,
-        )));
-        self
-    }
 }
 
 impl Clone for PlanarOutputDemand {

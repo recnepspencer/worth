@@ -21,13 +21,6 @@ impl PreparedPrerequisiteClaims {
 
 impl PreparedPrerequisiteClaims {
     #[doc(hidden)]
-    pub fn predecessors_for_test(&self) -> &Vec<Arc<WorthQueryOutputDemandKey>> {
-        &self.predecessors
-    }
-}
-
-impl PreparedPrerequisiteClaims {
-    #[doc(hidden)]
     pub fn claim_batch_mut_for_test(
         &mut self,
     ) -> &mut Option<super::super::claim_readthrough::ClaimBatch> {

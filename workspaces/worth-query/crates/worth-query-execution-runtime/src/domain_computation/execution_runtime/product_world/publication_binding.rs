@@ -12,7 +12,6 @@ use super::runtime::WorthQueryProductRootIdentity;
 #[derive(Clone)]
 pub struct WorthQueryProductPublicationBinding {
     program_source: BranchProgramSourceCache,
-    pub(super) adoption_preparation: Arc<super::adoption_preparation::AdoptionPreparationControl>,
     observation: ProductBranchObservation,
     publication: RuntimeWorldPublicationPort<(), (), (), (), ()>,
     recovery: RuntimeWorldRecoveryPort,
@@ -23,7 +22,6 @@ pub struct WorthQueryProductPublicationBinding {
 
 impl WorthQueryProductPublicationBinding {
     pub(super) fn new(
-        adoption_preparation: Arc<super::adoption_preparation::AdoptionPreparationControl>,
         observation: ProductBranchObservation,
         publication: RuntimeWorldPublicationPort<(), (), (), (), ()>,
         recovery: RuntimeWorldRecoveryPort,
@@ -34,7 +32,6 @@ impl WorthQueryProductPublicationBinding {
     ) -> Self {
         Self {
             program_source: BranchProgramSourceCache::for_owner(branch_program_owner),
-            adoption_preparation,
             observation,
             publication,
             observation_port,
@@ -87,7 +84,6 @@ impl super::WorthQueryProductRuntime {
         observation: ProductBranchObservation,
     ) -> WorthQueryProductPublicationBinding {
         WorthQueryProductPublicationBinding::new(
-            Arc::clone(&self.fields().adoption_preparation),
             observation,
             self.fields().owner.publication_port(),
             self.fields().owner.recovery_port(),

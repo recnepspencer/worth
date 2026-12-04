@@ -8,10 +8,7 @@ pub mod authored_retirement_selection;
 pub mod mutation_work;
 pub mod original_attempt_completion;
 pub mod publication_posture;
-pub use aftermath_causality::{
-    WorthQueryActiveReversalProgress, WorthQueryCanonicalCorrectionFact,
-    WorthQueryCorrectionHistoryPageAllocation, WorthQueryCorrectionHistoryProgress,
-};
+pub use aftermath_causality::WorthQueryCanonicalCorrectionFact;
 pub mod application_attempt_state;
 pub use application_attempt_state::publish_recovered;
 pub use application_attempt_state::ManagedUnpublishedAttempt;

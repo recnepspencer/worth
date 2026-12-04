@@ -62,38 +62,6 @@ impl SealedNativeOutputWitness {
             .map(|witness| witness.map(Self::seal_checkpoint_expectations))
     }
 
-    /// Decode original expectations only. Historical currentness must still
-    /// prove those exact versions at H and their unchanged restoration at D.
-    pub fn from_historical_checkpoint_facts(
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        correspondence: &WorthQueryApplicationOutputCorrespondence,
-        layout: &WorthQueryPrimaryGraphLayout,
-        facts: &(impl FactSequence + ?Sized),
-    ) -> Result<Option<Arc<OnceLock<Self>>>, CompanionPreflightStop> {
-        execution
-            .run_native_with_checkpoint(|context| {
-                Self::checkpoint_expectations(
-                    correspondence,
-                    layout,
-                    facts,
-                    Some(execution),
-                    &mut |work| {
-                        crate::domain_computation::primary_graph::admitted_capture::checkpoint(
-                            context, work,
-                        )
-                        .map_err(|stop| {
-                            CompanionPreflightStop::Execution(
-                                worth_execution::WorkCeilingDenial::Stopped(stop).into(),
-                            )
-                        })
-                    },
-                )
-            })
-            .map_err(|cause| CompanionPreflightStop::Execution(cause.into()))?
-            .0
-            .map(|witness| witness.map(Self::seal_checkpoint_expectations))
-    }
-
     fn seal_checkpoint_expectations(witness: Self) -> Arc<OnceLock<Self>> {
         Arc::new(OnceLock::from(witness))
     }

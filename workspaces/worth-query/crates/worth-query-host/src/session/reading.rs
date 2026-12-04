@@ -63,7 +63,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         self.read_on::<R>(None, root, parameters)
     }
 
-    fn read_on<R>(
+    pub(super) fn read_on<R>(
         &self,
         observation: Option<&WorthQueryApplicationReadObservation>,
         root: &<R::Root as RecordSelection>::Value,

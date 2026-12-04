@@ -190,7 +190,9 @@ fn add_touch_routes(
             Touch::RelationLifecycle { kind, .. }
             | Touch::RelationMembership { kind, .. }
             | Touch::AdjacencyRevision { kind, .. } => MaintenanceRoute::RelationKind(*kind),
-            Touch::AspectRevision { .. } | Touch::AggregateTarget { .. } => continue,
+            Touch::AspectRevision { .. }
+            | Touch::AggregateTarget { .. }
+            | Touch::ReachabilityRow { .. } => continue,
         };
         routes.insert(route);
     }

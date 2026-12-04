@@ -1,13 +1,10 @@
-//! An open transaction tap reports every settled host call by its declared
-//! identity, structural codes and the work it alone caused, and never by a
-//! refusal message or an input.
+//! A transaction tap reports settled head changes and their declared work.
 use worth_query_decl::facade::application_program::ApplicationNoOutputGraph;
 use worth_query_host::facade::declaration::application_schema::ApplicationOperationMarkerIdentity;
 use worth_query_host::facade::diagnostics::{
     TransactionEvent, TransactionKind as Kind, TransactionOutcome as Outcome, TransactionTapConfig,
     TransactionTapGuard,
 };
-use worth_query_host::facade::WorthQueryRefusalCategory as Category;
 
 use super::handler::CLASSIFIED;
 use super::invariant::NonNegativeStock;
@@ -66,9 +63,13 @@ fn every_host_funnel_reports_one_ordered_event_without_a_work_ledger_wrapper() {
             .run_with_key(keyed, &2_u64)
             .expect("a keyed run commits");
         let batch = |key: u64, edit: Edit| {
-            session.batch().runtime_stages(key, |stages| {
-                stages.push_stage::<ApplicationNoOutputGraph, _>(editing("nut", key, edit));
-            })
+            session
+                .batch()
+                .run(key, |stages| {
+                    stages.push_stage::<ApplicationNoOutputGraph, _>(editing("nut", key, edit));
+                    Ok::<(), std::convert::Infallible>(())
+                })
+                .map(Result::unwrap)
         };
         batch(3, Edit::Receive(1)).expect("the batch settles");
         batch(4, Edit::Retitle(String::new())).expect("the refused batch settles");
@@ -80,8 +81,8 @@ fn every_host_funnel_reports_one_ordered_event_without_a_work_ledger_wrapper() {
 
         let events = drained(&tap);
         let seqs: Vec<u64> = events.iter().map(|event| event.seq).collect();
-        assert_eq!(seqs, (1..=6).collect::<Vec<_>>(), "{events:#?}");
-        for action in [&events[0], &events[1], &events[4]] {
+        assert_eq!(seqs, (1..=5).collect::<Vec<_>>(), "{events:#?}");
+        for action in [&events[0], &events[1], &events[3]] {
             assert_committed(action, Kind::Action, EDIT_STOCK);
             assert!(action.changed_record_count > 0, "{action:?}");
             assert!(action
@@ -91,23 +92,8 @@ fn every_host_funnel_reports_one_ordered_event_without_a_work_ledger_wrapper() {
             assert_eq!(action.branch_name, "primary");
         }
         assert_committed(&events[2], Kind::Batch, "edit_envelope");
-        assert_eq!(events[3].kind, Kind::Batch);
-        match &events[3].outcome {
-            Outcome::Refused {
-                report_code,
-                category,
-                domain_refusal_code,
-            } => {
-                assert_eq!(report_code, "query.edit.stage.domain");
-                assert_eq!(*category, Some(Category::Validation));
-                assert_eq!(
-                    domain_refusal_code.as_deref(),
-                    Some("stockroom.title.empty")
-                );
-            }
-            other => panic!("the empty title refuses: {other:?}"),
-        }
-        let branched = &events[5];
+        assert!(events.iter().all(|event| event.resulting_head.is_some()));
+        let branched = &events[4];
         assert_committed(branched, Kind::BranchOperation, "create_branch");
         assert_eq!(branched.branch_name, "tapped");
         assert_eq!(room.branch("tapped"), created);
@@ -115,7 +101,7 @@ fn every_host_funnel_reports_one_ordered_event_without_a_work_ledger_wrapper() {
 }
 
 #[test]
-fn a_refusal_event_names_codes_and_never_the_refusal_message_or_input() {
+fn authored_and_invariant_refusals_produce_no_event() {
     in_memory(|room| {
         let tap = room.tap(8);
         let session = room.session();
@@ -127,28 +113,7 @@ fn a_refusal_event_names_codes_and_never_the_refusal_message_or_input() {
             .run(editing("bolt", 2, Edit::Receive(-1_000)))
             .expect_err("the stock cannot go negative");
 
-        let events = drained(&tap);
-        assert_eq!(events.len(), 2, "{events:#?}");
-        let classified = Outcome::Refused {
-            report_code: "query.host.session.run".to_owned(),
-            category: Some(Category::Validation),
-            domain_refusal_code: Some("stockroom.title.classified".to_owned()),
-        };
-        assert_eq!(events[0].outcome, classified);
-        let shown = format!("{events:?}");
-        for leaked in [secret.as_str(), "Secret", "denied", "no such stock"] {
-            assert!(!shown.contains(leaked), "{leaked} leaked: {shown}");
-        }
-        match &events[1].outcome {
-            Outcome::Refused {
-                domain_refusal_code,
-                ..
-            } => {
-                assert_eq!(domain_refusal_code.as_deref(), Some("stock.negative"));
-            }
-            other => panic!("the invariant refuses: {other:?}"),
-        }
-        assert!(events.iter().all(|event| event.changed_record_count == 0));
+        assert!(drained(&tap).is_empty());
     });
 }
 
@@ -199,7 +164,7 @@ fn a_detached_home_counts_no_tap_and_reports_nothing_while_no_tap_is_open() {
 }
 
 #[test]
-fn an_approved_review_and_its_export_each_report_one_committed_branch_operation() {
+fn a_review_emits_only_when_approval_moves_the_target_head() {
     in_memory(|room| {
         let main = room.main();
         let side = room.cut(main, "reviewed");
@@ -211,20 +176,21 @@ fn an_approved_review_and_its_export_each_report_one_committed_branch_operation(
             .export_review_archive(proposal.id())
             .expect("the review exports");
         let reviewed = digest(&room, &proposal);
-        approve(&room, &proposal, reviewed, head(&room, main), "tapped-approve")
-            .expect("the reviewed merge settles");
+        approve(
+            &room,
+            &proposal,
+            reviewed,
+            head(&room, main),
+            "tapped-approve",
+        )
+        .expect("the reviewed merge settles");
 
         let events = drained(&tap);
-        let reported = |operation: &str| -> Vec<&TransactionEvent> {
-            let named = events.iter().filter(|event| event.operation_id == operation);
-            named.collect()
-        };
-        let exported = reported("export_review_archive");
-        assert_eq!(exported.len(), 1, "{events:#?}");
-        assert_eq!(exported[0].kind, Kind::BranchOperation);
-        assert_eq!(exported[0].outcome, Outcome::Committed { revision: None });
-        let approved = reported("approve_merge");
-        assert_eq!(approved.len(), 1, "{events:#?}");
-        assert_committed(approved[0], Kind::BranchOperation, "approve_merge");
+        assert_eq!(events.len(), 1, "{events:#?}");
+        assert_committed(&events[0], Kind::BranchOperation, "approve_merge");
+        assert_eq!(
+            events[0].resulting_head,
+            Some(session.undo().cursor().unwrap().head)
+        );
     });
 }

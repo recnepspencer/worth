@@ -140,7 +140,7 @@ pub fn seed(
     ))?;
     authorization::grant(graph, &models, &members)
 }
-/// A description for independent comparison; it never admits an edit or owner.
+/// A member identity for independent comparison. Absence requires a typed lookup refusal.
 pub fn member_identity<P>(
     host: &WorthQueryProgramApplicationRuntime<Schema, P>,
     branch: worth_query_host::facade::product::WorthQueryProductBranch,
@@ -152,19 +152,27 @@ where
     let scope = request_scope();
     host.with_host_advancement(|phase| {
         let selected = host.on_branch(branch).select(&phase).unwrap();
-        selected
-            .resolve_entity(
-                &phase,
-                select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
-                key.to_owned(),
-                &scope,
-                WorthQueryPrincipalResolutionMode::Certification,
-            )
-            .ok()
-            .map(|entity| {
+        match selected.resolve_entity(
+            &phase,
+            select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+            key.to_owned(),
+            &scope,
+            WorthQueryPrincipalResolutionMode::Certification,
+        ) {
+            Ok(entity) => {
                 let id = entity.relational_record_identity_parts();
-                (id.partition_id(), id.local_slot(), id.generation())
-            })
+                Some((id.partition_id(), id.local_slot(), id.generation()))
+            }
+            Err(denial)
+                if denial.kind()
+                    == WorthQueryEntityResolutionDenialKind::Refused(
+                        WorthQueryEntityResolutionRefusalKind::UnknownEntity,
+                    ) =>
+            {
+                None
+            }
+            Err(denial) => panic!("could not resolve member {key}: {denial:?}"),
+        }
     })
     .unwrap()
 }

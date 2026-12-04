@@ -203,16 +203,18 @@ fn adversarial_request_envelope_enforces_single_writer_frame_cap() {
     let execution = worth_execution::ExecutionRequest::leased(&lease);
 
     let home = open_custom_home::<EnvelopeBudgetProgram>(&dir, execution);
-    home.grant_scope_access(
-        ProjectId::project1(),
-        alice_identity(),
-        ScopeAccess::read_and_watch(),
-    )
-    .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project1(),
+            alice_identity(),
+            ScopeAccess::read_and_watch(),
+        )
+        .unwrap();
     let cfg = make_auth_config();
     let tok = issue_alice_tok(&cfg, home.home_identity().unwrap(), 0x79);
     let tok_clone = tok.clone();
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg)
         .unwrap();
 

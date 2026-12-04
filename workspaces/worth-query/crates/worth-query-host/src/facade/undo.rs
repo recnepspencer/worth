@@ -11,7 +11,6 @@
 #[doc(hidden)]
 pub use crate::session::undo::WorkspaceStepCutForTest;
 pub use crate::session::undo::{
-    LabeledSession, LabeledSessionWorkflows, OwnedLabeledSession, OwnedLabeledSessionWorkflows,
     OwnedSessionUndo, SessionUndo, UndoCursor, UndoDenial, UndoHeadToken, UndoMoveOutcome,
     UndoRewindBarrier, UndoWatch, UndoWatchEvent, WorkspaceUndoMode,
 };

@@ -27,17 +27,23 @@ fn warm_work_per_delegation_link_is_exact_and_independent_of_depth_in_judged_rec
 
     assert_eq!(
         root.relational,
-        // Point checks choose each step's side by cost (#777). The lists and
-        // edges include the one-edge probes that found the other side dearer.
+        // Point checks choose each step's side by cost (#777). A single hop
+        // checks both lists' maintained lengths before reading either, so no
+        // list is opened only to find the other side cheaper.
         RelationalAuthorizationObservationCounters {
             paths_evaluated: 6,
-            adjacency_lists_read: 18,
-            adjacency_edges_inspected: 16,
+            adjacency_lists_read: 11,
+            adjacency_edges_inspected: 9,
+            adjacency_lengths_read: 15,
             relation_records_inspected: 11,
             entity_records_inspected: 36,
             predicate_fields_inspected: 19,
             relation_join_index_lookups: 1,
             relation_join_candidates_inspected: 1,
+            reachability_ranges_read: 0,
+            reachability_entries_read: 0,
+            reachability_pairs_probed: 0,
+            reachability_fallbacks: 0,
             maximum_frontier_width: 1,
         }
     );
@@ -49,11 +55,11 @@ fn warm_work_per_delegation_link_is_exact_and_independent_of_depth_in_judged_rec
     // the grant hub that the first link added to.
     assert_eq!(
         additive_delta(one_link.relational, root.relational),
-        [7, 31, 38, 18, 50, 31, 0, 0]
+        [7, 15, 18, 18, 50, 31, 0, 0]
     );
     assert_eq!(
         additive_delta(two_links.relational, one_link.relational),
-        [7, 31, 52, 28, 50, 31, 0, 0]
+        [7, 15, 28, 28, 50, 31, 0, 0]
     );
     assert_eq!(
         [

@@ -314,11 +314,16 @@ fn predicate_counters(matched: bool) -> RelationalAuthorizationObservationCounte
         paths_evaluated: 1,
         adjacency_lists_read: usize::from(matched),
         adjacency_edges_inspected: usize::from(matched),
+        adjacency_lengths_read: usize::from(matched),
         relation_records_inspected: usize::from(matched),
         entity_records_inspected: if matched { 4 } else { 3 },
         predicate_fields_inspected: 1,
         relation_join_index_lookups: 0,
         relation_join_candidates_inspected: 0,
+        reachability_ranges_read: 0,
+        reachability_entries_read: 0,
+        reachability_pairs_probed: 0,
+        reachability_fallbacks: 0,
         maximum_frontier_width: 1,
     }
 }
@@ -328,11 +333,16 @@ fn field_constraint_counters() -> RelationalAuthorizationObservationCounters {
         paths_evaluated: 1,
         adjacency_lists_read: 1,
         adjacency_edges_inspected: 1,
+        adjacency_lengths_read: 1,
         relation_records_inspected: 1,
         entity_records_inspected: 5,
         predicate_fields_inspected: 2,
         relation_join_index_lookups: 0,
         relation_join_candidates_inspected: 0,
+        reachability_ranges_read: 0,
+        reachability_entries_read: 0,
+        reachability_pairs_probed: 0,
+        reachability_fallbacks: 0,
         maximum_frontier_width: 1,
     }
 }

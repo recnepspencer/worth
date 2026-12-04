@@ -7,7 +7,6 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 // these controls. The boundary guard closes ordinary callers; their intentional
 // panic reports a violated test scenario, never an ordinary product refusal.
 mod actor_retention;
-mod correction_history_indexes;
 mod inspection_materialization;
 mod managed_cleanup;
 mod provider_session_grant;

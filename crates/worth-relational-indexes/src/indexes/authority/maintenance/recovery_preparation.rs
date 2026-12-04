@@ -47,7 +47,7 @@ impl IndexMaintenanceOwner<'_> {
             self.prepared_catalog(),
         )?;
         Ok(PreparedRefresh {
-            aggregate_touches: None,
+            index_row_touches: None,
             publication: IndexGenerationPublicationBasis::new(
                 request,
                 request.branch_id.clone(),

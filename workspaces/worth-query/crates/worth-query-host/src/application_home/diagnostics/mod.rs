@@ -6,6 +6,8 @@
 mod catalog;
 mod events;
 mod schema_catalog;
+mod settlement;
+pub(crate) use settlement::SettledHead;
 mod storage_health;
 mod tap;
 

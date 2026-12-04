@@ -27,10 +27,9 @@ use crate::background::commit_watch::{
 };
 
 mod background_calls;
-mod index;
 mod snapshot;
+pub use snapshot::WorthQueryOwnedSessionSnapshot;
 mod workspace;
-pub use index::OwnedSessionIndex;
 pub use workspace::OwnedSessionWorkspace;
 
 /// A call of an owned session refused, or its Home closed first.
@@ -213,6 +212,13 @@ where
             settings.branch = home.active_branch();
         }
         settings
+    }
+
+    /// Names the next new commit, using the same options as a borrowed session.
+    pub fn with_step_label(&self, label: impl Into<String>) -> Result<Self, super::UndoDenial> {
+        let mut session = self.clone();
+        session.settings.set_step_label(label.into())?;
+        Ok(session)
     }
 
     /// Lends this session as a borrowed [`WorthQueryHostSession`] for one call.

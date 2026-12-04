@@ -18,7 +18,7 @@ fn a_pinned_snapshot_keeps_its_head_across_another_sessions_commit() {
 
         let session = desk.session();
         let read = || ReadItem { sku: "bolt".into() };
-        let borrowed = session.snapshot_at_head(expected).unwrap();
+        let borrowed = session.pin_snapshot_at_head(expected).unwrap();
         let editor = desk.session().into_owned();
         studio
             .snapshot_at_head(expected, |snapshot| {
@@ -57,7 +57,7 @@ fn a_pinned_snapshot_keeps_its_head_across_another_sessions_commit() {
         assert_eq!(returned.selected_commit(), borrowed.selected_commit());
         assert_ne!(returned.generation(), expected.generation());
         assert!(matches!(
-            session.snapshot_at_head(expected),
+            session.pin_snapshot_at_head(expected),
             Err(WorthQuerySnapshotAtHeadDenial::HeadMoved { actual, .. }) if actual == returned
         ));
         studio
@@ -78,12 +78,19 @@ fn head_tokens_require_branch_disclosure_and_owned_calls_refuse_after_close() {
             snapshot.head_token(),
             Err(UndoDenial::Unauthorized)
         ));
+        let denial = counsel
+            .snapshot_at_head(expected, |_| panic!("unauthorized callback ran"))
+            .unwrap_err();
+        use worth_query_host::facade::{WorthQueryRefusalCategory, WorthQueryUserFacingRefusal};
         assert!(matches!(
-            counsel.snapshot_at_head(expected),
-            Err(WorthQuerySnapshotAtHeadDenial::Disclosure(
-                UndoDenial::Unauthorized
-            ))
+            denial,
+            WorthQuerySnapshotAtHeadDenial::Disclosure(UndoDenial::Unauthorized)
         ));
+        assert_eq!(
+            denial.refusal_category(),
+            WorthQueryRefusalCategory::PermissionDenied
+        );
+        assert!(!denial.user_message().contains("undo"));
         drop(snapshot);
         drop(counsel);
 

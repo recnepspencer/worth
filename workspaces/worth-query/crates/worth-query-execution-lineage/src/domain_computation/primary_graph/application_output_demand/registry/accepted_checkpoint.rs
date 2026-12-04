@@ -20,16 +20,6 @@ impl WorthQueryOutputDemandRegistry {
     )> {
         self.checkpoint_records(None)
     }
-    pub fn accepted_checkpoint_record(
-        &self,
-        key: &WorthQueryOutputDemandKey,
-    ) -> Option<(
-        WorthQueryAcceptedOutputCheckpointIdentity,
-        Option<AcceptedCheckpointFactSource>,
-        Option<TypeId>,
-    )> {
-        self.checkpoint_records(Some(key)).pop()
-    }
     pub fn durable_checkpoint_record(
         &self,
         key: &WorthQueryOutputDemandKey,

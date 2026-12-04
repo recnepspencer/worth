@@ -33,13 +33,13 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                     after.version_id(),
                     schema_version,
                 ),
-                aggregate_touches: Some(Vec::new()),
+                index_row_touches: Some(Vec::new()),
                 entries: Vec::new(),
                 reused: Vec::new(),
                 basis: None,
             });
         }
-        let mut aggregate_touches = Some(Vec::new());
+        let mut index_row_touches = Some(Vec::new());
         let mut prepared = Vec::new();
         let mut pending_fields = Vec::new();
         let mut reused = Vec::new();
@@ -97,8 +97,9 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                 if matches!(
                     definition.kind,
                     DerivedIndexKind::IncomingRelationFieldAggregate { .. }
+                        | DerivedIndexKind::RelationReachability { .. }
                 ) {
-                    aggregate_touches = None;
+                    index_row_touches = None;
                 }
                 work.grow_vec(&mut reused)?;
                 let initialized = generation
@@ -133,8 +134,9 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                 if matches!(
                     definition.kind,
                     DerivedIndexKind::IncomingRelationFieldAggregate { .. }
+                        | DerivedIndexKind::RelationReachability { .. }
                 ) {
-                    aggregate_touches = None;
+                    index_row_touches = None;
                 }
                 work.grow_vec(&mut reused)?;
                 work.prepare(
@@ -248,7 +250,7 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                         routing.as_ref().unwrap(/* Proof: The preceding branch tests this Option as Some and does not mutate it before this borrow. */ ),
                         old,
                         after,
-                        aggregate_touches.as_mut(),
+                        index_row_touches.as_mut(),
                         work,
                     )?;
                     if !changed && let Some(previous) = previous {
@@ -297,7 +299,7 @@ impl super::owner::IndexMaintenanceOwner<'_> {
         );
         Ok(PreparedRefresh {
             publication,
-            aggregate_touches,
+            index_row_touches,
             entries: prepared,
             reused,
             basis,

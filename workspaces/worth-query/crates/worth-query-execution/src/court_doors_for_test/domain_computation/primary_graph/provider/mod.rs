@@ -3,12 +3,6 @@ pub mod aftermath_causality {
     pub mod canonical_record {
         pub use crate::domain_computation::primary_graph::provider::aftermath_causality::canonical_record::WorthQueryCanonicalCorrectionFact;
     }
-    pub mod correction_history {
-        pub mod page_allocation {
-            pub use crate::domain_computation::primary_graph::provider::aftermath_causality::correction_history::page_allocation::Denial;
-            pub use crate::domain_computation::primary_graph::provider::aftermath_causality::correction_history::page_allocation::WorthQueryCorrectionHistoryPageAllocation;
-        }
-    }
     pub use crate::domain_computation::primary_graph::provider::aftermath_causality::aftermath_read_stop;
 }
 #[path = "application_attempt_state/mod.rs"]

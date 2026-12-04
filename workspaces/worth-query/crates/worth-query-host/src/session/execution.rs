@@ -66,19 +66,53 @@ fn is_pre_submission_occupied<D, R>(outcome: &WorthQueryApplicationMutationOutco
     )
 }
 
-fn clear_superseded_redo<S: ApplicationSchema, P, D, R>(
-    session: &WorthQueryHostSession<'_, S, P>,
-    request: &worth_execution::ExecutionRequest<'_, '_>,
-    outcome: &WorthQueryApplicationMutationOutcome<D, R>,
-) {
-    if let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = outcome {
-        let publication = receipt.committed_product_publication();
-        crate::application_home::branch_catalog::release_superseded_redo_tip(
-            session.home.environments(),
-            request,
-            publication.product_incarnation().ordinal(),
-            publication.composite_commit().ordinal(),
+impl<S: ApplicationSchema, P> WorthQueryHostSession<'_, S, P> {
+    pub(crate) fn settle_commit(
+        &self,
+        phase: &super::WorthQueryAdvancementPhase<'_>,
+        receipt: &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
+    ) {
+        self.settle_commit_with_label(phase, receipt, None);
+    }
+
+    pub(super) fn settle_commit_with_label(
+        &self,
+        phase: &super::WorthQueryAdvancementPhase<'_>,
+        receipt: &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
+        label: Option<crate::application_home::branch_catalog::HomeUndoStepLabel>,
+    ) {
+        crate::application_home::branch_catalog::settle_commit(
+            self,
+            phase,
+            receipt,
+            label.or_else(|| self.settings.take_step_label()),
         );
+        self.report_settled_commit(receipt);
+    }
+
+    pub(super) fn settle_mutation<D, R>(
+        &self,
+        phase: &super::WorthQueryAdvancementPhase<'_>,
+        outcome: &WorthQueryApplicationMutationOutcome<D, R>,
+    ) {
+        if let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = outcome {
+            self.settle_commit(phase, receipt);
+        }
+    }
+
+    pub(super) fn with_commit_phase<R>(
+        &self,
+        scope: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+        call: impl FnOnce(&super::WorthQueryAdvancementPhase<'_>) -> R,
+    ) -> Result<R, super::WorthQueryAdvancementDenial> {
+        let lease = self.open_lease(scope)?;
+        self.home
+            .graph_runtime()
+            .with_funded_application_completion(
+                scope,
+                ExecutionAllocationPolicy::Execution(&lease),
+                |phase| call(&phase),
+            )
     }
 }
 
@@ -108,32 +142,32 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        self.tapped_action::<Intent::Binding>(|session| {
-            let scope = session.fresh_scope();
-            let lease = session.open_lease(&scope).map_err(|cause| {
-                WorthQuerySessionRunDenial::Request(
-                    WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-                )
-            })?;
-            let principal = session.call_principal();
-            let request = session.request_as(&principal, &scope);
-            let outcome = request
-                .advanced()
-                .mutate(intent)
-                .without_source()
-                .idempotency(idempotency_key)
-                .execute_in_program(
-                    session.home.runtime(),
-                    ExecutionAllocationPolicy::Execution(&lease),
-                )
-                .map_err(WorthQuerySessionRunDenial::Request)?;
-            clear_superseded_redo(
-                session,
-                &worth_execution::ExecutionRequest::leased(&lease),
-                &outcome,
-            );
-            map_mutation_outcome(outcome)
-        })
+        self.observe_mutation::<Intent::Binding, _>(
+            crate::application_home::diagnostics::TransactionKind::Action,
+            |session| {
+                let scope = session.fresh_scope();
+                let principal = session.call_principal();
+                let request = session.request_as(&principal, &scope);
+                let lease = session.open_lease(&scope).map_err(|cause| {
+                    WorthQuerySessionRunDenial::Request(
+                        WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+                    )
+                })?;
+                let outcome = request
+                    .advanced()
+                    .mutate(intent)
+                    .without_source()
+                    .idempotency(idempotency_key)
+                    .execute_in_program_with_settlement(
+                        session.home.runtime(),
+                        ExecutionAllocationPolicy::Execution(&lease),
+                        |phase, receipt| session.settle_commit(phase, receipt),
+                    )
+                    .into_outcome()
+                    .map_err(WorthQuerySessionRunDenial::Request)?;
+                map_mutation_outcome(outcome)
+            },
+        )
     }
 
     /// Runs a capability-governed sourceless program mutation with a
@@ -169,7 +203,7 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
 {
-        self.tapped_action::<Intent::Binding>(|session| {
+        self.observe_mutation::<Intent::Binding, _>(crate::application_home::diagnostics::TransactionKind::Action, |session| {
             let scope = session.fresh_scope();
             let lease = session.open_lease(&scope).map_err(|cause| {
                 WorthQuerySessionRunDenial::Request(
@@ -226,11 +260,7 @@ where
                                 ) {
                                     continue;
                                 }
-                                clear_superseded_redo(
-                                    session,
-                                    &worth_execution::ExecutionRequest::leased(&lease),
-                                    &committed,
-                                );
+                                session.settle_mutation(&phase, &committed);
                                 return map_mutation_outcome(committed);
                             }
                         }
@@ -276,31 +306,30 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
 {
-        self.tapped_action::<Intent::Binding>(|session| {
-            let scope = session.fresh_scope();
-            let lease = session.open_lease(&scope).map_err(|cause| {
-                WorthQuerySessionRunDenial::Request(
-                    WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-                )
-            })?;
-            let principal = session.call_principal();
-            let request = session.request_as(&principal, &scope);
-            let outcome = request
-                .advanced()
-                .mutate(intent)
-                .without_source()
-                .idempotency(idempotency_key)
-                .execute_capability_in_program(
-                    session.home.runtime(),
-                    ExecutionAllocationPolicy::Execution(&lease),
-                )
-                .map_err(WorthQuerySessionRunDenial::Request)?;
-            clear_superseded_redo(
-                session,
-                &worth_execution::ExecutionRequest::leased(&lease),
-                &outcome,
-            );
-            map_mutation_outcome(outcome)
-        })
+        self.observe_mutation::<Intent::Binding, _>(
+            crate::application_home::diagnostics::TransactionKind::Action,
+            |session| {
+                let scope = session.fresh_scope();
+                let principal = session.call_principal();
+                let request = session.request_as(&principal, &scope);
+                let lease = session.open_lease(&scope).map_err(|cause| {
+                    WorthQuerySessionRunDenial::Request(
+                        WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+                    )
+                })?;
+                let outcome = request
+                    .advanced()
+                    .mutate(intent)
+                    .without_source()
+                    .idempotency(idempotency_key)
+                    .execute_capability_in_program_with_settlement(
+                        session.home.runtime(),
+                        ExecutionAllocationPolicy::Execution(&lease),
+                        |phase, receipt| session.settle_commit(phase, receipt),
+                    )
+                    .map_err(WorthQuerySessionRunDenial::Request)?;
+                map_mutation_outcome(outcome)
+            },
+        )
     }
 }

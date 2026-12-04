@@ -11,6 +11,7 @@ pub mod path_evaluation;
 pub mod plan;
 pub mod plan_validation;
 pub mod reachability;
+pub mod reachability_index;
 
 pub use admission::{
     RelationalAuthorizationBudgetedObservationStop, RelationalAuthorizationObservationAdmission,
@@ -27,11 +28,15 @@ pub use evidence::{
     RelationalAuthorizationObservationIdentity, RelationalAuthorizationPathObservation,
     RelationalAuthorizationPathWitness,
 };
+pub use reachability_index::{
+    RelationalAuthorizationReachabilityDependency, RelationalAuthorizationReachabilityIndexes,
+};
 pub use plan::{
     RelationalAuthorizationObservationPlan, RelationalAuthorizationPathCloneStop,
     RelationalAuthorizationPathPlan, RelationalAuthorizationPlanAdmissionStop,
-    RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection,
-    RelationalAuthorizationTraversalMode,
+    RelationalAuthorizationStepPlan, RelationalAuthorizationTraversal,
+    RelationalAuthorizationTraversalDirection, RelationalAuthorizationTraversalMode,
+    RelationalAuthorizationTraversalSide,
 };
 pub use reachability::{
     RelationalAuthorizationSubjectReach, RelationalAuthorizationSubjectReachPlan,

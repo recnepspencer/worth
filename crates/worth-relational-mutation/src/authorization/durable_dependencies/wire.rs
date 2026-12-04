@@ -163,6 +163,7 @@ impl RelationalAuthorizationDurableDependencies {
                 .saturating_add(path.relations.len())
                 .saturating_add(path.adjacencies.len())
                 .saturating_add(path.fields.len())
+                .saturating_add(path.reachability.len())
         })
     }
 }

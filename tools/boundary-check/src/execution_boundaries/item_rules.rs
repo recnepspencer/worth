@@ -13,6 +13,7 @@ use crate::config::Files;
 
 pub(super) fn inspect_sources(
     sources: &[ExecutionSource<'_>],
+    consumer_sources: &[ExecutionSource<'_>],
     files: &Files,
     roots: &[(&str, &str)],
     facade: &str,
@@ -56,10 +57,22 @@ pub(super) fn inspect_sources(
     }
     findings.extend(Rule::Traits, contract_problems);
     contracts.verify()?;
-    findings.extend(
-        Rule::Unreachable,
-        public_reach::unneeded(&scopes, sources, files, roots),
-    );
+    let mut consumer_roots = Vec::new();
+    for source in consumer_sources
+        .iter()
+        .filter(|source| source.relative.starts_with("src/"))
+    {
+        let file =
+            syn::parse_file(source.text).map_err(|error| format!("{}: {error}", source.path))?;
+        let module = module(source);
+        item_scopes(&file.items, &module, &mut scopes, &mut Vec::new());
+        if source.relative == "src/lib.rs" {
+            consumer_roots.push(module);
+        }
+    }
+    let unreachable = public_reach::unneeded(&scopes, sources, files, roots, &consumer_roots);
+    findings.extend(Rule::Unreachable, unreachable.f7);
+    findings.split_pub = unreachable.split_pub;
     Ok(())
 }
 

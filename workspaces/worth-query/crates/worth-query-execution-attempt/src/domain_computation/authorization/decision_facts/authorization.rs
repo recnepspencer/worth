@@ -307,6 +307,11 @@ pub fn add_counters(
     total.paths_evaluated += counters.paths_evaluated;
     total.adjacency_lists_read += counters.adjacency_lists_read;
     total.adjacency_edges_inspected += counters.adjacency_edges_inspected;
+    total.adjacency_lengths_read += counters.adjacency_lengths_read;
+    total.reachability_ranges_read += counters.reachability_ranges_read;
+    total.reachability_entries_read += counters.reachability_entries_read;
+    total.reachability_pairs_probed += counters.reachability_pairs_probed;
+    total.reachability_fallbacks += counters.reachability_fallbacks;
     total.relation_records_inspected += counters.relation_records_inspected;
     total.entity_records_inspected += counters.entity_records_inspected;
     total.predicate_fields_inspected += counters.predicate_fields_inspected;

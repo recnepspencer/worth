@@ -89,7 +89,4 @@ impl super::WorthQueryProductRuntime {
     pub fn source_program_resolution_is_active_for_test(&self) -> bool {
         self.named_read_active(NamedRead::SourceProgramResolution)
     }
-    pub fn generated_recovery_source_selection_is_active_for_test(&self) -> bool {
-        self.named_read_active(NamedRead::GeneratedRecoverySourceSelection)
-    }
 }

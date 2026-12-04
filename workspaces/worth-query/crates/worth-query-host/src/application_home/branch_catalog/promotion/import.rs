@@ -11,6 +11,7 @@ use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::ProductBranchObservation;
 use worth_store_application::{HomePromotionEntry, HomePromotionFate, HomePromotionKey};
 
+use super::super::audit_trail::BranchAuditOperation;
 use super::super::decision::BranchOperation;
 use super::super::reach::MergeAuthority;
 use super::super::recomputation::RecomputedOutputs;
@@ -128,6 +129,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 recomputed,
             }) => {
                 let revision = ProductRevision(revision);
+                self.settled_branch_write(
+                    BranchAuditOperation::PromoteFromFork.code(),
+                    target_branch(target),
+                    revision,
+                );
                 self.land_promotion(entry, revision)?;
                 let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
                 Ok(self.landed(target_branch(target), revision, recomputed))

@@ -33,6 +33,9 @@ pub fn empty_entries(
             super::incoming_relation_aggregate::empty(work)
                 .map(DerivedIndexEntries::IncomingRelationFieldAggregate)
         }
+        DerivedIndexKind::RelationReachability { .. } => {
+            super::relation_reachability::empty(work).map(DerivedIndexEntries::RelationReachability)
+        }
         DerivedIndexKind::RelationJoin(_) => {
             prepare_empty_map::<RelationJoinKey, RelationJoinEntry>(work)?;
             let bytes = super::cold_projection::funding::tree_bytes::<(
@@ -69,7 +72,7 @@ pub(super) fn update_entries(
     changes: &ChangeRouting,
     before: Option<&IndexRootView>,
     after: &IndexRootView,
-    aggregate_touches: Option<&mut Vec<RelationalDescriptiveTouch>>,
+    index_row_touches: Option<&mut Vec<RelationalDescriptiveTouch>>,
     work: &mut MaintenanceWork,
 ) -> Result<bool, DerivedIndexMaintenanceDenialKind> {
     match (&definition.kind, entries) {
@@ -106,12 +109,29 @@ pub(super) fn update_entries(
                 contract,
                 changes,
                 (before, after),
-                aggregate_touches.map(|touches| (definition.index_id, touches)),
+                index_row_touches.map(|touches| (definition.index_id, touches)),
                 work,
             )
         }
         (DerivedIndexKind::RelationJoin(join), DerivedIndexEntries::RelationJoin(entries)) => {
             join::refresh(execution, entries, *join, changes, before, after, work)
+        }
+        (
+            kind @ DerivedIndexKind::RelationReachability { .. },
+            DerivedIndexEntries::RelationReachability(entries),
+        ) => {
+            let contract =
+                super::relation_reachability::Contract::from_kind(definition.index_id, kind)
+                    .expect("matched reachability definition");
+            super::relation_reachability::refresh(
+                execution,
+                entries,
+                contract,
+                changes,
+                after,
+                index_row_touches,
+                work,
+            )
         }
         _ => Err(DerivedIndexMaintenanceDenialKind::GenerationKindMismatch(
             definition.index_id,

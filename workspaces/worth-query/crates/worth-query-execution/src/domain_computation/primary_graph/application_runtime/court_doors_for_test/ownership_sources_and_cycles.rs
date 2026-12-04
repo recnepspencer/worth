@@ -57,65 +57,6 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
                 .current_ownership_contacts_for_record_for_test(record, request)
         }
         #[doc(hidden)]
-        pub fn probe_unmatched_ownership_presence_for_test(
-            &self,
-            branch: WorthQueryProductBranch,
-            owner: EntityId,
-            request: &WorthQueryRequestScope,
-        ) -> Result<Result<(), TransactionCommitError>, WorthQueryAdvancementDenial> {
-            self.inner
-                .probe_unmatched_ownership_presence_for_test(branch, owner, request)
-        }
-        #[doc(hidden)]
-        pub fn current_ownership_contacts_for_identity_for_test(
-            &self,
-            identity: worth_runtime_bridge::facade::RelationalBridgeRecordIdentityParts,
-            request: &WorthQueryRequestScope,
-        ) -> Result<
-            worth_relational::facade::runtime::CurrentOwnershipContactsForTest,
-            WorthQueryAdvancementDenial,
-        > {
-            self.inner
-                .current_ownership_contacts_for_identity_for_test(identity, request)
-        }
-        #[doc(hidden)]
-        pub fn probe_current_history_contradiction_for_test(
-            &self,
-            publication: worth_relational::facade::history::CommitId,
-            source: EntityId,
-            request: &WorthQueryRequestScope,
-        ) -> Result<
-            Result<Vec<Result<(), TransactionCommitError>>, TransactionCommitError>,
-            WorthQueryAdvancementDenial,
-        > {
-            self.inner
-                .probe_current_history_contradiction_for_test(publication, source, request)
-        }
-        #[doc(hidden)]
-        pub fn probe_recorded_adjacency_support_for_test(
-            &self,
-            original: &worth_relational::facade::history::BranchId,
-            anchor: EntityId,
-            kind: worth_relational::facade::identity::KindId,
-            request: &WorthQueryRequestScope,
-        ) -> Result<
-            Result<(), worth_relational::facade::history::RelationalAuthoredWriteDenial>,
-            WorthQueryAdvancementDenial,
-        > {
-            self.inner
-                .probe_recorded_adjacency_support_for_test(original, anchor, kind, request)
-        }
-        #[doc(hidden)]
-        pub fn recorded_support_source_branch_for_test(
-            &self,
-            branch: WorthQueryProductBranch,
-            request: &WorthQueryRequestScope,
-        ) -> Result<worth_relational::facade::history::BranchId, WorthQueryAdvancementDenial>
-        {
-            self.inner
-                .recorded_support_source_branch_for_test(branch, request)
-        }
-        #[doc(hidden)]
         pub fn current_ownership_descendants_for_record_for_test(
             &self,
             source: EntityId,

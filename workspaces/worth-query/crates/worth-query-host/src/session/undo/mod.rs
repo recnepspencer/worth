@@ -16,16 +16,12 @@
 //! trail under its principal.
 mod crash_cut;
 pub(crate) mod denial;
-mod labeled;
-mod labeled_workflows;
 mod navigation;
 mod watch;
 
 #[doc(hidden)]
 pub use crash_cut::WorkspaceStepCutForTest;
 pub use denial::{UndoDenial, UndoRewindBarrier};
-pub use labeled::{LabeledSession, OwnedLabeledSession};
-pub use labeled_workflows::{LabeledSessionWorkflows, OwnedLabeledSessionWorkflows};
 pub use watch::{UndoWatch, UndoWatchEvent};
 
 use worth_runtime_world::facade::{
@@ -54,6 +50,16 @@ impl UndoHeadToken {
             branch: head.lifecycle_incarnation(),
             commit: *head.selected_commit(),
             generation: head.reference_generation().get(),
+        }
+    }
+
+    pub(crate) fn of_commit(
+        publication: &worth_query_execution::facade::primary_graph::WorthQueryCommittedProductPublication,
+    ) -> Self {
+        Self {
+            branch: publication.product_incarnation(),
+            commit: *publication.composite_commit(),
+            generation: publication.product_generation().get(),
         }
     }
 
@@ -129,28 +135,11 @@ impl<'home, P: InstallableProgram> WorthQueryHostSession<'home, P::Schema, P> {
     pub fn undo(&self) -> SessionUndo<'_, 'home, P> {
         SessionUndo { session: self }
     }
-
-    /// This session, recording `label` (1..=256 bytes of text) as the undo
-    /// step of the next commit it runs.
-    pub fn with_step_label(
-        &self,
-        label: impl Into<String>,
-    ) -> Result<LabeledSession<'_, 'home, P>, UndoDenial> {
-        LabeledSession::new(self, label.into())
-    }
 }
 
 impl<P: InstallableProgram> WorthQueryOwnedSession<P::Schema, P> {
     pub fn undo(&self) -> OwnedSessionUndo<'_, P> {
         OwnedSessionUndo { session: self }
-    }
-
-    /// [`WorthQueryHostSession::with_step_label`] for an owned session.
-    pub fn with_step_label(
-        &self,
-        label: impl Into<String>,
-    ) -> Result<OwnedLabeledSession<'_, P>, UndoDenial> {
-        OwnedLabeledSession::new(self, label.into())
     }
 }
 

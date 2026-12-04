@@ -13,12 +13,14 @@ mod readiness;
 #[macro_use]
 mod binding;
 pub mod anchored;
+mod authored_delete;
 mod before_courts;
 pub mod before_reads;
 mod courts;
 mod group_courts;
 pub mod group_reads;
 pub mod initial;
+mod installation;
 pub mod pending_reads;
 pub mod preserve;
 mod reading;
@@ -147,14 +149,7 @@ pub fn declare(
 pub fn contracts(
     contracts: &mut WorthQueryApplicationContributionContracts<Schema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    if before_reads::installing() {
-        before_reads::contracts(contracts)?;
-    } else {
-        contracts.producer::<initial::Producer>()?;
-        contracts.producer::<preserve::Producer>()?;
-        contracts.conditional::<initial::Readiness>()?;
-        contracts.conditional::<preserve::Readiness>()?;
-    }
+    installation::contracts(contracts)?;
     // Only the successor-round world installs its producers (`successor`).
     if successor::installing() {
         successor::contracts(contracts)?;
@@ -167,14 +162,7 @@ pub fn install(
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     setup.handler::<initial::Binding, _>(initial::Handler)?;
     setup.handler::<preserve::Binding, _>(preserve::Handler)?;
-    if before_reads::installing() {
-        before_reads::install(setup)?;
-    } else {
-        setup.producer::<initial::Producer>(initial::Provider)?;
-        setup.producer::<preserve::Producer>(preserve::Provider)?;
-        setup.conditional::<initial::Readiness>(())?;
-        setup.conditional::<preserve::Readiness>(())?;
-    }
+    installation::install(setup)?;
     successor::install(setup)?;
     anchored::install(setup)?;
     setup.handler::<shape::Binding, _>(shape::Handler)

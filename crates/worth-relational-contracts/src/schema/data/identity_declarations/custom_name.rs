@@ -58,7 +58,6 @@ pub trait IdentityBasisNameOwnerPort: Sized {
         memory: Option<ExecutionMemoryReservation>,
     ) -> Result<(), Option<ExecutionMemoryReservation>>;
     fn control_bytes() -> Option<u64>;
-    fn custom_name_storage_bytes_for_test(length: usize) -> Option<u64>;
 }
 
 impl IdentityBasisNameOwnerPort for IdentityBasisName {
@@ -71,13 +70,5 @@ impl IdentityBasisNameOwnerPort for IdentityBasisName {
 
     fn control_bytes() -> Option<u64> {
         AdmittedShared::<str>::control_bytes()
-    }
-
-    fn custom_name_storage_bytes_for_test(length: usize) -> Option<u64> {
-        let layout = worth_foundational::allocation_layout::arc_layout(
-            std::alloc::Layout::array::<u8>(length).ok()?,
-        )
-        .ok()?;
-        Self::control_bytes()?.checked_add(u64::try_from(layout.size()).ok()?)
     }
 }

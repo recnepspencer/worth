@@ -1,4 +1,5 @@
 //! Public directory original operations use the shared installed handler.
+mod envelope_close;
 mod handler_ergonomics;
 mod kill_original_owner;
 mod large_value;

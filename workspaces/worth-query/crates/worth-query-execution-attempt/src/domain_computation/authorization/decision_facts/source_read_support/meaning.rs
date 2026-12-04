@@ -108,8 +108,42 @@ fn evidence<E>(value: &Evidence, visit: &mut impl FnMut(&[u8]) -> Result<(), E>)
             entity(*owner, visit)?;
             locator(field, visit)?;
         }
+        visit(&(path.reachability_reads().len() as u64).to_be_bytes())?;
+        for read in path.reachability_reads() {
+            reachability_read(read, visit)?;
+        }
     }
     Ok(())
+}
+
+/// One maintained-closure read: a whole range of a root, or one pair.
+fn reachability_read<E>(
+    read: &worth_relational::facade::authorization::RelationalAuthorizationReachabilityDependency,
+    visit: &mut impl FnMut(&[u8]) -> Result<(), E>,
+) -> Result<(), E> {
+    use worth_relational::facade::authorization::RelationalAuthorizationReachabilityDependency as Read;
+    use worth_relational::facade::indexes::ReachabilityDirection;
+    match read {
+        Read::Range {
+            index,
+            root,
+            direction,
+        } => {
+            visit(&[0])?;
+            visit(&index.0.to_be_bytes())?;
+            entity(*root, visit)?;
+            visit(&[match direction {
+                ReachabilityDirection::Descendants => 0,
+                ReachabilityDirection::Ancestors => 1,
+            }])
+        }
+        Read::Pair { index, from, to } => {
+            visit(&[1])?;
+            visit(&index.0.to_be_bytes())?;
+            entity(*from, visit)?;
+            entity(*to, visit)
+        }
+    }
 }
 fn entities<E>(
     values: &[EntityId],
@@ -246,6 +280,12 @@ impl SourceReadSupport {
                 return Ok(false);
             };
             for path in observation.paths() {
+                // A closure-answered decision rests on closure entries no
+                // record locus names; its support is compared by
+                // re-evaluation, never by loci.
+                if !path.reachability_reads().is_empty() {
+                    return Ok(false);
+                }
                 for entity in path.entities() {
                     visit(SourceAuthorizationLocus::Entity(*entity))?;
                 }

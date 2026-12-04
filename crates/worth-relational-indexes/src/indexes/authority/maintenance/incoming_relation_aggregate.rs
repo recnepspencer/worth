@@ -18,7 +18,6 @@ use worth_relational_branch::internal_port::visibility::materialization::read_re
 mod deltas;
 mod invariant_read;
 mod preview_delta;
-pub(in super::super) mod reconstruction;
 pub(super) use deltas::{rebuild, refresh};
 
 type Entries = DerivedIndexEntryMap<EntityId, State>;

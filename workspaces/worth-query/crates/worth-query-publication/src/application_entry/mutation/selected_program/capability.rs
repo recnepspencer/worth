@@ -59,6 +59,19 @@ where
     where
         Program: ApplicationProgramDefinition<Schema>,
     {
+        self.execute_capability_in_program_with_settlement(application, allocation_policy, |_, _| {})
+    }
+
+    /// Capability commit with fresh settlement before the advancement wakes the Home.
+    pub fn execute_capability_in_program_with_settlement<Program>(
+        self,
+        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
+        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        settled: impl FnOnce(&WorthQueryAdvancementPhase<'_>, &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt),
+    ) -> Result<Outcome<Schema, Intent::Binding>, WorthQueryApplicationRequestMutationDenial>
+    where
+        Program: ApplicationProgramDefinition<Schema>,
+    {
         match self.recorded_replay(allocation_policy, |phase, request, identities, staged| {
             let selected = request.select_program_owner(phase, application)?.selected;
             authorization::prepare_capability_selected(phase, request, identities, staged, &selected)
@@ -71,7 +84,11 @@ where
         let runtime = self.request.application;
         runtime
             .with_funded_application_advancement(&request_scope, allocation_policy, |phase| {
-                self.execute_selected_capability(&phase, application, allocation_policy)
+                let outcome = self.execute_selected_capability(&phase, application, allocation_policy)?;
+                if let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = &outcome {
+                    settled(&phase, receipt);
+                }
+                Ok(outcome)
             })
             .map_err(WorthQueryApplicationRequestMutationDenial::ExecutionRequest)?
     }

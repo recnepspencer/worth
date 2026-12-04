@@ -68,78 +68,6 @@ where
 }
 
 impl<
-        'runtime,
-        Schema,
-        Query,
-        Parameters,
-        QueryResult,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-        Target,
-        Binding,
-    >
-    WorthQueryApplicationLiveLease<
-        'runtime,
-        Schema,
-        Query,
-        Parameters,
-        QueryResult,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-        Target,
-        Binding,
-    >
-where
-    Binding: ApplicationQueryLiveCauseBinding<Schema, Query, Scope, Target>,
-{
-    #[doc(hidden)]
-    pub fn initial_read_work_for_test(
-        &self,
-    ) -> &Option<crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork> {
-        &self.initial_read_work
-    }
-}
-
-impl<
-        'runtime,
-        Schema,
-        Query,
-        Parameters,
-        QueryResult,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-        Target,
-        Binding,
-    >
-    WorthQueryApplicationLiveLease<
-        'runtime,
-        Schema,
-        Query,
-        Parameters,
-        QueryResult,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-        Target,
-        Binding,
-    >
-where
-    Binding: ApplicationQueryLiveCauseBinding<Schema, Query, Scope, Target>,
-{
-    #[doc(hidden)]
-    pub fn queue_for_test(
-        &self,
-    ) -> &WorthQueryLiveCauseQueue<
-        <Binding::PayloadBinding as ApplicationStructuredValueBinding>::Value,
-    > {
-        &self.queue
-    }
-}
-
-impl<
         Schema,
         Query,
         Parameters,
@@ -210,43 +138,6 @@ where
     ) -> &mut Option<crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork>
     {
         &mut self.initial_read_work
-    }
-}
-
-impl<
-        'runtime,
-        Schema,
-        Query,
-        Parameters,
-        QueryResult,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-        Target,
-        Binding,
-    >
-    WorthQueryApplicationLiveLease<
-        'runtime,
-        Schema,
-        Query,
-        Parameters,
-        QueryResult,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-        Target,
-        Binding,
-    >
-where
-    Binding: ApplicationQueryLiveCauseBinding<Schema, Query, Scope, Target>,
-{
-    #[doc(hidden)]
-    pub fn queue_mut_for_test(
-        &mut self,
-    ) -> &mut WorthQueryLiveCauseQueue<
-        <Binding::PayloadBinding as ApplicationStructuredValueBinding>::Value,
-    > {
-        &mut self.queue
     }
 }
 

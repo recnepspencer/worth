@@ -70,9 +70,12 @@ fn publish_coupled_output(
 ) -> Vec<Vec<u8>> {
     let outcome = session
         .batch()
-        .ordered_runtime_stages(1_u64, |draft| {
+        .ordered()
+        .run(1_u64, |draft| {
             draft.push_stage::<program::FootprintGraph, _>(WidenAndMeasure { part: 2, width });
+            Ok::<(), std::convert::Infallible>(())
         })
+        .map(Result::unwrap)
         .expect("the coupled edit publishes");
     assert!(matches!(
         outcome,

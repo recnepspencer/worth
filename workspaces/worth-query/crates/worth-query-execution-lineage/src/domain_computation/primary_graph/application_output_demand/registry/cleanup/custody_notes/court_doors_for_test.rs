@@ -17,13 +17,6 @@ impl DemandRegistryState {
 
 impl DemandRegistryState {
     #[doc(hidden)]
-    pub fn discard_custody_for_test(&mut self, commit: &Commit) {
-        Self::discard_custody(self, commit)
-    }
-}
-
-impl DemandRegistryState {
-    #[doc(hidden)]
     pub fn note_custody_changes_for_test(
         &mut self,
         edit: impl FnMut(&Commit, &mut SourceCustody) -> bool,

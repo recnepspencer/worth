@@ -149,6 +149,7 @@ impl RelationalAuthorizationSubjectReach {
 pub fn evaluate_subject_reach<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     aspect_plans: &AspectContractPlanCatalog,
+    closures: &super::RelationalAuthorizationReachabilityIndexes,
     view: &VisibilityProjectionView,
     plan: &RelationalAuthorizationSubjectReachPlan,
     admission: &mut A,
@@ -165,9 +166,15 @@ pub fn evaluate_subject_reach<A: RelationalAuthorizationObservationAdmission>(
             RelationalAuthorizationObservationDenial::PrincipalUnavailableOrWrongKind,
         ));
     }
-    let context = Context { aspect_plans, view };
+    let context = Context {
+        aspect_plans,
+        view,
+        closures,
+    };
     let mut counters = RelationalAuthorizationObservationCounters {
         entity_records_inspected: 1,
+        reachability_fallbacks: closures
+            .fallbacks(plan.allow_paths().iter().chain(plan.deny_paths())),
         ..Default::default()
     };
     let mut state = State::new(plan.principal(), &mut counters, admission)?;

@@ -45,21 +45,6 @@ pub async fn install_identity_for_test(
     .await
 }
 
-pub async fn install_world_for_test(
-    configuration: AuthentikOidcConfiguration,
-    seed: bank_server::BankWorldSeed,
-    trusted_root_pem: Option<&[u8]>,
-    scope: &WorthQueryRequestScope,
-) -> Result<AuthentikBankIdentity, AuthentikBankIdentityBuildError> {
-    AuthentikBankIdentity::install_world_for_cold_certification_for_test(
-        configuration,
-        seed,
-        trusted_root_pem,
-        scope,
-    )
-    .await
-}
-
 pub fn corrupt_signature_for_test(
     mut credential: AuthentikOidcCredential,
 ) -> Result<AuthentikOidcCredential, HostileCredentialErrorForTest> {

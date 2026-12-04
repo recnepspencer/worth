@@ -20,7 +20,7 @@ pub(super) struct RecordSlotReservation {
     pub(super) slot: usize,
     generation: u32,
     pub(super) origin: ReservationOrigin,
-    consumed: bool,
+    release_on_drop: bool,
 }
 
 impl RecordSlotReservation {
@@ -39,7 +39,7 @@ impl RecordSlotReservation {
             slot,
             generation,
             origin,
-            consumed: false,
+            release_on_drop: true,
         }
     }
 
@@ -54,7 +54,12 @@ impl RecordSlotReservation {
 
     pub(super) fn consume(&mut self) {
         self.remove_pending();
-        self.consumed = true;
+        self.release_on_drop = false;
+    }
+
+    /// A discarded replay draft leaves its exact reservation for the next attempt.
+    pub(super) fn return_to_replay(&mut self) {
+        self.release_on_drop = false;
     }
 
     fn remove_pending(&self) {
@@ -75,7 +80,7 @@ impl RecordSlotReservation {
 
 impl Drop for RecordSlotReservation {
     fn drop(&mut self) {
-        if self.consumed {
+        if !self.release_on_drop {
             return;
         }
         let mut state = self

@@ -227,8 +227,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 recomputed,
             }) => {
                 let revision = ProductRevision(revision);
-                self.land_review(entry, revision, true)?;
                 let target = home_product_branch(heads.target.lifecycle_incarnation());
+                self.settled_branch_write(
+                    BranchAuditOperation::ApproveMerge.code(),
+                    target,
+                    revision,
+                );
+                self.land_review(entry, revision)?;
                 let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
                 Ok(self.landed(target, revision, recomputed))
             }
@@ -248,13 +253,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     }
 
     /// Record where an approval landed. The record names the merge commit, so
-    /// what made it is recorded with it, in one record. With `counts_work`, the
-    /// tap event carries this call's work; a recovered landing carries none.
+    /// what made it is recorded with it, in one record.
     pub(super) fn land_review(
         &self,
         entry: &HomeReviewEntry,
         landed: ProductRevision,
-        counts_work: bool,
     ) -> Result<(), BranchDenial> {
         let commit = self.commit_at(entry.opening.target_branch, landed)?;
         let landing = (landed.get(), commit.ordinal());
@@ -270,8 +273,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             revision: Some(landed.get()),
             refusal: None,
         };
-        (self.custody()).land_settlement(self.execution, entry.id, landing, audit.clone())?;
-        self.tap(&audit, None, counts_work);
+        (self.custody()).land_settlement(self.execution, entry.id, landing, audit)?;
         Ok(())
     }
 }

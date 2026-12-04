@@ -52,6 +52,27 @@ fn live_append_evidence_replays_in_plan_order_inside_its_block() {
 }
 
 #[test]
+fn discarded_replay_attempt_reuses_the_same_live_and_cancelled_evidence() {
+    let authority = RecordIdentitySubsystem::default();
+    authority
+        .stage_replay_allocations(vec![live(0, 1), live(1, 0)], vec![cancelled(2)])
+        .unwrap();
+
+    let mut first = authority.begin_allocations();
+    assert_eq!(first.reserve(E, P).unwrap().slot, 1);
+    drop(first);
+
+    let mut retry = authority.begin_allocations();
+    assert_eq!(retry.cancelled(), &[cancelled(2)]);
+    assert_eq!(retry.reserve(E, P).unwrap().slot, 1);
+    assert_eq!(retry.reserve(E, P).unwrap().slot, 0);
+    retry.finish_mutation().unwrap();
+    retry.commit();
+    assert!(!authority.clear_staged_replay_allocations());
+    assert_eq!(authority.frontier_snapshot(), vec![(E, P, 3)]);
+}
+
+#[test]
 fn a_duplicate_or_a_slot_behind_the_frontier_outside_a_gap_is_refused_unchanged() {
     let authority = RecordIdentitySubsystem::default();
     let refuse = |live_slots: Vec<CanonicalRecordAllocation>,

@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use worth_execution::{WorkLedgerEvent as Work, WorkLedgerSnapshot};
 
-use crate::refusal_summary::WorthQueryRefusalCategory;
 use crate::session::UndoHeadToken;
 
 /// The most events one tap keeps undrained.
@@ -54,7 +53,7 @@ pub struct TransactionEventBatch {
     pub latest_seq: u64,
 }
 
-/// One settled call: what ran, where, how it ended and the work it caused.
+/// One settled head transition and the work it caused.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TransactionEvent {
     /// This tap's own numbering, from 1, without gaps.
@@ -65,7 +64,7 @@ pub struct TransactionEvent {
     /// The branch the call acted on; empty when it could not be named.
     pub branch_name: String,
     pub outcome: TransactionOutcome,
-    /// The exact resulting head of a native undo, redo or gesture adoption.
+    /// The exact head reached by this transition.
     pub resulting_head: Option<UndoHeadToken>,
     pub changed_record_count: u64,
     pub emitted_effect_count: u64,
@@ -82,21 +81,18 @@ pub enum TransactionKind {
     Action,
     /// A session batch's commit.
     Batch,
+    /// A workflow birth or operation.
+    Workflow,
+    /// A Bridge truth writeback.
+    Writeback,
     /// A branch catalog operation.
     BranchOperation,
 }
 
-/// How a call ended. A refusal names its owner's code, never its message.
+/// The published revision of the settled transition.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TransactionOutcome {
-    Committed {
-        revision: Option<u64>,
-    },
-    Refused {
-        report_code: String,
-        category: Option<WorthQueryRefusalCategory>,
-        domain_refusal_code: Option<String>,
-    },
+    Committed { revision: Option<u64> },
 }
 
 /// The declared work one call caused, by identity. Never a row or a value.
@@ -116,6 +112,11 @@ pub struct WorkLedgerSummary {
     pub authorization_edges_inspected: BTreeMap<String, u64>,
     /// Authorization currentness verdicts reused for an unchanged snapshot.
     pub authorization_verdicts_reused: BTreeMap<String, u64>,
+    /// Maintained reachability-closure entries authorization reads looked up.
+    pub authorization_index_entries_read: BTreeMap<String, u64>,
+    /// Authorization steps that fell back from an over-budget closure to a
+    /// live walk.
+    pub authorization_index_fallbacks: BTreeMap<String, u64>,
 }
 
 impl WorkLedgerSummary {
@@ -132,6 +133,10 @@ impl WorkLedgerSummary {
                 Work::AuthorizationPathEvaluated => &mut summary.authorization_paths_evaluated,
                 Work::AuthorizationEdgeInspected => &mut summary.authorization_edges_inspected,
                 Work::AuthorizationVerdictReused => &mut summary.authorization_verdicts_reused,
+                Work::AuthorizationIndexEntryRead => {
+                    &mut summary.authorization_index_entries_read
+                }
+                Work::AuthorizationIndexFallback => &mut summary.authorization_index_fallbacks,
                 Work::SignalNodeEvaluated => {
                     let node = match identity.split_once('\u{1f}') {
                         Some((stage, node)) => (Some(stage.to_owned()), node.to_owned()),

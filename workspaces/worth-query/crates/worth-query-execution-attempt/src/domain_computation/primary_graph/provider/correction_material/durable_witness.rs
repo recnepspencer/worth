@@ -188,5 +188,3 @@ impl DurableOriginals<'_> {
         .ok_or(Denial::InconsistentCausality)
     }
 }
-
-pub mod court_doors_for_test;

@@ -122,7 +122,7 @@ impl CanonicalCommitEnvelopeDraft {
         let envelope = CanonicalCommitEnvelope {
             original_inputs: Default::default(),
             live_managed_source_history: Default::default(),
-            aggregate_touches: Default::default(),
+            index_row_touches: Default::default(),
             decoded_bytes: None,
             decoded_memory: None,
             control_allocation: None,
@@ -131,17 +131,5 @@ impl CanonicalCommitEnvelopeDraft {
         };
         crate::transactions::data::outcomes::commit_semantic_result::readmission::validate_envelope(envelope.semantic_result(), &envelope)?;
         Ok(envelope)
-    }
-}
-
-/// Receiver-scoped fixtures for the Relational unit courts.
-#[doc(hidden)]
-pub trait CanonicalCommitEnvelopeDraftFixturePort: Sized {
-    fn into_body_for_test(self) -> CanonicalCommitEnvelopeBody;
-}
-
-impl CanonicalCommitEnvelopeDraftFixturePort for CanonicalCommitEnvelopeDraft {
-    fn into_body_for_test(self) -> CanonicalCommitEnvelopeBody {
-        self.into_body()
     }
 }

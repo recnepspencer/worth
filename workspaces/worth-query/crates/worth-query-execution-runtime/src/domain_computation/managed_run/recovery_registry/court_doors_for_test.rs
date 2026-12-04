@@ -45,16 +45,6 @@ impl WorthQueryRecoveryMintClaim {
 
 impl WorthQueryRecoveryHandleRegistry {
     #[doc(hidden)]
-    pub fn register_once_for_test(
-        &self,
-        claim: WorthQueryRecoveryMintClaim,
-    ) -> Result<WorthQueryRecoveryRegistrySlot, WorthQueryRecoveryMintAlreadyClaimed> {
-        Self::register_once(self, claim, None)
-    }
-}
-
-impl WorthQueryRecoveryHandleRegistry {
-    #[doc(hidden)]
     pub fn relinquish_for_test(&self, slot: WorthQueryRecoveryRegistrySlot) -> bool {
         Self::relinquish(self, slot)
     }
@@ -67,13 +57,6 @@ impl WorthQueryRecoveryHandleRegistry {
         slot: WorthQueryRecoveryRegistrySlot,
     ) -> Option<RecoveryClaimDisposition> {
         Self::terminal_of(self, slot)
-    }
-}
-
-impl WorthQueryRecoveryRegistrySlot {
-    #[doc(hidden)]
-    pub fn as_u64_for_test(self) -> u64 {
-        Self::as_u64(self)
     }
 }
 

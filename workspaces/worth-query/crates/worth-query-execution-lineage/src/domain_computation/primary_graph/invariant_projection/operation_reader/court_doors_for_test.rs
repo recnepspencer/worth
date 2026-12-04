@@ -25,15 +25,6 @@ impl<'reader, 'runtime, Schema, Operation>
     WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
 {
     #[doc(hidden)]
-    pub fn decision_facts_for_test(&self) -> &&'reader mut DecisionReads {
-        &self.decision_facts
-    }
-}
-
-impl<'reader, 'runtime, Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
-{
-    #[doc(hidden)]
     pub fn reader_for_test(
         &self,
     ) -> &&'reader mut WorthQueryApplicationInvariantProjectionReader<'runtime, Schema> {

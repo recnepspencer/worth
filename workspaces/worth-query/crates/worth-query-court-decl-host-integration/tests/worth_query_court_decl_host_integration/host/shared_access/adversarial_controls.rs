@@ -67,14 +67,18 @@ fn assert_wrong_issuer_and_nonloopback_boundaries(
     home: &WorthQueryApplicationHome<SharedProjectSchema, SharedProjectProgram>,
 ) {
     let evil_alice = WorthQueryExternalPrincipalIdentity::new(EvilExampleIssuer, "alice").unwrap();
-    let denied =
-        home.grant_scope_access(ProjectId::project1(), evil_alice, ScopeAccess::read_only());
+    let denied = home.shared_access().grant_scope_access(
+        ProjectId::project1(),
+        evil_alice,
+        ScopeAccess::read_only(),
+    );
     assert!(
         matches!(denied, Err(SharedAccessDenial::GrantMutationRefused(_))),
         "wrong-issuer external identity MUST fail closed: {denied:?}"
     );
 
     let grant = home
+        .shared_access()
         .grant_scope_access(
             ProjectId::project1(),
             alice_identity(),
@@ -82,21 +86,24 @@ fn assert_wrong_issuer_and_nonloopback_boundaries(
         )
         .expect("valid issuer+subject grant commits");
     assert!(grant.committed_record_changes() > 0);
-    home.grant_scope_access(
-        ProjectId::project1(),
-        bob_identity(),
-        ScopeAccess::read_and_watch(),
-    )
-    .expect("bob grant commits");
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project1(),
+            bob_identity(),
+            ScopeAccess::read_and_watch(),
+        )
+        .expect("bob grant commits");
 
     let cfg = make_auth_config();
     assert!(matches!(
-        home.serve_remote("0.0.0.0:0".parse().unwrap(), cfg.clone())
+        home.shared_access()
+            .serve_remote("0.0.0.0:0".parse().unwrap(), cfg.clone())
             .err(),
         Some(SharedAccessDenial::NonLoopbackAddressRefused)
     ));
     assert!(matches!(
-        home.serve_remote("192.0.2.1:9000".parse().unwrap(), cfg.clone())
+        home.shared_access()
+            .serve_remote("192.0.2.1:9000".parse().unwrap(), cfg.clone())
             .err(),
         Some(SharedAccessDenial::NonLoopbackAddressRefused)
     ));
@@ -110,6 +117,7 @@ fn assert_wrong_issuer_and_nonloopback_boundaries(
         .with_max_frame_bytes(MIN_MAX_FRAME_BYTES)
         .unwrap();
     let mut min_server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg.with_limits(min_limits))
         .unwrap();
     let refusal = min_server.handle_frame(b"NOPE\x01\x01\x00\x00\x00\x00\x00\x00");
@@ -127,6 +135,7 @@ fn assert_nonblocking_trickle_and_reclamation(
         .unwrap();
     let cfg = make_auth_config().with_limits(limits);
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg.clone())
         .unwrap();
     assert_trickle_does_not_stall(&mut server, &cfg, home);

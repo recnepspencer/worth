@@ -95,7 +95,7 @@ fn a_span_is_untouched_only_when_every_commit_of_its_own_branch_is_known_not_to_
     let feed = runtime.publication().commit_touches();
     let judge = |after, through, maximum_commits, depends_on: &Touch| {
         let span = CommitTouchSpan {
-            requires_aggregate_touches: false,
+            requires_index_row_touches: false,
             after,
             through,
             maximum_commits,

@@ -109,6 +109,20 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
         self.authorization(Event::AuthorizationVerdictReused)
     }
 
+    /// Maintained reachability-closure entries authorization reads looked
+    /// up: each entry of a range read and each probed pair.
+    pub fn authorization_index_entries_read(&self) -> u64 {
+        self.authorization(Event::AuthorizationIndexEntryRead)
+    }
+
+    /// Authorization steps that named a reachability closure over budget at
+    /// the read and walked their relation live instead. Nonzero means a
+    /// closure's declared `max_depth` or `max_pairs` is too small for its
+    /// graph.
+    pub fn authorization_index_fallbacks(&self) -> u64 {
+        self.authorization(Event::AuthorizationIndexFallback)
+    }
+
     fn authorization(&self, event: Event) -> u64 {
         self.sink
             .snapshot()

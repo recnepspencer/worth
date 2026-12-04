@@ -53,6 +53,10 @@ pub fn validate_checkpoint_generation(
                 Kind::IncomingRelationFieldAggregate { .. },
                 Entries::IncomingRelationFieldAggregate(_)
             )
+            | (
+                Kind::RelationReachability { .. },
+                Entries::RelationReachability(_)
+            )
     );
     if !matching_kind {
         return Err(DurabilityError::corrupt_checkpoint(
@@ -73,6 +77,14 @@ pub fn validate_checkpoint_generation(
     {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint aggregate source membership is inconsistent",
+        )
+        .into());
+    }
+    if let Entries::RelationReachability(closure) = &generation.entries
+        && !closure.structurally_consistent(lane)
+    {
+        return Err(DurabilityError::corrupt_checkpoint(
+            "checkpoint reachability closure orders or edges are inconsistent",
         )
         .into());
     }

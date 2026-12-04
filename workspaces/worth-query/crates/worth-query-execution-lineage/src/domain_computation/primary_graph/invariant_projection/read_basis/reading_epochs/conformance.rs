@@ -103,7 +103,7 @@ fn trace_epochs(
     publications
         .into_iter()
         .map(
-            |(commit, position, parent, touches, aggregate_touches, expected_hit)| {
+            |(commit, position, parent, touches, index_row_touches, expected_hit)| {
                 let (before, after) = {
                     let mut branches = owner.branches();
                     let branch = branches.get_mut(&id).unwrap();
@@ -113,7 +113,7 @@ fn trace_epochs(
                         position,
                         first_parent: Some(CommitId(parent)),
                         touches,
-                        aggregate_touches,
+                        index_row_touches,
                     });
                     (before, state(branch))
                 };
@@ -126,7 +126,7 @@ fn trace_epochs(
                     "position": position,
                     "parent": parent,
                     "touches": touch_labels(touches),
-                    "aggregates": touch_labels(aggregate_touches),
+                    "aggregates": touch_labels(index_row_touches),
                     "requires_aggregate": requires_aggregate,
                     "observed": entry.observed,
                     "touch": ROOT.local_slot.0,

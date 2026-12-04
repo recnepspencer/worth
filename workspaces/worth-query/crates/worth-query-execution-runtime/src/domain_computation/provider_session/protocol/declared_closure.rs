@@ -236,26 +236,6 @@ impl WorthQueryProviderPlanDeclarations {
         declarations
     }
 
-    pub fn effect_with_decision_facts_and_invariants_for_test(
-        graph_role: &str,
-        decision_fact_families: Vec<worth_query_installation::facade::WorthQueryDecisionFactFamily>,
-        invariant_requirements: Vec<
-            worth_query_installation::facade::WorthQueryInstalledInvariantExecutionRequirement,
-        >,
-    ) -> Self {
-        let mut declarations =
-            Self::effect_with_decision_facts_for_test(graph_role, decision_fact_families);
-        if let Some(closure) = declarations.direct.get_mut(graph_role) {
-            closure.invariant = invariant_requirements
-                .iter()
-                .map(|requirement| requirement.slot().to_owned())
-                .collect();
-            closure.canonicalize();
-        }
-        declarations.invariant_requirements = invariant_requirements;
-        declarations
-    }
-
     pub fn workflow_stage_for_test(
         stage_identity: &str,
         graph_role: &str,

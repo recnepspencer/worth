@@ -58,4 +58,5 @@ pub use types::{
     ScopeAccessGrant, ScopeGrantId, MIN_MAX_FRAME_BYTES,
 };
 
+pub use home_ops::HomeSharedAccess;
 pub(crate) use home_ops::ScopeAccessSequence;

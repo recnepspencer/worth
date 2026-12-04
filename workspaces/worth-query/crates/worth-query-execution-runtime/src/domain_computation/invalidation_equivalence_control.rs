@@ -46,18 +46,6 @@ impl WorthQueryInvalidationEquivalenceForTest {
             arm: OwnedArm::Receiver(receiver),
         }
     }
-    /// Actual shadow checks performed by the runtime receivers this guard armed.
-    pub fn shadow_checks_for_test(&self) -> u64 {
-        match &self.arm {
-            OwnedArm::Receiver(receiver) => receiver.oracle_checks.load(Ordering::Relaxed),
-            OwnedArm::Construction(factory) => factory
-                .receivers
-                .borrow()
-                .iter()
-                .map(|receiver| receiver.oracle_checks.load(Ordering::Relaxed))
-                .sum(),
-        }
-    }
 }
 impl Drop for WorthQueryInvalidationEquivalenceForTest {
     fn drop(&mut self) {

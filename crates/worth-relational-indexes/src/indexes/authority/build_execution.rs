@@ -175,8 +175,9 @@ fn index_packet_result_checked(
                 context,
             )?)
         }
-        DerivedIndexKind::IncomingRelationFieldAggregate { .. } => {
-            super::maintenance::incoming_relation_aggregate::reconstruction::packet(
+        DerivedIndexKind::IncomingRelationFieldAggregate { .. }
+        | DerivedIndexKind::RelationReachability { .. } => {
+            super::maintenance::relation_derived_reconstruction::packet(
                 lane,
                 execution,
                 projection,
@@ -242,8 +243,9 @@ fn index_packet_result(
             )?
             .into(),
         ),
-        DerivedIndexKind::IncomingRelationFieldAggregate { .. } => {
-            super::maintenance::incoming_relation_aggregate::reconstruction::serial(
+        DerivedIndexKind::IncomingRelationFieldAggregate { .. }
+        | DerivedIndexKind::RelationReachability { .. } => {
+            super::maintenance::relation_derived_reconstruction::serial(
                 lane,
                 execution,
                 projection,

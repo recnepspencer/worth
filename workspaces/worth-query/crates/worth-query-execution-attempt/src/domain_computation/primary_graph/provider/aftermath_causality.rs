@@ -27,10 +27,6 @@ use crate::domain_computation::application_aftermath::{
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcomeIdentity;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryAftermathCausalityLayout;
 pub use canonical_record::WorthQueryCanonicalCorrectionFact;
-pub use correction_history::{
-    WorthQueryActiveReversalProgress, WorthQueryCorrectionHistoryPageAllocation,
-    WorthQueryCorrectionHistoryProgress,
-};
 
 pub(super) fn aftermath_causality_create_intent(
     layout: &WorthQueryAftermathCausalityLayout,
@@ -323,7 +319,5 @@ pub fn aftermath_read_stop(
         super::relational_execution_denial::relational_execution_kind(cause, None),
     )
 }
-
-pub mod court_doors_for_test;
 
 use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
