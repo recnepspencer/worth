@@ -1,6 +1,5 @@
 //! Native data entries derived from a selected C generation through applied deltas.
 //! No proposed index generation or Current entity identity is fabricated.
-use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 use crate::branch::indexes::data::bounded_entity_field_lookup::{
     BoundedEntityFieldLookupAdmissionStop as Stop, BoundedEntityFieldLookupDenial,
     BoundedEntityFieldLookupDenialOwnerPort as _, BoundedIndexParityMode,
@@ -17,6 +16,7 @@ use crate::indexes::access::prepared_entity_field_lookup::PreparedEntityFieldLoo
 use crate::indexes::authority::maintenance::applied_field::AppliedFieldImage;
 use worth_execution::ExecutionMemoryReservation;
 use worth_foundational::facade::AspectValue;
+use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AppliedEntityFieldMatch {
@@ -101,12 +101,20 @@ pub fn lookup(
     // original request, including when a serial caller has no outer stage.
     let mut answer = None;
     let handoff = execution.run_single_stage(|_| {
-        answer = Some(lookup_in_stage(read, execution, predecessor, expected, candidate_limit));
+        answer = Some(lookup_in_stage(
+            read,
+            execution,
+            predecessor,
+            expected,
+            candidate_limit,
+        ));
     });
     match (handoff, answer) {
         (Ok(_), Some(answer)) => answer,
         (
-            Err(worth_execution::WorkCeilingDenial::Stopped(worth_execution::MapKernelStop::NestedStopped)),
+            Err(worth_execution::WorkCeilingDenial::Stopped(
+                worth_execution::MapKernelStop::NestedStopped,
+            )),
             Some(Err(stop)),
         ) => Err(stop),
         (Err(stop), _) => Err(Denial::Execution(stop.into())),
@@ -194,9 +202,12 @@ impl super::entity_field_collection::EntityFieldCollectionRead<std::convert::Inf
     for AppliedCollectionRead<'_, '_, '_>
 {
     fn prepare_results(&mut self, examined: usize) -> Result<(), Stop<std::convert::Infallible>> {
-        // Reservation is made at compare entry before collect allocates either Vec.
+        // Reserve the owned candidates and the duplicate-check spill before
+        // collect allocates either buffer. One seen entity fits inline.
+        let seen = if examined <= 1 { 0 } else { examined };
         let bytes = examined
-            .checked_mul(2 * std::mem::size_of::<EntityId>())
+            .checked_add(seen)
+            .and_then(|slots| slots.checked_mul(std::mem::size_of::<EntityId>()))
             .ok_or(Stop::AccountingOverflow)?;
         self.memory = Some(
             ExecutionMemoryReservation::reserve_in_scope(

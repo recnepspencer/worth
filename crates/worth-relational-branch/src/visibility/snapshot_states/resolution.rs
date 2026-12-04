@@ -26,6 +26,29 @@ impl<'a> SnapshotReadDirectory<'a> {
     pub fn is_active(self, id: crate::snapshots::data::SnapshotId) -> bool {
         self.visibility.active_handle_binding(id).is_some()
     }
+
+    /// Inspect the same exact registered root used by a projection, without
+    /// creating operation residency for a check that reads no regions.
+    pub fn snapshot_is_readable(self, handle: &SnapshotHandle) -> bool {
+        self.readable_selection(handle).is_some()
+    }
+
+    pub(crate) fn readable_selection(
+        self,
+        handle: &SnapshotHandle,
+    ) -> Option<VisibilitySnapshotBasis> {
+        self.selected_basis(handle)
+            .filter(|basis| !basis.projection_root().has_materialization_unavailable())
+    }
+
+    fn selected_basis(self, handle: &SnapshotHandle) -> Option<VisibilitySnapshotBasis> {
+        if handle.runtime_instance_id != self.runtime_identity {
+            return None;
+        }
+        self.visibility
+            .active_selected_basis(handle.snapshot_id)
+            .or_else(|| self.visibility.published_selected_basis(handle.snapshot_id))
+    }
 }
 
 pub fn resolve_snapshot_handle<'a>(
@@ -70,18 +93,10 @@ pub fn resolve_snapshot_basis<'a>(
     directory: impl Into<SnapshotReadDirectory<'a>>,
     handle: &SnapshotHandle,
 ) -> Option<VisibilitySnapshotBasis> {
-    let directory = directory.into();
-    if handle.runtime_instance_id != directory.runtime_identity {
-        return None;
-    }
     directory
-        .visibility
-        .active_reading_basis(handle.snapshot_id)
-        .or_else(|| {
-            directory
-                .visibility
-                .published_reading_basis(handle.snapshot_id)
-        })
+        .into()
+        .selected_basis(handle)
+        .map(VisibilitySnapshotBasis::into_reading)
 }
 
 #[derive(Clone, Copy)]

@@ -1,6 +1,6 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/query/retained.rs:55-107 sha256:c8ae40fb8208bb095fd27d70acbdeea189ff1287a80bf1a1288a7cc5ac439899
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/query/batch.rs:83-105 sha256:2264e313626a6a105de4b36f20db6798e797ff0829df2f25fa59267c437e454b
--- proof-mirror: crates/worth-relational-branch/src/visibility/snapshot_states/resolution.rs:50-67 sha256:de2d2030748766f591c0b84374af8dc6eedb4e9285663319b1351ecbb4d9ed63
+-- proof-mirror: crates/worth-relational-branch/src/visibility/snapshot_states/resolution.rs:73-90 sha256:de2d2030748766f591c0b84374af8dc6eedb4e9285663319b1351ecbb4d9ed63
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read.rs:173-255 sha256:6953dd27c5e35e49194965a9899adeb35f62125140c53847da7ccffea0b7ee8f
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_query/projection/projected_tree/disclosure_boundary.rs:24-36 sha256:d90e912f3e5fe16ce69825c59957e193c7cff03a619f2e93042b062144ea70fb
 -- proof-mirror: workspaces/worth-query/crates/worth-query-publication/src/application_entry/query/admitted.rs:225-275 sha256:9d024fe94b2252626cbaff03fdf54846f4d850a5207654b2df3a93ddfcd22659

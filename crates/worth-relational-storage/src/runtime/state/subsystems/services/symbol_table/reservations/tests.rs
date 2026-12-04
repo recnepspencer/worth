@@ -28,7 +28,14 @@ fn publication_excludes_abandoned_preview_meanings_adopted_for_reading() {
         owner.with_read(|symbols| symbols.resolve(used).map(str::to_owned)),
         Some("actual-field".to_owned())
     );
-    assert!(owner.reservations.lock().unwrap().pending.is_empty());
+    assert!(owner
+        .reservations
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .pending
+        .is_empty());
 }
 
 #[test]
@@ -64,7 +71,14 @@ fn concurrent_pending_meanings_deduplicate_and_publish_only_the_accepted_candida
         owner.with_read(|symbols| symbols.resolve(unused).map(str::to_owned)),
         None
     );
-    assert!(owner.reservations.lock().unwrap().pending.is_empty());
+    assert!(owner
+        .reservations
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .pending
+        .is_empty());
 }
 
 #[test]
@@ -73,7 +87,14 @@ fn abandoning_the_last_custodian_spends_the_identity_and_removes_pending_text() 
     let mut first = owner.begin_pending_meanings();
     let abandoned = first.reserve("retry").unwrap();
     drop(first);
-    assert!(owner.reservations.lock().unwrap().pending.is_empty());
+    assert!(owner
+        .reservations
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .pending
+        .is_empty());
     let mut retry = owner.begin_pending_meanings();
     let fresh = retry.reserve("retry").unwrap();
     assert!(fresh.0 > abandoned.0);
@@ -148,7 +169,14 @@ fn parallel_candidates_share_pending_meaning_without_publishing_it() {
         .all(|(_, symbol)| *symbol == candidates[0].1));
     assert!(owner.snapshot().entries.is_empty());
     drop(candidates);
-    assert!(owner.reservations.lock().unwrap().pending.is_empty());
+    assert!(owner
+        .reservations
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .pending
+        .is_empty());
 }
 
 #[test]

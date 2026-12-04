@@ -66,11 +66,11 @@ pub(super) fn prepare_parameter_basis<Name: AsRef<str>>(
         .digest()
         .for_sequence_with_budget(basis.clone(), CanonicalDigestAlgorithmId::sha256(), budget)
         .into_result()?;
-    let derived = canonicalization().digest().derive(ready);
+    let (digest, work) = canonicalization().digest().value_with_work(ready);
     Ok(WorthQueryApplicationParameterCanonicalArtifact {
         basis,
-        digest: CanonicalDigestId::new(*derived.value().bytes()),
-        work: WorthQueryCanonicalWorkEvidence::one_digest(derived.metadata().work()),
+        digest,
+        work: WorthQueryCanonicalWorkEvidence::one_digest(work),
     })
 }
 

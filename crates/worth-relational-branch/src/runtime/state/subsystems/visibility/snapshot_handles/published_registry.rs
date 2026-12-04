@@ -145,8 +145,11 @@ impl PublishedSnapshotHandleRegistry {
         })
     }
 
-    pub(super) fn reading_basis(&self, snapshot_id: SnapshotId) -> Option<VisibilitySnapshotBasis> {
-        self.with_binding(snapshot_id, |binding| binding.basis.reading())
+    pub(super) fn selected_basis(
+        &self,
+        snapshot_id: SnapshotId,
+    ) -> Option<VisibilitySnapshotBasis> {
+        self.with_binding(snapshot_id, |binding| binding.basis.clone())
     }
 
     pub(super) fn reading_binding(
