@@ -44,27 +44,6 @@ where
         cancellation: &RuntimeWorldCancellationToken,
         deadline: Option<RuntimeWorldInstant>,
     ) -> Result<WorldPendingOpenAttempt, WorldOpenAttemptRefusal> {
-        self.prepare_durable_open_with_assignment(
-            execution,
-            expected,
-            source,
-            change,
-            cancellation,
-            deadline,
-            None,
-        )
-    }
-
-    pub(in crate::lifecycle) fn prepare_durable_open_with_assignment(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        expected: ProductBranchObservation,
-        source: worth_proof::AdmittedBranchProgramSource,
-        change: worth_relational::facade::mvcc::RelationalTransactionIntent,
-        cancellation: &RuntimeWorldCancellationToken,
-        deadline: Option<RuntimeWorldInstant>,
-        assigned: Option<crate::publication::HomeTransitionOpenAssignment>,
-    ) -> Result<WorldPendingOpenAttempt, WorldOpenAttemptRefusal> {
         self.prepare_component_durable_open(
             execution,
             expected,
@@ -72,7 +51,7 @@ where
             crate::publication::CompositeComponentIntent::relational_only(change),
             cancellation,
             deadline,
-            assigned,
+            None,
         )
     }
 
@@ -221,17 +200,9 @@ where
                 ),
                 expected: WorldHeadInput::from_observation(&expected).map_err(Refusal::Durable)?,
                 program_revision: original_program_revision,
-                component_intent: match intent {
-                    crate::publication::CompositeComponentIntent::RelationalOnly(_) => {
-                        crate::durability::WorldOpenComponentIntent::RelationalOnly
-                    }
-                    crate::publication::CompositeComponentIntent::SignalOnly => {
-                        crate::durability::WorldOpenComponentIntent::SignalOnly
-                    }
-                    crate::publication::CompositeComponentIntent::RelationalAndSignal(_) => {
-                        crate::durability::WorldOpenComponentIntent::RelationalAndSignal
-                    }
-                },
+                component_intent: crate::durability::WorldOpenComponentIntent::from_publication(
+                    &intent,
+                ),
             }),
             execution,
         )

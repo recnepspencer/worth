@@ -156,7 +156,9 @@ pub(super) fn steps(execute: bool, check_successor_refusal: bool, refuse_compila
                 &execution,
                 expected.clone(),
                 fixture.admit_initial_program_source(&expected),
-                change.clone(),
+                worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                    change.clone(),
+                ),
                 admitted.plan(),
                 admitted.original(),
                 reservation,

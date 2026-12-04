@@ -14,6 +14,7 @@ enum OriginalOpenAdmission {
     Submitted(Option<DurablyCommitted<ActualWorldPublication>>),
     Readmitted {
         _source: super::AdmittedWorldOpenAttempt,
+        planned_signal: Option<super::AdmittedWorldPlannedSignalLeg>,
     },
 }
 impl std::fmt::Debug for WorldDurableOpenCustody {
@@ -39,13 +40,17 @@ impl WorldDurableOpenCustody {
     pub(crate) fn readmitted(
         binding: Arc<WorldDurableMediumBinding>,
         source: super::AdmittedWorldOpenAttempt,
+        planned_signal: Option<super::AdmittedWorldPlannedSignalLeg>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Arc<Self>, super::WorldDurableMediumDenial> {
         let subject = WorldDurableArtifact::from_readmitted_open(&source, execution)?;
         Self::prepare(
             binding,
             subject,
-            OriginalOpenAdmission::Readmitted { _source: source },
+            OriginalOpenAdmission::Readmitted {
+                _source: source,
+                planned_signal,
+            },
             execution,
         )
     }
@@ -70,6 +75,17 @@ impl WorldDurableOpenCustody {
             _funding: funding,
         }))
     }
+    pub(super) fn recorded_signal_leg(&self) -> Option<super::AdmittedWorldPlannedSignalLeg> {
+        match &*self
+            .admission
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+        {
+            OriginalOpenAdmission::Readmitted { planned_signal, .. } => planned_signal.clone(),
+            OriginalOpenAdmission::Submitted(_) => None,
+        }
+    }
+
     /// A submitted open the medium staged and has not yet acknowledged.
     pub(crate) fn awaiting_acknowledgement(&self) -> bool {
         matches!(

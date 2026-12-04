@@ -85,6 +85,7 @@ impl OriginalRecoveredClose {
             native_identity: _,
             signal,
             planned_signal,
+            recorded_signal_plan: _,
             expected,
             binding,
             native,

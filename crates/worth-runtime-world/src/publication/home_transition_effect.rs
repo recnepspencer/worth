@@ -17,6 +17,7 @@ pub enum WorldHomeTransitionEffectDenial {
     Readmission(crate::durability::WorldReadmissionDenial),
     History(crate::history::CompositeHistoryCatalogDenial),
     NativeEffectRequired,
+    SignalContinuation(crate::recovery::WorldRecoveredContinuationDenial),
     IdentityScope,
     NativeEffectMismatch,
     ReleaseInProgress,
@@ -85,6 +86,11 @@ crate::denial_report::world_denial_report!(WorldHomeTransitionEffectDenial, "hom
         "native_effect_required",
         "The Relational effect must be established before the World transition effect.",
         (Conflict, Final)
+    ),
+    Self::SignalContinuation(cause) => (
+        "signal_continuation",
+        "The original Signal leg could not be completed.",
+        (from cause)
     ),
     Self::IdentityScope => (
         "identity_scope",

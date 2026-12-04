@@ -20,24 +20,29 @@ where
         record: &RecoveredWorldPublicationRecord,
         native: &worth_relational::facade::durability::RelationalRecoveredPublicationCustody,
     ) -> Result<PreparedOriginalContinuation, Denial> {
-        let current = self
-            .admit_publication_source(&record.expected)
-            .map_err(|cause| Denial::Source(cause.cause()))?;
-        if record
-            .expected
-            .mismatch_against_snapshot(&current)
-            .is_some()
-        {
-            return Err(Denial::Source(NoEffectCause::StaleExpectedProductHead));
-        }
         let memory =
             OriginalHomeTransitionContinuation::reserve_backing(request).map_err(Denial::Medium)?;
+        use crate::durability::WorldOpenComponentIntent as Intent;
+        use crate::history::RecoveredWorldOwnerEvidenceRef as Owners;
+        let signal = record.signal_effect();
+        let owners = match (record.open.component_intent, signal.as_deref()) {
+            (Intent::RelationalOnly, None) => Owners::RelationalOnly(native),
+            (Intent::RelationalAndSignal, Some(signal)) => Owners::RelationalAndSignal {
+                relational: native,
+                signal,
+            },
+            _ => {
+                return Err(Denial::Readmission(
+                    crate::durability::WorldReadmissionDenial::OccurrenceEvidenceMismatch,
+                ))
+            }
+        };
         let prepared = self
             .prepare_readmitted_successor(
                 request,
                 &record.expected,
                 record.open.open(),
-                crate::history::RecoveredWorldOwnerEvidenceRef::RelationalOnly(native),
+                owners,
                 record.expected.basis().correspondence_basis().clone(),
             )
             .map_err(Denial::Readmission)?;
@@ -72,15 +77,22 @@ where
             origin_pins,
         );
         let actual = native.effect().subject();
+        let relational = crate::durability::WorldRelationalEvidence {
+            commit: actual.receipt().commit_id.0,
+            position: actual.position().0,
+            digest: *actual.artifact_digest(),
+        };
+        use crate::durability::{WorldOccurrenceOwnerEvidence, WorldSignalEvidence};
+        let evidence = match &signal {
+            Some(signal) => WorldOccurrenceOwnerEvidence::RelationalAndSignal {
+                relational,
+                signal: WorldSignalEvidence::from_point(signal.source_point().clone(), request)
+                    .map_err(Denial::Medium)?,
+            },
+            None => WorldOccurrenceOwnerEvidence::RelationalOnly(relational),
+        };
         occurrence
-            .finalize(
-                crate::durability::WorldRelationalEvidence {
-                    commit: actual.receipt().commit_id.0,
-                    position: actual.position().0,
-                    digest: *actual.artifact_digest(),
-                },
-                record.binding.occurrence_stamp(),
-            )
+            .finalize_owners(evidence, record.binding.occurrence_stamp())
             .map_err(Denial::Medium)?;
         let cell = self
             .state
@@ -109,6 +121,7 @@ where
                 publication_pins,
             },
             record_backing: prepared.record,
+            signal,
             operation,
             publication_capacity: resources.publication,
             memory,

@@ -67,6 +67,17 @@ pub enum WorldOpenComponentIntent {
     SignalOnly,
     RelationalAndSignal,
 }
+
+impl WorldOpenComponentIntent {
+    pub(crate) fn from_publication(intent: &crate::publication::CompositeComponentIntent) -> Self {
+        use crate::publication::CompositeComponentIntent as Intent;
+        match intent {
+            Intent::RelationalOnly(_) => Self::RelationalOnly,
+            Intent::SignalOnly => Self::SignalOnly,
+            Intent::RelationalAndSignal(_) => Self::RelationalAndSignal,
+        }
+    }
+}
 impl WorldOpenComponentIntent {
     pub(crate) const fn changes_relational(self) -> bool {
         match self {

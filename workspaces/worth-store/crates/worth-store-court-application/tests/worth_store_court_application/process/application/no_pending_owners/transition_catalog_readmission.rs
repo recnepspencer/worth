@@ -146,7 +146,9 @@ fn a_completed_transition_occurrence_restores_target_contracts_and_continues_onl
                 &execution,
                 source.clone(),
                 fixture.admit_initial_program_source(&source),
-                RelationalTransactionIntent::ordinary(),
+                worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                    RelationalTransactionIntent::ordinary(),
+                ),
                 assigned.plan(),
                 1,
                 assigned.original(),

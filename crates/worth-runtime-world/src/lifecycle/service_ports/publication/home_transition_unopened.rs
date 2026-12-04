@@ -23,7 +23,7 @@ where
         request: &worth_execution::ExecutionRequest<'_, '_>,
         expected: ProductBranchObservation,
         program_source: worth_proof::AdmittedBranchProgramSource,
-        change: worth_relational::facade::mvcc::RelationalTransactionIntent,
+        change: crate::publication::CompositeComponentIntent,
         plan: &HomeProgramTransitionPlanDescription,
         step: u32,
         original: &CompositeAttemptAssociation,
