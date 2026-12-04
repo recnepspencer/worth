@@ -60,23 +60,20 @@ impl Eq for ProjectionAspectRequirement {}
 impl ProjectionAspectScope {
     /// The shared requirement slice (reference counts included) and what each
     /// requirement owns; the empty scope owns nothing.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         let slice = self.aspects.as_ref().map_or(0, |aspects| {
-            std::alloc::Layout::new::<[usize; 2]>()
-                .extend(
-                    std::alloc::Layout::array::<ProjectionAspectRequirement>(aspects.len())
-                        .expect("a live slice has a valid layout"),
-                )
-                .expect("a live Arc slice has a valid layout")
-                .0
-                .pad_to_align()
-                .size()
+            worth_foundational::allocation_layout::arc_layout(
+                std::alloc::Layout::array::<ProjectionAspectRequirement>(aspects.len())
+                    .expect("a live slice has a valid layout"),
+            )
+            .expect("a live Arc slice has a valid layout")
+            .size()
         });
         slice.saturating_add(
             self.requirements()
                 .iter()
                 .fold(0usize, |total, requirement| {
-                    total.saturating_add(requirement.owned_allocation_capacity_bytes())
+                    total.saturating_add(requirement.owned_retained_bytes())
                 }),
         )
     }
@@ -136,7 +133,7 @@ impl ProjectionAspectScope {
 }
 
 impl ProjectionAspectRequirement {
-    fn owned_allocation_capacity_bytes(&self) -> usize {
+    fn owned_retained_bytes(&self) -> usize {
         let basis_bytes = self
             .mask_basis
             .get()
@@ -144,19 +141,13 @@ impl ProjectionAspectRequirement {
             .map_or(0, |basis| {
                 basis
                     .payload()
-                    .owned_allocation_capacity_bytes()
-                    .saturating_add(
-                        basis
-                            .basis()
-                            .basis()
-                            .value()
-                            .owned_allocation_capacity_bytes(),
-                    )
+                    .owned_retained_bytes()
+                    .saturating_add(basis.basis().basis().value().owned_retained_bytes())
             });
         self.aspect_key
-            .owned_allocation_capacity_bytes()
-            .saturating_add(self.mask.owned_allocation_capacity_bytes())
-            .saturating_add(self.locator.owned_allocation_capacity_bytes())
+            .owned_retained_bytes()
+            .saturating_add(self.mask.owned_retained_bytes())
+            .saturating_add(self.locator.owned_retained_bytes())
             .saturating_add(basis_bytes)
     }
 
@@ -185,7 +176,9 @@ impl ProjectionAspectRequirement {
 
     pub fn mask_basis(&self) -> Option<&ProjectionMaskCanonicalBasis> {
         self.mask_basis
-            .get_or_init(|| prepare_projection_mask_for_canonical_basis(&self.aspect_key, &self.mask))
+            .get_or_init(|| {
+                prepare_projection_mask_for_canonical_basis(&self.aspect_key, &self.mask)
+            })
             .as_ref()
     }
 

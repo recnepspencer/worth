@@ -7,7 +7,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
 };
-use worth_foundational::facade::{CanonicalFieldPath, FieldKey};
+use worth_foundational::facade::{AspectMask, CanonicalFieldPath, FieldKey, ProjectionMask};
 
 #[derive(Default)]
 pub(crate) struct ContextRetentionCapture {
@@ -47,9 +47,10 @@ pub(crate) fn assert_context_retention(
         Vec<BridgeConditionalSemanticObservation>,
         BridgeRetentionReservation,
     )>() + size_of::<BridgeConditionalSemanticObservation>() as u64
-        + size_of::<CanonicalFieldPath>() as u64
-        + size_of::<FieldKey>() as u64
-        + "name".len() as u64;
+        + AspectMask::<ProjectionMask>::new([CanonicalFieldPath::single(
+            FieldKey::new("name").unwrap(),
+        )])
+        .owned_retained_bytes() as u64;
     let prepared = baseline + decision + context;
     let exact = prepared + observations;
     for ceiling in [exact, exact - 1, prepared - 1] {

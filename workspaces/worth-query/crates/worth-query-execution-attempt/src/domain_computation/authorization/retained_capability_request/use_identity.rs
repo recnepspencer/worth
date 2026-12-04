@@ -4,6 +4,7 @@ use crate::domain_computation::{
     authorization::WorthQueryRetainedCapabilityAuthorization, primary_graph::SourceFactsAllocation,
 };
 use worth_execution::ExecutionRequest;
+use worth_foundational::allocation_layout::{arc_bytes, arc_str_bytes};
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 pub struct WorthQueryCapabilityUseIdentity {
@@ -26,18 +27,19 @@ impl WorthQueryCapabilityUseIdentity {
         allocation: &Arc<SourceFactsAllocation>,
     ) -> Result<Self, Cause> {
         SourceFactsAllocation::work(execution, 32)?;
-        let mut bytes = arc_bytes::<RetainedCapabilityRequestData>()?;
+        let mut bytes = 0;
+        add(
+            &mut bytes,
+            arc_bytes::<RetainedCapabilityRequestData>().ok_or(Cause::ChargedBytesOverflow)?,
+        )?;
         for text in [
             &*request.resource_entity,
             &*request.context_name,
             &*request.context_type,
         ] {
-            // Arc<str> has exact byte length, a control header and alignment padding.
             add(
                 &mut bytes,
-                text.len()
-                    .checked_add(3 * size_of::<usize>())
-                    .ok_or(Cause::ChargedBytesOverflow)?,
+                arc_str_bytes(text.len()).ok_or(Cause::ChargedBytesOverflow)?,
             )?;
         }
         for value in [
@@ -49,10 +51,10 @@ impl WorthQueryCapabilityUseIdentity {
         .into_iter()
         .flatten()
         {
-            add(&mut bytes, value.owned_allocation_capacity_bytes())?;
+            add(&mut bytes, value.owned_retained_bytes())?;
         }
         if let Some(relation) = &request.related_relation {
-            add(&mut bytes, relation.owned_allocation_capacity_bytes())?;
+            add(&mut bytes, relation.owned_retained_bytes())?;
         }
         bytes = bytes
             .checked_add(
@@ -66,7 +68,7 @@ impl WorthQueryCapabilityUseIdentity {
             SourceFactsAllocation::work(execution, 6)?;
             add(
                 &mut bytes,
-                key.owned_allocation_capacity_bytes()
+                key.owned_retained_bytes()
                     .ok_or(Cause::ChargedBytesOverflow)?,
             )?;
         }
@@ -113,14 +115,6 @@ impl WorthQueryCapabilityUseIdentity {
         let candidate = authorization.request();
         Ok(self.request.matches_use(candidate))
     }
-}
-fn arc_bytes<T>() -> Result<u64, Cause> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .ok()
-        .map(|(layout, _)| layout.pad_to_align().size())
-        .and_then(|n| u64::try_from(n).ok())
-        .ok_or(Cause::ChargedBytesOverflow)
 }
 fn add(bytes: &mut u64, more: usize) -> Result<(), Cause> {
     *bytes = bytes

@@ -127,7 +127,7 @@ impl WorthQueryRequiredOutputConnectionDenial {
         &self.subject
     }
     /// Actual owned diagnostic text, for retained-result accounting.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.subject.capacity()
     }
 }

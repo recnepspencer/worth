@@ -136,7 +136,7 @@ fn prepared_entries<Name: AsRef<str>, Stop>(
         let bytes = loci
             .checked_add(name.len())
             .and_then(|n| n.checked_add(scalar.len()))
-            .and_then(|n| n.checked_add(value.owned_allocation_capacity_bytes()))
+            .and_then(|n| n.checked_add(value.owned_retained_bytes()))
             .ok_or(AccountingOverflow)?;
         let work = loci
             .checked_add(name.len())

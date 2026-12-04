@@ -29,7 +29,7 @@ pub fn capture<Schema, Operation, Input, Scope>(
                 count.checked_add(1)?,
                 bytes
                     .checked_add(size_of::<Fact>())?
-                    .checked_add(locator.owned_allocation_capacity_bytes())?,
+                    .checked_add(locator.owned_retained_bytes())?,
             ))
         })
         .ok_or(Denial::RepresentationCapacity)?;

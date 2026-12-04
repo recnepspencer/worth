@@ -56,7 +56,7 @@ pub(super) fn projection_backing(
         operations
             .iter()
             .try_fold(add(total, slots)?, |sum, operation| {
-                let aspect = operation.aspect_key().owned_allocation_capacity_bytes();
+                let aspect = operation.aspect_key().owned_retained_bytes();
                 add(add(sum, aspect)?, operation_backing(texts, operation)?)
             })
     })?;
@@ -87,7 +87,7 @@ fn operation_backing(texts: &Texts<'_>, operation: &Operation) -> Quote {
             let clears = field_clears.iter().try_fold(0, |bytes, key| {
                 add(
                     bytes,
-                    add(size_of::<FieldKey>(), key.owned_allocation_capacity_bytes())?,
+                    add(size_of::<FieldKey>(), key.owned_retained_bytes())?,
                 )
             })?;
             field_sets.iter().try_fold(clears, |bytes, set| {
@@ -110,7 +110,7 @@ fn set_backing(texts: &Texts<'_>, key: &FieldKey, value: &AspectValue) -> Quote 
     add(
         add(
             size_of::<(FieldKey, AspectValue)>(),
-            key.owned_allocation_capacity_bytes(),
+            key.owned_retained_bytes(),
         )?,
         heap,
     )

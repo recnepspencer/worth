@@ -97,10 +97,9 @@ impl AdmissionCustody {
 }
 
 fn header_bytes<T>() -> Result<u64, Refusal> {
-    Ok(std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map_err(|_| Refusal::CapacityOverflow)?
-        .0
-        .pad_to_align()
-        .size() as u64)
+    Ok(
+        worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+            .map_err(|_| Refusal::CapacityOverflow)?
+            .size() as u64,
+    )
 }

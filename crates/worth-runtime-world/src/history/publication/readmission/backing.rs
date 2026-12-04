@@ -8,13 +8,12 @@ pub(crate) struct ReadmittedPublicationRecordBacking {
 }
 impl ReadmittedPublicationRecordBacking {
     pub(crate) fn backing_bytes() -> Option<usize> {
-        let counter = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>();
         [
             std::alloc::Layout::new::<ReadmittedPublicationRecord>(),
             std::alloc::Layout::new::<NativePublicationMeaning>(),
             std::alloc::Layout::new::<worth_signal::facade::durability::SignalReadmittedSourcePoint>(),
         ].into_iter().try_fold(0usize, |total, item| {
-            total.checked_add(counter.extend(item).ok()?.0.pad_to_align().size())
+            total.checked_add(worth_foundational::allocation_layout::arc_payload_bytes(item)?)
         })
     }
 

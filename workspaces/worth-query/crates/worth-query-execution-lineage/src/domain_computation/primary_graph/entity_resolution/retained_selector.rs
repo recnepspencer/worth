@@ -24,8 +24,8 @@ impl ScopeDescription {
         match self {
             Self::Resolved(value) => value.retained_capacity_bytes(),
             Self::Recorded { locator, value, .. } => locator
-                .owned_allocation_capacity_bytes()
-                .checked_add(value.owned_allocation_capacity_bytes()),
+                .owned_retained_bytes()
+                .checked_add(value.owned_retained_bytes()),
         }
     }
 }
@@ -63,8 +63,8 @@ impl WorthQueryObservedScopeSelector {
     ) -> Result<Arc<Self>, worth_execution::WorkCeilingDenial> {
         let bytes = std::mem::size_of::<Self>()
             .checked_add(2 * std::mem::size_of::<usize>())
-            .and_then(|bytes| bytes.checked_add(locator.owned_allocation_capacity_bytes()))
-            .and_then(|bytes| bytes.checked_add(value.owned_allocation_capacity_bytes()))
+            .and_then(|bytes| bytes.checked_add(locator.owned_retained_bytes()))
+            .and_then(|bytes| bytes.checked_add(value.owned_retained_bytes()))
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or(worth_execution::WorkCeilingDenial::Admission(
                 worth_execution::LeaseDenial::ChargedBytesOverflow,

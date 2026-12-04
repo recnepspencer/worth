@@ -16,12 +16,10 @@ impl RecordHistoryCustody {
     pub fn reserve(
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Option<ExecutionMemoryReservation>, WorkCeilingDenial> {
-        let bytes = std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed custody layout fits")
-            .0
-            .pad_to_align()
-            .size();
+        let bytes =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .expect("fixed custody layout fits")
+                .size();
         request.reserve_retained_memory(bytes as u64)
     }
     pub fn new(

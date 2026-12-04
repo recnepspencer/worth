@@ -46,8 +46,8 @@ pub(super) fn append_index(
                 .ok_or(MapKernelFailure::ResultCapacityExceeded)
         })?;
     budget.checkpoint(2 + (key_bytes / 64))?;
-    let metadata_bytes = (binding.aspect_key.owned_allocation_capacity_bytes() as u64)
-        .checked_add(field.owned_allocation_capacity_bytes() as u64)
+    let metadata_bytes = (binding.aspect_key.owned_retained_bytes() as u64)
+        .checked_add(field.owned_retained_bytes() as u64)
         .and_then(|bytes| {
             bytes.checked_add(size_of::<worth_foundational::facade::FieldKey>() as u64)
         })

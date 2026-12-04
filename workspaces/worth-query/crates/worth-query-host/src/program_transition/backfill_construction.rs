@@ -39,7 +39,7 @@ pub(super) fn contract_group_retained_bytes(
     admitted_bytes(array_bytes::<FieldEntry>(locator_count).and_then(|bytes| {
         bytes
             .checked_add(aspect_key.as_str().len())?
-            .checked_add(contract.owned_allocation_capacity_bytes())
+            .checked_add(contract.owned_retained_bytes())
     }))
 }
 
@@ -79,7 +79,7 @@ fn row_construction_quote(
             updates = updates.checked_add(group.locators.len())?;
             for (locator, value) in &group.locators {
                 bytes = bytes
-                    .checked_add(locator.owned_allocation_capacity_bytes())?
+                    .checked_add(locator.owned_retained_bytes())?
                     .checked_add(value.clone_retained_storage_bytes()?)?;
             }
         } else {
@@ -121,7 +121,7 @@ fn struct_attachment_quote<'a>(
         .into_iter()
         .try_fold(tree.checked_add(staging)?, |bytes, (key, value)| {
             bytes
-                .checked_add(key.map_or(0, FieldKey::owned_allocation_capacity_bytes))?
+                .checked_add(key.map_or(0, FieldKey::owned_retained_bytes))?
                 .checked_add(value.clone_retained_storage_bytes()?)
         })
 }

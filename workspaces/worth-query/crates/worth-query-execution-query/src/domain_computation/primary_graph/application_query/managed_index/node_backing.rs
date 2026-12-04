@@ -30,12 +30,13 @@ where
     I: ApplicationManagedIndexBinding<S>,
     P: WorthQueryManagedIndexProvider<S, I>,
 {
-    let bytes = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<ProviderNodeBacking<S, I, P>>())
-        .ok()
-        .map(|(layout, _)| layout.pad_to_align().size())
-        .and_then(|bytes| u64::try_from(bytes).ok())
-        .ok_or(WorthQueryManagedIndexStop::CapacityOverflow)?;
+    let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        ProviderNodeBacking<S, I, P>,
+    >())
+    .ok()
+    .map(|layout| layout.size())
+    .and_then(|bytes| u64::try_from(bytes).ok())
+    .ok_or(WorthQueryManagedIndexStop::CapacityOverflow)?;
     let memory = execution
         .reserve_retained_memory(bytes)
         .map_err(WorthQueryManagedIndexStop::Request)?;

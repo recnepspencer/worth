@@ -27,11 +27,8 @@ impl OriginalProjection {
     }
 
     pub fn allocation_bytes() -> u64 {
-        std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
+        worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
             .expect("fixed original projection layout")
-            .0
-            .pad_to_align()
             .size() as u64
     }
 }

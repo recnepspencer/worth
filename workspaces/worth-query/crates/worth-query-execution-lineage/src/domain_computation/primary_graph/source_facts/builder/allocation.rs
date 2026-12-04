@@ -55,8 +55,8 @@ impl SourceFactsBuilder {
         for ((_, aspect, field), value) in &self.aspects {
             bytes = bytes
                 .checked_add(value.owned_capacity_bytes() as u64)
-                .and_then(|n| n.checked_add(aspect.owned_allocation_capacity_bytes() as u64))
-                .and_then(|n| n.checked_add(field.owned_allocation_capacity_bytes() as u64))
+                .and_then(|n| n.checked_add(aspect.owned_retained_bytes() as u64))
+                .and_then(|n| n.checked_add(field.owned_retained_bytes() as u64))
                 .ok_or(Cause::ChargedBytesOverflow)?;
         }
         for value in self.adjacencies.values() {
@@ -75,8 +75,8 @@ impl SourceFactsBuilder {
         if let Some(allocation) = &self.allocation {
             let bytes = value
                 .owned_capacity_bytes()
-                .checked_add(value.aspect.owned_allocation_capacity_bytes())
-                .and_then(|n| n.checked_add(value.field.owned_allocation_capacity_bytes()))
+                .checked_add(value.aspect.owned_retained_bytes())
+                .and_then(|n| n.checked_add(value.field.owned_retained_bytes()))
                 .and_then(|n| u64::try_from(n).ok())
                 .ok_or(Cause::ChargedBytesOverflow)?;
             allocation.claim(execution, bytes)?;
@@ -96,8 +96,8 @@ impl SourceFactsBuilder {
     ) -> Result<(), Cause> {
         if let Some(allocation) = &self.allocation {
             let bytes = aspect
-                .owned_allocation_capacity_bytes()
-                .checked_add(field.owned_allocation_capacity_bytes())
+                .owned_retained_bytes()
+                .checked_add(field.owned_retained_bytes())
                 .and_then(|n| u64::try_from(n).ok())
                 .ok_or(Cause::ChargedBytesOverflow)?;
             allocation.claim(execution, bytes)?;
@@ -130,8 +130,8 @@ impl SourceFactsBuilder {
     ) -> Result<(), Cause> {
         if let Some(allocation) = &self.allocation {
             let names = aspect
-                .owned_allocation_capacity_bytes()
-                .checked_add(field.owned_allocation_capacity_bytes())
+                .owned_retained_bytes()
+                .checked_add(field.owned_retained_bytes())
                 .and_then(|n| u64::try_from(n).ok())
                 .ok_or(Cause::ChargedBytesOverflow)?;
             // Index keys, stored/returned names and the temporary field locator.

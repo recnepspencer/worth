@@ -27,12 +27,11 @@ pub(crate) fn readmit(
     >,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<SourceOriginalInputs, Refusal> {
-    let bytes = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<SourceOriginalInputs>())
-        .map_err(|_| Refusal::Malformed)?
-        .0
-        .pad_to_align()
-        .size();
+    let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        SourceOriginalInputs,
+    >())
+    .map_err(|_| Refusal::Malformed)?
+    .size();
     let memory = request
         .reserve_retained_memory(bytes as u64)
         .map_err(|cause| Refusal::Request(cause.into()))?;

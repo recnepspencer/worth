@@ -53,7 +53,7 @@ impl WorthQueryApplicationQueryParameterDenial {
         &self.parameter
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.parameter.capacity()
     }
 }
@@ -76,10 +76,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
         self.bindings
             .iter()
             .try_fold(
-                self.canonical
-                    .basis()
-                    .payload()
-                    .owned_allocation_capacity_bytes(),
+                self.canonical.basis().payload().owned_retained_bytes(),
                 |total, (name, value)| {
                     let name_capacity = match name {
                         Cow::Borrowed(_) => 0,
@@ -87,7 +84,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
                     };
                     total
                         .checked_add(name_capacity)?
-                        .checked_add(value.owned_allocation_capacity_bytes())
+                        .checked_add(value.owned_retained_bytes())
                 },
             )?
             .checked_add(slots)
@@ -99,11 +96,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
     /// canonical construction or value cloning begins.
     pub fn readmission_preparation_requirements(&self) -> Option<(u64, u64)> {
         let work = self.canonical.work();
-        let basis_bytes = self
-            .canonical
-            .basis()
-            .payload()
-            .owned_allocation_capacity_bytes();
+        let basis_bytes = self.canonical.basis().payload().owned_retained_bytes();
         let binding_slots = self
             .bindings
             .len()
@@ -118,7 +111,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
                 };
                 total
                     .checked_add(name_capacity)?
-                    .checked_add(value.owned_allocation_capacity_bytes())
+                    .checked_add(value.owned_retained_bytes())
             })?;
         let bytes = basis_bytes
             .checked_mul(3)?

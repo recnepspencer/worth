@@ -106,7 +106,7 @@ pub fn leaf(
                 definition
                     .name
                     .len()
-                    .checked_add(field_locator.owned_allocation_capacity_bytes())
+                    .checked_add(field_locator.owned_retained_bytes())
                     .ok_or(StoreDenial::Representability)?,
             )
         }

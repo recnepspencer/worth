@@ -28,7 +28,7 @@ impl RelationalBranchRootSchemaAuthority {
                         crate::schema::data::RelationIntegrityPlanRevision,
                     >() as u64),
             )
-            .saturating_add(self.continuity_authority.owned_allocation_capacity_bytes())
+            .saturating_add(self.continuity_authority.owned_retained_bytes())
             .saturating_add(
                 SchemaAuthoritySnapshot::projection_allocation_bytes().unwrap_or(u64::MAX),
             )
@@ -81,8 +81,8 @@ fn declaration_allocation_bytes(
                 >()),
             |bytes, declaration| {
                 bytes
-                    .saturating_add(declaration.binding.owned_allocation_capacity_bytes())
-                    .saturating_add(declaration.contract.owned_allocation_capacity_bytes())
+                    .saturating_add(declaration.binding.owned_retained_bytes())
+                    .saturating_add(declaration.contract.owned_retained_bytes())
             },
         )
         .saturating_add(
@@ -129,8 +129,8 @@ fn plan_catalog_allocation_bytes(plans: &AspectContractPlanCatalog) -> usize {
                     )),
                 |bytes, binding| {
                     bytes
-                        .saturating_add(binding.target.owned_allocation_capacity_bytes())
-                        .saturating_add(binding.contract.owned_allocation_capacity_bytes())
+                        .saturating_add(binding.target.owned_retained_bytes())
+                        .saturating_add(binding.contract.owned_retained_bytes())
                 },
             )
         });

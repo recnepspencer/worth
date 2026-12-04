@@ -88,20 +88,16 @@ pub(super) fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
         .and_then(|n| n.checked_add(query.name().len()))
         .ok_or_else(ovf)?;
     bytes = add(bytes, text)?;
-    let header = Layout::new::<[AtomicUsize; 2]>()
-        .extend(Layout::new::<WorthQueryAdmittedApplicationDisclosureRule>())
-        .map_err(|std::alloc::LayoutError { .. }| ovf())?
-        .0
-        .pad_to_align()
-        .size();
+    let header = worth_foundational::allocation_layout::arc_layout(Layout::new::<
+        WorthQueryAdmittedApplicationDisclosureRule,
+    >())
+    .map_err(|std::alloc::LayoutError { .. }| ovf())?
+    .size();
     for rule in contract.rules() {
         checkpoint(context, 1).map_err(MapKernelFailure::Stop)?;
         bytes = add(bytes, result_slot_key_bytes(rule.selector())?)?;
         bytes = add(bytes, header)?;
-        bytes = add(
-            bytes,
-            rule.disclosure_value().owned_allocation_capacity_bytes(),
-        )?;
+        bytes = add(bytes, rule.disclosure_value().owned_retained_bytes())?;
         bytes = bytes
             .checked_add(
                 tree_clone_bytes::<ApplicationQueryObservableInfluence>(
@@ -119,10 +115,10 @@ pub(super) fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
                 .ok_or_else(ovf)?;
             bytes = add(bytes, names)?;
             if let Some(mask) = rule.selector().projection_mask() {
-                bytes = add(bytes, mask.owned_allocation_capacity_bytes())?;
+                bytes = add(bytes, mask.owned_retained_bytes())?;
             }
             if let Some(mask) = rule.selector().diagnostic_mask() {
-                bytes = add(bytes, mask.owned_allocation_capacity_bytes())?;
+                bytes = add(bytes, mask.owned_retained_bytes())?;
             }
         }
         if let ApplicationQueryDisclosureSelector::InternalRelation {

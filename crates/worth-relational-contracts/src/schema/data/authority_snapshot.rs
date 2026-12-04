@@ -187,7 +187,7 @@ mod encoding_tests;
 mod tests;
 
 impl SchemaAuthoritySnapshotParts {
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         let entity_storage = (self.entity_kinds.capacity() as u64)
             .saturating_mul(std::mem::size_of::<SchemaAuthorityKindSnapshot>() as u64);
         let relation_storage = (self.relation_kinds.capacity() as u64)
@@ -217,7 +217,7 @@ impl SchemaAuthoritySnapshotParts {
             .saturating_add(
                 self.persistent_name_schemes
                     .iter()
-                    .map(SchemaAuthorityNamingSchemeSnapshot::owned_allocation_capacity_bytes)
+                    .map(SchemaAuthorityNamingSchemeSnapshot::owned_retained_bytes)
                     .sum(),
             );
         let naming_binding_storage = (self.kind_name_schemes.capacity() as u64)
@@ -225,7 +225,7 @@ impl SchemaAuthoritySnapshotParts {
             .saturating_add(
                 self.kind_name_schemes
                     .iter()
-                    .map(SchemaAuthorityKindNamingBindingSnapshot::owned_allocation_capacity_bytes)
+                    .map(SchemaAuthorityKindNamingBindingSnapshot::owned_retained_bytes)
                     .sum(),
             );
         self.entity_kinds

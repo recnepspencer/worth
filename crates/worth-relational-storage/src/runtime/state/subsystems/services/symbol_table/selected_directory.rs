@@ -53,9 +53,8 @@ impl RuntimeSymbolTable {
 }
 
 fn arc_size<T>() -> Result<usize, ColdSymbolDirectoryDenial> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map(|value| value.0.pad_to_align().size())
+    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+        .map(|value| value.size())
         .map_err(|_| {
             ColdSymbolDirectoryDenial::Request(
                 crate::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,

@@ -165,11 +165,10 @@ fn capture_settled_observation<Schema: worth_query_installation::facade::Applica
     source: OriginalSettledProducerSource,
     correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
 ) -> Result<Arc<OriginalSettledProducerObservation>, WorthQueryOutputDemandDenial> {
-    let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-        .extend(std::alloc::Layout::new::<OriginalSettledProducerObservation>())
-        .expect("fixed settlement observation layout")
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        OriginalSettledProducerObservation,
+    >())
+    .expect("fixed settlement observation layout");
     let memory = execution
         .reserve_retained_memory(layout.size() as u64)
         .map_err(|cause| {
@@ -346,11 +345,9 @@ impl OutputDemandSettlementRuntimeExt for WorthQueryOutputDemandSettlement {
         family: &str,
         contacts: usize,
     ) -> Result<Arc<Self>, WorthQueryOutputDemandDenial> {
-        let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed original result header")
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .expect("fixed original result header");
         let bytes = (layout.size() as u64)
             .saturating_add(producer.len() as u64)
             .saturating_add(family.len() as u64);

@@ -65,11 +65,9 @@ where
     ) -> Result<Arc<Self>, RuntimeWorldAuthoredSignalAttachmentDenial> {
         use RuntimeWorldAuthoredSignalAttachmentDenial as Denial;
         // Quote the complete Arc allocation before installing its affinity.
-        let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed authored attachment layout")
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .expect("fixed authored attachment layout");
         let funding = request
             .reserve_retained_memory(layout.size() as u64)
             .map_err(Denial::Request)?;

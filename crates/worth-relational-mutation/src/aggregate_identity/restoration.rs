@@ -84,8 +84,8 @@ impl RestoredMembership {
                 context,
                 self.payload
                     .as_ref()
-                    .map_or(0, |p| p.owned_allocation_capacity_bytes()) as u64
-                    + current.map_or(0, |p| p.owned_allocation_capacity_bytes()) as u64
+                    .map_or(0, |p| p.owned_retained_bytes()) as u64
+                    + current.map_or(0, |p| p.owned_retained_bytes()) as u64
                     + 1,
             )
             .map_err(stop)?;

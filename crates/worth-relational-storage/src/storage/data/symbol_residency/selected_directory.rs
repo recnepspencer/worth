@@ -24,8 +24,7 @@ impl RuntimeSymbolResidency {
 }
 
 fn arc_size<T>() -> Result<usize, Cause> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map(|value| value.0.pad_to_align().size())
+    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+        .map(|value| value.size())
         .map_err(|_| Cause::MemoryOverflow)
 }

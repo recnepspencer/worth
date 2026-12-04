@@ -80,14 +80,11 @@ impl RelationalContentSchemaSnapshotOwnerPort for RelationalContentSchemaSnapsho
         {
             return Ok(self.clone());
         }
-        let grant = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<
-                worth_execution::ExecutionMemoryReservation,
-            >())
-            .map_err(|_| Cause::MemoryOverflow)?
-            .0
-            .pad_to_align()
-            .size();
+        let grant = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            worth_execution::ExecutionMemoryReservation,
+        >())
+        .map_err(|_| Cause::MemoryOverflow)?
+        .size();
         let bytes = self
             .retained_bytes_for_compilation(control)?
             .checked_add(u64::try_from(grant).map_err(|_| Cause::MemoryOverflow)?)
@@ -106,12 +103,11 @@ impl RelationalContentSchemaSnapshotOwnerPort for RelationalContentSchemaSnapsho
     ) -> Result<u64, crate::execution::denial_cause::RelationalExecutionDenialCause> {
         use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
         fn roster<T>(capacity: usize) -> Result<usize, Cause> {
-            let header = std::alloc::Layout::new::<[usize; 2]>()
-                .extend(std::alloc::Layout::new::<Vec<T>>())
-                .map_err(|_| Cause::MemoryOverflow)?
-                .0
-                .pad_to_align()
-                .size();
+            let header = worth_foundational::allocation_layout::arc_layout(
+                std::alloc::Layout::new::<Vec<T>>(),
+            )
+            .map_err(|_| Cause::MemoryOverflow)?
+            .size();
             let data = std::alloc::Layout::array::<T>(capacity)
                 .map_err(|_| Cause::MemoryOverflow)?
                 .size();

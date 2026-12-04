@@ -71,7 +71,7 @@ pub(super) fn candidate_matches(
                 let actual = row.extra().authoritative_aspect_state();
                 charge(
                     context,
-                    actual.map_or(0, |state| state.owned_allocation_capacity_bytes()),
+                    actual.map_or(0, |state| state.owned_retained_bytes()),
                 )?;
                 expected.as_ref().and_then(|state| state.state.as_ref()) == actual
             }
@@ -118,7 +118,7 @@ pub(super) fn candidate_matches(
                 let actual = row.extra().authoritative_aspect_state();
                 charge(
                     context,
-                    actual.map_or(0, |state| state.owned_allocation_capacity_bytes()),
+                    actual.map_or(0, |state| state.owned_retained_bytes()),
                 )?;
                 expected.as_ref().and_then(|state| state.state.as_ref()) == actual
             }

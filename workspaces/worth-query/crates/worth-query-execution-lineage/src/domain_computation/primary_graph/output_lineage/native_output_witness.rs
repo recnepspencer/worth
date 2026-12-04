@@ -192,13 +192,12 @@ impl SealedNativeOutputWitness {
                     return Ok(None);
                 }
 
-                payload = payload
-                    .checked_add(
-                        u64::try_from(aspect.aspect.owned_allocation_capacity_bytes()).map_err(
+                payload =
+                    payload
+                        .checked_add(u64::try_from(aspect.aspect.owned_retained_bytes()).map_err(
                             |_| CompanionPreflightStop::PreparationMemoryCounterOverflow,
-                        )?,
-                    )
-                    .ok_or(CompanionPreflightStop::PreparationMemoryCounterOverflow)?;
+                        )?)
+                        .ok_or(CompanionPreflightStop::PreparationMemoryCounterOverflow)?;
                 count = count
                     .checked_add(1)
                     .ok_or(CompanionPreflightStop::WorkCounterOverflow)?;

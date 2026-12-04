@@ -89,7 +89,7 @@ pub(in crate::internal_port::indexes) fn build_entity_aspect_field_index_checked
                             .borrow()
                             .check_scratch_peak(projected_bytes.get().saturating_add(encoded))?;
                         let key = AuthoritativeFieldComparisonKey::from_aspect_value(value);
-                        let key_bytes = key.owned_allocation_capacity_bytes();
+                        let key_bytes = key.owned_retained_bytes();
                         checked_push(
                             &mut entries,
                             key,

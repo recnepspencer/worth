@@ -59,8 +59,8 @@ impl RelationalIndexDefinitionPreparation {
                 for actual in self.catalog.definitions.values() {
                     if context.has_accounting() {
                         let units = actual
-                            .owned_allocation_capacity_bytes()
-                            .checked_add(definition.owned_allocation_capacity_bytes())
+                            .owned_retained_bytes()
+                            .checked_add(definition.owned_retained_bytes())
                             .and_then(|n| n.checked_add(1))
                             .ok_or(worth_execution::MapKernelStop::WorkCounterOverflow)?;
                         context.checkpoint(units)?;

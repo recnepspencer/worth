@@ -137,7 +137,7 @@ pub(super) fn observe<A: RelationalAuthorizationObservationAdmission>(
             admission::prepare(
                 state.admission,
                 value.semantic_byte_width() as u64,
-                value.owned_allocation_capacity_bytes() as u64,
+                value.owned_retained_bytes() as u64,
             )?;
             Ok(Some(value.clone()))
         })

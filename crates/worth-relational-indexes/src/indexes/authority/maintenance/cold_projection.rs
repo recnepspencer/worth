@@ -24,9 +24,14 @@ pub(super) fn project(
         DerivedIndexKind::EntityField { field_locator } => {
             let mut rows = BTreeMap::new();
             for id in &records.entities {
-                if let Some((key, id)) =
-                    field_keys::entity(execution, Some(after), *id, definition.unique_entity_kind, field_locator, work)?
-                {
+                if let Some((key, id)) = field_keys::entity(
+                    execution,
+                    Some(after),
+                    *id,
+                    definition.unique_entity_kind,
+                    field_locator,
+                    work,
+                )? {
                     let width = key.canonical_value_bytes().len() + 1;
                     push(&mut rows, key, id, width, work)?;
                 }
@@ -72,7 +77,7 @@ pub(super) fn project(
                         row.ordering_values()
                             .iter()
                             .map(|value| {
-                                value.value().owned_allocation_capacity_bytes()
+                                value.value().owned_retained_bytes()
                                     + std::mem::size_of_val(value.value())
                             })
                             .sum::<usize>()

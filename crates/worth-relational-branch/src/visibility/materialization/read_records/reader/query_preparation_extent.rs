@@ -63,7 +63,7 @@ fn extent(packet: &PlannedQueryPacket, region_count: usize) -> Option<u64> {
             value,
             partition_scope,
         } => {
-            let clone = (field_locator.owned_allocation_capacity_bytes() as u64)
+            let clone = (field_locator.owned_retained_bytes() as u64)
                 .checked_add(encoded_value_bound(value))?;
             scan_extent(partition_scope, region_count, clone, 0)
         }
@@ -81,7 +81,7 @@ fn extent(packet: &PlannedQueryPacket, region_count: usize) -> Option<u64> {
                 bytes::<AuthoritativeFieldComparisonKey>(values.len())?,
                 |total, value| total.checked_add(encoded_value_bound(value)),
             )?;
-            let clone = keys.checked_add(field_locator.owned_allocation_capacity_bytes() as u64)?;
+            let clone = keys.checked_add(field_locator.owned_retained_bytes() as u64)?;
             scan_extent(partition_scope, region_count, clone, keys)
         }
         QueryScope::AspectFilteredEntities {
@@ -96,7 +96,7 @@ fn extent(packet: &PlannedQueryPacket, region_count: usize) -> Option<u64> {
         } => scan_extent(
             partition_scope,
             region_count,
-            aspect_filter.owned_allocation_capacity_bytes() as u64,
+            aspect_filter.owned_retained_bytes() as u64,
             0,
         ),
     }

@@ -57,12 +57,11 @@ pub(super) fn prepare(
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<Arc<dyn WorthQueryHomeMaintenance>, Denial> {
     let operation = home.checkpoint_operation(limits)?;
-    let bytes = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(std::alloc::Layout::new::<HomeMaintenance>())
-        .map_err(|_| Denial::SizeLimit)?
-        .0
-        .pad_to_align()
-        .size();
+    let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        HomeMaintenance,
+    >())
+    .map_err(|_| Denial::SizeLimit)?
+    .size();
     let memory = request
         .reserve_retained_memory(bytes as u64)
         .map_err(Denial::Execution)?;

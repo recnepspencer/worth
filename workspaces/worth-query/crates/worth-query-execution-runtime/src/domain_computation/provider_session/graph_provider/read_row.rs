@@ -58,22 +58,22 @@ impl WorthQueryGraphReadRow {
         value_by_key(&self.field_values, path)
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         retained_arc_str_bytes(&self.entity_identity)
             .saturating_add(pair_vector_bytes(&self.aspect_values, |key, value| {
-                key.owned_allocation_capacity_bytes()
-                    .saturating_add(value.owned_allocation_capacity_bytes())
+                key.owned_retained_bytes()
+                    .saturating_add(value.owned_retained_bytes())
             }))
             .saturating_add(pair_vector_bytes(
                 &self.struct_aspect_values,
                 |key, value| {
-                    key.owned_allocation_capacity_bytes()
-                        .saturating_add(value.owned_allocation_capacity_bytes())
+                    key.owned_retained_bytes()
+                        .saturating_add(value.owned_retained_bytes())
                 },
             ))
             .saturating_add(pair_vector_bytes(&self.field_values, |path, value| {
-                path.owned_allocation_capacity_bytes()
-                    .saturating_add(value.owned_allocation_capacity_bytes())
+                path.owned_retained_bytes()
+                    .saturating_add(value.owned_retained_bytes())
             }))
     }
 }

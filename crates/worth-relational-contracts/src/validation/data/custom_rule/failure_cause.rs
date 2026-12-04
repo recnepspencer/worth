@@ -13,10 +13,10 @@ pub enum CustomInvariantFailureCause {
     MissingRequiredField { field: String },
 }
 impl CustomInvariantFailureCause {
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         match self {
-            Self::DeclaredValue(value) => value.owned_allocation_capacity_bytes(),
-            Self::Access(value) => value.owned_allocation_capacity_bytes(),
+            Self::DeclaredValue(value) => value.owned_retained_bytes(),
+            Self::Access(value) => value.owned_retained_bytes(),
             Self::ManagedIndex { detail: field } | Self::MissingRequiredField { field } => {
                 field.capacity() as u64
             }

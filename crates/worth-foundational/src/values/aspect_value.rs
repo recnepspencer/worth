@@ -198,19 +198,16 @@ impl AspectValue {
         }
     }
 
-    /// Allocator capacity retained exclusively by this value, excluding its
-    /// inline `AspectValue` storage.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    /// Reachable backing retained by this value, excluding its inline handle.
+    pub fn owned_retained_bytes(&self) -> usize {
+        use crate::allocation_layout::live_vec_bytes;
         match self {
-            Self::Decimal(value) => value.0.capacity(),
-            Self::BigInt(value) => value.0.capacity(),
-            Self::Rational(value) => value
-                .numerator
-                .0
-                .capacity()
-                .saturating_add(value.denominator.0.capacity()),
-            Self::String(value) => value.owned_allocation_capacity_bytes(),
-            Self::InlineBytes(value) => value.owned_allocation_capacity_bytes(),
+            Self::Decimal(value) => live_vec_bytes::<u8>(value.0.capacity()),
+            Self::BigInt(value) => live_vec_bytes::<u8>(value.0.capacity()),
+            Self::Rational(value) => live_vec_bytes::<u8>(value.numerator.0.capacity())
+                .saturating_add(live_vec_bytes::<u8>(value.denominator.0.capacity())),
+            Self::String(value) => value.owned_retained_bytes(),
+            Self::InlineBytes(value) => value.owned_retained_bytes(),
             _ => 0,
         }
     }
@@ -230,7 +227,12 @@ impl AspectValue {
                 visit_string_buffer(&value.0, ancestor_unique, owner_birth_seq, visitor)
             }
             Self::Rational(value) => {
-                visit_string_buffer(&value.numerator.0, ancestor_unique, owner_birth_seq, visitor);
+                visit_string_buffer(
+                    &value.numerator.0,
+                    ancestor_unique,
+                    owner_birth_seq,
+                    visitor,
+                );
                 visit_string_buffer(
                     &value.denominator.0,
                     ancestor_unique,
@@ -238,10 +240,12 @@ impl AspectValue {
                     visitor,
                 );
             }
-            Self::String(value) => value.visit_allocations(ancestor_unique, owner_birth_seq, visitor),
+            Self::String(value) => {
+                value.visit_allocations(ancestor_unique, owner_birth_seq, visitor)
+            }
             Self::InlineBytes(value) => visit_bytes_buffer(
                 value.as_bytes(),
-                value.owned_allocation_capacity_bytes(),
+                value.owned_retained_bytes(),
                 ancestor_unique,
                 owner_birth_seq,
                 visitor,
@@ -259,7 +263,12 @@ impl AspectValue {
     ) {
         match (self, previous) {
             (Self::String(current), Some(Self::String(prior))) => {
-                current.visit_new_allocations(Some(prior), ancestor_unique, owner_birth_seq, visitor);
+                current.visit_new_allocations(
+                    Some(prior),
+                    ancestor_unique,
+                    owner_birth_seq,
+                    visitor,
+                );
             }
             _ => self.visit_allocations(ancestor_unique, owner_birth_seq, visitor),
         }
@@ -268,3 +277,6 @@ impl AspectValue {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod retained_backing;

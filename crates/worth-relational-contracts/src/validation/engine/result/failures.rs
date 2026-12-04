@@ -15,9 +15,9 @@ pub struct InvariantFailure {
 }
 
 impl InvariantFailure {
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         (self.violation.detail.capacity() as u64)
-            .saturating_add(self.violation.fields.owned_allocation_capacity_bytes())
+            .saturating_add(self.violation.fields.owned_retained_bytes())
     }
 
     pub fn new(

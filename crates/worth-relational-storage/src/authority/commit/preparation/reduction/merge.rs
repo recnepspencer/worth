@@ -28,7 +28,7 @@ where
         }
     }
 
-    pub fn owned_allocation_capacity_bytes(&self, item_bytes: impl Fn(&K, &T) -> u64) -> u64 {
+    pub fn owned_retained_bytes(&self, item_bytes: impl Fn(&K, &T) -> u64) -> u64 {
         (self.items.capacity() as u64)
             .saturating_mul(std::mem::size_of::<(K, T)>() as u64)
             .saturating_add(self.items.iter().fold(0_u64, |bytes, (key, item)| {

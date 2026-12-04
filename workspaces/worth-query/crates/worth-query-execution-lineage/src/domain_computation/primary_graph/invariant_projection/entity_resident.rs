@@ -13,8 +13,8 @@ impl<Schema, Entity> ChargedBytes for WorthQueryInvariantEntityIdentity<Schema, 
 fn entity_key_charged_bytes(length: usize) -> u64 {
     std::alloc::Layout::array::<u8>(length)
         .ok()
-        .and_then(|payload| std::alloc::Layout::new::<[usize; 2]>().extend(payload).ok())
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+        .and_then(|payload| worth_foundational::allocation_layout::arc_layout(payload).ok())
+        .and_then(|layout| u64::try_from(layout.size()).ok())
         .unwrap_or(u64::MAX)
 }
 

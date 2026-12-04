@@ -124,16 +124,14 @@ fn definition_extent(key: &AspectKey, shape: &AspectShape) -> (usize, usize) {
         .saturating_add(20)
         .saturating_add(shape_bytes);
     let allocated = key
-        .owned_allocation_capacity_bytes()
+        .owned_retained_bytes()
         .saturating_add(match shape {
-            AspectShape::Struct(shape) => shape.owned_allocation_capacity_bytes(),
+            AspectShape::Struct(shape) => shape.owned_retained_bytes(),
             _ => 0,
         })
         .saturating_add(
-            crate::aspects::allocation_visitor::arc_allocation_bytes::<
-                super::AspectContractDefinition,
-            >()
-            .expect("aspect contract definition layout fits"),
+            crate::allocation_layout::arc_bytes::<super::AspectContractDefinition>()
+                .expect("aspect contract definition layout fits"),
         );
     (semantic, allocated)
 }

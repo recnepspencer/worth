@@ -53,15 +53,15 @@ pub struct DerivedIndexDefinition {
 
 /// Operations used by the Relational owners.
 pub trait DerivedIndexDefinitionOwnerPort: Sized {
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl DerivedIndexDefinitionOwnerPort for DerivedIndexDefinition {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         let kind_bytes = match &self.kind {
             DerivedIndexKind::EntityField { field_locator }
             | DerivedIndexKind::RelationField { field_locator } => {
-                field_locator.owned_allocation_capacity_bytes() as u64
+                field_locator.owned_retained_bytes() as u64
             }
             DerivedIndexKind::RelatedEntityOrdering { ordering, .. } => (ordering.capacity()
                 as u64)
@@ -69,12 +69,12 @@ impl DerivedIndexDefinitionOwnerPort for DerivedIndexDefinition {
                 .saturating_add(
                     ordering
                         .iter()
-                        .map(|field| field.locator().owned_allocation_capacity_bytes() as u64)
+                        .map(|field| field.locator().owned_retained_bytes() as u64)
                         .sum::<u64>(),
                 ),
             DerivedIndexKind::RelationJoin(_) => 0,
             DerivedIndexKind::IncomingRelationFieldAggregate { source_field, .. } => {
-                source_field.owned_allocation_capacity_bytes() as u64
+                source_field.owned_retained_bytes() as u64
             }
         };
         (self.name.capacity() as u64).saturating_add(kind_bytes)

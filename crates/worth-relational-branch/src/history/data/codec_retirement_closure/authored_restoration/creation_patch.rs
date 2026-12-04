@@ -14,7 +14,7 @@ pub fn creation_patch(
     };
     charge(
         context,
-        state.owned_allocation_capacity_bytes().saturating_add(
+        state.owned_retained_bytes().saturating_add(
             state
                 .aspects()
                 .len()

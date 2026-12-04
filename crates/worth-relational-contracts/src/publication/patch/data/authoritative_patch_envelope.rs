@@ -121,7 +121,7 @@ impl PublishedAuthoritativePatchEnvelope {
 /// Operations used by the Relational owners.
 pub trait PublishedAuthoritativeRecordPatchOwnerPort: Sized {
     fn preserves_application(&self) -> bool;
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
     fn into_canonicalized(self) -> Self;
 }
 
@@ -136,17 +136,17 @@ impl PublishedAuthoritativeRecordPatchOwnerPort for PublishedAuthoritativeRecord
         )
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         (self.semantic_changes.capacity() as u64)
             .saturating_mul(std::mem::size_of::<super::PublishedAuthoritativeAspectChange>() as u64)
             .saturating_add(
                 self.semantic_changes
                     .iter()
-                    .map(super::PublishedAuthoritativeAspectChange::owned_allocation_capacity_bytes)
+                    .map(super::PublishedAuthoritativeAspectChange::owned_retained_bytes)
                     .sum::<u64>(),
             )
-            .saturating_add(self.authoritative_patch.owned_allocation_capacity_bytes())
-            .saturating_add(self.detail.owned_allocation_capacity_bytes())
+            .saturating_add(self.authoritative_patch.owned_retained_bytes())
+            .saturating_add(self.detail.owned_retained_bytes())
     }
 
     fn into_canonicalized(mut self) -> Self {

@@ -123,7 +123,7 @@ pub struct InvariantWitnessKey {
 }
 
 impl InvariantWitnessKey {
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         let basis_bytes = match &self.basis {
             InvariantWitnessBasis::StringOnly | InvariantWitnessBasis::Pass => 0,
             InvariantWitnessBasis::UniqueEntityAspectField {
@@ -132,8 +132,8 @@ impl InvariantWitnessKey {
                 field_locator_canonical_bytes,
                 value_canonical_bytes,
                 ..
-            } => (field_locator.owned_allocation_capacity_bytes() as u64)
-                .saturating_add(value.owned_allocation_capacity_bytes() as u64)
+            } => (field_locator.owned_retained_bytes() as u64)
+                .saturating_add(value.owned_retained_bytes() as u64)
                 .saturating_add(field_locator_canonical_bytes.capacity() as u64)
                 .saturating_add(value_canonical_bytes.capacity() as u64),
         };

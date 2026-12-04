@@ -30,7 +30,7 @@ impl ReducedInvariantPrefix {
         lease: Option<&ExecutionResourceLease<'_>>,
         budget: Option<&RequestWorkBudget>,
     ) -> Result<Self, TransactionCommitError> {
-        let input_memory = reservation(execution, lease, output.owned_allocation_capacity_bytes())?;
+        let input_memory = reservation(execution, lease, output.owned_retained_bytes())?;
         let input = StageInput {
             output,
             memory: input_memory,

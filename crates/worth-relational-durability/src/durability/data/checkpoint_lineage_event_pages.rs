@@ -43,11 +43,8 @@ impl CheckpointLineageEventPages {
                 _memory: None,
             });
         }
-        let control = Layout::new::<[usize; 2]>()
-            .extend(Layout::new::<Backing>())
+        let control = worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>())
             .map_err(|_| Cause::ChargedBytesOverflow)?
-            .0
-            .pad_to_align()
             .size();
         let rows = Layout::array::<RelationalCheckpointLineageEventPage>(capacity)
             .map_err(|_| Cause::ChargedBytesOverflow)?

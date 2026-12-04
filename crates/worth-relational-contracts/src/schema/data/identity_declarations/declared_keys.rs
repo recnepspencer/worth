@@ -78,11 +78,10 @@ impl DeclaredIdentityKeysOwnerPort for DeclaredIdentityKeys {
     }
 
     fn declared_keys_storage_bytes_for_test(count: usize) -> Option<u64> {
-        let layout = std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::array::<Element>(count).ok()?)
-            .ok()?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(
+            std::alloc::Layout::array::<Element>(count).ok()?,
+        )
+        .ok()?;
         Self::control_bytes()?.checked_add(u64::try_from(layout.size()).ok()?)
     }
 }

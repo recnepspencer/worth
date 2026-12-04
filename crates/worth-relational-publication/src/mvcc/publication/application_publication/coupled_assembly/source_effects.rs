@@ -52,7 +52,7 @@ impl RelationalCoupledAuthoredSourceEffects {
                 for fragment in selected() {
                     checkpoint(context, 1).map_err(custody::execution_stop)?;
                     bytes = bytes
-                        .checked_add(fragment.published_record_owned_allocation_capacity_bytes())
+                        .checked_add(fragment.published_record_owned_retained_bytes())
                         .ok_or_else(overflow)?;
                 }
                 let memory = ExecutionMemoryReservation::reserve_in_scope(
@@ -72,7 +72,7 @@ impl RelationalCoupledAuthoredSourceEffects {
                     checkpoint(
                         context,
                         fragment
-                            .published_record_owned_allocation_capacity_bytes()
+                            .published_record_owned_retained_bytes()
                             .checked_add(1)
                             .ok_or_else(overflow)?,
                     )

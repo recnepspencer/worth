@@ -63,7 +63,7 @@ fn charge(
         if let Some(change) = change.semantic_change() {
             size = sum(&[
                 size,
-                payload::bytes(change.aspect_key().as_str().len())?,
+                payload::bytes(change.aspect_key().owned_retained_bytes())?,
                 payload::binding(change.binding())?,
             ])?;
             if let Some(path) = change.field_path() {
@@ -121,7 +121,7 @@ fn basis(basis: &BridgeCorrespondenceBasis, work: &mut Option<usize>) -> Result<
     ])?;
     for partition in &basis.signal_partitions {
         visit(work)?;
-        size = sum(&[size, payload::bytes(partition.0.len())?])?;
+        size = sum(&[size, payload::bytes(partition.owned_retained_bytes())?])?;
     }
     Ok(size)
 }
@@ -138,7 +138,7 @@ fn dependency(
     }
     if let BridgeSemanticLocality::SourcePartition(partition) = &dependency.locality {
         visit(work)?;
-        size = sum(&[size, payload::bytes(partition.as_str().len())?])?;
+        size = sum(&[size, payload::bytes(partition.owned_retained_bytes())?])?;
     }
     for _ in &dependency.relevant_changes {
         visit(work)?;

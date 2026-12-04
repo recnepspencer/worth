@@ -81,11 +81,11 @@ fn admit_categories<E>(
     let diagnostic = selector.diagnostic_mask().ok_or_else(|| denial(field.2))?;
     pay(
         admit,
-        CompilationWork::Copy(projection.owned_allocation_capacity_bytes()),
+        CompilationWork::Copy(projection.owned_retained_bytes()),
     )?;
     pay(
         admit,
-        CompilationWork::Copy(diagnostic.owned_allocation_capacity_bytes()),
+        CompilationWork::Copy(diagnostic.owned_retained_bytes()),
     )?;
     let bound_scalar = matches!(contract.shape(), AspectShape::Scalar(_));
     let (projection, diagnostic) = if bound_scalar {

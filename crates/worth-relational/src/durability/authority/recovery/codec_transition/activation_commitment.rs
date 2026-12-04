@@ -34,7 +34,7 @@ impl DurabilityRecoveryAuthority<'_> {
         execution.in_scope(|lease| {
             worth_execution::ExecutionWorkCeiling::new(execution.work_ceiling())
                 .run_with_checkpoint(lease,None,|context| {
-                    let bytes=update.field_locator.owned_allocation_capacity_bytes()
+                    let bytes=update.field_locator.owned_retained_bytes()
                         .checked_add(update.expected.semantic_byte_width()).and_then(|size| size.checked_add(update.replacement.semantic_byte_width()))
                         .and_then(|size| size.checked_add(basis.descriptor().branch_id().0.len())).and_then(|size| size.checked_add(256))
                         .ok_or_else(|| Denial::request(crate::execution::RelationalExecutionDenialCause::ChargedBytesOverflow))?;

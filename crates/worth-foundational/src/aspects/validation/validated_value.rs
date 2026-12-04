@@ -61,11 +61,8 @@ impl ContractValidatedAspectValue {
     /// Actual admitted-value Arc cell, excluding its separately owned key and payload.
     pub fn admission_cell_storage_bytes() -> Option<usize> {
         Some(
-            std::alloc::Layout::new::<[usize; 2]>()
-                .extend(std::alloc::Layout::new::<ValidatedAspect>())
+            crate::allocation_layout::arc_layout(std::alloc::Layout::new::<ValidatedAspect>())
                 .ok()?
-                .0
-                .pad_to_align()
                 .size(),
         )
     }
@@ -75,7 +72,7 @@ impl ContractValidatedAspectValue {
         fields: usize,
     ) -> Option<usize> {
         Self::admission_storage_bytes(contract)?
-            .checked_add(contract.owned_allocation_capacity_bytes())?
+            .checked_add(contract.owned_retained_bytes())?
             .checked_add(fields)
     }
 
@@ -147,14 +144,10 @@ impl ContractValidatedAspectValue {
     }
 
     /// Reachable payload allocation, including shared backing; not a clone quote.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         let value_bytes = match &self.value.kind {
-            ContractValidatedAspectValueKind::Scalar(value) => {
-                value.owned_allocation_capacity_bytes()
-            }
-            ContractValidatedAspectValueKind::Struct(value) => {
-                value.owned_allocation_capacity_bytes()
-            }
+            ContractValidatedAspectValueKind::Scalar(value) => value.owned_retained_bytes(),
+            ContractValidatedAspectValueKind::Struct(value) => value.owned_retained_bytes(),
         };
         let key_bytes = if self
             .value
@@ -163,10 +156,10 @@ impl ContractValidatedAspectValue {
         {
             0
         } else {
-            self.value.key.owned_allocation_capacity_bytes()
+            self.value.key.owned_retained_bytes()
         };
         key_bytes
-            .saturating_add(self.value.contract.owned_allocation_capacity_bytes())
+            .saturating_add(self.value.contract.owned_retained_bytes())
             .saturating_add(value_bytes)
             .saturating_add(
                 Self::admission_cell_storage_bytes()

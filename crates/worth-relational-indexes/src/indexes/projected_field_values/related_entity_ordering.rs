@@ -106,7 +106,7 @@ pub(in crate::internal_port::indexes) fn build_related_entity_ordering_index_che
                                     return Ok(None);
                                 };
                                 owned = owned
-                                    .saturating_add(value.owned_allocation_capacity_bytes() as u64);
+                                    .saturating_add(value.owned_retained_bytes() as u64);
                                 budget.borrow().check_scratch_peak(owned.saturating_add(
                                     ((values.len() + 1)
                                         * std::mem::size_of::<

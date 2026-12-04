@@ -38,12 +38,6 @@ pub(in crate::internal_port::durability::checkpoints) fn readmit_state_using(
                 .ok_or_else(|| Stop::from(Cause::ChargedBytesOverflow))
         };
         let count = state.entries().len();
-        let maximum_key_width = state
-            .entries()
-            .iter()
-            .map(|entry| entry.basis().key().as_str().len())
-            .max()
-            .unwrap_or(0);
         retained = add(retained, checked(Map::construction_storage_bytes(count))?)?;
         retained = add(
             retained,
@@ -52,13 +46,10 @@ pub(in crate::internal_port::durability::checkpoints) fn readmit_state_using(
                 .ok_or(Cause::ChargedBytesOverflow)?,
         )?;
         scratch = add(scratch, array::<ContractValidatedAspectArtifact>(count)?)?;
-        scratch = add(
-            scratch,
-            checked(Map::construction_scratch_bytes(count, maximum_key_width))?,
-        )?;
+        scratch = add(scratch, checked(Map::construction_scratch_bytes(count))?)?;
         for entry in state.entries() {
             admission.charge(1)?;
-            let key = u64::try_from(entry.basis().key().as_str().len())
+            let key = u64::try_from(entry.basis().key().owned_retained_bytes())
                 .map_err(|_| Cause::ChargedBytesOverflow)?;
             let value = input_bytes(entry.value(), admission)?;
             // The exact catalog door clones an owned tuple key. Fund that
@@ -70,7 +61,7 @@ pub(in crate::internal_port::durability::checkpoints) fn readmit_state_using(
                 contracts.exact_contract_for(basis.key(), basis.identity(), basis.revision());
             let contract = contract
                 .as_ref()
-                .map_or(0, AspectContract::owned_allocation_capacity_bytes);
+                .map_or(0, AspectContract::owned_retained_bytes);
             drop(lookup_memory);
             // Absent exact definitions retain no output. Foundation still owns
             // the later missing/identity/revision mismatch denial and fallback.
@@ -105,6 +96,5 @@ fn input_bytes(
     admission: &ImageReadmission<'_, '_, '_>,
 ) -> Result<u64, Stop> {
     admission.charge(1)?;
-    u64::try_from(input.owned_allocation_capacity_bytes())
-        .map_err(|_| Cause::ChargedBytesOverflow.into())
+    u64::try_from(input.owned_retained_bytes()).map_err(|_| Cause::ChargedBytesOverflow.into())
 }

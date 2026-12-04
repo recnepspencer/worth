@@ -67,15 +67,10 @@ pub fn select(
                         worth_execution::MapKernelStop::WorkCounterOverflow,
                     ))?;
                 super::admit_work(execution, roster_work)?;
-                let payload = (locator
-                    .aspect()
-                    .aspect_key()
-                    .owned_allocation_capacity_bytes() as u64)
+                let payload = (locator.aspect().aspect_key().owned_retained_bytes() as u64)
                     .checked_mul(2)
                     .and_then(|bytes| {
-                        bytes.checked_add(
-                            locator.field_path().owned_allocation_capacity_bytes() as u64
-                        )
+                        bytes.checked_add(locator.field_path().owned_retained_bytes() as u64)
                     })
                     .ok_or(Stop::SizeOverflow)?;
                 (3, payload)
@@ -111,15 +106,8 @@ pub fn select(
                     return Err(unsupported("index-definition-locator", fact));
                 }
                 let payload = (definition.name.capacity() as u64)
-                    .checked_add(
-                        locator
-                            .aspect()
-                            .aspect_key()
-                            .owned_allocation_capacity_bytes() as u64,
-                    )
-                    .and_then(|n| {
-                        n.checked_add(locator.field_path().owned_allocation_capacity_bytes() as u64)
-                    })
+                    .checked_add(locator.aspect().aspect_key().owned_retained_bytes() as u64)
+                    .and_then(|n| n.checked_add(locator.field_path().owned_retained_bytes() as u64))
                     .and_then(|n| {
                         n.checked_add(Comparison::required_encoded_capacity_bytes(value)?)
                     })
@@ -140,7 +128,7 @@ pub fn select(
                         &execution, target, *entity_id, *kind, aspect,
                     )
                     .map_err(Stop::AspectPresence)?;
-                let aspect_bytes = aspect.owned_allocation_capacity_bytes() as u64;
+                let aspect_bytes = aspect.owned_retained_bytes() as u64;
                 match scalar {
                     None => (2, aspect_bytes),
                     Some(field) => {
@@ -150,7 +138,7 @@ pub fn select(
                                 bytes.checked_add(std::mem::size_of_val(field) as u64)
                             })
                             .and_then(|bytes| {
-                                bytes.checked_add(field.owned_allocation_capacity_bytes() as u64)
+                                bytes.checked_add(field.owned_retained_bytes() as u64)
                             })
                             .ok_or(Stop::SizeOverflow)?;
                         (3, bytes)

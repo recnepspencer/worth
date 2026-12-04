@@ -195,11 +195,11 @@ pub enum InvariantAdvisory {
 
 /// Operations used by the Relational owners.
 pub trait InvariantViolationFieldsOwnerPort: Sized {
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl InvariantViolationFieldsOwnerPort for InvariantViolationFields {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         use InvariantViolationFields as Fields;
         match self {
             Fields::DerivedRelationGraph {
@@ -212,8 +212,8 @@ impl InvariantViolationFieldsOwnerPort for InvariantViolationFields {
                 field_locator,
                 value,
                 ..
-            } => (field_locator.owned_allocation_capacity_bytes() as u64)
-                .saturating_add(value.owned_allocation_capacity_bytes() as u64),
+            } => (field_locator.owned_retained_bytes() as u64)
+                .saturating_add(value.owned_retained_bytes() as u64),
             Fields::SidecarConsistency { missing_label, .. } => missing_label.capacity() as u64,
             Fields::EntityAspectExclusion { group_id, .. } => group_id.capacity() as u64,
             Fields::StorageInconsistency {
@@ -222,7 +222,7 @@ impl InvariantViolationFieldsOwnerPort for InvariantViolationFields {
                 ..
             } => field
                 .as_ref()
-                .map_or(0, |key| key.owned_allocation_capacity_bytes() as u64)
+                .map_or(0, |key| key.owned_retained_bytes() as u64)
                 .saturating_add(
                     missing_label
                         .as_ref()
@@ -237,11 +237,11 @@ impl InvariantViolationFieldsOwnerPort for InvariantViolationFields {
                 .saturating_add(detail.capacity() as u64)
                 .saturating_add(cause.as_ref().map_or(0, |cause| {
                     (std::mem::size_of::<crate::validation::data::custom_rule::failure_cause::CustomInvariantFailureCause>() as u64)
-                        .saturating_add(cause.owned_allocation_capacity_bytes())
+                        .saturating_add(cause.owned_retained_bytes())
                 })),
             Fields::CustomInvariantViolation { identity, refusal } => {
                 (identity.rule_id.as_str().len() as u64)
-                    .saturating_add(refusal.owned_allocation_capacity_bytes())
+                    .saturating_add(refusal.owned_retained_bytes())
             }
             Fields::RelationEndpointKindMismatch { contract_id, .. }
             | Fields::RelationEndpointKindSelfEdge { contract_id, .. }

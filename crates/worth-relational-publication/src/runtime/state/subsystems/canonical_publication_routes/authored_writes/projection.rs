@@ -1,5 +1,4 @@
 //! Project canonical authored intents, never the semantic-delta-only patch.
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use branch::history::access::relevant_writes::generation::AuthoredWriteGeneration;
 use branch::history::access::relevant_writes::posting_key::AuthoredWritePostingKey;
 use branch::history::access::relevant_writes::selection::RelationalAuthoredWriteScope as Scope;
@@ -19,6 +18,7 @@ use worth_foundational::facade::{
     AspectKey, CanonicalFieldPath, PortableAspectPatchOperation, PortableRecordAspectPatch,
 };
 use worth_relational_branch::internal_port as branch;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
 
 pub(super) fn append(
@@ -42,17 +42,14 @@ pub(super) fn append(
             // New records already have their actual resolved identities above.
             MutationIntent::Create(_) => {}
             MutationIntent::Entity(intent) => match intent {
-                EntityMutationIntent::UpdateFields(intent) => output.fields(
-                    &RecordRef::Entity(intent.entity_id),
-                    &intent.fields,
-                )?,
-                EntityMutationIntent::ApplyAspectPatch(intent) => {
-                    output.aspects(
-                        &RecordRef::Entity(intent.entity_id),
-                        &intent.aspect_patch,
-                        intent.mode,
-                    )?
+                EntityMutationIntent::UpdateFields(intent) => {
+                    output.fields(&RecordRef::Entity(intent.entity_id), &intent.fields)?
                 }
+                EntityMutationIntent::ApplyAspectPatch(intent) => output.aspects(
+                    &RecordRef::Entity(intent.entity_id),
+                    &intent.aspect_patch,
+                    intent.mode,
+                )?,
                 EntityMutationIntent::Replace(intent) => {
                     output.lifecycle(&RecordRef::Entity(intent.entity_id))?
                 }
@@ -135,7 +132,7 @@ impl Projection<'_, '_, '_, '_, '_> {
     }
 
     fn whole_aspect(&mut self, record: &RecordRef, aspect: &AspectKey) -> Result<(), Denial> {
-        self.emit(aspect.owned_allocation_capacity_bytes(), || Key::Record {
+        self.emit(aspect.owned_retained_bytes(), || Key::Record {
             record: record.clone(),
             scope: Scope::WholeAspect(aspect.clone()),
         })
@@ -148,8 +145,8 @@ impl Projection<'_, '_, '_, '_, '_> {
         path: &CanonicalFieldPath,
     ) -> Result<(), Denial> {
         let bytes = aspect
-            .owned_allocation_capacity_bytes()
-            .checked_add(path.owned_allocation_capacity_bytes())
+            .owned_retained_bytes()
+            .checked_add(path.owned_retained_bytes())
             .ok_or(Denial::SizeOverflow)?;
         self.emit(bytes, || Key::Record {
             record: record.clone(),
@@ -184,11 +181,9 @@ impl Projection<'_, '_, '_, '_, '_> {
                         .chain(field_clears.iter())
                     {
                         let bytes = aspect
-                            .owned_allocation_capacity_bytes()
+                            .owned_retained_bytes()
                             .checked_add(std::mem::size_of_val(field))
-                            .and_then(|bytes| {
-                                bytes.checked_add(field.owned_allocation_capacity_bytes())
-                            })
+                            .and_then(|bytes| bytes.checked_add(field.owned_retained_bytes()))
                             .ok_or(Denial::SizeOverflow)?;
                         self.emit(bytes, || Key::Record {
                             record: record.clone(),

@@ -16,18 +16,10 @@ pub struct AspectMaskLocator<Mode> {
 }
 
 impl<Mode> AspectMaskLocator<Mode> {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.aspect_key
-            .owned_allocation_capacity_bytes()
-            .saturating_add(crate::aspects::allocation_visitor::arc_slice_allocation_bytes::<
-                CanonicalFieldPath,
-            >(self.paths.len()))
-            .saturating_add(
-                self.paths
-                    .iter()
-                    .map(CanonicalFieldPath::owned_allocation_capacity_bytes)
-                    .sum::<usize>(),
-            )
+            .owned_retained_bytes()
+            .saturating_add(crate::aspects::mask_paths_retained_bytes(&self.paths))
     }
 
     pub fn paths(&self) -> &[CanonicalFieldPath] {

@@ -29,20 +29,17 @@ fn native_backing_stays_on_the_original_lease_until_final_projection_is_dropped(
     // This pure backing projection also exercises the envelope caller: treating
     // Native rule payloads as zero must fail even when vector backing is large.
     let mut measured = stage.envelopes[0].clone();
-    let before_rule = measured.owned_allocation_capacity_bytes();
+    let before_rule = measured.owned_retained_bytes();
     let InvariantReportedRule::Native(rule) = &measured.results[0].result.rule else {
         panic!("the genuine stage must retain its native declaration");
     };
-    let rule_backing = rule.owned_allocation_capacity_bytes();
+    let rule_backing = rule.owned_retained_bytes();
     assert!(rule_backing > 0, "the authored contract name owns backing");
     measured.results[0].result.rule =
         InvariantReportedRule::Native(InvariantRule::MaxMergedIntents(0));
-    assert_eq!(
-        before_rule - measured.owned_allocation_capacity_bytes(),
-        rule_backing
-    );
+    assert_eq!(before_rule - measured.owned_retained_bytes(), rule_backing);
     drop(measured);
-    let native_extent = stage.owned_allocation_capacity_bytes();
+    let native_extent = stage.owned_retained_bytes();
     assert!(native_extent > 0);
     let prefix = ReducedInvariantPrefix::new()
         .absorb_in_request(stage, execution, Some(&lease), None)

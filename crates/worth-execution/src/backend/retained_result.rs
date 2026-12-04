@@ -130,11 +130,10 @@ pub(super) fn result_bytes<R>(heap: u64) -> Option<u64> {
 }
 
 pub(super) fn result_layout_bytes<R>() -> Option<u64> {
-    let layout = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<SettledValue<R>>())
-        .ok()?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        SettledValue<R>,
+    >())
+    .ok()?;
     u64::try_from(layout.size()).ok()
 }
 

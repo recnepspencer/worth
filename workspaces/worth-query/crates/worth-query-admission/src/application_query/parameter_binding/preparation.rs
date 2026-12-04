@@ -44,7 +44,7 @@ pub fn admit_application_query_parameters_admitted<
             .len()
             .checked_add(value.semantic_byte_width())
             .ok_or(AccountingOverflow)?;
-        admit(work, value.owned_allocation_capacity_bytes()).map_err(Admission)?;
+        admit(work, value.owned_retained_bytes()).map_err(Admission)?;
     }
     // Unstable sort needs no scratch; a unique, validated parameter name has
     // exactly the same ordinary ordering. Charge a conservative quadratic

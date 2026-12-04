@@ -129,7 +129,7 @@ impl PublishedLineageArtifact {
             || !self.group_lineage.is_empty()
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         self.branch_id
             .0
             .capacity()

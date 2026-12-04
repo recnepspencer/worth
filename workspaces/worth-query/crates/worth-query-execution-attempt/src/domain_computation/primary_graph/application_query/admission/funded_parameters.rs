@@ -25,7 +25,7 @@ struct Projected<Query>(ApplicationQueryParameterSet<Query>);
 impl<Query> ChargedBytes for Projected<Query> {
     fn additional_charged_bytes(&self) -> u64 {
         self.0
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .and_then(|bytes| u64::try_from(bytes).ok())
             .unwrap_or(u64::MAX)
     }

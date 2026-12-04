@@ -75,7 +75,7 @@ pub trait SchemaAuthoritySnapshotOwnerPort: Sized {
         parts: SchemaAuthoritySnapshotParts,
         memory: Option<worth_execution::ExecutionMemoryReservation>,
     ) -> Self;
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl SchemaAuthoritySnapshotOwnerPort for SchemaAuthoritySnapshot {
@@ -85,13 +85,12 @@ impl SchemaAuthoritySnapshotOwnerPort for SchemaAuthoritySnapshot {
 
     fn projection_allocation_bytes(
     ) -> Result<u64, crate::execution::denial_cause::RelationalExecutionDenialCause> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Projection>())
-            .map_err(|_| {
-                crate::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow
-            })?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            Projection,
+        >())
+        .map_err(|_| {
+            crate::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow
+        })?;
         u64::try_from(layout.size()).map_err(|_| {
             crate::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow
         })
@@ -109,10 +108,10 @@ impl SchemaAuthoritySnapshotOwnerPort for SchemaAuthoritySnapshot {
         }))
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         *self
             .0
             .owned_bytes
-            .get_or_init(|| self.0.parts.owned_allocation_capacity_bytes())
+            .get_or_init(|| self.0.parts.owned_retained_bytes())
     }
 }

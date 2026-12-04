@@ -16,10 +16,8 @@ pub struct ReadmittedRelationalCreatedEntity<'source> {
 }
 impl ReadmittedRelationalCreatedEntity<'_> {
     /// Upper bound for copying this row's complete authoritative value storage.
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
-        self.patch
-            .authoritative_patch
-            .owned_allocation_capacity_bytes()
+    pub fn owned_retained_bytes(&self) -> u64 {
+        self.patch.authoritative_patch.owned_retained_bytes()
     }
     pub const fn entity_id(&self) -> EntityId {
         self.entity

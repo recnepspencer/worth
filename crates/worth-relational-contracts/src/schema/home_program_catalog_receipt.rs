@@ -32,12 +32,9 @@ pub trait RelationalHomeProgramCatalogReceiptOwnerPort: Sized {
 
 impl RelationalHomeProgramCatalogReceiptOwnerPort for RelationalHomeProgramCatalogReceipt {
     fn allocation_layout() -> Result<std::alloc::Layout, std::alloc::LayoutError> {
-        Ok(std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<
-                RelationalHomeProgramCatalogIdentity,
-            >())?
-            .0
-            .pad_to_align())
+        Ok(worth_foundational::allocation_layout::arc_layout(
+            std::alloc::Layout::new::<RelationalHomeProgramCatalogIdentity>(),
+        )?)
     }
 
     fn funded(memory: Option<ExecutionMemoryReservation>) -> Self {

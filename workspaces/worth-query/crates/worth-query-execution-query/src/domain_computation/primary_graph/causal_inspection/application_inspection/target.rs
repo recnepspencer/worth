@@ -74,10 +74,9 @@ impl WorthQueryApplicationInspectionTarget {
         memory: &mut Option<ExecutionMemoryReservation>,
     ) -> Result<Arc<Self>, InspectionTargetDenial> {
         run_retained_stage(execution, memory, |context, memory| {
-            let bytes = Layout::new::<[AtomicUsize; 2]>()
-                .extend(Layout::new::<Self>())
+            let bytes = worth_foundational::allocation_layout::arc_layout(Layout::new::<Self>())
                 .ok()
-                .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+                .and_then(|layout| u64::try_from(layout.size()).ok())
                 .ok_or(MapKernelFailure::Domain(RetainedStorageDenial::Overflow))?;
             checkpoint(context, bytes).map_err(MapKernelFailure::Stop)?;
             if let Some(memory) = memory {
@@ -225,12 +224,11 @@ fn clone_bytes(
             Some(before) => before.basis.retained_clone_heap_bytes()?,
             None => 0,
         })?;
-    let arc = Layout::new::<[AtomicUsize; 2]>()
-        .extend(Layout::new::<WorthQueryApplicationInspectionTarget>())
-        .ok()?
-        .0
-        .pad_to_align()
-        .size();
+    let arc = worth_foundational::allocation_layout::arc_layout(Layout::new::<
+        WorthQueryApplicationInspectionTarget,
+    >())
+    .ok()?
+    .size();
     u64::try_from(arc).ok()?.checked_add(backing)
 }
 

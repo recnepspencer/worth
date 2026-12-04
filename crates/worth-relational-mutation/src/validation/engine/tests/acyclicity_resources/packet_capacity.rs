@@ -107,7 +107,7 @@ fn run(
                 });
                 result
             },
-            crate::validation::execution::InvariantWorkerEnvelope::owned_allocation_capacity_bytes,
+            crate::validation::execution::InvariantWorkerEnvelope::owned_retained_bytes,
         )
     });
     let outcome = outcome.map(|envelopes| {

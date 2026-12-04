@@ -55,7 +55,7 @@ impl<'p> TouchCollection<'p, '_> {
         }
     }
     pub fn field(&mut self, kind: KindId, locator: &AspectFieldLocator) {
-        if self.reach(locator.owned_allocation_capacity_bytes(), false)
+        if self.reach(locator.owned_retained_bytes(), false)
             && let Some(backing) = &mut self.backing
         {
             backing
@@ -97,8 +97,8 @@ impl<'p> TouchCollection<'p, '_> {
     ) {
         let bytes = basis
             .key()
-            .owned_allocation_capacity_bytes()
-            .checked_add(field.owned_allocation_capacity_bytes())
+            .owned_retained_bytes()
+            .checked_add(field.owned_retained_bytes())
             .and_then(|n| n.checked_add(size_of::<FieldKey>()));
         let Some(bytes) = bytes else {
             self.failure = Some(capacity());
@@ -116,7 +116,7 @@ impl<'p> TouchCollection<'p, '_> {
         }
     }
     pub fn initialized_relation_field(&mut self, kind: KindId, locator: &AspectFieldLocator) {
-        if self.reach(locator.owned_allocation_capacity_bytes(), false)
+        if self.reach(locator.owned_retained_bytes(), false)
             && let Some(backing) = &mut self.backing
         {
             backing

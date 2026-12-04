@@ -163,15 +163,12 @@ impl RecoveredRootInventory {
                 };
             }
         }
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
+        let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
             .map_err(|_| {
                 contracts::durability::data::recovery_stop::RelationalRecoveryStop::Request(
                     contracts::execution::denial_cause::RelationalExecutionDenialCause::ChargedBytesOverflow,
                 )
-            })?
-            .0
-            .pad_to_align();
+            })?;
         self._sharing_memory = request
             .reserve_retained_memory(layout.size() as u64)
             .map_err(|cause| {

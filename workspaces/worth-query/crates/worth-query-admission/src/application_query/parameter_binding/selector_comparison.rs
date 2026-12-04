@@ -8,7 +8,11 @@ impl WorthQueryAdmittedApplicationQueryParameters {
         &self,
         expected: ApplicationQueryParameterSet<Query>,
     ) -> Result<bool, WorthQueryApplicationQueryParameterDenial> {
-        let mut bindings: Vec<_> = expected.bindings().iter().map(|b| (b.name(), b.value().clone())).collect();
+        let mut bindings: Vec<_> = expected
+            .bindings()
+            .iter()
+            .map(|b| (b.name(), b.value().clone()))
+            .collect();
         bindings.sort_by_key(|(name, _)| *name);
         let canonical = prepare_parameter_basis(&bindings, self.budget)
             .map_err(|denial| canonical_work_denial("mutation-source", denial))?;
@@ -41,7 +45,8 @@ impl WorthQueryAdmittedApplicationQueryParameters {
         let Some(prior) = binding_shape(self.bindings.iter().map(|(n, v)| (n.as_ref(), v))) else {
             return Ok(Err(refuse_overflow()));
         };
-        let Some(next) = binding_shape(expected.bindings().iter().map(|b| (b.name(), b.value()))) else {
+        let Some(next) = binding_shape(expected.bindings().iter().map(|b| (b.name(), b.value())))
+        else {
             return Ok(Err(refuse_overflow()));
         };
         let Some(comparison_work) = prior
@@ -64,12 +69,13 @@ impl WorthQueryAdmittedApplicationQueryParameters {
         };
         // Equality classifies only the required scratch. The canonical
         // comparator below remains the sole acceptance authority.
-        let same_initialized_bindings = self.bindings.len() == expected.bindings().len()
-            && self.bindings.iter().zip(expected.bindings()).all(
-                |((name, value), expected)| {
-                    name.as_ref() == expected.name() && value == expected.value()
-                },
-            );
+        let same_initialized_bindings =
+            self.bindings.len() == expected.bindings().len()
+                && self.bindings.iter().zip(expected.bindings()).all(
+                    |((name, value), expected)| {
+                        name.as_ref() == expected.name() && value == expected.value()
+                    },
+                );
         let requirements = if same_initialized_bindings {
             self.readmission_preparation_requirements()
         } else {
@@ -88,11 +94,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
                 )));
             }
             let encoded = self.budget.maximum_encoded_bytes();
-            let prior_basis = self
-                .canonical
-                .basis()
-                .payload()
-                .owned_allocation_capacity_bytes();
+            let prior_basis = self.canonical.basis().payload().owned_retained_bytes();
             let entry_bytes = entries.checked_mul(std::mem::size_of::<
                 worth_foundational::facade::CanonicalBasisEntry,
             >());
@@ -144,7 +146,7 @@ fn binding_shape<'a>(
         (0usize, 0usize, 0usize),
         |(owned, semantic, longest), (name, value)| {
             let owned = owned
-                .checked_add(value.owned_allocation_capacity_bytes())?
+                .checked_add(value.owned_retained_bytes())?
                 .checked_add(name.len())?
                 .checked_add(value.value_family().canonical_name().len())?;
             let semantic = semantic

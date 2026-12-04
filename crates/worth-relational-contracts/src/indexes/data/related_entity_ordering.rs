@@ -82,7 +82,7 @@ pub trait RelatedEntityOrderingEntryOwnerPort: Sized {
         child_entity_id: EntityId,
         relation_id: RelationId,
     ) -> Self;
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl RelatedEntityOrderingEntryOwnerPort for RelatedEntityOrderingEntry {
@@ -101,13 +101,13 @@ impl RelatedEntityOrderingEntryOwnerPort for RelatedEntityOrderingEntry {
         }
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         (self.ordering_values.capacity() as u64)
             .saturating_mul(std::mem::size_of::<RelatedEntityOrderingValue>() as u64)
             .saturating_add(
                 self.ordering_values
                     .iter()
-                    .map(|value| value.value.owned_allocation_capacity_bytes() as u64)
+                    .map(|value| value.value.owned_retained_bytes() as u64)
                     .sum(),
             )
     }

@@ -24,8 +24,8 @@ impl WorthQueryApplicationUnobservedWrite {
         &self.locator
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
-        self.locator.owned_allocation_capacity_bytes()
+    pub fn owned_retained_bytes(&self) -> usize {
+        self.locator.owned_retained_bytes()
     }
 }
 

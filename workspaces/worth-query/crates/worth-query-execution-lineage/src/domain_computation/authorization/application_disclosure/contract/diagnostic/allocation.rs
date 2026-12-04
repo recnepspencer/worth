@@ -129,17 +129,13 @@ pub fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
             _ => return Err(Failure::Domain(DiagnosticContractDenial::UnsupportedShape)),
         };
         bytes = add(bytes, slot)?;
-        let header = Layout::new::<[AtomicUsize; 2]>()
-            .extend(Layout::new::<WorthQueryAdmittedApplicationDisclosureRule>())
-            .map_err(|std::alloc::LayoutError { .. }| overflow())?
-            .0
-            .pad_to_align()
-            .size();
+        let header = worth_foundational::allocation_layout::arc_layout(Layout::new::<
+            WorthQueryAdmittedApplicationDisclosureRule,
+        >())
+        .map_err(|std::alloc::LayoutError { .. }| overflow())?
+        .size();
         bytes = add(bytes, header)?;
-        bytes = add(
-            bytes,
-            rule.disclosure_value().owned_allocation_capacity_bytes(),
-        )?;
+        bytes = add(bytes, rule.disclosure_value().owned_retained_bytes())?;
         bytes = bytes
             .checked_add(
                 tree_clone_bytes::<ApplicationQueryObservableInfluence>(
@@ -162,14 +158,14 @@ pub fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
                 selector
                     .projection_mask()
                     .ok_or_else(overflow)?
-                    .owned_allocation_capacity_bytes(),
+                    .owned_retained_bytes(),
             )?;
             bytes = add(
                 bytes,
                 selector
                     .diagnostic_mask()
                     .ok_or_else(overflow)?
-                    .owned_allocation_capacity_bytes(),
+                    .owned_retained_bytes(),
             )?;
         }
     }

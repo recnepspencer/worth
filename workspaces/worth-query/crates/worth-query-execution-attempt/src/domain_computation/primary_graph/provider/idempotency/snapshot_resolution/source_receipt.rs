@@ -51,7 +51,7 @@ pub(super) fn read_original(
                 .ok_or(Denial::Unavailable)?;
             bytes = bytes
                 .checked_add(
-                    row.owned_allocation_capacity_bytes()
+                    row.owned_retained_bytes()
                         .checked_mul(2)
                         .ok_or(Denial::Unavailable)?,
                 )

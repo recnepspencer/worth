@@ -60,7 +60,7 @@ impl CollectionRead<'_> {
             });
         }
         funding.work(1 + value.semantic_byte_width() as u64)?;
-        funding.grow(memory, value.owned_allocation_capacity_bytes())?;
+        funding.grow(memory, value.owned_retained_bytes())?;
         Ok(value.clone())
     }
 }

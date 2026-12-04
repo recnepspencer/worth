@@ -118,13 +118,13 @@ impl KnownProjectedHeapBytes for String {
 
 impl KnownProjectedHeapBytes for InternedString {
     fn known_heap_bytes(&self) -> usize {
-        self.owned_allocation_capacity_bytes()
+        self.owned_retained_bytes()
     }
 }
 
 impl KnownProjectedHeapBytes for InlineBytes {
     fn known_heap_bytes(&self) -> usize {
-        self.owned_allocation_capacity_bytes()
+        self.owned_retained_bytes()
     }
 }
 
@@ -151,7 +151,7 @@ impl KnownProjectedHeapBytes for CanonicalRational {
 
 impl KnownProjectedHeapBytes for AspectValue {
     fn known_heap_bytes(&self) -> usize {
-        self.owned_allocation_capacity_bytes()
+        self.owned_retained_bytes()
     }
 }
 

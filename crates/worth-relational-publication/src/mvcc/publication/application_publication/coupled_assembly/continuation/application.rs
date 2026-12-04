@@ -40,7 +40,7 @@ pub fn commands_are_in_place(
             for intent in batches.iter().flat_map(|batch| &batch.intents) {
                 checkpoint(
                     context,
-                    intent.owned_allocation_capacity_bytes().saturating_add(1),
+                    intent.owned_retained_bytes().saturating_add(1),
                 )
                 .map_err(custody::execution_stop)?;
                 intent

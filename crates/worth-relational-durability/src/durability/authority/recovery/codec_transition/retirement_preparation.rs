@@ -44,7 +44,7 @@ pub(super) fn capture(
                 .filter(|row| row.is_live()).and_then(|row| row.kind_id())
                 .ok_or_else(|| Denial::new(crate::durability::transition_admission_denial::RelationalSchemaTransitionAdmissionDenialKind::CodecClosureRejected, "codec activation actual native kind is absent"))?;
             let overflow = || Denial::request(contracts::execution::denial_cause::RelationalExecutionDenialCause::ChargedBytesOverflow);
-            let activation_bytes = std::mem::size_of_val(activation).checked_add(2 * std::mem::size_of::<usize>()).and_then(|n| n.checked_add(activation.field_locator.owned_allocation_capacity_bytes())).and_then(|n| n.checked_add(activation.expected.semantic_byte_width())).and_then(|n| n.checked_add(activation.replacement.semantic_byte_width())).ok_or_else(overflow)?;
+            let activation_bytes = std::mem::size_of_val(activation).checked_add(2 * std::mem::size_of::<usize>()).and_then(|n| n.checked_add(activation.field_locator.owned_retained_bytes())).and_then(|n| n.checked_add(activation.expected.semantic_byte_width())).and_then(|n| n.checked_add(activation.replacement.semantic_byte_width())).ok_or_else(overflow)?;
             let mut bytes = origins.len().checked_mul(std::mem::size_of::<PreparedCodecRetirement>() + std::mem::size_of::<CanonicalRequiredOutputCodecRetirement>() + 512).and_then(|n| n.checked_add(activation_bytes)).ok_or_else(overflow)?;
             for origin in &origins {
                 bytes = bytes.checked_add(origin.meaning.family.len()).and_then(|n| n.checked_add(source.descriptor().branch_id().0.len().saturating_mul(4))).ok_or_else(overflow)?;

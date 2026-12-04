@@ -45,7 +45,7 @@ impl WorthQueryApplicationObservedFact {
             Self::IndexedEntitySelection { value, .. } => base
                 .checked_add(
                     (value
-                        .owned_allocation_capacity_bytes()
+                        .owned_retained_bytes()
                         .max(value.semantic_byte_width()) as u64)
                         .checked_mul(16)?,
                 )?

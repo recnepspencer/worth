@@ -10,26 +10,26 @@ use super::{
 };
 
 impl DerivedIndexArtifacts {
-    pub(super) fn recursive_owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(super) fn recursive_owned_retained_bytes(&self) -> u64 {
         vector_capacity_bytes::<DerivedIndexGeneration>(&self.generations).saturating_add(
             self.generations
                 .iter()
-                .map(DerivedIndexGeneration::owned_allocation_capacity_bytes)
+                .map(DerivedIndexGeneration::owned_retained_bytes)
                 .sum::<u64>(),
         )
     }
 }
 
 impl DerivedIndexGeneration {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         (self.source_branch_id.0.capacity() as u64)
             .saturating_add(self.applicability.branch_id.0.capacity() as u64)
-            .saturating_add(self.entries.owned_allocation_capacity_bytes())
+            .saturating_add(self.entries.owned_retained_bytes())
     }
 }
 
 impl DerivedIndexEntries {
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::IncomingRelationFieldAggregate(index) => map_payload_bytes(&index.totals)
                 .saturating_add(index.totals.values().map(row_payload_bytes).sum())
@@ -51,7 +51,7 @@ fn comparison_entries_bytes<RecordId: Clone>(
         .saturating_add(
             entries
                 .keys()
-                .map(AuthoritativeFieldComparisonKey::owned_allocation_capacity_bytes)
+                .map(AuthoritativeFieldComparisonKey::owned_retained_bytes)
                 .sum(),
         )
         .saturating_add(entries.values().map(row_payload_bytes::<RecordId>).sum())
@@ -67,7 +67,7 @@ fn ordering_entries_bytes(
                 row_payload_bytes::<RelatedEntityOrderingEntry>(values).saturating_add(
                     values
                         .iter()
-                        .map(RelatedEntityOrderingEntry::owned_allocation_capacity_bytes)
+                        .map(RelatedEntityOrderingEntry::owned_retained_bytes)
                         .sum(),
                 )
             })
@@ -140,11 +140,11 @@ impl DerivedIndexArtifactsFixturePort for DerivedIndexArtifacts {
 
 #[doc(hidden)]
 pub trait DerivedIndexEntriesOwnerPort: Sized {
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl DerivedIndexEntriesOwnerPort for DerivedIndexEntries {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
-        self.owned_allocation_capacity_bytes()
+    fn owned_retained_bytes(&self) -> u64 {
+        self.owned_retained_bytes()
     }
 }

@@ -15,9 +15,8 @@ impl OriginalLoweringStorage {
     pub(crate) fn bytes() -> Result<u64, WorkCeilingDenial> {
         let overflow = || WorkCeilingDenial::Admission(LeaseDenial::ChargedBytesOverflow);
         let arc = |payload: Layout| {
-            Layout::new::<[usize; 2]>()
-                .extend(payload)
-                .map(|(layout, _)| layout.pad_to_align().size())
+            worth_foundational::allocation_layout::arc_layout(payload)
+                .map(|layout| layout.size())
                 .map_err(|_| overflow())
         };
         let bytes = arc(Layout::new::<LoweringBodyStorage>())?;

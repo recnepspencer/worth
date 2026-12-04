@@ -47,9 +47,11 @@ impl StoredValueText {
     pub fn as_string(&self) -> &String {
         &self.0.text
     }
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         std::mem::size_of::<StoredText>()
-            .saturating_add(self.0.text.capacity())
+            .saturating_add(crate::allocation_layout::live_vec_bytes::<u8>(
+                self.0.text.capacity(),
+            ))
             .saturating_add(Self::proof_capacity_bytes())
     }
 
@@ -131,22 +133,19 @@ impl StoredValueText {
     /// text_capacity is the decoder's checked String capacity, not wire length.
     /// Text-growth scratch and allocator-private bookkeeping are excluded.
     pub fn fresh_decode_allocation_bytes(text_capacity: usize) -> Option<usize> {
-        std::alloc::Layout::array::<u8>(text_capacity).ok()?;
         std::mem::size_of::<StoredText>()
-            .checked_add(text_capacity)?
+            .checked_add(crate::allocation_layout::vec_bytes::<u8>(text_capacity)?)?
             .checked_add(Self::checked_proof_capacity_bytes()?)
     }
 
     /// Box and length-sized text only; the existing proof Arc is shared.
     pub fn clone_allocation_bytes(&self) -> Option<usize> {
-        std::mem::size_of::<StoredText>().checked_add(self.0.text.len())
+        std::mem::size_of::<StoredText>()
+            .checked_add(crate::allocation_layout::copied_str_bytes(&self.0.text))
     }
 
     fn checked_proof_capacity_bytes() -> Option<usize> {
-        let (layout, _) = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<StoredSeal>())
-            .ok()?;
-        Some(layout.pad_to_align().size())
+        crate::allocation_layout::arc_bytes::<StoredSeal>()
     }
 
     fn proof_capacity_bytes() -> usize {
@@ -215,6 +214,6 @@ mod tests {
         let copy = source.clone();
         assert_ne!(source.as_str().as_ptr(), copy.as_str().as_ptr());
         assert!(Arc::ptr_eq(&source.0.seal, &copy.0.seal));
-        assert!(copy.clone_allocation_capacity_bytes() < copy.owned_allocation_capacity_bytes());
+        assert!(copy.clone_allocation_capacity_bytes() < copy.owned_retained_bytes());
     }
 }

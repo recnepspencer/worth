@@ -26,7 +26,14 @@ pub(super) fn baseline_bytes() -> u64 {
 }
 
 pub(super) fn available_mask_bytes() -> usize {
-    size_of::<CanonicalFieldPath>() + size_of::<FieldKey>() + "available".len()
+    AspectMask::<ProjectionMask>::new([CanonicalFieldPath::single(
+        FieldKey::new("available").unwrap(),
+    )])
+    .owned_retained_bytes()
+}
+
+pub(super) fn whole_aspect_mask_bytes() -> usize {
+    AspectMask::<ProjectionMask>::whole_aspect().owned_retained_bytes()
 }
 
 pub(super) fn scalar(value: AspectValue) -> ContractValidatedAspectArtifact {
@@ -75,10 +82,10 @@ pub(super) fn variable_width_cases() -> Vec<PayloadCase> {
                 // Foundational owns the cached shared-payload extent and courts
                 // its equality to fresh admission. This oracle independently
                 // composes that boundary quote with Bridge's backing layout.
-                payload_bytes: artifact.payload().owned_allocation_capacity_bytes(),
+                payload_bytes: artifact.payload().owned_retained_bytes(),
                 artifact,
                 mask: AspectMask::whole_aspect(),
-                mask_bytes: 0,
+                mask_bytes: whole_aspect_mask_bytes(),
             }
         })
         .collect::<Vec<_>>();
@@ -146,7 +153,7 @@ fn struct_case() -> PayloadCase {
     .unwrap();
     let artifact = validate(&contract, ContractValidationInput::Struct(value));
     PayloadCase {
-        payload_bytes: artifact.payload().owned_allocation_capacity_bytes(),
+        payload_bytes: artifact.payload().owned_retained_bytes(),
         artifact,
         mask: AspectMask::new([CanonicalFieldPath::single(
             FieldKey::new("available").unwrap(),

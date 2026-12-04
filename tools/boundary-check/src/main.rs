@@ -1,3 +1,4 @@
+mod allocation_quote_rules;
 mod clock_rules;
 mod config;
 mod document_rules;
@@ -60,9 +61,10 @@ fn main() {
     }
     let outcome = match result {
         Ok(input) => thread::scope(|s| {
-            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 7] = [
+            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 8] = [
                 graph_rules::check,
                 clock_rules::check,
+                allocation_quote_rules::check,
                 text_rules::check,
                 document_rules::check,
                 seal_rules::check,

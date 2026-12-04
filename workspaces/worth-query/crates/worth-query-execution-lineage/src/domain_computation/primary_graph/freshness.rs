@@ -104,7 +104,8 @@ impl WorthQueryDurablePrincipalCurrentness {
             self.principal,
             binding,
             &self.binding,
-        ))? else {
+        ))?
+        else {
             return Ok(false);
         };
         Ok(mapping.enabled
@@ -159,8 +160,8 @@ impl WorthQueryPrincipalFreshnessEvidence {
         let bytes = self
             .target
             .principal_identity
-            .owned_allocation_capacity_bytes()
-            .checked_add(value.owned_allocation_capacity_bytes())
+            .owned_retained_bytes()
+            .checked_add(value.owned_retained_bytes())
             .and_then(|bytes| bytes.checked_add(2 * size_of::<AspectValue>()))
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or_else(overflow)?;
@@ -232,7 +233,8 @@ impl WorthQueryPrincipalFreshnessEvidence {
             self.target.target,
             layout,
             binding,
-        ))? else {
+        ))?
+        else {
             return Ok(false);
         };
         Ok(mapping.enabled && self.matches(&mapping, &target))

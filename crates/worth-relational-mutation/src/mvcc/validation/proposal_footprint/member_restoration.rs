@@ -46,11 +46,7 @@ pub(super) fn project_restored_member(
             continue;
         }
         in_family = true;
-        checkpoint(
-            context,
-            member.key.1.owned_allocation_capacity_bytes() as u64 + 1,
-        )
-        .map_err(stop)?;
+        checkpoint(context, member.key.1.owned_retained_bytes() as u64 + 1).map_err(stop)?;
         let field = |locator: &AspectFieldLocator| {
             let aspect = state
                 .entity_aspect_state(actual)?
@@ -72,11 +68,7 @@ pub(super) fn project_restored_member(
         }
         restored.push((member.original, actual));
         for (locator, expected) in member.fields {
-            checkpoint(
-                context,
-                expected.owned_allocation_capacity_bytes() as u64 + 1,
-            )
-            .map_err(stop)?;
+            checkpoint(context, expected.owned_retained_bytes() as u64 + 1).map_err(stop)?;
             if field(locator) != Some(*expected) {
                 *refusal = Some(RecordedMemberRestorationRefusal::FieldMismatch(
                     member.original,

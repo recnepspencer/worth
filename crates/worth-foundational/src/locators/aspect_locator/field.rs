@@ -30,10 +30,10 @@ impl AspectFieldLocator {
         &self.field_path
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.aspect
             .aspect_key()
-            .owned_allocation_capacity_bytes()
-            .saturating_add(self.field_path.owned_allocation_capacity_bytes())
+            .owned_retained_bytes()
+            .saturating_add(self.field_path.owned_retained_bytes())
     }
 }

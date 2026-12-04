@@ -144,7 +144,7 @@ impl PublishedAuthoritativePatchOperation {
         }
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         let aspect_and_binding = match self {
             Self::WholeAspectSet {
                 aspect_key,
@@ -160,14 +160,11 @@ impl PublishedAuthoritativePatchOperation {
                 aspect_key,
                 binding,
                 ..
-            } => {
-                (aspect_key.owned_allocation_capacity_bytes()
-                    + binding.owned_allocation_capacity_bytes()) as u64
-            }
+            } => (aspect_key.owned_retained_bytes() + binding.owned_retained_bytes()) as u64,
         };
         match self {
             Self::WholeAspectSet { value, .. } => {
-                aspect_and_binding.saturating_add(value.owned_allocation_capacity_bytes())
+                aspect_and_binding.saturating_add(value.owned_retained_bytes())
             }
             Self::WholeAspectClear { .. } => aspect_and_binding,
             Self::FieldLevelPatch {
@@ -183,8 +180,8 @@ impl PublishedAuthoritativePatchOperation {
                     field_sets
                         .iter()
                         .map(|field| {
-                            (field.field.owned_allocation_capacity_bytes()
-                                + field.value.owned_allocation_capacity_bytes())
+                            (field.field.owned_retained_bytes()
+                                + field.value.owned_retained_bytes())
                                 as u64
                         })
                         .sum(),
@@ -193,7 +190,7 @@ impl PublishedAuthoritativePatchOperation {
                 .saturating_add(
                     field_clears
                         .iter()
-                        .map(|field| field.owned_allocation_capacity_bytes() as u64)
+                        .map(|field| field.owned_retained_bytes() as u64)
                         .sum(),
                 ),
         }
@@ -207,10 +204,10 @@ pub enum PublishedAuthoritativePatchValue {
 }
 
 impl PublishedAuthoritativePatchValue {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         match self {
-            Self::Scalar(value) => value.owned_allocation_capacity_bytes() as u64,
-            Self::Struct(value) => value.owned_allocation_capacity_bytes() as u64,
+            Self::Scalar(value) => value.owned_retained_bytes() as u64,
+            Self::Struct(value) => value.owned_retained_bytes() as u64,
         }
     }
 }
@@ -253,7 +250,7 @@ pub trait PublishedAuthoritativePatchOwnerPort: Sized {
     fn new(operations: Vec<PublishedAuthoritativePatchOperation>) -> Self;
     fn into_canonicalized(self) -> Self;
     fn full_grammar_operations(&self) -> &[PublishedAuthoritativePatchOperation];
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl PublishedAuthoritativePatchOwnerPort for PublishedAuthoritativePatch {
@@ -270,11 +267,11 @@ impl PublishedAuthoritativePatchOwnerPort for PublishedAuthoritativePatch {
         &self.operations
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         self.operations.iter().fold(
             (self.operations.capacity()
                 * std::mem::size_of::<PublishedAuthoritativePatchOperation>()) as u64,
-            |bytes, operation| bytes.saturating_add(operation.owned_allocation_capacity_bytes()),
+            |bytes, operation| bytes.saturating_add(operation.owned_retained_bytes()),
         )
     }
 }

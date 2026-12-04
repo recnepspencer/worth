@@ -26,8 +26,8 @@ pub fn scope(
         .and_then(|bytes| bytes.checked_add(entity.len().max(field.len())))
         .ok_or(Cause::ChargedBytesOverflow)?;
     let bytes = names
-        .checked_add(selector.locator().owned_allocation_capacity_bytes())
-        .and_then(|bytes| bytes.checked_add(selector.value().owned_allocation_capacity_bytes()))
+        .checked_add(selector.locator().owned_retained_bytes())
+        .and_then(|bytes| bytes.checked_add(selector.value().owned_retained_bytes()))
         .and_then(|bytes| u64::try_from(bytes).ok())
         .ok_or(Cause::ChargedBytesOverflow)?;
     allocation.claim(execution, bytes)?;

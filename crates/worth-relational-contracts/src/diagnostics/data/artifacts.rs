@@ -220,17 +220,17 @@ pub fn canonicalize_diagnostic_fields(
 
 /// Operations used by the Relational owners.
 pub trait RelationalDiagnosticArtifactOwnerPort: Sized {
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl RelationalDiagnosticArtifactOwnerPort for RelationalDiagnosticArtifact {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         let entries = (self.entries.capacity() as u64)
             .saturating_mul(std::mem::size_of::<RelationalDiagnosticsEntry>() as u64);
         self.entries.iter().fold(entries, |bytes, entry| {
             bytes
                 .saturating_add(entry.message.capacity() as u64)
-                .saturating_add(entry.fields.owned_allocation_capacity_bytes())
+                .saturating_add(entry.fields.owned_retained_bytes())
         })
     }
 }

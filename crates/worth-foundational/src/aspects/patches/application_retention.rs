@@ -114,5 +114,5 @@ impl AuthoritativeRecordAspectPatch {
 }
 
 fn entry_bytes(value: &Value) -> u128 {
-    value.owned_allocation_capacity_bytes() as u128
+    value.owned_retained_bytes() as u128
 }

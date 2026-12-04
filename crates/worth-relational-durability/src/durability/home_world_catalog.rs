@@ -126,12 +126,10 @@ impl RelationalWorldSourceCatalog {
         heads: ExecutionArray<RelationalWorldSourceDescription>,
         selected_checkpoint: Option<Arc<RelationalWorldSourceCatalog>>,
     ) -> Result<Arc<Self>, RelationalWorldCatalogDenial> {
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("the fixed catalog layout fits the target pointer width")
-            .0
-            .pad_to_align()
-            .size();
+        let bytes =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .expect("the fixed catalog layout fits the target pointer width")
+                .size();
         let memory = request
             .reserve_retained_memory(bytes as u64)
             .map_err(RelationalWorldCatalogDenial::Request)?;

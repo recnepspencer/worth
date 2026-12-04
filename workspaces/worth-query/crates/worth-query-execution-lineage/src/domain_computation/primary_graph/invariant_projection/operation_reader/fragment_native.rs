@@ -147,7 +147,7 @@ impl NativeFragmentRead<'_, '_> {
                     raw = observed
                         .map(|raw| {
                             let bytes = raw
-                                .owned_allocation_capacity_bytes()
+                                .owned_retained_bytes()
                                 .checked_add(path.len())
                                 .and_then(|bytes| {
                                     bytes.checked_add(

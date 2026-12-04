@@ -105,7 +105,7 @@ fn quote_groups(
                 bytes = add(
                     bytes,
                     intent
-                        .owned_allocation_capacity_bytes()
+                        .owned_retained_bytes()
                         .checked_mul(8)
                         .ok_or_else(overflow)?,
                 )?;
@@ -118,9 +118,9 @@ fn quote_groups(
                     .into_iter()
                     .flat_map(|p| p.fields.field_sets.locators())
                 {
-                    checkpoint(context, key.owned_allocation_capacity_bytes() as u64 + 1)
+                    checkpoint(context, key.owned_retained_bytes() as u64 + 1)
                         .map_err(custody::execution_stop)?;
-                    bytes = add(bytes, key.owned_allocation_capacity_bytes() as u64)?;
+                    bytes = add(bytes, key.owned_retained_bytes() as u64)?;
                     bytes = add(
                         bytes,
                         (std::mem::size_of::<AspectFieldLocator>()
@@ -146,7 +146,7 @@ fn quote_copies(
         )?;
         for intent in &batch.intents {
             checkpoint(context, 1).map_err(custody::execution_stop)?;
-            bytes = add(bytes, intent.owned_allocation_capacity_bytes())?;
+            bytes = add(bytes, intent.owned_retained_bytes())?;
             count = add(count, 1)?;
         }
     }
@@ -187,7 +187,7 @@ fn disjoint_groups(
                 .into_iter()
                 .flat_map(|p| p.fields.field_sets.locators())
             {
-                checkpoint(context, key.owned_allocation_capacity_bytes() as u64 + 1)
+                checkpoint(context, key.owned_retained_bytes() as u64 + 1)
                     .map_err(custody::execution_stop)?;
                 if later
                     && group
@@ -245,11 +245,8 @@ fn compose_batches(
                 && groups[&patch.entity_id].repeated
                 && !groups[&patch.entity_id].portable
             {
-                checkpoint(
-                    context,
-                    intent.owned_allocation_capacity_bytes().saturating_add(1),
-                )
-                .map_err(custody::execution_stop)?;
+                checkpoint(context, intent.owned_retained_bytes().saturating_add(1))
+                    .map_err(custody::execution_stop)?;
                 fields.entry(patch.entity_id).or_default().extend(
                     patch
                         .fields
@@ -264,11 +261,8 @@ fn compose_batches(
     for (batch_index, batch) in batches.iter().enumerate() {
         let mut intents = Vec::with_capacity(batch.intents.len());
         for (index, intent) in batch.intents.iter().enumerate() {
-            checkpoint(
-                context,
-                intent.owned_allocation_capacity_bytes().saturating_add(1),
-            )
-            .map_err(custody::execution_stop)?;
+            checkpoint(context, intent.owned_retained_bytes().saturating_add(1))
+                .map_err(custody::execution_stop)?;
             if let Some(entity) = patch_entity(intent)
                 && groups[&entity].repeated
                 && groups[&entity].portable

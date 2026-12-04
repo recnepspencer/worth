@@ -133,7 +133,7 @@ pub fn prepare_inputs(
                 continue;
             };
             let materialization_work = selected
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .checked_mul(2)
                 .and_then(|bytes| u64::try_from(bytes).ok())
                 .ok_or(WorthQueryAdvancementDenial::Resource(

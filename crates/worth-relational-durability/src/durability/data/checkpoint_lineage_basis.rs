@@ -22,11 +22,8 @@ impl CheckpointLineageBasis {
         ids: impl Iterator<Item = u64>,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, Cause> {
-        let control = Layout::new::<[usize; 2]>()
-            .extend(Layout::new::<Backing>())
+        let control = worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>())
             .map_err(|_| Cause::ChargedBytesOverflow)?
-            .0
-            .pad_to_align()
             .size();
         let roster = Layout::array::<u64>(id_count)
             .map_err(|_| Cause::ChargedBytesOverflow)?

@@ -101,10 +101,7 @@ pub(super) fn locator(
             |n, field| n.checked_add(field.as_str().len() + 1),
         )
         .ok_or(Denial::WorkBudgetExceeded)?;
-    pay(
-        width as u64,
-        locator.owned_allocation_capacity_bytes() as u64,
-    )?;
+    pay(width as u64, locator.owned_retained_bytes() as u64)?;
     Ok(width)
 }
 pub(super) fn scope(

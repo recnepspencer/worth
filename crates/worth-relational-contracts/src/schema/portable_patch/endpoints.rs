@@ -30,7 +30,7 @@ pub fn append(
             count = count.checked_add(1).ok_or(Cause::ChargedBytesOverflow)?;
             keys = keys
                 .checked_add(
-                    u64::try_from(binding.aspect_key().owned_allocation_capacity_bytes())
+                    u64::try_from(binding.aspect_key().owned_retained_bytes())
                         .map_err(|_| Cause::ChargedBytesOverflow)?,
                 )
                 .ok_or(Cause::ChargedBytesOverflow)?;
@@ -74,9 +74,8 @@ pub fn append(
     Ok(())
 }
 fn bytes(count: usize) -> Result<u64, Cause> {
-    std::alloc::Layout::array::<PortableAspectPatchOperation>(count)
-        .ok()
-        .and_then(|layout| u64::try_from(layout.size()).ok())
+    worth_foundational::allocation_layout::vec_bytes::<PortableAspectPatchOperation>(count)
+        .and_then(|bytes| u64::try_from(bytes).ok())
         .ok_or(Cause::ChargedBytesOverflow)
 }
 fn foundational_id(entity_id: EntityId) -> worth_foundational::facade::EntityId {
@@ -97,44 +96,48 @@ mod tests {
         PortableRecordAspectPatch, ScalarAspectType,
     };
 
-    #[test]
-    fn endpoint_append_funds_retained_portable_backing() {
-        let plan = LoweredAspectContractPlan {
-            kind_id: KindId(1),
-            plan_revision: AspectContractPlanRevision(1),
-            exclusion_groups: Vec::new(),
-            executable_bindings: [LoweredAspectContractBinding {
-                contract: AspectContract::scalar(
-                    AspectKey::new("source").unwrap(),
-                    AspectIdentity(1),
-                    AspectContractRevision(1),
-                    ScalarAspectType::EntityRef,
-                ),
-                target: AspectBinding::RelationSourceEndpoint,
-            }]
-            .into_iter()
-            .collect(),
-        };
-        let source = EntityId::new(PartitionId::main(), 0, 1);
-        let target = EntityId::new(PartitionId::main(), 1, 1);
-        let mut operations = Vec::new();
-        let mut retained = 0;
-        append(
-            &mut operations,
-            &mut None,
-            Some(&plan),
-            source,
-            target,
-            |_, bytes| {
-                retained = bytes;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn endpoint_append_funds_retained_portable_backing(
+            length in prop_oneof![Just(1), Just(7), Just(8), Just(15), Just(16), Just(24), Just(32), 1usize..8194],
+            spare in 0usize..3,
+        ) {
+            let region = stats_alloc::Region::new(crate::TEST_ALLOCATOR);
+            let plan = LoweredAspectContractPlan {
+                kind_id: KindId(1),
+                plan_revision: AspectContractPlanRevision(1),
+                exclusion_groups: Vec::new(),
+                executable_bindings: [LoweredAspectContractBinding {
+                    contract: AspectContract::scalar(
+                        AspectKey::new("s".repeat(length)).unwrap(),
+                        AspectIdentity(1),
+                        AspectContractRevision(1),
+                        ScalarAspectType::EntityRef,
+                    ),
+                    target: AspectBinding::RelationSourceEndpoint,
+                }]
+                .into_iter()
+                .collect(),
+            };
+            let source = EntityId::new(PartitionId::main(), 0, 1);
+            let target = EntityId::new(PartitionId::main(), 1, 1);
+            let mut operations = Vec::with_capacity(spare);
+            let preexisting = operations.capacity() * std::mem::size_of::<PortableAspectPatchOperation>();
+            let mut retained = 0;
+            append(&mut operations, &mut None, Some(&plan), source, target, |_, bytes| {
+                retained = bytes as usize;
                 Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(operations.len(), 1);
-        assert!(
-            retained as usize
-                >= PortableRecordAspectPatch::new(operations).owned_allocation_capacity_bytes()
-        );
+            }).unwrap();
+            drop(plan);
+            let patch = PortableRecordAspectPatch::new(operations);
+            let stats = region.change();
+            let actual = stats.bytes_allocated - stats.bytes_deallocated;
+            const MAX_EXACT_SLACK: usize = 0;
+            prop_assert_eq!(patch.owned_retained_bytes(), actual);
+            prop_assert!(retained + preexisting >= actual);
+            prop_assert!(retained + preexisting <= actual + MAX_EXACT_SLACK);
+        }
     }
 }

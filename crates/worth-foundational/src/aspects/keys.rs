@@ -14,8 +14,17 @@ impl AspectKey {
         self.0.as_str()
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
-        self.0.allocation_bytes()
+    pub fn owned_retained_bytes(&self) -> usize {
+        self.0.owned_retained_bytes()
+    }
+
+    /// Retained payload when decoding a key of this UTF-8 byte length.
+    pub fn decoded_retained_bytes(text_length: usize) -> Option<usize> {
+        KeyText::decoded_retained_bytes(text_length)
+    }
+
+    pub(crate) fn clone_allocation_bytes(&self) -> usize {
+        self.0.clone_allocation_bytes()
     }
 
     /// Whether both keys hold the same text allocation.

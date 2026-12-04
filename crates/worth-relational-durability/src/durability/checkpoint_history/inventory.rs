@@ -55,11 +55,8 @@ impl CanonicalCheckpointMembers {
         if count == 0 {
             return Some(0);
         }
-        let control = Layout::new::<(usize, usize)>()
-            .extend(Layout::new::<Backing>())
-            .ok()?
-            .0
-            .pad_to_align();
+        let control =
+            worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>()).ok()?;
         u64::try_from(
             control.size().checked_add(
                 Layout::array::<CanonicalCheckpointMember>(count)

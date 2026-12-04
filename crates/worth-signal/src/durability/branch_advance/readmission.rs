@@ -24,11 +24,10 @@ impl Fields<'_> {
         &self,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<Option<ExecutionMemoryReservation>, D> {
-        let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<BranchAdvanceMeaning>())
-            .map_err(|_| D::SizeLimit)?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            BranchAdvanceMeaning,
+        >())
+        .map_err(|_| D::SizeLimit)?;
         let name = match self.change {
             ChangeFields::Created { name, .. } => name.len(),
             ChangeFields::Advanced

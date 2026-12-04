@@ -95,12 +95,12 @@ impl InvariantExecutionSummary {
         }
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         self.blocking_failure
             .iter()
             .chain(&self.publication_failure)
             .fold(0, |total, failure| {
-                total.saturating_add(failure.owned_allocation_capacity_bytes())
+                total.saturating_add(failure.owned_retained_bytes())
             })
     }
 
@@ -118,7 +118,7 @@ impl InvariantExecutionSummary {
         match result.verdict {
             InvariantVerdict::Violation(violation) if retains => (violation.detail.capacity()
                 as u64)
-                .saturating_add(violation.fields.owned_allocation_capacity_bytes()),
+                .saturating_add(violation.fields.owned_retained_bytes()),
             _ => 0,
         }
     }

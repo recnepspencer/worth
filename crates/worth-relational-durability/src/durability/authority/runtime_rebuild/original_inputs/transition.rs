@@ -68,8 +68,7 @@ pub(super) fn copy_transition(
     })
 }
 fn arc_size<T>() -> Result<u64, RelationalRecoveryStop> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map(|(layout, _)| layout.pad_to_align().size() as u64)
+    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+        .map(|layout| layout.size() as u64)
         .map_err(|_| corrupt("transition source layout overflow").into())
 }

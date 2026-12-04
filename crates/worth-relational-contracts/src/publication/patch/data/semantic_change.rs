@@ -56,7 +56,7 @@ pub trait PublishedAuthoritativeAspectChangeOwnerPort: Sized {
         field_path: Option<CanonicalFieldPath>,
     ) -> Self;
     fn canonical_key(&self) -> String;
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl PublishedAuthoritativeAspectChangeOwnerPort for PublishedAuthoritativeAspectChange {
@@ -105,12 +105,12 @@ impl PublishedAuthoritativeAspectChangeOwnerPort for PublishedAuthoritativeAspec
             .collect()
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
-        (self.aspect_key.owned_allocation_capacity_bytes()
-            + self.binding.owned_allocation_capacity_bytes()
+    fn owned_retained_bytes(&self) -> u64 {
+        (self.aspect_key.owned_retained_bytes()
+            + self.binding.owned_retained_bytes()
             + self
                 .field_path
                 .as_ref()
-                .map_or(0, CanonicalFieldPath::owned_allocation_capacity_bytes)) as u64
+                .map_or(0, CanonicalFieldPath::owned_retained_bytes)) as u64
     }
 }

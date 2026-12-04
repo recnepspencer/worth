@@ -65,18 +65,15 @@ impl<'request, 'authority> MaterialTreeStorage<'request, 'authority> {
     }
     pub fn field(&self, slot: &str, value: &AspectValue) -> Result<(), Denial> {
         self.text(slot)?;
-        self.bytes(value.owned_allocation_capacity_bytes())?;
-        self.work(value.owned_allocation_capacity_bytes())
+        self.bytes(value.owned_retained_bytes())?;
+        self.work(value.owned_retained_bytes())
     }
     pub fn text(&self, text: &str) -> Result<(), Denial> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(
-                std::alloc::Layout::array::<u8>(text.len())
-                    .map_err(|_| Self::denied(Cause::ChargedBytesOverflow))?,
-            )
-            .map_err(|_| Self::denied(Cause::ChargedBytesOverflow))?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(
+            std::alloc::Layout::array::<u8>(text.len())
+                .map_err(|_| Self::denied(Cause::ChargedBytesOverflow))?,
+        )
+        .map_err(|_| Self::denied(Cause::ChargedBytesOverflow))?;
         self.bytes(layout.size())?;
         self.work(text.len())
     }

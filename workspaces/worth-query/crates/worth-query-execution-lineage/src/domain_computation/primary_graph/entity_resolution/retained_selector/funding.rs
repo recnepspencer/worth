@@ -106,12 +106,8 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
         };
         let required = std::mem::size_of::<WorthQueryObservedScopeSelector>()
             .checked_add(2 * std::mem::size_of::<usize>())
-            .and_then(|bytes| {
-                bytes.checked_add(self.identity_value().owned_allocation_capacity_bytes())
-            })
-            .and_then(|bytes| {
-                bytes.checked_add(self.identity_locator().owned_allocation_capacity_bytes())
-            })
+            .and_then(|bytes| bytes.checked_add(self.identity_value().owned_retained_bytes()))
+            .and_then(|bytes| bytes.checked_add(self.identity_locator().owned_retained_bytes()))
             .and_then(|bytes| bytes.checked_add(self.entity_name().len()))
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or_else(overflow)?;
@@ -126,7 +122,7 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
             |context, retained| {
                 let work = self
                     .identity_locator()
-                    .owned_allocation_capacity_bytes()
+                    .owned_retained_bytes()
                     .checked_add(self.identity_value().semantic_byte_width())
                     .and_then(|value| value.checked_add(self.entity_name().len()))
                     .and_then(|value| value.checked_add(1))

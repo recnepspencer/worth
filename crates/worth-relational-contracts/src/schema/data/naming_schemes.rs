@@ -28,7 +28,7 @@ pub struct SchemaAuthorityNamingSchemeSnapshot {
 }
 
 impl SchemaAuthorityNamingSchemeSnapshot {
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         let roles_vec = (self.ordered_roles.capacity() as u64)
             .saturating_mul(std::mem::size_of::<String>() as u64);
         let roles_text: u64 = self
@@ -52,7 +52,7 @@ pub struct SchemaAuthorityKindNamingBindingSnapshot {
 }
 
 impl SchemaAuthorityKindNamingBindingSnapshot {
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         self.scheme_id.capacity() as u64
     }
 }

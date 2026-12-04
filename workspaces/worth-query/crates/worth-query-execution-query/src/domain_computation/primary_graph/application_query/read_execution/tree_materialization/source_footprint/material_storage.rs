@@ -69,8 +69,8 @@ impl<'a, 'request, 'authority> MaterialFootprintStorage<'a, 'request, 'authority
         if self.allocation.is_some() {
             let bytes = entity
                 .len()
-                .checked_add(aspect.owned_allocation_capacity_bytes())
-                .and_then(|bytes| bytes.checked_add(field.owned_allocation_capacity_bytes()))
+                .checked_add(aspect.owned_retained_bytes())
+                .and_then(|bytes| bytes.checked_add(field.owned_retained_bytes()))
                 .ok_or_else(|| Self::denied(Cause::ChargedBytesOverflow))?;
             self.claim(bytes)?;
             self.work(bytes)?;
@@ -81,7 +81,7 @@ impl<'a, 'request, 'authority> MaterialFootprintStorage<'a, 'request, 'authority
         &self,
         field: &crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision,
     ) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
-        self.claim(field.locator.owned_allocation_capacity_bytes())
+        self.claim(field.locator.owned_retained_bytes())
     }
 
     pub fn field_copy(

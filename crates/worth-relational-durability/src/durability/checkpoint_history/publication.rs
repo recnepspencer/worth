@@ -35,13 +35,11 @@ impl CanonicalCheckpointPublication {
         >,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, Capture> {
-        let bytes = Layout::new::<(usize, usize)>()
-            .extend(Layout::new::<Backing>())
+        let bytes = worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>())
             .map_err(|_| {
                 Capture::Request(contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow)
             })?
-            .0
-            .pad_to_align()
+
             .size();
         let memory = request
             .reserve_retained_memory(bytes as u64)

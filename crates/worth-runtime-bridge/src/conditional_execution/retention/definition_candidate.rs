@@ -1,4 +1,4 @@
-use super::{arc_charge, arc_slice_charge, array_charge, sum, BridgeRetentionDenial as Denial};
+use super::{arc_charge, arc_slice_charge, sum, BridgeRetentionDenial as Denial};
 
 pub(in crate::conditional_execution) fn retained_bytes(
     signal_branch_identity: &worth_signal::facade::branch::SignalBranchIdentity,
@@ -18,7 +18,7 @@ pub(in crate::conditional_execution) fn retained_bytes(
         arc_charge::<super::super::liveness::BridgeConditionalLoweringLease>()?,
         arc_charge::<super::BridgeRetentionReservation>()?,
         arc_charge::<worth_signal::facade::branch::SignalBranchIdentity>()?,
-        array_charge::<u8>(signal_branch_identity.as_str().len())?,
+        super::semantic_payload::bytes(signal_branch_identity.owned_retained_bytes())?,
         arc_charge::<
             std::sync::OnceLock<
                 worth_signal::facade::branch::SignalConditionalExecutionPort<(), (), ()>,

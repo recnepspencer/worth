@@ -86,7 +86,7 @@ fn native_carriers_select_required_and_optional_members_losslessly() {
         );
         assert_eq!(select(&input, "id", F::Uuid), AspectValue::Uuid(fixture.id));
         let payload = input.scalar_member("payload", F::InlineBytes).unwrap();
-        assert_eq!(payload.owned_allocation_capacity_bytes(), 4);
+        assert_eq!(payload.owned_retained_bytes(), 4);
         assert_eq!(
             payload.into_value(),
             AspectValue::InlineBytes(fixture.payload.clone())

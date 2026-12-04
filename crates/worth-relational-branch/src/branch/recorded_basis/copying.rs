@@ -24,12 +24,11 @@ pub(super) fn reserve(
         .map_err(|cause| RelationalRecordedComponentRefusal::Request(cause.into()))
 }
 pub(super) fn fixed_bytes() -> Result<usize, RelationalRecordedComponentRefusal> {
-    let arc_branch = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<crate::history::data::BranchId>())
-        .map_err(|_| malformed())?
-        .0
-        .pad_to_align()
-        .size();
+    let arc_branch = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        crate::history::data::BranchId,
+    >())
+    .map_err(|_| malformed())?
+    .size();
     std::mem::size_of::<RecordedComponentMeaning>()
         .checked_add(2 * std::mem::size_of::<usize>())
         .and_then(|bytes| bytes.checked_add(arc_branch))

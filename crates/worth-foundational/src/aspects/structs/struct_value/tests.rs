@@ -49,16 +49,16 @@ fn canonical_fields_keep_lookup_clone_and_retained_capacity_meaning() {
     let key = FieldKey::new(key).unwrap();
     let mut text = String::with_capacity(192);
     text.push_str("value");
-    let nested = key.owned_allocation_capacity_bytes() + text.capacity();
+    let nested = key.owned_retained_bytes() + text.capacity();
     let fields = vec![
         (key, AspectValue::String(InternedString::Raw(text))),
         field("z", 9),
     ]
     .into_boxed_slice();
-    let nested = nested + fields[1].0.owned_allocation_capacity_bytes();
+    let nested = nested + fields[1].0.owned_retained_bytes();
     let value = StructAspectValue::from_sorted_fields(fields).unwrap();
     assert_eq!(
-        value.owned_allocation_capacity_bytes(),
+        value.owned_retained_bytes(),
         StructAspectValue::sorted_construction_storage_bytes(2).unwrap() + nested
     );
     assert_eq!(

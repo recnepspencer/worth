@@ -100,8 +100,8 @@ pub(super) fn normalize_metered(
             storage.work(
                 size_of_val(left)
                     .saturating_mul(2)
-                    .saturating_add(left.locator.owned_allocation_capacity_bytes())
-                    .saturating_add(right.locator.owned_allocation_capacity_bytes()),
+                    .saturating_add(left.locator.owned_retained_bytes())
+                    .saturating_add(right.locator.owned_retained_bytes()),
             )
         };
     stable(

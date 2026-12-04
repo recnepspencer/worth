@@ -163,7 +163,7 @@ pub fn collect(
             Ok::<_, WorkCeilingDenial>((old, new))
         })
     };
-    let mut bytes = scope.field_locator.owned_allocation_capacity_bytes() as u64;
+    let mut bytes = scope.field_locator.owned_retained_bytes() as u64;
     let mut has_writer = false;
     for delta in changed() {
         let (old, new) = delta?;
@@ -176,9 +176,7 @@ pub fn collect(
             // and diagnostic copies of the value plus the encoded key.
             bytes = bytes.saturating_add(
                 encoded
-                    .saturating_add(
-                        (value.owned_allocation_capacity_bytes() as u64).saturating_mul(2),
-                    )
+                    .saturating_add((value.owned_retained_bytes() as u64).saturating_mul(2))
                     .saturating_add(512),
             );
         }

@@ -52,7 +52,7 @@ impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> DecisionReader<'_, 
                     .checked_add(
                         value
                             .as_ref()
-                            .map_or(0, AspectValue::owned_allocation_capacity_bytes)
+                            .map_or(0, AspectValue::owned_retained_bytes)
                             .checked_mul(2)?,
                     )
             })

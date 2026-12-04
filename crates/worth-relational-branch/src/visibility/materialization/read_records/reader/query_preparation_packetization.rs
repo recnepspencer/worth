@@ -109,7 +109,7 @@ pub fn prepare_scan_packets(
             aspect_filter,
             partition_scope,
         } => map_partitions(partition_scope, entities, budget, |partition_id, budget| {
-            budget.claim(aspect_filter.owned_allocation_capacity_bytes() as u64)?;
+            budget.claim(aspect_filter.owned_retained_bytes() as u64)?;
             Ok(PacketizedQueryWork::AspectFilteredEntities {
                 partition_id,
                 kind_id: *kind_id,
@@ -125,7 +125,7 @@ pub fn prepare_scan_packets(
             relations,
             budget,
             |partition_id, budget| {
-                budget.claim(aspect_filter.owned_allocation_capacity_bytes() as u64)?;
+                budget.claim(aspect_filter.owned_retained_bytes() as u64)?;
                 Ok(PacketizedQueryWork::AspectFilteredRelations {
                     partition_id,
                     kind_id: *kind_id,
@@ -159,7 +159,7 @@ fn map_partitions(
 pub(super) fn encoded_value_bound(value: &AspectValue) -> u64 {
     // The canonical wire form adds fixed tags and lengths around at most two
     // owned strings. Vec growth can exceed initialized length, hence 4x.
-    (value.owned_allocation_capacity_bytes() as u64)
+    (value.owned_retained_bytes() as u64)
         .saturating_mul(4)
         .saturating_add(64)
 }
@@ -169,7 +169,7 @@ fn claim_field_clone(
     value: &AspectValue,
     budget: &mut QueryPreparationBudget<'_, '_, '_>,
 ) -> Result<(), MapKernelFailure<()>> {
-    budget.claim(locator.owned_allocation_capacity_bytes() as u64)?;
+    budget.claim(locator.owned_retained_bytes() as u64)?;
     budget.claim(encoded_value_bound(value))
 }
 
@@ -199,10 +199,10 @@ fn claim_key_clone(
     budget.checkpoint(
         u64::try_from(keys.len()).map_err(|_| MapKernelFailure::ResultCapacityExceeded)?,
     )?;
-    budget.claim(locator.owned_allocation_capacity_bytes() as u64)?;
+    budget.claim(locator.owned_retained_bytes() as u64)?;
     budget.claim_items::<AuthoritativeFieldComparisonKey>(keys.len())?;
     for key in keys {
-        budget.claim(key.owned_allocation_capacity_bytes())?;
+        budget.claim(key.owned_retained_bytes())?;
     }
     Ok(())
 }

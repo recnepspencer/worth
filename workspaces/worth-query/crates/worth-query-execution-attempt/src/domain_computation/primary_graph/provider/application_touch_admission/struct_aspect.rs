@@ -64,7 +64,7 @@ pub(super) fn admit(
     // This is a concrete declared field mask, never an implicit whole-aspect grant.
     let bytes = grant
         .field_path()
-        .owned_allocation_capacity_bytes()
+        .owned_retained_bytes()
         .checked_add(std::mem::size_of::<
             worth_foundational::facade::CanonicalFieldPath,
         >())

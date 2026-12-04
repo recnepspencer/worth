@@ -118,7 +118,7 @@ fn selection_bytes(
     let bytes = aspects.iter().try_fold(bytes, |bytes, aspect| {
         charge(checkpoint, 1)?;
         bytes
-            .checked_add(aspect.owned_allocation_capacity_bytes())
+            .checked_add(aspect.owned_retained_bytes())
             .ok_or(Denial::SizeOverflow)
     })?;
     u64::try_from(bytes).map_err(|_| Denial::SizeOverflow)

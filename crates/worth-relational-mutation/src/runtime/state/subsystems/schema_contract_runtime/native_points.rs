@@ -30,20 +30,16 @@ impl NativeInvariantPoints {
         });
         let registrations = || exclusion.iter().chain(declared).chain(native);
         let mut counts = [0usize; Point::COUNT];
-        let mut bytes = Layout::new::<[usize; 2]>()
-            .extend(Layout::new::<Self>())
+        let mut bytes = worth_foundational::allocation_layout::arc_layout(Layout::new::<Self>())
             .map_err(|_| Denial::MemoryOverflow)?
-            .0
-            .pad_to_align()
             .size();
         for (point, count) in counts.iter_mut().enumerate() {
             for registration in registrations() {
                 control.checkpoint()?;
                 if includes(point, registration) {
                     *count = count.checked_add(1).ok_or(Denial::MemoryOverflow)?;
-                    let nested =
-                        usize::try_from(registration.rule.owned_allocation_capacity_bytes())
-                            .map_err(|_| Denial::MemoryOverflow)?;
+                    let nested = usize::try_from(registration.rule.owned_retained_bytes())
+                        .map_err(|_| Denial::MemoryOverflow)?;
                     bytes = bytes
                         .checked_add(size_of::<InvariantRegistration>())
                         .and_then(|n| n.checked_add(nested))

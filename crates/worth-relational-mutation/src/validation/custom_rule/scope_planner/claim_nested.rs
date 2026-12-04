@@ -7,7 +7,7 @@ use super::super::CustomInvariantWorkMeter;
 fn reference_bytes(reference: &EntityReference) -> u64 {
     match reference {
         EntityReference::Existing(_) => 0,
-        EntityReference::Created(created) => created.client_key.owned_allocation_capacity_bytes(),
+        EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
     }
 }
 
@@ -38,14 +38,14 @@ pub(super) fn claim_restricted_clones(
         return false;
     }
     for create in touched.planned_entity_creates() {
-        if !work.try_claim_bytes(create.client_key().owned_allocation_capacity_bytes()) {
+        if !work.try_claim_bytes(create.client_key().owned_retained_bytes()) {
             return false;
         }
     }
     for create in touched.planned_relation_creates() {
         let bytes = create
             .client_key()
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .saturating_add(reference_bytes(create.source()))
             .saturating_add(reference_bytes(create.target()));
         if !work.try_claim_bytes(bytes) {

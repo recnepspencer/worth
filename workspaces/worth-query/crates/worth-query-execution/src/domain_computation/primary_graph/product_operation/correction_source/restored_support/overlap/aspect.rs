@@ -9,7 +9,7 @@ pub(super) fn measure(
     aspect: &worth_foundational::facade::AspectKey,
 ) -> Result<(usize, u64), Stop> {
     let mut count = 2usize;
-    let aspect_bytes = aspect.owned_allocation_capacity_bytes() as u64;
+    let aspect_bytes = aspect.owned_retained_bytes() as u64;
     let mut bytes = aspect_bytes;
     for field in original
         .entity_aspect_support_fields(&execution, target, entity, aspect)
@@ -20,7 +20,7 @@ pub(super) fn measure(
         bytes = bytes
             .checked_add(aspect_bytes)
             .and_then(|n| n.checked_add(std::mem::size_of_val(field) as u64))
-            .and_then(|n| n.checked_add(field.owned_allocation_capacity_bytes() as u64))
+            .and_then(|n| n.checked_add(field.owned_retained_bytes() as u64))
             .ok_or(Stop::SizeOverflow)?;
     }
     Ok((count, bytes))

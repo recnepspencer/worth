@@ -52,7 +52,7 @@ pub fn project_fields(
 
         if governance.is_disclosed(projection.slot_key_identity().as_ref()) {
             let field_bytes = std::mem::size_of::<WorthQueryApplicationProjectedField>()
-                .saturating_add(value.owned_allocation_capacity_bytes());
+                .saturating_add(value.owned_retained_bytes());
             work.charge_window_bytes(field_bytes, projection.result_path())?;
         }
         work.material_field(projection.slot_type(), value)?;

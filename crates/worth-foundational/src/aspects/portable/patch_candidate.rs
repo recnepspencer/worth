@@ -1,3 +1,4 @@
+use crate::allocation_layout::{live_vec_bytes, vec_bytes};
 use serde::{Deserialize, Serialize};
 
 use super::PortableAspectContractBasis;
@@ -29,10 +30,7 @@ impl PortableRecordAspectPatch {
     }
 
     fn clone_storage_bytes(&self, retain_shared: bool) -> Option<usize> {
-        let mut bytes =
-            std::alloc::Layout::array::<PortableAspectPatchOperation>(self.operations.len())
-                .ok()?
-                .size();
+        let mut bytes = vec_bytes::<PortableAspectPatchOperation>(self.operations.len())?;
         for operation in &self.operations {
             bytes = bytes.checked_add(operation.clone_storage_bytes(retain_shared)?)?;
         }
@@ -51,12 +49,10 @@ impl PortableRecordAspectPatch {
         self.operations
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.operations.iter().fold(
-            self.operations
-                .capacity()
-                .saturating_mul(std::mem::size_of::<PortableAspectPatchOperation>()),
-            |bytes, operation| bytes.saturating_add(operation.owned_allocation_capacity_bytes()),
+            live_vec_bytes::<PortableAspectPatchOperation>(self.operations.capacity()),
+            |bytes, operation| bytes.saturating_add(operation.owned_retained_bytes()),
         )
     }
 }
@@ -82,9 +78,9 @@ impl PortableAspectPatchOperation {
     fn clone_storage_bytes(&self, retain_shared: bool) -> Option<usize> {
         let key = self.basis().key();
         let basis = if retain_shared {
-            key.owned_allocation_capacity_bytes()
+            key.owned_retained_bytes()
         } else {
-            key.as_str().len()
+            key.clone_allocation_bytes()
         };
         match self {
             Self::SetWhole { value, .. } => basis.checked_add(if retain_shared {
@@ -100,26 +96,14 @@ impl PortableAspectPatchOperation {
                 ..
             } => {
                 let mut bytes = basis
-                    .checked_add(
-                        std::alloc::Layout::array::<FieldKey>(selected_fields.len())
-                            .ok()?
-                            .size(),
-                    )?
-                    .checked_add(
-                        std::alloc::Layout::array::<PortableAspectFieldSet>(field_sets.len())
-                            .ok()?
-                            .size(),
-                    )?
-                    .checked_add(
-                        std::alloc::Layout::array::<FieldKey>(field_clears.len())
-                            .ok()?
-                            .size(),
-                    )?;
+                    .checked_add(vec_bytes::<FieldKey>(selected_fields.len())?)?
+                    .checked_add(vec_bytes::<PortableAspectFieldSet>(field_sets.len())?)?
+                    .checked_add(vec_bytes::<FieldKey>(field_clears.len())?)?;
                 let key_bytes = |key: &FieldKey| {
                     if retain_shared {
-                        key.owned_allocation_capacity_bytes()
+                        key.owned_retained_bytes()
                     } else {
-                        key.as_str().len()
+                        key.clone_allocation_bytes()
                     }
                 };
                 for key in selected_fields.iter().chain(field_clears) {
@@ -147,12 +131,10 @@ impl PortableAspectPatchOperation {
         }
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> usize {
-        let basis = self.basis().owned_allocation_capacity_bytes();
+    pub fn owned_retained_bytes(&self) -> usize {
+        let basis = self.basis().owned_retained_bytes();
         match self {
-            Self::SetWhole { value, .. } => {
-                basis.saturating_add(value.owned_allocation_capacity_bytes())
-            }
+            Self::SetWhole { value, .. } => basis.saturating_add(value.owned_retained_bytes()),
             Self::ClearWhole { .. } => basis,
             Self::PatchFields {
                 selected_fields,
@@ -164,18 +146,14 @@ impl PortableAspectPatchOperation {
                     selected_fields,
                     selected_fields.capacity(),
                 ))
-                .saturating_add(
-                    field_sets.iter().fold(
-                        field_sets
-                            .capacity()
-                            .saturating_mul(std::mem::size_of::<PortableAspectFieldSet>()),
-                        |bytes, field| {
-                            bytes
-                                .saturating_add(field.field.owned_allocation_capacity_bytes())
-                                .saturating_add(field.value.owned_allocation_capacity_bytes())
-                        },
-                    ),
-                )
+                .saturating_add(field_sets.iter().fold(
+                    live_vec_bytes::<PortableAspectFieldSet>(field_sets.capacity()),
+                    |bytes, field| {
+                        bytes
+                            .saturating_add(field.field.owned_retained_bytes())
+                            .saturating_add(field.value.owned_retained_bytes())
+                    },
+                ))
                 .saturating_add(field_key_vector_bytes(
                     field_clears,
                     field_clears.capacity(),
@@ -185,10 +163,11 @@ impl PortableAspectPatchOperation {
 }
 
 fn field_key_vector_bytes(fields: &[FieldKey], capacity: usize) -> usize {
-    fields.iter().fold(
-        capacity.saturating_mul(std::mem::size_of::<FieldKey>()),
-        |bytes, field| bytes.saturating_add(field.owned_allocation_capacity_bytes()),
-    )
+    fields
+        .iter()
+        .fold(live_vec_bytes::<FieldKey>(capacity), |bytes, field| {
+            bytes.saturating_add(field.owned_retained_bytes())
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,7 +222,7 @@ mod tests {
             let patch = PortableRecordAspectPatch::new([operation]);
             assert!(
                 patch.clone_retained_storage_bytes().unwrap()
-                    >= patch.clone().owned_allocation_capacity_bytes()
+                    >= patch.clone().owned_retained_bytes()
             );
         }
     }
