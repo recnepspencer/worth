@@ -13,9 +13,9 @@ use super::super::super::unique_component_pin::ComponentBasisPinClaim;
 use super::super::super::ComponentClaimKind;
 #[cfg(test)]
 use super::PinEntry;
-use super::{FlightCompletion, PinFlight, RuntimeWorldRetentionOwner};
+use super::{ComponentPinRegistry, FlightCompletion, PinFlight};
 
-impl<D, I, T> RetentionControlSurface for RuntimeWorldRetentionOwner<D, I, T>
+impl<D, I, T> RetentionControlSurface for ComponentPinRegistry<D, I, T>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
     I: Copy + Ord + Send + Sync + 'static,

@@ -1,5 +1,6 @@
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod initial_read;
 use initial_read::execute_live_initial_read;
@@ -178,8 +179,7 @@ where
     {
         let producer = self.original_settled_producer().cloned();
         let (application, product, application_basis) = self.into_parts();
-        let execution = phase
-            .execution_request_for(&application.runtime.product_runtime)
+        let execution = execution_request_for(phase, &application.runtime.product_runtime)
             .map_err(|_| {
                 open_denial(
                     WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
@@ -281,9 +281,8 @@ where
         QueryResult: WorthQueryApplicationProjection<Schema, Query>,
         Binding: ApplicationQueryLiveCauseBinding<Schema, Query, Scope, Target>,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
                 open_denial(
                     WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
                     request.query.name(),

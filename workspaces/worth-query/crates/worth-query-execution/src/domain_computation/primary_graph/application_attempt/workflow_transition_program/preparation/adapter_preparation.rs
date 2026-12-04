@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 impl WorthQueryWorkflowAdvanceAdapter {
     pub fn prepare<Schema, Capability, Operation, Input, Scope, Spec>(
@@ -19,7 +19,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
-        let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
@@ -48,7 +48,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
-        let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
@@ -78,7 +78,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
-        let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
@@ -111,7 +111,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
-        let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };

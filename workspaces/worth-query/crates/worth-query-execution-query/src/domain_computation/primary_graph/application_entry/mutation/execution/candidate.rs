@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::{
 use worth_query_execution_attempt::facade::ports::EffectProgramBuilderAuthoringInternalPort as _;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
 use {
-    super::super::{CandidateWriter, OperationHandler},
+    crate::domain_computation::primary_graph::handler::{CandidateWriter, OperationHandler},
     worth_query_execution_lineage::facade::handler_outcome::HandlerFailure,
 };
 
@@ -64,10 +64,10 @@ where
         Err(HandlerFailure::Execution(denial)) => {
             Err(MutationHandlerExecutionDenial::Handler(denial))
         }
-        Err(HandlerFailure::Interrupted(super::super::HandlerInterruption::Cancelled)) => {
+        Err(HandlerFailure::Interrupted(crate::domain_computation::primary_graph::handler::HandlerInterruption::Cancelled)) => {
             Ok(HandlerResult::Cancelled)
         }
-        Err(HandlerFailure::Interrupted(super::super::HandlerInterruption::DeadlineExceeded)) => {
+        Err(HandlerFailure::Interrupted(crate::domain_computation::primary_graph::handler::HandlerInterruption::DeadlineExceeded)) => {
             Ok(HandlerResult::DeadlineExceeded)
         }
     }

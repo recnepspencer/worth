@@ -77,7 +77,6 @@ pub struct HomeInner<Schema, Program> {
     pub(super) directory_path: OnceLock<std::path::PathBuf>,
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(super) open_disposition: WorthQueryHomeOpenDisposition,
-    #[cfg(feature = "remote-sessions")]
     pub(crate) scope_access_sequence: Mutex<crate::shared_access::ScopeAccessSequence>,
     /// Coordinates Home writeback and branch lifecycle with root adoption.
     pub(super) root_change: Mutex<()>,
@@ -215,7 +214,6 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     }
 
     /// Before the Home lends calls, workflow installation owns its interior.
-    #[cfg(feature = "workflows")]
     pub(super) fn exclusive_inner(&mut self) -> Option<&mut HomeInner<Schema, Program>> {
         if Arc::strong_count(&self.attachment.0) != 1 {
             return None;
@@ -229,7 +227,6 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     }
 
     /// A reference an owned handle keeps until its Home closes.
-    #[cfg(feature = "gestures-undo")]
     pub(crate) fn share(&self) -> Arc<HomeInner<Schema, Program>> {
         Arc::clone(&self.inner)
     }

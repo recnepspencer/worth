@@ -14,7 +14,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_com
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:149-166 sha256:4c54ddc175eb6f3b0d486fc562912255e20e352402fac012c3d466bb4db65abe
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:79-87 sha256:a833926540512ae0ca8a609ae1195e631db6ab3ac6d09a0a75e04050db0ee377
 
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/adoption.rs:183-222 sha256:ef10d2fa3f2df639531c5309ad59809425f027979f835cd03bdae1e0392682d7
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/adoption.rs:184-223 sha256:ef10d2fa3f2df639531c5309ad59809425f027979f835cd03bdae1e0392682d7
 
 Models the custody gates of `worth_merge_algebra::custody_gate` and how a merge
 consults them (`custody.rs`, `draft.rs`, `regions.rs` and `decision.rs`): the

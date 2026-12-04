@@ -17,7 +17,8 @@ use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDe
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
@@ -138,9 +139,11 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         {
             return Err(Denial::ContinuationMismatch);
         }
-        let execution = phase
-            .execution_request_for(self.application().inner.runtime.product_runtime_ref())
-            .map_err(Denial::Phase)?;
+        let execution = execution_request_for(
+            phase,
+            self.application().inner.runtime.product_runtime_ref(),
+        )
+        .map_err(Denial::Phase)?;
         let graph = self
             .application()
             .inner
@@ -163,7 +166,11 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             graph
                 .integration_handle()
                 .with_runtime(&execution, |runtime| {
-                    let snapshot = data.application_basis().snapshot_handle();
+                    let snapshot = data
+                        .inner()
+                        .request_basis()
+                        .application_basis()
+                        .snapshot_handle();
                     let layout = graph.layout().workflow();
                     let Some(lineage) = super::selection::lineage::<Spec>(
                         runtime,

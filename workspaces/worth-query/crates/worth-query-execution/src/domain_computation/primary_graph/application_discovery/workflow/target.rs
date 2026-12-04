@@ -16,7 +16,8 @@ use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDe
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
@@ -101,9 +102,11 @@ impl WorthQueryWorkflowReadTarget {
         {
             return Err(Denial::PolicyMismatch);
         }
-        let execution = phase
-            .execution_request_for(current.application().inner.runtime.product_runtime_ref())
-            .map_err(Denial::Phase)?;
+        let execution = execution_request_for(
+            phase,
+            current.application().inner.runtime.product_runtime_ref(),
+        )
+        .map_err(Denial::Phase)?;
         let graph = current
             .application()
             .inner
@@ -114,7 +117,7 @@ impl WorthQueryWorkflowReadTarget {
             .integration_handle()
             .with_runtime(&execution, |runtime| {
                 let layout = graph.layout().workflow();
-                let snapshot = data.application_basis().snapshot_handle();
+                let snapshot = data.inner().request_basis().application_basis().snapshot_handle();
                 let mut facts = Vec::new();
                 crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::observe_subject(
                     &execution, runtime, snapshot, layout, self.instance, self.subject, &mut facts,

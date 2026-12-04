@@ -1,9 +1,10 @@
 //! Publishes a declared domain operation and its inbound marker as one edit.
 use std::{any::Any, sync::Arc};
+use worth_query_execution_runtime::facade::request_execution::phase_custody::with_request_scope;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 
 mod original;
@@ -110,7 +111,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Progress::Denied(Denial::CompletionPreparation(DomainOperationRequired));
         };
 
-        let outcome = phase.with_request_scope(&self.runtime.product_runtime, request, |phase| {
+        let outcome = with_request_scope(phase, &self.runtime.product_runtime, request, |phase| {
             (binding.publish)(InboundCompletionRequest {
                 application,
                 branch,

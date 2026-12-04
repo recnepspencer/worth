@@ -59,7 +59,7 @@ struct WorthQueryWorkflowBridgeReadmissionPending {
 }
 
 pub fn readmit_workflow(
-    active_request: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+    active_request: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
 
     yielded: WorthQueryYieldedWorkflowRun,
     query_runtime: &WorthQueryExecutionRuntime,

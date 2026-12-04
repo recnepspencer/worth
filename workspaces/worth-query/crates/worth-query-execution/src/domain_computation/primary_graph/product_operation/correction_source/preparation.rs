@@ -3,7 +3,8 @@ use super::*;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod custody;
 mod directory_admission;
@@ -140,9 +141,11 @@ impl WorthQueryPreparedCorrectionSource {
             .commit_receipt()
             .cloned()
             .ok_or(Denial::MissingTargetParent)?;
-        let execution = phase
-            .execution_request_for(target.application().inner.runtime.product_runtime_ref())
-            .map_err(|_| Denial::ForeignPhase)?;
+        let execution = execution_request_for(
+            phase,
+            target.application().inner.runtime.product_runtime_ref(),
+        )
+        .map_err(|_| Denial::ForeignPhase)?;
         let authored_identity = if lineage.role() == WorthQueryAftermathCausalRole::RecordedReverse
         {
             super::authored_identity::PreparedAuthoredCorrection::prepare::<Schema, C>(

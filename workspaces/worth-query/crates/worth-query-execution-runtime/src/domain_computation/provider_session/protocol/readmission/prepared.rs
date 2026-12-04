@@ -37,15 +37,20 @@ impl WorthQueryProviderSessionGrant {
     pub fn prepare<'run>(
         self,
         receiver: WorthQueryProviderSessionReceiver<'run>,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'run>,
     ) -> Result<WorthQueryPreparedProviderSession<'run>, WorthQueryProviderSessionFailure> {
         let provider = receiver.plan.preparation_provider();
-        self.prepare_with_receiver(phase, phase.world_owner(), &provider, || Ok(receiver))
+        self.prepare_with_receiver(
+            phase,
+            crate::advancement_phase::world_owner(phase),
+            &provider,
+            || Ok(receiver),
+        )
     }
 
     pub(crate) fn prepare_with_receiver<'run>(
         self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'run>,
         owner: Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity>,
         provider: &std::sync::Arc<super::super::WorthQueryGraphProviderAnchor>,
         receiver: impl FnOnce() -> Result<
@@ -54,10 +59,13 @@ impl WorthQueryProviderSessionGrant {
         >,
     ) -> Result<WorthQueryPreparedProviderSession<'run>, WorthQueryProviderSessionFailure> {
         self.admission.admit_home_owner(owner)?;
-        self.admission.admit_home_owner(phase.world_owner())?;
+        self.admission
+            .admit_home_owner(crate::advancement_phase::world_owner(phase))?;
         let receiver = receiver()?;
         let grant = receiver.plan.provider_grant_control().capture(self)?;
-        receiver.plan.require_current_home(phase.world_owner())?;
+        receiver
+            .plan
+            .require_current_home(crate::advancement_phase::world_owner(phase))?;
         if !std::sync::Arc::ptr_eq(provider, &receiver.plan.preparation_provider())
             || grant.contract != receiver.plan.contract
         {
@@ -77,7 +85,7 @@ impl WorthQueryProviderSessionGrant {
 pub trait ProviderSessionGrantInternalPort: Sized {
     fn prepare_with_receiver<'run>(
         self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'run>,
         owner: Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity>,
         provider: &std::sync::Arc<super::super::WorthQueryGraphProviderAnchor>,
         receiver: impl FnOnce() -> Result<
@@ -90,7 +98,7 @@ pub trait ProviderSessionGrantInternalPort: Sized {
 impl ProviderSessionGrantInternalPort for WorthQueryProviderSessionGrant {
     fn prepare_with_receiver<'run>(
         self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'run>,
         owner: Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity>,
         provider: &std::sync::Arc<super::super::WorthQueryGraphProviderAnchor>,
         receiver: impl FnOnce() -> Result<

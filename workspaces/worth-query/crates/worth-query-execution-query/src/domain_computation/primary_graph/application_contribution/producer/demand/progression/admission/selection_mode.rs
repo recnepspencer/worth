@@ -3,10 +3,11 @@
 //! The selected Product and exact Ready claim travel together. A different
 //! producer must be the installed family's declared Preserve successor.
 
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use worth_query_installation::facade::ApplicationSchema;
 
 use crate::domain_computation::primary_graph::application_output_demand::SelectedRequiredRefreshClaim;
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 
 use super::super::denial;
 use super::super::WorthQueryOutputDemandDenial;
@@ -18,7 +19,9 @@ where
 {
     Ordinary,
     RequiredFresh {
-        shared: &'selected SharedSelectedProductOperation<'runtime, Schema>,
+        shared: &'selected SharedSelectedProductOperation<
+            WorthQuerySelectedProductOperation<'runtime, Schema>,
+        >,
         claim: &'selected SelectedRequiredRefreshClaim,
     },
 }
@@ -27,7 +30,10 @@ impl<Schema> SourceAdmissionSelection<'_, '_, Schema>
 where
     Schema: ApplicationSchema,
 {
-    pub fn selected_product(&self) -> Option<&SharedSelectedProductOperation<'_, Schema>> {
+    pub fn selected_product(
+        &self,
+    ) -> Option<&SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>>
+    {
         match self {
             Self::Ordinary => None,
             Self::RequiredFresh { shared, .. } => Some(shared),

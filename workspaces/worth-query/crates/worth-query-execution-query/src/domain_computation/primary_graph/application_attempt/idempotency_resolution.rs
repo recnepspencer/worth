@@ -1,10 +1,11 @@
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedIdempotencyReadInternalPort as _;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -186,7 +187,7 @@ where
     where
         Input: Clone + Send + Sync + 'static,
     {
-        let execution = phase.execution_request_for(&self.runtime.product_runtime).map_err(|_| {
+        let execution = execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
             WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(
                 worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase),

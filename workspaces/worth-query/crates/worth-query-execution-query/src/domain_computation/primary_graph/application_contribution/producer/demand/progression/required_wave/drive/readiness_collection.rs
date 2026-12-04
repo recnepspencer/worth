@@ -1,5 +1,6 @@
 //! Prepare only exact rows whose consumed predecessors are Current on this basis.
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use super::*;
 use super::super::member_key::RequiredMemberKey;
 use crate::domain_computation::primary_graph::application_contribution::producer::execution::prepared_plan::OwnerPlan;
@@ -41,9 +42,8 @@ where
     Family: WorthQueryProducerOutputFamily<Schema>,
 {
     if wave.is_frozen() {
-        let execution = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "advancement phase",
@@ -145,11 +145,7 @@ where
             let caller = member.caller;
             let queued = member.queued;
             if caller && wave.target == RequiredWaveTarget::Caller {
-                member
-                    .ready
-                    .selected()
-                    .completion()
-                    .advanced_in(&authority);
+                member.ready.selected().completion().advanced_in(&authority);
             }
             let contacts = if index == 0 && wave.target == RequiredWaveTarget::Caller {
                 caller_contacts

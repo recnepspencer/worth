@@ -8,16 +8,13 @@ pub mod correction_source {
     pub use key::WorthQueryCorrectionCommandKey;
 }
 pub mod current_read;
-pub(crate) mod entry_internal_port;
 pub mod observation_room;
 pub mod operation;
-pub mod query_controls;
 pub mod reading;
 pub mod security_basis;
-pub mod shared_query_basis;
+mod shared_query_basis;
 
 pub mod query {
-    pub use super::query_controls::WorthQueryProductQueryControls;
     use super::WorthQuerySelectedProductOperation;
     pub mod retained;
 
@@ -44,14 +41,10 @@ pub use conditional_definition::{
     WorthQueryAdmittedApplicationConditionalDefinition,
     WorthQueryCheckedApplicationConditionalDefinition,
 };
-pub use context::{
-    SelectedQueryOrigin, WorthQueryProductEntry, WorthQuerySelectedProductOperation,
-};
+pub use context::{WorthQueryProductEntry, WorthQuerySelectedProductOperation};
 pub use correction_source::WorthQueryCorrectionIntent;
-pub use query_controls::WorthQueryProductQueryControls;
 pub use reading::WorthQuerySessionReadingDenial;
 pub use security_basis::{
     SelectedPermissionSecurityStop, WorthQueryProductSecurityBasis,
     WorthQuerySelectedPermissionSecurityBasis,
 };
-pub use shared_query_basis::SharedSelectedProductOperation;

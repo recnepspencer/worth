@@ -1,10 +1,10 @@
 //! Computation failures enter the handler topology without rendering their source.
 
 use super::*;
-use crate::domain_computation::primary_graph::application_entry::mutation::HandlerInterruption;
 use crate::domain_computation::primary_graph::handler::outcome::{
     HandlerExecutionDenial, HandlerFailure,
 };
+use crate::domain_computation::primary_graph::handler::HandlerInterruption;
 
 impl<Domain> From<WorthQueryManagedComputationInterruption> for HandlerFailure<Domain> {
     fn from(cause: WorthQueryManagedComputationInterruption) -> Self {

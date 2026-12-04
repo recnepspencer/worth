@@ -1,4 +1,4 @@
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 pub mod home_retirement;
 pub(crate) mod internal_port;
 pub mod output_availability_candidate;
@@ -182,8 +182,7 @@ where
         WorthQueryApplicationInvariantProjectionSnapshot<Schema>,
         WorthQueryInvariantProjectionDenial,
     > {
-        let request = phase
-            .request_for_source(self.graph.relational_runtime_instance_id())
+        let request = request_for_source(phase, self.graph.relational_runtime_instance_id())
             .map_err(|_| {
                 WorthQueryInvariantProjectionDenial::from_kind(
                     WorthQueryInvariantProjectionDenialKind::ForeignPhase,

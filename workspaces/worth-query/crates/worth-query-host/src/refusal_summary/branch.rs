@@ -80,7 +80,6 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
                 say(Conflict, "The branch changed after the review. Propose and review the merge again.")
             }
             Self::ReviewUnreadable => say(NotFound, "The history this merge review needs is no longer available."),
-            #[cfg(feature = "archives")]
             Self::ReviewArchive(_) => say(Validation, "The portable review archive could not be admitted."),
             Self::BranchIncarnationMismatch => {
                 say(Conflict, "That branch was deleted or recreated since. Start again from the current one.")

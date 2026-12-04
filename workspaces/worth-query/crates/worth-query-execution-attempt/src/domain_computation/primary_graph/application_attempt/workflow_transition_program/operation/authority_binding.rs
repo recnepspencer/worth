@@ -2,7 +2,8 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::read_set::{
     MutationHandlerBindingProof, WorkflowOperationBindingProof,
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
+
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
@@ -34,7 +35,7 @@ impl<Schema, Operation, Input, Scope>
         authority: &WorkflowOperationAuthority,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<Self, WorthQueryApplicationAttemptDenial> {
-        let phase_request = match phase.request_for_source(self.read_set.lease.handle().relational_runtime_instance_id()) {
+        let phase_request = match request_for_source(phase, self.read_set.lease.handle().relational_runtime_instance_id()) {
             Ok(request) => request,
             Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "application-read-phase")),
         };

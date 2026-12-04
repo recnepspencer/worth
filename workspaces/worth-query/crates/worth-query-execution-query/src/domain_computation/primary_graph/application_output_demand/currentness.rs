@@ -1,7 +1,8 @@
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod consumed;
 mod facts;
@@ -32,9 +33,8 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         settlements: impl IntoIterator<Item = &'settlement WorthQueryOutputDemandSettlement>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let runtime = self.application();
-        let execution = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
                 denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(
                     cause.into(),
                 ))
@@ -58,9 +58,8 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         receipts: impl IntoIterator<Item = &'receipt WorthQueryApplicationCommitReceipt>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let runtime = self.application();
-        let execution = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
                 denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(
                     cause.into(),
                 ))
@@ -120,7 +119,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             crate::domain_computation::primary_graph::output_reuse::RetainedFactVerification::new(
                 execution,
                 relational,
-                self.application_basis().snapshot_handle(),
+                self.request_basis().application_basis().snapshot_handle(),
                 None,
             );
         self.require_current_read_in(execution, relational, read, receipt, &mut verification)
@@ -151,7 +150,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             .graph_ref()
             .source_owner_ref()
             .invalidation_owner;
-        let snapshot = self.application_basis().snapshot_handle();
+        let snapshot = self.request_basis().application_basis().snapshot_handle();
         require_witnessed_output(
             execution,
             relational,

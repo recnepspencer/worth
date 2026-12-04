@@ -9,7 +9,8 @@
 use super::progression::PerformedMembers;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::any::Any;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_query_installation::facade::ApplicationSchema;
@@ -250,9 +251,8 @@ where
         invocation: &worth_query_execution_lineage::facade::domain_computation::primary_graph::application_contribution::WorthQueryProducerCommitAuthority,
         performed: &std::cell::RefCell<PerformedMembers>,
     ) -> Result<WorthQueryOutputDemandAdvance, WorthQueryOutputDemandDenial> {
-        let execution = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     super::super::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "required successor advancement phase",

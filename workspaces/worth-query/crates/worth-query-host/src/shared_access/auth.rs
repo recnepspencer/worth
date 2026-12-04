@@ -16,14 +16,12 @@ use worth_query_declaration::facade::{
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
 
-use crate::message_authentication::constant_time_eq_32;
-
 use super::capped_writer::RemoteByteWriter;
 use super::denial::{AuthenticationRefusalReason, SharedAccessDenial};
 use super::framing::{BinaryReader, BinaryWriter};
 use super::hmac::{
-    compute_token_mac, decode_token_parts, encode_token_body, encode_token_body_capped, TokenBody,
-    MAX_KEY_ID_BYTES, MAX_TOKEN_BYTES,
+    compute_token_mac, constant_time_eq_32, decode_token_parts, encode_token_body,
+    encode_token_body_capped, TokenBody, MAX_KEY_ID_BYTES, MAX_TOKEN_BYTES,
 };
 use super::types::RemoteServerLimits;
 

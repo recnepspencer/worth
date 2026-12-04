@@ -195,7 +195,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
             self.request,
         )
         .map_err(|cause| Stop::Read(WorthQueryAdmittedOneShotStop::Admission(cause)))?
-        .with_selection_origin(selected.selection_origin())
+        .with_selection_origin(selected.request_basis().origin())
         .with_original_settled_producer(selected.original_settled_producer().cloned()))
     }
 }

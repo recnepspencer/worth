@@ -1,7 +1,8 @@
 //! Exact selected Product checks for a fresh required-output continuation.
 
 use super::*;
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
 use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -22,7 +23,7 @@ where
         profile_kind: &'static str,
 
         retained_program_basis: Option<&WorthQueryApplicationReadObservation>,
-        shared: &SharedSelectedProductOperation<'_, Schema>,
+        shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     ) -> Result<SelectedWithEntry<'_, Schema>, WorthQueryOutputDemandDenial>
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
@@ -37,7 +38,7 @@ where
         >,
         profile_kind: &'static str,
 
-        shared: &SharedSelectedProductOperation<'_, Schema>,
+        shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
         native: &mut crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess<'_>,
     ) -> Result<SelectedWithEntry<'_, Schema>, WorthQueryOutputDemandDenial>
     where
@@ -60,7 +61,7 @@ where
 pub fn historical_basis_matches<Schema>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     retained: &WorthQueryApplicationReadObservation,
-    shared: &SharedSelectedProductOperation<'_, Schema>,
+    shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
 ) -> Result<bool, WorthQueryOutputDemandDenial>
 where
     Schema: ApplicationSchema + 'static,
@@ -77,7 +78,7 @@ pub fn require_fresh_source<Schema>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     source: &crate::basis::WorthQueryProductBranchReadIdentity,
     family: &str,
-    shared: &SharedSelectedProductOperation<'_, Schema>,
+    shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
 ) -> Result<(), WorthQueryOutputDemandDenial>
 where
     Schema: ApplicationSchema + 'static,
@@ -178,7 +179,9 @@ pub fn require_retained_source<Schema: ApplicationSchema + 'static>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     retained_program_basis: Option<&WorthQueryApplicationReadObservation>,
-    selected_override: Option<&SharedSelectedProductOperation<'_, Schema>>,
+    selected_override: Option<
+        &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
+    >,
     observation: &crate::basis::WorthQueryProductBranchReadIdentity,
     family: &'static str,
 ) -> Result<(), WorthQueryOutputDemandDenial> {
@@ -197,7 +200,9 @@ pub fn require_retained_source<Schema: ApplicationSchema + 'static>(
                     cause @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_) => {
                         WorthQueryOutputDemandDenial::product_selection(cause, family)
                     }
-                    crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
+                    crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                    | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                    | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                         WorthQueryOutputDemandDenial::new(
                             WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
                             family,

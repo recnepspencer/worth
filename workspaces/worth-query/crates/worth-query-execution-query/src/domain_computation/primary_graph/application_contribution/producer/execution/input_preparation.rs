@@ -13,7 +13,8 @@ use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort
 use worth_query_execution_attempt::facade::ports::CompleteReadSetProjectedInternalPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ApplicationInvariantProjectionExecutionInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::runtime::{
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
@@ -58,7 +59,7 @@ where
     S: ApplicationSchema,
     B: WorthQueryApplicationProducerBinding<S>,
 {
-    pub inputs: super::super::input_capture::ErasedCapturedInputs,
+    pub inputs: super::super::input_capture::ErasedCapturedInputs<S, B>,
     pub reads: WorthQueryCompleteApplicationReadSet<
         S,
         Op<S, B>,
@@ -111,10 +112,17 @@ impl<S: ApplicationSchema, B: WorthQueryApplicationProducerBinding<S>>
         component: std::any::TypeId,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    ) -> Result<crate::domain_computation::primary_graph::application_entry::mutation::PreparedMutationInputs<S, Operation<S, B>>, ProducerExecutionStop>{
+    ) -> Result<
+        crate::domain_computation::primary_graph::handler::input_capture::PreparedMutationInputs<
+            S,
+            Operation<S, B>,
+        >,
+        ProducerExecutionStop,
+    > {
         let foreign = || denial(WorthQueryOutputDemandDenialKind::ForeignSource, B::IDENTITY);
         let owner = installed.input_capture.ok_or_else(foreign)?;
-        if self.edition != edition
+        if self.definition != owner.definition
+            || self.edition != edition
             || self.identities.borrow().input_identity() != identities.input_identity()
             || self.inputs.affinity.source != source
             || self.inputs.affinity.component != component
@@ -136,8 +144,8 @@ impl<S: ApplicationSchema, B: WorthQueryApplicationProducerBinding<S>>
             )));
         }
         let (value, memory, context_use) = self.inputs.into_parts();
-        Ok(crate::domain_computation::primary_graph::application_entry::mutation::PreparedMutationInputs::new(
-            value, self.reads, memory, owner.prepare, context_use,
+        Ok(crate::domain_computation::primary_graph::handler::input_capture::PreparedMutationInputs::new(
+            value, self.reads, memory, context_use,
         ))
     }
 }
@@ -180,9 +188,8 @@ where
     if source.candidate.qualification() != candidate.candidate_identity().qualification() {
         return Err(foreign().into());
     }
-    let query_execution = phase
-        .execution_for(&runtime.runtime.product_runtime)
-        .map_err(|cause| {
+    let query_execution =
+        execution_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
             execution_failed(
                 B::IDENTITY,
                 MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),

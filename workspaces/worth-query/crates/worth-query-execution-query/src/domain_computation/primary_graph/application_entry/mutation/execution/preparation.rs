@@ -1,10 +1,12 @@
 //! Owner-only mutation preparation; all lent read capability ends here.
-use super::super::DecisionReader;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::{execution_for, execution_request_for, settle_admitted_at};
+use crate::domain_computation::primary_graph::handler::DecisionReader;
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::read_set::captured_input_transfer::ReadSetCapturedInputTransferExt as _;
+use crate::domain_computation::primary_graph::handler::input_capture::PreparedMutationInputs;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ApplicationInvariantProjectionExecutionInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[allow(clippy::too_many_arguments)]
@@ -52,7 +54,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 WorthQueryMutationHandlerWork::NotStarted,
             ));
         }
-        let execution = match phase.execution_for(&self.runtime.product_runtime) {
+        let execution = match execution_for(phase, &self.runtime.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 return Err(WorthQueryMutationHandlerExecutionReport::new(
@@ -122,10 +124,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         ));
         let interruption = std::cell::Cell::new(None);
         let mut admission = admission;
-        let admitted_at = phase.settle_admitted_at(|| admission.admitted_at());
+        let admitted_at = settle_admitted_at(phase, || admission.admitted_at());
         admission.inherit_admitted_at(admitted_at);
         let mut handler_contacted = false;
-        let phase_request = match phase.execution_request_for(&self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(request) => request,
             Err(cause) => {
                 return Err(WorthQueryMutationHandlerExecutionReport::new(
@@ -163,7 +165,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         handler_contacted = true;
                         match prepared_inputs {
                             Some(captured) => {
-                                let (plan, retained) = captured.prepare(handler.as_ref(), input, decision_reader);
+                                let (plan, retained) = captured.prepare(&self.mutation_handlers, input, decision_reader);
                                 captured_retention = Some(retained);
                                 plan
                             }
@@ -238,8 +240,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if let Some(interruption) = interruption.get() {
             return Err(WorthQueryMutationHandlerExecutionReport::new(
                 Ok(match interruption {
-                    super::super::HandlerInterruption::Cancelled => HandlerResult::Cancelled,
-                    super::super::HandlerInterruption::DeadlineExceeded => {
+                    crate::domain_computation::primary_graph::handler::HandlerInterruption::Cancelled => HandlerResult::Cancelled,
+                    crate::domain_computation::primary_graph::handler::HandlerInterruption::DeadlineExceeded => {
                         HandlerResult::DeadlineExceeded
                     }
                 }),
@@ -287,12 +289,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         .map_err(MutationHandlerExecutionDenial::Attempt)?;
                     let _captured_memory = captured_retention
                         .map(|retained| {
-                            retained.complete(
-                                &mut reads,
-                                runtime,
+                            let (captured_reads, memory) = retained.into_parts();
+                            reads.append_captured_inputs(
                                 &phase_request,
+                                captured_reads,
+                                &runtime.runtime.authorization,
                                 allocation_control.policy(),
-                            )
+                            )?;
+                            Ok(memory)
                         })
                         .transpose()
                         .map_err(MutationHandlerExecutionDenial::Attempt)?;

@@ -9,12 +9,13 @@ pub enum WorthQueryProductBranchCreationContinuation {
 impl WorthQueryProductBranchCreationRecovery {
     pub fn continue_in_advancement(
         mut self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         WorthQueryProductBranchCreationContinuation,
         WorthQueryProductBranchCreationRecoveryFailure,
     > {
-        let execution = match phase.execution_request_for(&self.runtime) {
+        let execution = match crate::advancement_phase::execution_request_for(phase, &self.runtime)
+        {
             Ok(actual) => actual,
             Err(denial) => {
                 return Err(WorthQueryProductBranchCreationRecoveryFailure {

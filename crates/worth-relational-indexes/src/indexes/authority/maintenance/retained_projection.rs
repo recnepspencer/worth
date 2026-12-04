@@ -36,7 +36,6 @@ pub(super) fn select_registered_retained_commit(
                 DerivedIndexMaintenanceDenialKind::SnapshotUnavailable
             }
         })?;
-    let owner = history.retention_binding();
     for entry in entries.iter() {
         work.prepare(3, 0)?;
         let Some(inner) = entry.upgrade() else {
@@ -49,7 +48,10 @@ pub(super) fn select_registered_retained_commit(
         }) {
             continue;
         }
-        if actual.owner_inner().retention.owner_relationship(&owner)
+        if actual
+            .owner_inner()
+            .retention
+            .owner_relationship(&history.retention_owner)
             != RelationalRetentionOwnerRelationship::SameOwner
         {
             continue;

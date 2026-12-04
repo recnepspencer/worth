@@ -1,9 +1,11 @@
 //! Transfer final close claims into their actual owner retirement phases.
-use super::{ComponentOwnerLease, RuntimeWorldRetentionOwner};
+#[cfg(test)]
+use super::RuntimeWorldRetentionOwner;
+use super::{ComponentOwnerLease, ComponentPinRegistry};
 use crate::retention::component_obligation::RetiringHistoryComponents;
 use crate::retention::unique_component_pin::ComponentBasisPinClaim;
 use crate::retention::ComponentClaimKind;
-impl<D, I, T> RuntimeWorldRetentionOwner<D, I, T>
+impl<D, I, T> ComponentPinRegistry<D, I, T>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
     I: Copy + Ord + Send + Sync + 'static,
@@ -99,7 +101,7 @@ impl RuntimeWorldRetentionOwner<(), (), ()> {
         drop(head);
         let before = self.cost_snapshot();
         let native_before = native.branch_basis_cost_counters();
-        let guard = self.state.lock().unwrap();
+        let guard = self.pins.state.lock().unwrap();
         assert_eq!(
             origin.advance_retirement(request, native),
             Err(RuntimeWorldCloseDenial::Busy)

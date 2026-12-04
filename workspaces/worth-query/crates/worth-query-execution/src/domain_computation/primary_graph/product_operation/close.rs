@@ -1,7 +1,8 @@
 //! Application-scoped close of one Query product occurrence.
 
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchCloseReceiptInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -46,8 +47,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
         let runtime = self.application.inner.runtime.product_runtime_ref();
-        phase
-            .execution_request_for(runtime)
+        execution_request_for(phase, runtime)
             .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
         let cleanup = runtime
             .pending_owner_cleanup()
@@ -103,9 +103,9 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         release_retired_pin: impl FnOnce(),
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
-        let execution = phase
-            .execution_request_for(self.application.inner.runtime.product_runtime_ref())
-            .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
+        let execution =
+            execution_request_for(phase, self.application.inner.runtime.product_runtime_ref())
+                .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
         let mut retirements = OwnerCleanupRetirements::default();
         let mut settlement_retirements =
             worth_query_execution_attempt::facade::ports::PredicatePreparationRetirement::default();

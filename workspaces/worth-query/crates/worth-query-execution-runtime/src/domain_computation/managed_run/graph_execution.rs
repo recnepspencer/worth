@@ -106,7 +106,7 @@ impl<Lane: GraphExecutionLane> ActiveGraphExecution<Lane> {
 
     pub fn advance(
         mut self,
-        execution: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        execution: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
     ) -> GraphStep<Lane> {
         let request = match self.running.request_in_advancement(execution) {
             Ok(request) => request,

@@ -1,7 +1,8 @@
 use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use worth_query_execution_lineage::facade::ports::PreparedRequiredOutputSourceInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -23,9 +24,8 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         kind: crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind,
         root_identity: &str,
     ) -> Result<WorthQueryOutputSourceEvidence, WorthQueryOutputDemandDenial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "registered-source-replay",
@@ -203,9 +203,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         let Some(owner) = prepared.source_commit().owner_identity().durable() else {
             return Ok(());
         };
-        let request = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let request =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "source binding publication",

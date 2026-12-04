@@ -2,11 +2,8 @@ use crate::basis::{
     WorthQueryProductBranch, WorthQueryProductBranchAdmissionDenial, WorthQueryProductBranchLease,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution_query::facade::ports::ProductEntryInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::ProductBranchIdentity;
-
-pub use worth_query_execution_lineage::facade::primary_graph::product_operation::SelectedQueryOrigin;
 
 pub(crate) type SelectedProductOperationInner<'runtime, Schema> =
     worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation<'runtime, Schema>;
@@ -58,39 +55,12 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         self.inner.inspect_selected_program()
     }
 
-    pub(crate) fn selection_origin(&self) -> SelectedQueryOrigin {
-        self.inner.selection_origin()
-    }
-
     pub fn product(&self) -> &WorthQueryProductBranchLease {
         self.inner.product()
     }
 
     pub(crate) fn application(&self) -> &'runtime WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         self.application
-    }
-
-    pub(crate) fn application_basis(
-        &self,
-    ) -> &super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease {
-        self.inner.application_basis()
-    }
-
-    pub(crate) fn original_settled_producer(
-        &self,
-    ) -> Option<
-        &std::sync::Arc<
-            super::super::application_output_demand::OriginalSettledProducerObservation,
-        >,
-    > {
-        self.inner.original_settled_producer()
-    }
-
-    pub(crate) fn application_basis_mut(
-        &mut self,
-    ) -> &mut super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease
-    {
-        self.inner.application_basis_mut()
     }
 
     pub(crate) fn into_parts(

@@ -2,7 +2,8 @@
 
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::workflow::captured_input::*;
 use worth_query_declaration::facade::{
     application_operation::{
@@ -40,8 +41,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         B: ApplicationMutationBinding<S>,
     {
         let runtime = self.application();
-        let execution = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
+        let execution = execution_request_for(phase, &runtime.runtime.product_runtime)
             .map_err(|_| WorkflowCapturedInputDenial::ForeignSelection)?;
         if scope.runtime_authority() != runtime.runtime.authority_identity()
             || scope.binding_identity() != &runtime.installed_schema.binding_identity()
@@ -61,7 +61,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             .ok_or(WorkflowCapturedInputDenial::ForeignSelection)?;
         let selection = graph.integration_handle().with_runtime(&execution, |relational| {
             crate::domain_computation::primary_graph::application_attempt::observe_indexed_entity_selection(
-                relational, &execution, self.application_basis().snapshot_handle(),
+                relational, &execution, self.request_basis().application_basis().snapshot_handle(),
                 scope.identity_index_id(), scope.entity_kind(), scope.identity_locator().clone(),
                 scope.identity_value().clone(), 2,
             )

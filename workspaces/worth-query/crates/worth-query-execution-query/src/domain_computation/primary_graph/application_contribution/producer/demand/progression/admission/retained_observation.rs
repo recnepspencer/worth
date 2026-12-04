@@ -13,7 +13,8 @@ use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 use worth_relational::facade::{runtime::ProjectionAspectScope, storage::RecordLifecycleState};
@@ -54,7 +55,7 @@ where
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        let phase_request = match phase.execution_request_for(&self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "output-demand-phase")),
         };
@@ -170,7 +171,7 @@ where
                     "native retained output selection unavailable",
                 )
             })?;
-        let snapshot = at.application_basis().snapshot_handle();
+        let snapshot = at.request_basis().application_basis().snapshot_handle();
         let mut current = None;
         for output in outputs {
             let role = self

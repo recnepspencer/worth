@@ -55,7 +55,10 @@ impl<'r> DecisionReadBasis<'r> {
             }
         };
         let snapshot = reader.reader().snapshot();
-        let borrowed = selected.application_basis().snapshot_handle();
+        let borrowed = selected
+            .request_basis()
+            .application_basis()
+            .snapshot_handle();
         let same = |runtime: &RelationalRuntime| {
             let truth = runtime.read_truth();
             match (

@@ -13,6 +13,7 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryCardinality, ApplicationQueryObservableInfluence,
     ApplicationQueryResultTraversalDirection, RelationDirection,
 };
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_installation::facade::{
     WorthQueryInstalledGraphReadContract, WorthQueryInstalledGraphRelation,
 };
@@ -53,9 +54,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Row: WorthQueryApplicationProjection<Schema, Query>,
     {
         let name = plan.query.name();
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
                 denial(
                     WorthQueryApplicationOneShotDenialKind::ForeignPlan,
                     name,

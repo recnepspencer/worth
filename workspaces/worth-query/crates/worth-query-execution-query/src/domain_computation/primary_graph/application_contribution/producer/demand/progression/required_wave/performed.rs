@@ -8,6 +8,8 @@ use super::*;
 use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandKey;
 use crate::domain_computation::primary_graph::application_query::WorthQueryObservedSourceEpoch;
 use crate::domain_computation::primary_graph::output_lineage::AcceptedCurrentCandidate;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
@@ -150,7 +152,8 @@ impl PerformedMembers {
 }
 
 pub struct SelectedDecisionInput<'a, 'runtime, Schema> {
-    pub shared: &'a SharedSelectedProductOperation<'runtime, Schema>,
+    pub shared:
+        &'a SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'runtime, Schema>>,
     pub positioned: &'a PositionedRelationalSnapshot,
     pub runtime: &'a dyn crate::ports::ApplicationRuntimeRef<Schema>,
 }
@@ -172,7 +175,11 @@ impl<Schema: ApplicationSchema + 'static> SelectedDecisionInput<'_, '_, Schema> 
                     request_execution,
                     &graph.source_owner_ref().invalidation_owner,
                     runtime,
-                    self.shared.selected().application_basis().snapshot_handle(),
+                    self.shared
+                        .selected()
+                        .request_basis()
+                        .application_basis()
+                        .snapshot_handle(),
                     self.positioned,
                 )
             })

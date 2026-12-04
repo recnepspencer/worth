@@ -1,9 +1,9 @@
 //! Host upkeep is triggered independently of the completed business meter.
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
-use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use super::*;
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
 use crate::ports::HomeMaintenanceAfterAdvancement;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 impl QueryRequestExecution<'_> {
     pub(super) fn run_product_advancement<R>(

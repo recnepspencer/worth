@@ -10,7 +10,9 @@ use crate::domain_computation::primary_graph::application_contribution::producer
 use crate::domain_computation::primary_graph::application_output_demand::RetainedOutputReadmissionSource;
 use crate::domain_computation::primary_graph::application_output_demand::SelectedReadyReadmission;
 use crate::domain_computation::primary_graph::output_lineage::AcceptedCurrentCandidate;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
@@ -28,10 +30,7 @@ pub trait InstalledSelectedProducerExecutor<Schema>: Send + Sync {
         runtime: &'owner WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request_scope: &WorthQueryRequestScope,
-        shared: &'owner crate::domain_computation::primary_graph::SharedSelectedProductOperation<
-            'owner,
-            Schema,
-        >,
+        shared: &'owner crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'owner, Schema>>,
         positioned: &'basis PositionedRelationalSnapshot,
         selected: &SelectedReadyReadmission,
         candidate: Option<&'basis AcceptedCurrentCandidate>,
@@ -64,10 +63,7 @@ pub trait InstalledSelectedProducerExecutor<Schema>: Send + Sync {
         runtime: &'owner WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request_scope: &WorthQueryRequestScope,
-        shared: &'owner crate::domain_computation::primary_graph::SharedSelectedProductOperation<
-            '_,
-            Schema,
-        >,
+        shared: &'owner crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
         matched_predecessors: Option<MatchedRequiredPredecessors<'_>>,
         required_output: RequiredOutputExecution,
         input: ValidatedProducerInput<'_>,
@@ -118,10 +114,7 @@ where
         runtime: &'owner WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request_scope: &WorthQueryRequestScope,
-        shared: &'owner crate::domain_computation::primary_graph::SharedSelectedProductOperation<
-            'owner,
-            Schema,
-        >,
+        shared: &'owner crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'owner, Schema>>,
         positioned: &'basis PositionedRelationalSnapshot,
         selected: &SelectedReadyReadmission,
         candidate: Option<&'basis AcceptedCurrentCandidate>,
@@ -140,9 +133,8 @@ where
         'owner: 'basis,
     {
         use super::required_cue::RequiredCueProgress;
-        let execution = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
                 denial(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "producer advancement phase",
@@ -326,10 +318,7 @@ where
         runtime: &'owner WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request_scope: &WorthQueryRequestScope,
-        shared: &'owner crate::domain_computation::primary_graph::SharedSelectedProductOperation<
-            '_,
-            Schema,
-        >,
+        shared: &'owner crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
         matched_predecessors: Option<MatchedRequiredPredecessors<'_>>,
         required_output: RequiredOutputExecution,
         input: ValidatedProducerInput<'_>,

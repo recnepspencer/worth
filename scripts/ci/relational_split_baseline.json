@@ -7,6 +7,7 @@
   "subordinate_test_export_tokens": [
     "CurrentOwnershipContactsForTest",
     "CurrentOwnershipLocalityForTest",
+    "OriginEntryIntegrityForTest",
     "RelationalCommitPhaseBackingForTest",
     "RelationalRetentionCensusForTest",
     "RelationalRetentionGateForTest",
@@ -1308,6 +1309,7 @@
     "facade::runtime::ManagedIndexSourceRows",
     "facade::runtime::ManagedIndexSourceScope",
     "facade::runtime::NativeSourceInterpretationIdentity",
+    "facade::runtime::OriginEntryIntegrityForTest",
     "facade::runtime::PartitionStorageStats",
     "facade::runtime::PinnedAggregateLineageRead",
     "facade::runtime::PinnedAggregateLineageScope",

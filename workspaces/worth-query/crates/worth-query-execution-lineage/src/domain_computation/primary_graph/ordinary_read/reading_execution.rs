@@ -27,9 +27,8 @@ use worth_query_declaration::facade::application_schema::fragment::RecordSelecti
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationValueEncodeDenial,
 };
-use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
-};
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 use {
     crate::domain_computation::primary_graph::{
         WorthQueryApplicationEntityIdentity, WorthQueryEntityResolutionDenial,
@@ -141,8 +140,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 &self.installed_operations,
             )
             .map_err(Denial::Projection)?;
-        let execution = phase
-            .request_for_source(self.graph.relational_runtime_instance_id())
+        let execution = request_for_source(phase, self.graph.relational_runtime_instance_id())
             .map_err(|_| Denial::Projection(foreign_phase(admission.operation())))?;
         let product = retained.unwrap_or_else(|| {
             admission

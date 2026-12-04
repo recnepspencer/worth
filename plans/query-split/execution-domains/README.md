@@ -404,6 +404,27 @@ entry without a named kernel contract requires an owner ruling in Step 4.
   `WorthQueryManagedIndexSummarySources`
 - `query` / read from substrate — `WorthQueryManagedIndexRowRefinement`
 
+## Step 3C — Handler and request contracts
+
+The handler trait sits with the decision and candidate interfaces in the
+execution kernel modules. The lineage handler module owns the outcome, the
+decision plan, and its owner-side completion. The request compute modules in
+the domain order carry work and results for both handlers and producers.
+Producer input capture binds its typed payload to preparation before it hands
+off the request. The installed handler registry still owns lookup for its
+heterogeneous binding table.
+
+The contracts substrate owns the advancement denial, and the runtime
+substrate owns the live phase and its custody checks. Execution callers
+import those checks through the runtime's internal facade. Selected request
+basis, provenance, query controls, and shared selection custody live in
+kernel modules. Product code selects the occurrence and binds its application
+basis before sharing. The Host phase still exposes its checked operations.
+
+K4 and K5 require no new execution-family implementation contract. The domain
+crate split can move these modules from their current execution packages as
+their remaining dependencies converge.
+
 ## Compile-time baseline
 
 [The frozen commit list](churn-commits.txt) includes execution family edits

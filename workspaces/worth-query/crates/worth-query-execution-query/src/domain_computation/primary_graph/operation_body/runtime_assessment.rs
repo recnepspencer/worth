@@ -4,7 +4,10 @@ use worth_query_declaration::facade::{
     application_operation::{ApplicationMutationBinding, ApplicationMutationScopeBinding},
     application_schema::{ApplicationOperationBodyProgram, ApplicationSchema},
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::{
+    execution_for, execution_request_for,
+};
+
 use worth_query_installation::facade::WorthQueryInstalledApplicationMutationBinding;
 
 use {
@@ -41,11 +44,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         Binding: ApplicationMutationBinding<Schema>,
     {
-        let execution = phase
-            .execution_for(&self.runtime.product_runtime)
+        let execution = execution_for(phase, &self.runtime.product_runtime)
             .map_err(WorthQueryOperationBodyAssessmentDenial::Phase)?;
-        let request = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let request = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(WorthQueryOperationBodyAssessmentDenial::Phase)?;
         self.validate_projected_source_facts(&request, admission)
             .map_err(WorthQueryOperationBodyAssessmentDenial::Source)?;

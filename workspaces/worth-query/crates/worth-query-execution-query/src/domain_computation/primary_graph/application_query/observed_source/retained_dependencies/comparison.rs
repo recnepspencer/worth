@@ -38,7 +38,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                     Some(worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption::Cancelled) => Err(worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled),
                     Some(worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption::DeadlineExceeded) => Err(worth_relational::facade::transactions::RelationalExecutionDenialCause::DeadlineElapsed),
                 };
-                let mut verification = RetainedFactVerification::new(&execution, relational, self.application_basis().snapshot_handle(), Some(&query_control));
+                let mut verification = RetainedFactVerification::new(&execution, relational, self.request_basis().application_basis().snapshot_handle(), Some(&query_control));
                 self.require_current_settlements_in_extent(execution, relational, settlements, &mut verification)?;
                 for source in dependencies.sources.elements() {
                     self.require_current_dependency_in(
@@ -69,7 +69,10 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
 
         self.validate_dependency(&source.source, false)?;
         let selected = if source.coverage.is_some() {
-            super::coverage::selected_basis(relational, self.application_basis().snapshot_handle())?
+            super::coverage::selected_basis(
+                relational,
+                self.request_basis().application_basis().snapshot_handle(),
+            )?
         } else {
             None
         };

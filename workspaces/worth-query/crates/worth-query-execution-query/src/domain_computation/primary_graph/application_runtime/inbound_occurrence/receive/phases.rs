@@ -3,7 +3,8 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use worth_foundational::facade::AspectValue;
@@ -153,8 +154,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryAuthenticatedInboundOccurrence<'a,
         self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryCorrelatedInboundOccurrence<'a, Schema>, Denial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.runtime.product_runtime)
             .map_err(|cause| Denial::advancement(cause.into()))?;
         self.runtime
             .correlate_authenticated_inbound(&execution, self)
@@ -175,9 +175,9 @@ impl<'a, Schema: ApplicationSchema> WorthQueryCorrelatedInboundOccurrence<'a, Sc
         self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryAdmittedInboundOccurrence<'a, Schema>, Denial> {
-        let execution = phase
-            .execution_request_for(&self.authenticated.runtime.runtime.product_runtime)
-            .map_err(|cause| Denial::advancement(cause.into()))?;
+        let execution =
+            execution_request_for(phase, &self.authenticated.runtime.runtime.product_runtime)
+                .map_err(|cause| Denial::advancement(cause.into()))?;
         self.authenticated
             .runtime
             .accept_correlated_inbound(&execution, self)
@@ -212,8 +212,7 @@ impl<Schema: ApplicationSchema> WorthQueryAdmittedInboundOccurrence<'_, Schema> 
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceipt, Denial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.runtime.product_runtime)
             .map_err(|cause| Denial::advancement(cause.into()))?;
         // Progression owns settlement of this claim. Disarm Drop before it can
         // become retryable and another caller can claim the same custody slot.

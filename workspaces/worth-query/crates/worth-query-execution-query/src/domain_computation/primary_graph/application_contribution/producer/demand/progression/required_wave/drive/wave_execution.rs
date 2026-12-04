@@ -1,5 +1,6 @@
 //! One wave: owner preparation, owned compute dispatch, consuming ordered apply.
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_for;
 use super::*;
 use super::member_refusal::RefusalCustody;
 use super::super::super::super::required_continuations::WaveCheckpointTurn;
@@ -149,9 +150,8 @@ where
 
     let keys = worth_proof::CanonicalUniqueVec::try_from_sorted_unique(keys)
         .map_err(|_| foreign_denial())?;
-    let execution = phase
-        .execution_for(&runtime.runtime.product_runtime)
-        .map_err(|_| foreign_denial())?;
+    let execution =
+        execution_for(phase, &runtime.runtime.product_runtime).map_err(|_| foreign_denial())?;
     let admitted =
         runtime
             .runtime

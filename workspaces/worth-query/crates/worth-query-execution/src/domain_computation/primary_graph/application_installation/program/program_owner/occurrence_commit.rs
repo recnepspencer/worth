@@ -10,7 +10,8 @@ use crate::equality_type_id::EqualityTypeId as TypeId;
 use crate::facade::primary_graph::CommitPlan;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_query_declaration::facade::application_operation::{
@@ -49,9 +50,10 @@ where
     Binding::Input: Clone + Send + Sync + 'static,
     Owner: WorthQueryProgramOwner<Schema> + ?Sized,
 {
-    let execution = match phase
-        .execution_request_for(owner.owned_runtime().inner.runtime.product_runtime_ref())
-    {
+    let execution = match execution_request_for(
+        phase,
+        owner.owned_runtime().inner.runtime.product_runtime_ref(),
+    ) {
         Ok(execution) => execution,
         Err(cause) => {
             return worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(

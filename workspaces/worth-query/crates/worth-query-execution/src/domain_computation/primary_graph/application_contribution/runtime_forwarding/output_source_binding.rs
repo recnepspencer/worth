@@ -61,7 +61,7 @@ mod domain_computation_primary_graph_application_contribution_request_execution_
     use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
     use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::request_execution::advancement::WorthQueryBootstrapAdvancementPhase;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::request_execution::advancement::WorthQueryForeignAdvancementPhase;
+    use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::request_execution::WorthQueryForeignAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_installation::facade::ApplicationSchema;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;

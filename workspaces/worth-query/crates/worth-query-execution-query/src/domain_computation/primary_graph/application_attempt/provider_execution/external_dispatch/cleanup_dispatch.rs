@@ -5,7 +5,8 @@ use crate::domain_computation::primary_graph::{
     WorthQueryCleanupDispatchDenial as Denial, WorthQueryCleanupDispatchPosture as Posture,
 };
 use worth_query_execution_lineage::facade::ports::ManagedCleanupReceiptInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Finish only this owner's original first-send obligation. This cannot
     /// accept recovered receipt data or a descriptive cleanup copy. Any physical
@@ -34,8 +35,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         {
             return Err(Denial::TimedOut);
         }
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|denial| Denial::ExecutionDenied(denial.into()))?;
         let original = receipt
             .original()

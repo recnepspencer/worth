@@ -11,7 +11,8 @@ use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
@@ -90,15 +91,13 @@ impl WorthQueryApplicationRuntimeCore {
         phase: Option<&WorthQueryAdvancementPhase<'_>>,
     ) -> Result<(), WorthQueryCommitEntryRefusal> {
         if let Some(phase) = phase {
-            phase
-                .execution_request_for(&self.product_runtime)
-                .map_err(|cause| {
-                    WorthQueryCommitEntryRefusal::from_advancement(
-                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
-                            cause,
-                        ),
-                    )
-                })?;
+            execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+                WorthQueryCommitEntryRefusal::from_advancement(
+                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
+                        cause,
+                    ),
+                )
+            })?;
         }
         Ok(())
     }

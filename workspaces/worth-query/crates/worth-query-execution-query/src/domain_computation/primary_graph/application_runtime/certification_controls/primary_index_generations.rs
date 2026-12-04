@@ -1,7 +1,8 @@
 //! Eviction of rebuildable primary index projections for real read-stop proofs.
 use super::*;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[doc(hidden)]
@@ -9,7 +10,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         &self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
-        let execution = phase.execution_request_for(self.product_runtime())?;
+        let execution = execution_request_for(phase, self.product_runtime())?;
         let graph = self
             .runtime
             .retain_primary_graph_integration_handle()
@@ -40,7 +41,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         field: F,
     ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
-        let execution = phase.execution_request_for(self.product_runtime())?;
+        let execution = execution_request_for(phase, self.product_runtime())?;
         let graph = self
             .runtime
             .retain_primary_graph_integration_handle()
@@ -68,7 +69,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         branch: crate::basis::WorthQueryProductBranch,
         field: F,
     ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
-        let execution = phase.execution_request_for(self.product_runtime())?;
+        let execution = execution_request_for(phase, self.product_runtime())?;
         let selected = self
             .on_branch(branch)
             .select(phase)

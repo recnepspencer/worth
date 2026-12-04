@@ -5,7 +5,8 @@ use crate::basis::{
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_relational::facade::branch::RelationalBranchBasisDenial;
@@ -42,13 +43,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
     > {
         use WorthQueryExpectedProductBasisSelectionDenial as Denial;
         let application = self.application;
-        let execution = phase
-            .execution_request_for(application.inner.runtime.product_runtime_ref())
-            .map_err(|_| {
-                Denial::Admission(WorthQueryProductBranchAdmissionDenial::Refused(
-                    crate::basis::WorthQueryProductBranchAdmissionRefusalKind::ForeignPhase,
-                ))
-            })?;
+        let execution =
+            execution_request_for(phase, application.inner.runtime.product_runtime_ref()).map_err(
+                |_| {
+                    Denial::Admission(WorthQueryProductBranchAdmissionDenial::Refused(
+                        crate::basis::WorthQueryProductBranchAdmissionRefusalKind::ForeignPhase,
+                    ))
+                },
+            )?;
         check_live(&execution)?;
         let (supported, actual) = description.version();
         if actual != supported {

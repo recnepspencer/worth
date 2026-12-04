@@ -46,12 +46,12 @@ where
         dependency: ComponentClaimKind,
         capacity_credit: Option<usize>,
     ) -> Result<PairReservationSet<'a>, RetentionObligationDenial> {
-        let expected = self.lock().owner_identity;
+        let mut state = self.lock();
+        let expected = state.owner_identity;
         let actual = basis.owner_identity();
         if actual != expected {
             return Err(RetentionObligationDenial::ForeignOwner { expected, actual });
         }
-
         let relational = ExactComponentPinRequest::relational(basis, dependency);
         let signal = ExactComponentPinRequest::signal(basis, dependency);
         if relational.owner() != signal.owner()
@@ -62,9 +62,8 @@ where
             return Err(RetentionObligationDenial::InvalidComponentPair);
         }
 
-        let control: Arc<dyn RetentionControlSurface> = Arc::new(self.clone());
-        let mut state = loop {
-            let state = self.lock();
+        let control: Arc<dyn RetentionControlSurface> = self.pins.clone();
+        loop {
             let unsettled = [relational.key(), signal.key()].iter().find_map(|key| {
                 state
                     .flights
@@ -73,20 +72,22 @@ where
                     .cloned()
             });
             let Some(flight) = unsettled else {
-                break state;
+                break;
             };
             // Reclassify the pair when a release settles. A reserved bind also
             // waits for acquisitions before deciding how much credit to draw.
             drop(state);
             #[cfg(test)]
             {
-                let mut state = self.lock();
-                state.costs.single_flight_joins = state.costs.single_flight_joins.saturating_add(1);
+                let mut counters = self.lock();
+                counters.costs.single_flight_joins =
+                    counters.costs.single_flight_joins.saturating_add(1);
             }
             if let super::super::FlightCompletion::AcquisitionDenied(denial) = flight.wait() {
                 return Err(denial);
             }
-        };
+            state = self.lock();
+        }
         let relational_slot = classify(&state, &relational.key());
         let signal_slot = classify(&state, &signal.key());
         let additional_flights = usize::from(is_vacant(&relational_slot))

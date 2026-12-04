@@ -1,4 +1,4 @@
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 pub mod key_scope;
 pub mod source_queries;
 use key_scope::key_entities_are_in_scope;
@@ -41,7 +41,7 @@ impl<Schema, Operation, Input, Scope>
         >,
         WorthQueryApplicationAttemptDenial,
     > {
-        let phase_request = match phase.request_for_source(self.lease.handle().relational_runtime_instance_id()) {
+        let phase_request = match request_for_source(phase, self.lease.handle().relational_runtime_instance_id()) {
             Ok(request) => request,
             Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "application-read-phase")),
         };

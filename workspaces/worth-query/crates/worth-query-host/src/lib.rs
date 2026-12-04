@@ -86,6 +86,32 @@
 //! # }
 //! ```
 //!
+//! Raw primary-graph integration is not an audience capability:
+//!
+//! ```compile_fail
+//! use worth_query_host::facade::runtime::WorthQueryExecutionRuntime;
+//!
+//! fn cannot_extract_relational_graph(runtime: &WorthQueryExecutionRuntime) {
+//!     let _ = runtime.retain_primary_graph_integration_handle();
+//! }
+//! ```
+//!
+//! ```compile_fail
+//! use worth_query_host::facade::domain::ApplicationSchema;
+//! use worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphBootstrap;
+//! use worth_query_host::facade::runtime::{
+//!     WorthQueryExecutionInstallationAuthority, WorthQueryExecutionRuntime,
+//! };
+//!
+//! fn cannot_publish_broad_runtime<Schema: ApplicationSchema>(
+//!     graph: WorthQueryPrimaryGraphBootstrap<Schema>,
+//!     runtime: &mut WorthQueryExecutionRuntime,
+//!     authority: &WorthQueryExecutionInstallationAuthority,
+//! ) {
+//!     graph.publish(runtime, authority).unwrap();
+//! }
+//! ```
+//!
 //! The public compiler contract is exercised as one family. Product tokens
 //! cannot be minted, recovery custody is linear, and ordinary reads cannot
 //! skip into effect authoring:
@@ -335,10 +361,8 @@ mod disclosure_and_program_fences_contract;
 mod discovered_currentness_contract;
 pub mod facade;
 mod funded_input_contract;
-#[cfg(feature = "schedules")]
 mod local_calendar;
 mod logical_member_contract;
-mod message_authentication;
 mod no_source_tree_contract;
 mod ordinary_contract;
 mod principal_registry;
@@ -353,24 +377,23 @@ mod runtime_and_handler_fences_contract;
 mod semantic_refusal_contract;
 mod session;
 mod session_contract;
-#[cfg(feature = "remote-sessions")]
 mod shared_access;
 mod source_custody;
 mod source_custody_contract;
-#[cfg(feature = "schedules")]
 mod temporal_contribution;
-#[cfg(feature = "workflows")]
 mod workflow_actor_contract;
-#[cfg(feature = "workflows")]
 mod workflow_owner_contract;
 pub use application_home::{HomeOpenPhase, WorthQueryHomeConfig as HomeConfig};
-#[cfg(feature = "archives")]
+/// Bounded portable package archive encoding and decoding.
+///
+/// ```
+/// use worth_query_host::packages::{decode_package_archive, WorthQueryPackageArchiveLimits};
+/// assert!(decode_package_archive(&[], WorthQueryPackageArchiveLimits::DEFAULT).is_err());
+/// ```
 pub use facade::packages;
-#[cfg(feature = "workflows")]
-pub use program::HomeWorkflowBindingRefused;
 pub use program::{
-    Home, HomeCloseRefused, HomeCloseWithRefused, HomeRetirementRefused, InstallableProgram,
-    Session,
+    Home, HomeCloseRefused, HomeCloseWithRefused, HomeRetirementRefused,
+    HomeWorkflowBindingRefused, InstallableProgram, Session,
 };
 pub use session::PrincipalModel;
 pub use worth_execution::MonotonicDeadline;

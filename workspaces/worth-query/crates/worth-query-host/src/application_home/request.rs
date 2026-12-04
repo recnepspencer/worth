@@ -162,7 +162,6 @@ where
     /// Supplies the transport every declared external effect of this Home is
     /// dispatched and recovered through. Installed before the opened Home
     /// finishes opening or serves any request.
-    #[cfg(feature = "external-effects")]
     pub fn with_external_effect_transport(
         mut self,
         transport: std::sync::Arc<

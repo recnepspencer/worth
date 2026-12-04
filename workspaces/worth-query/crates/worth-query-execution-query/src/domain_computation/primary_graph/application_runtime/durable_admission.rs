@@ -1,9 +1,9 @@
 //! Operation-local requirements are checked before any supplied handler contact.
 use super::super::application_entry::mutation::MutationHandlerExecutionDenial as Denial;
-use super::super::WorthQueryOperationDurableCapability as Capability;
 use super::*;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryDurableStateAdmissionDenial as DurableDenial;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
+use worth_query_execution_lineage::facade::primary_graph::handler::WorthQueryOperationDurableCapability as Capability;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -31,7 +31,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             ))?;
         let workflow = Binding::WORKFLOW_POSTURE.requires_workflow_authority()
             || Binding::WORKFLOW_POSTURE.is_control()
-            || Binding::WORKFLOW_POSTURE.execution_requirements().is_applicable();
+            || Binding::WORKFLOW_POSTURE
+                .execution_requirements()
+                .is_applicable();
         if let Some(inbound) = shape.external_original_inbound() {
             self.admit_external_original_requirements(declared, workflow, inbound)?;
         }

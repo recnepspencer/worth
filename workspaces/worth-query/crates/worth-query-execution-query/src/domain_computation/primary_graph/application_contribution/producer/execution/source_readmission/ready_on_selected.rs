@@ -4,7 +4,7 @@ use super::*;
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::MatchedRequiredPredecessors;
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::ResolvedRequiredPredecessors;
 use crate::domain_computation::primary_graph::application_query::PreparedApplicationQueryPermission;
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::OutputDemandSettlementCurrentExt;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
@@ -35,7 +35,7 @@ pub fn certify_ready_on_selected_with_disclosure<'basis, Outcome, Schema, Bindin
     external_principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &WorthQueryRequestScope,
     invocation: &worth_query_execution_lineage::facade::domain_computation::primary_graph::application_contribution::WorthQueryProducerCommitAuthority,
-    shared: &'basis SharedSelectedProductOperation<'_, Schema>,
+    shared: &'basis SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     positioned: &'basis PositionedRelationalSnapshot,
     retained: &WorthQueryObservedSource<SourceQuery<Schema, Binding>>,
     candidate: Option<&'basis AcceptedCurrentCandidate>,
@@ -104,7 +104,7 @@ where
         request,
     )
     .map_err(|stop| ready::ready_resource_denial(Binding::IDENTITY, stop))?
-    .with_selection_origin(shared.selected().selection_origin())
+    .with_selection_origin(shared.selected().request_basis().origin())
     .with_original_settled_producer(shared.selected().original_settled_producer().cloned());
     runtime
         .with_fresh_retained_query_permission(execution, installed, Some(validated_principal), external_principal, retained, shared.selected(), controls, |permission| {

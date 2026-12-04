@@ -1,7 +1,8 @@
 //! Host maintenance borrows the exact application's original advancement request.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::WorthQueryStorageRetentionDenial;
 use worth_query_execution_runtime::facade::WorthQueryStorageRetentionProgress;
 use worth_query_execution_runtime::facade::WorthQueryStorageRetentionStop;
@@ -26,11 +27,12 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryStorageRetentionProgress, WorthQueryStorageRetentionDenial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| WorthQueryStorageRetentionDenial {
-                progress: WorthQueryStorageRetentionProgress::default(),
-                stop: WorthQueryStorageRetentionStop::ForeignPhase(cause),
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
+                WorthQueryStorageRetentionDenial {
+                    progress: WorthQueryStorageRetentionProgress::default(),
+                    stop: WorthQueryStorageRetentionStop::ForeignPhase(cause),
+                }
             })?;
         let handle = self
             .runtime

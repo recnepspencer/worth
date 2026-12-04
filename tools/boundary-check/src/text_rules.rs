@@ -1,10 +1,10 @@
 //! Identifier denials, feature predicates and Clippy configuration inheritance.
 use crate::{
-    cargo_features::predicate_allowed,
     config::*,
     inputs::Inputs,
     lexical::{close, tokens},
 };
+use std::collections::BTreeSet;
 
 pub fn check(input: &Inputs) -> Vec<Diagnostic> {
     let mut out = Vec::new();
@@ -79,7 +79,7 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
                     for window in t[start..=close(&t, start)].windows(3) {
                         if window[0].text == "feature" && window[1].text == "=" {
                             let name = window[2].text.trim_matches('"');
-                            if !predicate_allowed(path, name) {
+                            if !feature_allowed(path, name) {
                                 out.push(diagnostic(
                                     Code::OneBuild,
                                     path,
@@ -169,6 +169,17 @@ pub fn review_round_stem_reason(stem: &str) -> Option<String> {
     }
     None
 }
+pub fn feature_allowed(path: &str, name: &str) -> bool {
+    ((under(path, "crates/worth-signal") || under(path, "crates/worth-signal-wasm"))
+        && [
+            "default",
+            "profile-compact",
+            "profile-standard",
+            "profile-extended",
+        ]
+        .contains(&name))
+        || under(path, "crates/worth-signal") && name == "test-peak-allocation"
+}
 pub fn superset(root: &toml::Value, local: &toml::Value) -> bool {
     match (root, local) {
         (toml::Value::Table(a), toml::Value::Table(b)) => a
@@ -177,6 +188,92 @@ pub fn superset(root: &toml::Value, local: &toml::Value) -> bool {
         (toml::Value::Array(a), toml::Value::Array(b)) => a.iter().all(|v| b.contains(v)),
         _ => root == local,
     }
+}
+pub fn manifest_features(
+    path: &str,
+    value: &toml::Value,
+    owned: &BTreeSet<String>,
+) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    if !governed(path) {
+        return out;
+    }
+    if let Some(features) = value.get("features").and_then(toml::Value::as_table)
+        && (features.is_empty() || features.keys().any(|n| !feature_allowed(path, n)))
+    {
+        out.push(diagnostic(
+            Code::OneBuild,
+            path,
+            "one build forbids this features table",
+        ));
+    }
+    let explicit: BTreeSet<_> = value
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(|t| t.values())
+        .filter_map(toml::Value::as_array)
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .filter_map(|s| s.strip_prefix("dep:"))
+        .collect();
+    fn inspect(
+        path: &str,
+        v: &toml::Value,
+        owned: &BTreeSet<String>,
+        explicit: &BTreeSet<&str>,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        match v {
+            toml::Value::Table(t) => {
+                for (key, v) in t {
+                    if ["dependencies", "dev-dependencies", "build-dependencies"]
+                        .contains(&key.as_str())
+                        && let Some(deps) = v.as_table()
+                    {
+                        for (name, d) in deps {
+                            let package = d
+                                .get("package")
+                                .and_then(toml::Value::as_str)
+                                .unwrap_or(name);
+                            if d.get("features").is_some() && owned.contains(package)
+                                || d.get("optional").and_then(toml::Value::as_bool) == Some(true)
+                                    && !feature_allowed(path, name)
+                                    && !explicit.contains(name.as_str())
+                            {
+                                out.push(diagnostic(
+                                    Code::OneBuild,
+                                    path,
+                                    format!("one build forbids dependency features on `{name}`"),
+                                ));
+                            }
+                        }
+                    }
+                    if key == "required-features"
+                        && v.as_array().is_some_and(|a| {
+                            a.iter()
+                                .any(|v| !feature_allowed(path, v.as_str().unwrap_or("")))
+                        })
+                    {
+                        out.push(diagnostic(
+                            Code::OneBuild,
+                            path,
+                            "one build forbids required-features",
+                        ));
+                    }
+                    inspect(path, v, owned, explicit, out);
+                }
+            }
+            toml::Value::Array(a) => {
+                for v in a {
+                    inspect(path, v, owned, explicit, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    inspect(path, value, owned, &explicit, &mut out);
+    out
 }
 #[cfg(test)]
 mod tests {
@@ -252,6 +349,17 @@ mod tests {
         let a = toml::from_str("x = ['a']").unwrap();
         assert!(superset(&a, &toml::from_str("x = ['a', 'b']").unwrap()));
         assert!(!superset(&a, &toml::from_str("x = ['b']").unwrap()));
+    }
+    #[test]
+    fn features_are_refused_except_for_declared_signal_profiles() {
+        let v = toml::from_str("[features]\nprofile-compact = []").unwrap();
+        assert!(
+            manifest_features("crates/worth-signal/Cargo.toml", &v, &BTreeSet::new()).is_empty()
+        );
+        assert_eq!(
+            manifest_features("crates/other/Cargo.toml", &v, &BTreeSet::new()).len(),
+            1
+        );
     }
     #[test]
     fn review_round_rust_filenames_are_refused_while_semantic_names_pass() {

@@ -1,6 +1,6 @@
 //! Typed failures at Query's authorization dependencies.
 use super::{AuthorizationRefusal, WorthQueryOperationAuthorizationDenial as Denial};
-use crate::domain_computation::primary_graph::application_contribution::request_execution::WorthQueryForeignAdvancementPhase;
+use crate::advancement_phase::WorthQueryForeignAdvancementPhase;
 use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSessionStartDenial;
 use std::{error::Error, fmt, sync::Arc};
 use worth_execution::ChargedBytes;

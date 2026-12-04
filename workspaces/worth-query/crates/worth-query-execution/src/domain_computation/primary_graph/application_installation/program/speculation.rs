@@ -1,7 +1,8 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use worth_query_declaration::facade::application_program::ApplicationProgramDefinition;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_bridge::facade::{
@@ -117,9 +118,9 @@ impl WorthQueryApplicationPreviewSession {
         Schema: ApplicationSchema,
         Program: ApplicationProgramDefinition<Schema>,
     {
-        let execution = phase
-            .execution_request_for(runtime.runtime().inner.runtime.product_runtime_ref())
-            .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
+        let execution =
+            execution_request_for(phase, runtime.runtime().inner.runtime.product_runtime_ref())
+                .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
         if runtime
             .runtime()
             .inner
@@ -187,9 +188,9 @@ where
         request: WorthQueryApplicationPreviewRequest,
     ) -> Result<WorthQueryApplicationPreviewSession, WorthQueryApplicationPreviewReadmissionDenial>
     {
-        let phase_request = phase
-            .execution_request_for(self.runtime().inner.runtime.product_runtime_ref())
-            .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
+        let phase_request =
+            execution_request_for(phase, self.runtime().inner.runtime.product_runtime_ref())
+                .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
         let execution = &phase_request;
         let selected = self
             .select_application_read_observation_with_request(execution, observation)
