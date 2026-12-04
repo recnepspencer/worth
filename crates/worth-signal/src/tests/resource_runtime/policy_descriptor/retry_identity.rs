@@ -96,7 +96,7 @@ fn resource_retry_deterministic_jitter_is_stable_for_same_lineage_and_preserved_
     let node = graph.node().build();
     let declaration = retry_guarded_timeout_resource_declaration(node, 3, 7, 4, 5);
 
-    let mut first_runtime = TestRuntime::build(graph.clone());
+    let mut first_runtime = TestRuntime::build(graph.materialize_isolated());
     first_runtime
         .declare_resource_node(declaration.clone())
         .expect("first jitter declaration should lower");

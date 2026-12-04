@@ -91,6 +91,7 @@ impl CoordinateMeanings {
         &mut self,
         storage: &ManagedInternerStorage<'_, '_, '_>,
         count: usize,
+        uses_tree: bool,
     ) -> Result<(), Cause> {
         if !self.allocations.is_empty() && self.entries.len() < self.entries.capacity() {
             return Ok(());
@@ -98,7 +99,7 @@ impl CoordinateMeanings {
         // Each growth is funded by this request, never by resizing a prior
         // reader's retained grant or keeping this request's payload batch alive.
         let allocation = SourceFactsAllocation::open(storage.execution)?;
-        if self.allocations.is_empty() {
+        if self.allocations.is_empty() && uses_tree {
             // Each live coordinate covers a conservative complete BTree node
             // and path. Deletion allocates nothing; surviving coordinates keep
             // their own node/slack bounds until the empty map is deallocated.

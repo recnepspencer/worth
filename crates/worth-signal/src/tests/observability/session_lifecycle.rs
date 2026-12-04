@@ -88,7 +88,7 @@ fn on_demand_clone_and_checkpoint_restore_keep_optional_capture_disabled() {
         })
         .unwrap();
 
-    let mut cloned = graph.clone();
+    let mut cloned = graph.materialize_isolated();
     let authority = graph.capture_checkpoint_authority();
     let mut restored = SignalGraph::restore_from_checkpoint_authority(&authority).unwrap();
     for candidate in [&mut cloned, &mut restored] {

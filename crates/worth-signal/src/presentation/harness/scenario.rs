@@ -191,7 +191,7 @@ impl SignalScenario {
 
         let fixture = SignalFixtureFactory::new(move || {
             Ok(SignalHarnessRuntime {
-                graph: graph.clone(),
+                graph: graph.materialize_isolated(),
                 evaluator: Arc::clone(&evaluator),
                 checked_evaluator: checked_evaluator.clone(),
                 execution_authority: execution_authority.clone(),

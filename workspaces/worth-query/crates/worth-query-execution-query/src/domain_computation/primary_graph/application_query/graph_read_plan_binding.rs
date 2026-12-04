@@ -57,6 +57,7 @@ pub struct WorthQueryAdmittedApplicationQueryPlan<
     pub(crate) authorization:
         crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts,
     pub(crate) authorization_work: super::WorthQueryApplicationAuthorizationWorkEvidence,
+    pub(crate) exact_access_snapshot: Option<worth_relational::facade::snapshots::SnapshotId>,
     pub(crate) selected_access: Option<
         super::admission::SelectedIssuedAccessRoot<'a, Schema, Principal, PrincipalIdentity, Scope>,
     >,

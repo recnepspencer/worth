@@ -85,6 +85,16 @@ impl CanonicalDigestId {
         }
         encoded
     }
+
+    pub fn render_hex_bytes(&self) -> [u8; 64] {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut encoded = [0; 64];
+        for (pair, byte) in encoded.chunks_exact_mut(2).zip(self.bytes()) {
+            pair[0] = DIGITS[usize::from(byte >> 4)];
+            pair[1] = DIGITS[usize::from(byte & 0x0f)];
+        }
+        encoded
+    }
 }
 
 fn hex_nibble(value: u8) -> Option<u8> {

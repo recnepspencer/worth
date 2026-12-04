@@ -187,6 +187,7 @@ where
             graph_work,
             authorization: authorities.authorization,
             authorization_work: authorities.authorization_work,
+            exact_access_snapshot: authorities.exact_access_snapshot,
             governance: authorities.governance,
             selected_access: None,
         })

@@ -125,13 +125,17 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
 
 /// Installed domain handles owned by `WorthQueryPrimaryGraphApplicationRuntime<Schema>` after
 /// its leading conditional-cleanup field.
-pub struct WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>(
-    Box<WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>>,
-);
+pub struct WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
+    fields: Box<WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>>,
+    pub(crate) principal_read_reuse: super::resolution::principal_read_reuse::PrincipalReadReuse,
+}
 
 impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     pub fn new(fields: WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>) -> Self {
-        Self(Box::new(fields))
+        Self {
+            fields: Box::new(fields),
+            principal_read_reuse: Default::default(),
+        }
     }
 }
 
@@ -139,13 +143,13 @@ impl<Schema> std::ops::Deref for WorthQueryPrimaryGraphApplicationRuntimeInner<S
     type Target = WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.fields
     }
 }
 
 impl<Schema> std::ops::DerefMut for WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+        &mut self.fields
     }
 }
 

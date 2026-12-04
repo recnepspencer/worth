@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use super::fork_page_position::appended_position;
+
 use crate::data::retained_storage::{
     RetainedStorageCharge as Charge, RetainedStorageMeasurement,
     RetainedStoragePreparation as Preparation, RetainedStoragePreparationDenial as Denial,
@@ -26,15 +28,13 @@ impl<T> ForkPage<T> {
         absolute_index: usize,
         page_offset: usize,
     ) -> Option<&'a T> {
-        if page_offset < self.base_len {
-            return match self.override_position(page_offset) {
+        match appended_position(self.base_len, page_offset) {
+            Some(position) => self.appended.get(position).map(Arc::as_ref),
+            None => match self.override_position(page_offset) {
                 Ok(position) => Some(self.overrides[position].1.as_ref()),
                 Err(_) => base.get(absolute_index),
-            };
+            },
         }
-        self.appended
-            .get(page_offset - self.base_len)
-            .map(Arc::as_ref)
     }
 
     pub(super) fn push(&mut self, value: T, page_offset: usize) {

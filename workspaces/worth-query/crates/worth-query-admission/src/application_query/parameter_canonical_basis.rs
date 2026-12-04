@@ -57,16 +57,14 @@ pub(super) fn prepare_parameter_basis<Name: AsRef<str>>(
     let domain = CanonicalBasisDomain::Future(PARAMETER_DOMAIN);
     let entries = prepared_entries(bindings, &mut |_, _| Ok::<_, std::convert::Infallible>(()))
         .expect("an ordinary parameter basis has no resource refusal");
-    let version = CanonicalizationRuleVersion::new(PARAMETER_RULE)
+    let version = CanonicalizationRuleVersion::from_static(PARAMETER_RULE)
         .expect("the fixed application-query parameter rule is valid");
     let basis = prepare_canonical_basis_sequence(version, domain, entries)
         .into_result()
         .expect("the application-query parameter basis always has its count entry");
-    let ready = canonicalization()
+    let (digest, work) = canonicalization()
         .digest()
-        .for_sequence_with_budget(basis.clone(), CanonicalDigestAlgorithmId::sha256(), budget)
-        .into_result()?;
-    let (digest, work) = canonicalization().digest().value_with_work(ready);
+        .sequence_sha256_with_budget(&basis, budget)?;
     Ok(WorthQueryApplicationParameterCanonicalArtifact {
         basis,
         digest,

@@ -1,5 +1,5 @@
 use worth_proof::TransitionOutcome;
-use worth_signal::facade::{CanonicalChangedRegions, InstalledSignalScopedChange};
+use worth_signal::facade::{Aspect, CanonicalChangedRegions, InstalledSignalScopedChange, NodeId};
 
 use super::super::{BridgeDeliveredCorrespondenceChangeSet, BridgeInstalledSemanticCorrespondence};
 
@@ -29,6 +29,14 @@ impl BridgePreparedScopedSignalInvalidation {
         self.targets.iter().map(|target| &target.changed_regions)
     }
 
+    pub(in crate::correspondence) fn target_changes(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (NodeId, Aspect, &CanonicalChangedRegions)> {
+        self.targets
+            .iter()
+            .map(|target| (target.node, target.aspect, &target.changed_regions))
+    }
+
     pub(crate) fn retains_target(
         &self,
         graph_instance_id: u64,
@@ -53,12 +61,12 @@ impl BridgePreparedScopedSignalInvalidation {
         &self,
     ) -> worth_signal::facade::branch::SignalCommittedPatchDeliveryRequest {
         worth_signal::facade::branch::SignalCommittedPatchDeliveryRequest::new(
-            self.targets.iter().map(|target| {
+            self.target_changes().map(|(node, aspect, regions)| {
                 worth_signal::facade::branch::SignalCommittedPatchTarget::new(
                     self.graph_instance_id,
-                    target.node,
-                    target.aspect,
-                    target.changed_regions.as_slice().iter().cloned(),
+                    node,
+                    aspect,
+                    regions.as_slice().iter().cloned(),
                 )
             }),
         )

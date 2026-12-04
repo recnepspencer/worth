@@ -35,6 +35,14 @@
     {
       "name": "WarmPointRead.CanonicalSelection.bypassing_live_disclosure_changes_answer",
       "type": "WarmPointRead.CanonicalSelection.read { WarmPointRead.CanonicalSelection.openWorld with disclosesSecret := false } (some ⟨0, 1⟩) id ≠ WarmPointRead.CanonicalSelection.read WarmPointRead.CanonicalSelection.openWorld (some ⟨0, 1⟩) id"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.principal_reuse_requires_exact_live_key",
+      "type": "∀ (retained current : WarmPointRead.CanonicalSelection.PrincipalReadKey) (pinned : Bool), WarmPointRead.CanonicalSelection.reusePrincipal retained current pinned = true → pinned = false ∧ retained = current"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.principal_reuse_refuses_revoked_revision",
+      "type": "∀ (retained current : WarmPointRead.CanonicalSelection.PrincipalReadKey), retained.principalRevision ≠ current.principalRevision → WarmPointRead.CanonicalSelection.reusePrincipal retained current false = false"
     }
   ]
 }

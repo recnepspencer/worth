@@ -10,6 +10,11 @@ pub fn validate_current_read_at_basis<S: ApplicationSchema, Q, P, R, A, I, C>(
     plan: &WorthQueryAdmittedApplicationQueryPlan<'_, S, Q, P, R, A, I, C>,
 ) -> Result<WorthQueryApplicationAuthorizationWorkEvidence, WorthQueryAuthorizedApplicationReadDenial>
 {
+    if exact_public_access(plan, current) {
+        return Ok(plan
+            .authorization_work
+            .with_execution_security_product_resolution());
+    }
     let authorization_work = validate_current_authorization(
         execution,
         application,
@@ -39,6 +44,60 @@ pub fn validate_current_read_at_basis<S: ApplicationSchema, Q, P, R, A, I, C>(
             )
         })?;
     Ok(authorization_work)
+}
+
+/// A fresh World security admission supplied the same registered, immutable
+/// snapshot on which the plan already validated principal and scope. A pinned
+/// historical read with independent current security cannot use this proof.
+fn exact_public_access<S, Q, P, R, A, I, C>(
+    plan: &WorthQueryAdmittedApplicationQueryPlan<'_, S, Q, P, R, A, I, C>,
+    current: &worth_relational::facade::snapshots::SnapshotHandle,
+) -> bool {
+    use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
+    let WorthQueryAdmittedApplicationQueryPlan {
+        planned_batch_item: _,
+        retain_expression_context: _,
+        retain_projection_for_inspection: _,
+        root_window: _,
+        runtime_authority: _,
+        graph_authority_identity: _,
+        provider_identity: _,
+        query: _,
+        principal,
+        scope: _,
+        parameters: _,
+        controls,
+        canonical_work: _,
+        continuation_index_id: _,
+        continuation_state: _,
+        basis,
+        index_posture: _,
+        security_product: _,
+        graph_work: _,
+        authorization,
+        authorization_work: _,
+        exact_access_snapshot,
+        selected_access: _,
+        governance,
+        history_metadata,
+    } = plan;
+
+    let principal_only = match authorization {
+        WorthQueryRetainedAuthorizationDecisionFacts::Principal(_) => true,
+        WorthQueryRetainedAuthorizationDecisionFacts::Abilities {
+            principal: _,
+            decisions: _,
+        }
+        | WorthQueryRetainedAuthorizationDecisionFacts::Capability(_) => false,
+    };
+    principal_only
+        && governance.permits_principal_only_snapshot_reuse()
+        && history_metadata.is_none()
+        && controls.lane() == worth_query_admission::facade::application_query::WorthQueryApplicationQueryLane::OneShot
+        && controls.request_scope().interruption().is_none()
+        && !principal.is_expired()
+        && *exact_access_snapshot == Some(current.snapshot_id())
+        && current == basis.snapshot_handle()
 }
 
 /// No payload or Query completion proof is manufactured by this preflight.

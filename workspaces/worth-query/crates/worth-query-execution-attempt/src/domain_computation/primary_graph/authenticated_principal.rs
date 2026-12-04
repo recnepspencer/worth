@@ -75,6 +75,7 @@ pub struct WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity
     pub(crate) target_relation_id: RelationId,
     pub(crate) freshness: WorthQueryPrincipalFreshnessEvidence,
     pub(crate) examined_candidate_count: usize,
+    resolution_snapshot: Option<worth_relational::facade::snapshots::SnapshotHandle>,
 }
 
 pub struct WorthQueryResolvedPrincipalEvidence<PrincipalIdentity> {
@@ -87,6 +88,7 @@ pub struct WorthQueryResolvedPrincipalEvidence<PrincipalIdentity> {
     pub target_relation_id: RelationId,
     pub freshness: WorthQueryPrincipalFreshnessEvidence,
     pub examined_candidate_count: usize,
+    pub resolution_snapshot: Option<worth_relational::facade::snapshots::SnapshotHandle>,
 }
 
 impl<Schema, Principal, PrincipalIdentity>
@@ -110,6 +112,7 @@ impl<Schema, Principal, PrincipalIdentity>
             target_relation_id: evidence.target_relation_id,
             freshness: evidence.freshness,
             examined_candidate_count: evidence.examined_candidate_count,
+            resolution_snapshot: evidence.resolution_snapshot,
         }
     }
 
@@ -140,6 +143,15 @@ impl<Schema, Principal, PrincipalIdentity>
 
     pub fn attributes(&self) -> &[WorthQueryPrincipalAttribute] {
         self.external.attributes()
+    }
+
+    /// The exact owner-issued snapshot on which ordinary principal resolution
+    /// read this proof's mapping and target. Current authorization is separate.
+    pub fn resolved_on_snapshot(
+        &self,
+        snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
+    ) -> bool {
+        self.resolution_snapshot.as_ref() == Some(snapshot)
     }
 
     pub fn binding_identity(&self) -> &ApplicationSchemaBindingIdentity {

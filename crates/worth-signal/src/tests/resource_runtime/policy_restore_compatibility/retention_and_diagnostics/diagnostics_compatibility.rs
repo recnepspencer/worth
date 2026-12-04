@@ -50,7 +50,7 @@ fn resource_policy_restore_compatibility_diagnostics_richness_change_distinguish
         ResourcePolicyKind::Diagnostics,
         "signal.resource.diagnostics.retained-only",
     );
-    let mut retained_only_runtime = TestRuntime::builder(graph.clone())
+    let mut retained_only_runtime = TestRuntime::builder(graph.materialize_isolated())
         .with_kernel_defaults()
         .resource_policy_registry(retained_only_registry)
         .build();

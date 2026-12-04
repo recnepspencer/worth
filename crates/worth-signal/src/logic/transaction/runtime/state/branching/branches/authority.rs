@@ -97,7 +97,7 @@ impl BranchAncestryState {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct BranchState<D, I, T>
 where
     D: Copy + Ord + std::fmt::Debug + 'static,
@@ -119,6 +119,18 @@ where
     I: Copy + Ord,
     T: Copy + Ord,
 {
+    /// Isolate a mutable runtime for snapshot capture or standalone branch
+    /// selection. Owner-cell forks use the persistent roots directly.
+    pub(crate) fn materialize_for_state_transfer(&self) -> Self {
+        Self {
+            authority: AuthorityState::capture(self.graph(), self.config()),
+            derived: self.derived.clone(),
+            ancestry: self.ancestry.clone(),
+            mutation_ledger: self.mutation_ledger.clone(),
+            installed_definition: self.installed_definition.clone(),
+        }
+    }
+
     pub(crate) fn forked_framework_charge() -> Result<
         crate::data::retained_storage::RetainedStorageCharge,
         crate::data::retained_storage::RetainedStoragePreparationDenial,

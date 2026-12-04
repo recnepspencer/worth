@@ -1,6 +1,6 @@
 {
-  "cross_domain_references": 14027,
-  "cross_domain_type_references": 9921,
+  "cross_domain_references": 14030,
+  "cross_domain_type_references": 9923,
   "kernel_upward_references": 903,
   "order": [
     "composition",
@@ -18,16 +18,16 @@
   ],
   "production_lines": {
     "aftermath": 20342,
-    "authorization": 31182,
-    "composition": 66002,
+    "authorization": 31221,
+    "composition": 66040,
     "conditional": 15802,
     "governance": 6655,
     "invariants": 32722,
-    "kernel": 123673,
+    "kernel": 123811,
     "outputs": 109945,
-    "product": 38960,
-    "read": 77591,
-    "substrate": 112448,
+    "product": 38979,
+    "read": 77683,
+    "substrate": 112457,
     "workflow": 43824
   },
   "upward_by_edge": {

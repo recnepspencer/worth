@@ -79,25 +79,20 @@ impl WorthQueryObservedSourceMeaningRegistry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let result = (|| {
-            use std::collections::btree_map::Entry;
-            let WorthQueryObservedSourceMeaningRegistryState {
-                next_ordinal,
-                meanings,
-            } = &mut *state;
-            let count = meanings.len();
+            let count = state.coordinate_count();
             if let Some(storage) = &storage {
                 storage.lookup(count)?;
             }
-            let mut entry = meanings.entry(coordinate.clone());
+            let uses_tree = state.uses_tree(&coordinate);
+            let ordinal = state.next_ordinal;
+            let mut existing_bucket = state.coordinate_mut(&coordinate);
             if let Some(storage) = &storage {
-                let size = match &entry {
-                    Entry::Occupied(entry) => entry.get().entries.len(),
-                    Entry::Vacant(_) => 0,
-                };
+                let size = existing_bucket
+                    .as_ref()
+                    .map_or(0, |bucket| bucket.entries.len());
                 unmatched = storage.scratch(size)?;
             }
-            if let Entry::Occupied(entry) = &mut entry {
-                let meanings = entry.get_mut();
+            if let Some(meanings) = existing_bucket.as_mut() {
                 meanings
                     .entries
                     .retain(|meaning| meaning.strong_count() > 0);
@@ -113,18 +108,16 @@ impl WorthQueryObservedSourceMeaningRegistry {
                     }
                 }
             }
-            let ordinal = *next_ordinal;
             let Some(successor) = ordinal.checked_add(1) else {
                 return Ok(None);
             };
             let mut vacant = material_storage::CoordinateMeanings::default();
             if let Some(storage) = &storage {
                 storage.meaning()?;
-                let bucket = match &mut entry {
-                    Entry::Occupied(entry) => entry.get_mut(),
-                    Entry::Vacant(_) => &mut vacant,
-                };
-                bucket.reserve(storage, count)?;
+                existing_bucket
+                    .as_deref_mut()
+                    .unwrap_or(&mut vacant)
+                    .reserve(storage, count, uses_tree)?;
             }
             let footprint = incoming.as_ref().expect("incoming until admitted");
             let checkpoint_identity = if let Some(storage) = &storage {
@@ -152,12 +145,14 @@ impl WorthQueryObservedSourceMeaningRegistry {
                     .as_ref()
                     .map(|storage| Arc::clone(storage.allocation)),
             });
-            *next_ordinal = successor;
-            let bucket = match entry {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => entry.insert(vacant),
-            };
-            bucket.entries.push(Arc::downgrade(&meaning));
+            match existing_bucket {
+                Some(bucket) => bucket.entries.push(Arc::downgrade(&meaning)),
+                None => {
+                    vacant.entries.push(Arc::downgrade(&meaning));
+                    state.insert_coordinate(coordinate, vacant);
+                }
+            }
+            state.next_ordinal = successor;
             Ok(Some(meaning))
         })();
         // Also covers failed pre-insertion paths: an empty map cannot strand a

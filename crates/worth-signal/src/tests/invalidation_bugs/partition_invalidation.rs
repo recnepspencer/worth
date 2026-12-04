@@ -220,7 +220,7 @@ fn batch_invalidation_does_not_open_a_transitive_wave() {
         .unwrap();
     }
 
-    let mut scalar = graph.clone();
+    let mut scalar = graph.materialize_isolated();
     scalar.reset_telemetry();
     mark_dirty(&mut scalar, source_a, ASPECT_A).unwrap();
     mark_dirty(&mut scalar, source_b, ASPECT_A).unwrap();

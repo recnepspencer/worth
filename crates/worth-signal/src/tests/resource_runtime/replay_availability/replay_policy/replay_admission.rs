@@ -64,7 +64,7 @@ fn resource_replay_availability_digest_includes_replay_decision_provenance() {
         ResourcePolicyKind::Diagnostics,
         "signal.resource.diagnostics.retained-only",
     );
-    let mut diagnostics_only_runtime = TestRuntime::builder(graph.clone())
+    let mut diagnostics_only_runtime = TestRuntime::builder(graph.materialize_isolated())
         .with_kernel_defaults()
         .resource_policy_registry(diagnostics_only_registry)
         .build();
@@ -123,7 +123,7 @@ fn resource_replay_availability_distinguishes_pair_replay_adapter_provenance() {
         ResourcePolicyKind::Diagnostics,
         "signal.resource.diagnostics.forensic-expansion-budget",
     );
-    let mut parameter_and_retention_runtime = TestRuntime::builder(graph.clone())
+    let mut parameter_and_retention_runtime = TestRuntime::builder(graph.materialize_isolated())
         .with_kernel_defaults()
         .resource_policy_registry(parameter_and_retention_registry)
         .build();

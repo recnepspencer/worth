@@ -3,7 +3,11 @@
 -- proof-mirror: crates/worth-relational-branch/src/visibility/snapshot_states/resolution.rs:73-90 sha256:de2d2030748766f591c0b84374af8dc6eedb4e9285663319b1351ecbb4d9ed63
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read.rs:173-255 sha256:285ce387a708385541b087ab558be6273d2890a620eec36b90270f3291b3c6c7
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_query/projection/projected_tree/disclosure_boundary.rs:24-36 sha256:d90e912f3e5fe16ce69825c59957e193c7cff03a619f2e93042b062144ea70fb
--- proof-mirror: workspaces/worth-query/crates/worth-query-publication/src/application_entry/query/admitted.rs:225-275 sha256:9d024fe94b2252626cbaff03fdf54846f4d850a5207654b2df3a93ddfcd22659
+-- proof-mirror: workspaces/worth-query/crates/worth-query-publication/src/application_entry/query/admitted.rs:225-275 sha256:28b47077662c65a2229211e538a2b47f60434db311448cfea09049f63c1b1c42
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read/validation.rs:49-101 sha256:6a6085585ec92e315111eb5ae1c5092d2838718ba30997cdf539111cf4b42cfc
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/principal_read_reuse.rs:40-62 sha256:453db0515469fd83dd41c139c75e4f6bb077d7244365a1280685257c24eec8e8
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/selected_product.rs:285-294 sha256:bbc7f3b029cef25574ad7ee643165bf48de07b40faa8103762d8bb96014ea86d
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/application_disclosure/decision/governance.rs:235-260 sha256:45a8d39538cbdb49f6c455d38ec17be7879bada645267130f14db27788853e9e
 /-!
 Exact point-read selection through ordinary admission. A pinned read carries
 an occurrence and commit; authorization and disclosure come from the live
@@ -116,5 +120,29 @@ theorem replacing_pin_incarnation_changes_answer :
 theorem bypassing_live_disclosure_changes_answer :
     read { openWorld with disclosesSecret := false } (some ⟨0, 1⟩) id ≠
     read openWorld (some ⟨0, 1⟩) id := by decide
+
+structure PrincipalReadKey where
+  runtimeInstance : Nat
+  coordinate : Coordinate
+  referenceGeneration : Nat
+  principalRevision : Nat
+  principalIdentity : Nat
+  installedQuery : Nat
+  deriving DecidableEq, Repr
+
+def reusePrincipal (retained current : PrincipalReadKey) (pinned : Bool) : Bool :=
+  !pinned && decide (retained = current)
+
+theorem principal_reuse_requires_exact_live_key (retained current : PrincipalReadKey)
+    (pinned : Bool) (reused : reusePrincipal retained current pinned = true) :
+    pinned = false ∧ retained = current := by
+  cases pinned <;> simp_all [reusePrincipal]
+
+theorem principal_reuse_refuses_revoked_revision (retained current : PrincipalReadKey)
+    (revoked : retained.principalRevision ≠ current.principalRevision) :
+    reusePrincipal retained current false = false := by
+  have distinct : retained ≠ current := fun equal =>
+    revoked (congrArg PrincipalReadKey.principalRevision equal)
+  simp [reusePrincipal, distinct]
 
 end WarmPointRead.CanonicalSelection

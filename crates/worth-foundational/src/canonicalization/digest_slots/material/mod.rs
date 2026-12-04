@@ -32,7 +32,7 @@ pub(super) use sha256_hash::sha256_digest;
 pub(super) const CANONICAL_MATERIAL_VERSION: &str = "2";
 
 use algorithm::append_algorithm_material;
-use sequence::{append_bundle_material, append_sequence_material};
+use sequence::{append_bundle_material, append_sequence_parts};
 use token_writer::append_token;
 
 use super::algorithm::CanonicalDigestAlgorithmMetadata;
@@ -88,8 +88,12 @@ fn append_input_evidence_material(
 ) -> CanonicalMaterialResult {
     match evidence {
         CanonicalDigestInputEvidence::SingleSequence(sequence) => {
-            append_token(material, "input", "single")?;
-            append_sequence_material(material, sequence)?;
+            append_single_sequence_material(
+                material,
+                sequence.version(),
+                sequence.domain(),
+                sequence.entries(),
+            )?;
         }
         CanonicalDigestInputEvidence::DomainBundle(bundle) => {
             append_token(material, "input", "domain-bundle")?;
@@ -101,4 +105,30 @@ fn append_input_evidence_material(
         }
     }
     Ok(())
+}
+
+pub(super) fn stream_canonical_sequence_digest(
+    algorithm: &CanonicalDigestAlgorithmMetadata,
+    sequence: &crate::canonicalization::CanonicalBasisSequence,
+    maximum_encoded_bytes: usize,
+) -> CanonicalMaterialResult<writer::CanonicalHashedMaterial> {
+    let mut material = CanonicalMaterialWriter::bounded(maximum_encoded_bytes).into_streaming();
+    append_algorithm_material(&mut material, algorithm)?;
+    append_single_sequence_material(
+        &mut material,
+        sequence.version(),
+        sequence.domain(),
+        sequence.entries(),
+    )?;
+    material.finish_digest()
+}
+
+fn append_single_sequence_material(
+    material: &mut CanonicalMaterialWriter,
+    version: &crate::canonicalization::CanonicalizationRuleVersion,
+    domain: crate::canonicalization::CanonicalBasisDomain,
+    entries: &[crate::canonicalization::CanonicalBasisEntry],
+) -> CanonicalMaterialResult {
+    append_token(material, "input", "single")?;
+    append_sequence_parts(material, version, domain, entries)
 }

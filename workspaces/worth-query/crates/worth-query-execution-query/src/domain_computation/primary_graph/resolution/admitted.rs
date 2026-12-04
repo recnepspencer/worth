@@ -101,5 +101,6 @@ where
         target_relation_id,
         freshness,
         examined_candidate_count: checked.examined_count(),
+        resolution_snapshot: None,
     })
 }

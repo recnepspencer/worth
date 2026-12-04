@@ -207,7 +207,7 @@ fn nonempty_or_reconstructed_graphs_and_multiple_branches_refuse_before_stop() {
     allocated.rollback_created_nodes(&[node]);
     let policy = policy();
     let request = ExecutionRequest::serial(&policy);
-    for graph in [allocated, SignalGraph::new().clone()] {
+    for graph in [allocated, SignalGraph::new().materialize_isolated()] {
         let (runtime, port, basis) = sealed(graph);
         let refused = runtime
             .try_prepare_initial_empty_stop(&request)

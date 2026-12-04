@@ -40,7 +40,10 @@ fn graph_binding_rejects_a_cloned_signal_graph_at_the_seam() {
             vec![target(&graph, node)],
         )],
     );
-    let mut cloned_graph = graph.clone();
+    let (mut cloned_graph, _) = graph
+        .reconstitute_for_runtime_rebind()
+        .expect("graph reconstitutes independently")
+        .into_parts();
     assert!(matches!(
         runtime.bind_signal_graph(&mut cloned_graph),
         Err(crate::facade::BridgeCorrespondenceRebindRequired::SignalGraphGeneration)

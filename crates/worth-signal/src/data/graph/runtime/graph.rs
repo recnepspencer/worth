@@ -185,7 +185,13 @@ impl NodeArena {
 /// The reactive signal graph.
 ///
 /// An arena of `NodeEntry` values with graph-owned dependency, subscriber,
-/// and snapshot storage.
+/// and snapshot storage. The live graph owner has no implicit copying path.
+///
+/// ```compile_fail,E0277
+/// use worth_signal::facade::SignalGraph;
+/// fn requires_clone<T: Clone>() {}
+/// requires_clone::<SignalGraph>();
+/// ```
 #[derive(Debug, Serialize)]
 pub struct SignalGraph {
     #[serde(skip)]

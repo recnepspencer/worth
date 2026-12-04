@@ -1,9 +1,9 @@
 //! Revisions issued by the selected pin while it projects or filters a row.
-use std::collections::BTreeMap;
 use crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision;
-use worth_relational::facade::identity::RelationId;
+use std::collections::BTreeMap;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectKey, FieldKey};
+use worth_relational::facade::identity::RelationId;
 use worth_relational::facade::{
     identity::{EntityId, KindId, VersionId},
     runtime::RelationalFieldRevision,
@@ -22,6 +22,7 @@ type AdjacencyAddress = (EntityId, KindId, RelationalAdjacencyDirection);
 
 #[derive(Default)]
 pub(super) struct ProjectionWitnesses {
+    first_field: Option<(FieldAddress, Option<RelationalFieldRevision>)>,
     fields: BTreeMap<FieldAddress, Option<RelationalFieldRevision>>,
     relation_fields: BTreeMap<(RelationId, AspectKey, FieldKey), RelationFieldRevision>,
     adjacencies: BTreeMap<AdjacencyAddress, Option<VersionId>>,
@@ -34,7 +35,8 @@ impl ProjectionWitnesses {
         aspect: &AspectKey,
         field: &FieldKey,
     ) -> Option<&RelationFieldRevision> {
-        self.relation_fields.get(&(relation, aspect.clone(), field.clone()))
+        self.relation_fields
+            .get(&(relation, aspect.clone(), field.clone()))
     }
     pub fn field(
         &self,
@@ -42,6 +44,11 @@ impl ProjectionWitnesses {
         aspect: &AspectKey,
         field: &FieldKey,
     ) -> Option<Option<RelationalFieldRevision>> {
+        if let Some(((record, name, key), revision)) = &self.first_field
+            && (*record, name, key) == (entity, aspect, field)
+        {
+            return Some(*revision);
+        }
         self.fields
             .get(&(entity, aspect.clone(), field.clone()))
             .copied()
@@ -64,11 +71,20 @@ pub(super) fn retain_relation_field(
     let [field] = observed.locator.field_path().fields() else {
         return Err(projection_denial(aspect.as_str()));
     };
-    if work.witnesses.relation_field(observed.edge.relation_id, aspect, field).is_none() {
-        work.material_tree::<((RelationId, AspectKey, FieldKey), RelationFieldRevision)>(work.witnesses.relation_fields.len())?;
+    if work
+        .witnesses
+        .relation_field(observed.edge.relation_id, aspect, field)
+        .is_none()
+    {
+        work.material_tree::<((RelationId, AspectKey, FieldKey), RelationFieldRevision)>(
+            work.witnesses.relation_fields.len(),
+        )?;
         work.material_text(aspect.as_str())?;
         work.material_text(field.as_str())?;
-        work.witnesses.relation_fields.insert((observed.edge.relation_id, aspect.clone(), field.clone()), observed);
+        work.witnesses.relation_fields.insert(
+            (observed.edge.relation_id, aspect.clone(), field.clone()),
+            observed,
+        );
     }
     Ok(())
 }
@@ -85,14 +101,17 @@ pub(super) fn retain_field(
         return Ok(());
     }
     work.charge_source_observation(1, subject)?;
-    work.material_tree::<(FieldAddress, Option<RelationalFieldRevision>)>(
-        work.witnesses.fields.len(),
-    )?;
     work.material_text(aspect.as_str())?;
     work.material_text(field.as_str())?;
-    work.witnesses
-        .fields
-        .insert((entity, aspect.clone(), field.clone()), revision);
+    let address = (entity, aspect.clone(), field.clone());
+    if work.witnesses.first_field.is_none() {
+        work.witnesses.first_field = Some((address, revision));
+    } else {
+        work.material_tree::<(FieldAddress, Option<RelationalFieldRevision>)>(
+            work.witnesses.fields.len(),
+        )?;
+        work.witnesses.fields.insert(address, revision);
+    }
     Ok(())
 }
 

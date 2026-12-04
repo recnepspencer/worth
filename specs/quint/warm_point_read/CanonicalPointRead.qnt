@@ -4,12 +4,20 @@
 module CanonicalPointRead {
   const CHECK_INCARNATION: bool
   const APPLY_CURRENT_DISCLOSURE: bool
+  const CHECK_PRINCIPAL_REVISION: bool
 
   type Coordinate = { lifecycleIncarnation: int, commitId: int }
+  // The native root's principal revision stands for the exact component basis.
+  // A World generation changes even if undo or redo return to a known commit.
+  type PrincipalKey = {
+    lifecycleIncarnation: int, commitId: int, referenceGeneration: int, principalRevision: int,
+  }
   type World = {
     live: bool,
     lifecycleIncarnation: int,
     head: int,
+    referenceGeneration: int,
+    principalRevision: int,
     undoTo: int,
     redoTo: int,
     values: int -> int,
@@ -26,13 +34,14 @@ module CanonicalPointRead {
   var world: World
   var answer: Result
   var expected: Result
+  var retainedPrincipal: Set[PrincipalKey]
 
   pure def refusal(kind: str): Result = {
     denial: kind, commitId: 0, value: 0, secret: false
   }
 
   pure val initial: World = {
-    live: true, lifecycleIncarnation: 1, head: 1,
+    live: true, lifecycleIncarnation: 1, head: 1, referenceGeneration: 1, principalRevision: 1,
     undoTo: 0, redoTo: 0, values: Map(1 -> 7),
     principal: true, grant: true, policy: true, disclosure: true,
     disclosureByCommit: Map(1 -> true),
@@ -51,11 +60,22 @@ module CanonicalPointRead {
       { denial: "", commitId: commitId, value: w.values.get(commitId), secret: w.disclosure }
     }
 
-  pure def selectAndRead(w: World, pinned: bool, checkIncarnation: bool, disclose: bool): Result = {
+  pure def principalKey(w: World): PrincipalKey = {
+    lifecycleIncarnation: w.lifecycleIncarnation, commitId: w.head,
+    referenceGeneration: w.referenceGeneration, principalRevision: w.principalRevision,
+  }
+
+  pure def reusePrincipal(w: World, pinned: bool, retained: Set[PrincipalKey], checkRevision: bool): bool =
+    w.live and not(pinned) and retained.exists(k =>
+      k.lifecycleIncarnation == w.lifecycleIncarnation and k.commitId == w.head
+        and k.referenceGeneration == w.referenceGeneration
+        and (not(checkRevision) or k.principalRevision == w.principalRevision))
+
+  pure def selectAndRead(w: World, pinned: bool, principal: bool, checkIncarnation: bool, disclose: bool): Result = {
     val coordinate = if (pinned) w.pin
                      else { lifecycleIncarnation: w.lifecycleIncarnation, commitId: w.head }
     val denial = if (not(w.live)) "RetiredBranch"
-                 else if (not(w.principal)) "PrincipalResolution"
+                 else if (not(principal)) "PrincipalResolution"
                  else if (not(w.grant)) "CapabilityAdmission"
                  else if (not(w.policy)) "Policy"
                  else if (checkIncarnation and coordinate.lifecycleIncarnation != w.lifecycleIncarnation) "ForeignBasis"
@@ -71,41 +91,47 @@ module CanonicalPointRead {
     world' = initial,
     answer' = refusal(""),
     expected' = refusal(""),
+    retainedPrincipal' = Set(),
   }
 
   action read(pinned: bool): bool = all {
     not(pinned) or world.pinned,
     world' = world,
-    answer' = selectAndRead(world, pinned, CHECK_INCARNATION, APPLY_CURRENT_DISCLOSURE),
+    answer' = selectAndRead(world, pinned,
+      world.principal or reusePrincipal(world, pinned, retainedPrincipal, CHECK_PRINCIPAL_REVISION),
+      CHECK_INCARNATION, APPLY_CURRENT_DISCLOSURE),
+    retainedPrincipal' = if (world.live and world.principal and not(pinned))
+      Set(principalKey(world)) else retainedPrincipal,
     expected' = reference(world, pinned),
   }
 
   action change(kind: str, value: int): bool = all {
     answer' = answer,
     expected' = expected,
+    retainedPrincipal' = retainedPrincipal,
     any {
       all { kind == "Pin", world.live, world' = { ...world, pinned: true,
         pin: { lifecycleIncarnation: world.lifecycleIncarnation, commitId: world.head } } },
       all { kind == "Commit", world.live, not(world.values.keys().contains(value)),
-        world' = { ...world, head: value, undoTo: world.head, redoTo: 0,
+        world' = { ...world, head: value, referenceGeneration: world.referenceGeneration + 1, undoTo: world.head, redoTo: 0,
           values: world.values.put(value, value * 7),
           disclosureByCommit: world.disclosureByCommit.put(value, world.disclosure) } },
       all { kind == "CommitDisclosure", world.live, not(world.values.keys().contains(value)),
-        world' = { ...world, head: value, undoTo: world.head, redoTo: 0,
+        world' = { ...world, head: value, referenceGeneration: world.referenceGeneration + 1, undoTo: world.head, redoTo: 0,
           values: world.values.put(value, world.values.get(world.head)), disclosure: false,
           disclosureByCommit: world.disclosureByCommit.put(value, false) } },
       all { kind == "Undo", world.live, world.undoTo != 0,
-        world' = { ...world, head: world.undoTo, undoTo: 0, redoTo: world.head,
+        world' = { ...world, head: world.undoTo, referenceGeneration: world.referenceGeneration + 1, undoTo: 0, redoTo: world.head,
           disclosure: world.disclosureByCommit.get(world.undoTo) } },
       all { kind == "Redo", world.live, world.redoTo != 0,
-        world' = { ...world, head: world.redoTo, redoTo: 0, undoTo: world.head,
+        world' = { ...world, head: world.redoTo, referenceGeneration: world.referenceGeneration + 1, redoTo: 0, undoTo: world.head,
           disclosure: world.disclosureByCommit.get(world.redoTo) } },
       all { kind == "Delete", world.live, world' = { ...world, live: false } },
       all { kind == "Recreate", not(world.live), world' = { ...world, live: true,
-        lifecycleIncarnation: world.lifecycleIncarnation + 1, head: 1, undoTo: 0, redoTo: 0,
+        lifecycleIncarnation: world.lifecycleIncarnation + 1, head: 1, referenceGeneration: 1, principalRevision: 1, undoTo: 0, redoTo: 0,
         principal: true, grant: true, policy: true, disclosure: true,
         disclosureByCommit: world.disclosureByCommit.put(1, true) } },
-      all { kind == "RevokePrincipal", world.live, world' = { ...world, principal: false } },
+      all { kind == "RevokePrincipal", world.live, world' = { ...world, principal: false, principalRevision: world.principalRevision + 1 } },
       all { kind == "RevokeGrant", world.live, world' = { ...world, grant: false } },
       all { kind == "RevokePolicy", world.live, world' = { ...world, policy: false } },
       all { kind == "RestrictDisclosure", world.live, world' = { ...world, disclosure: false,
@@ -128,13 +154,18 @@ module CanonicalPointRead {
 }
 
 module CanonicalPointReadSafety {
-  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
 }
 
 module ReusesRetiredIncarnation {
-  import CanonicalPointRead(CHECK_INCARNATION = false, APPLY_CURRENT_DISCLOSURE = true).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = false, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
 }
 
 module ReusesStaleDisclosure {
-  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = false).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = false, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
+}
+
+
+module ReusesRevokedPrincipal {
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = false).* from "./CanonicalPointRead"
 }

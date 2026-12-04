@@ -61,7 +61,7 @@ where
             .collect::<Vec<_>>();
         let snapshot_id = meta.snapshot_id;
         let replay_head = meta.replay_head;
-        let mut diagnostic_graph = self.graph().clone_stateful();
+        let mut diagnostic_graph = self.graph().materialize_isolated();
         diagnostic_graph.clear_branch_mutation_nodes();
         let snapshot = SignalSnapshotV1 {
             meta,
@@ -135,7 +135,7 @@ where
         snapshot_state: SnapshotBranchState<D, I, T>,
         snapshot: &SignalSnapshotV1,
     ) -> Result<Self, SignalError> {
-        let mut graph = self.graph().clone_stateful();
+        let mut graph = self.graph().materialize_isolated();
         graph.restore_snapshot_with_intent(
             snapshot,
             SnapshotRestoreIntent::restore_runtime_truth(),

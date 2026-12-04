@@ -269,7 +269,7 @@ where
         )?;
         Self::ensure_managed_queue_branch_transfer_allowed(state.resource())
             .map_err(Self::branch_transfer_error_to_fork_denial)?;
-        Ok(state.clone())
+        Ok(state.materialize_for_state_transfer())
     }
 
     pub(super) fn branch_transfer_error_to_fork_denial(
