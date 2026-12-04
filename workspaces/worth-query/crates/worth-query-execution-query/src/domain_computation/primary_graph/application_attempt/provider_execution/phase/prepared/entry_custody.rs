@@ -1,11 +1,8 @@
 //! Exact installed custody before funding and inside one borrowed advancement.
+#![deny(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 use super::*;
-use crate::domain_computation::primary_graph::{
-    WorthQueryCapabilityRevocationProgram, WorthQueryDelegationActivationProgram,
-    WorthQueryElevationApprovalProgram, WorthQueryElevationCloseProgram,
-    WorthQueryElevationRequestProgram, WorthQueryMandatoryReviewProgram,
-};
 pub mod carrier;
+pub mod governance;
 
 /// The exact program whose installed seal and current authority were readmitted.
 /// Entry callers can neither construct nor extract its owned program.
@@ -113,13 +110,6 @@ pub mod managed_start;
 pub mod preparation;
 pub mod progression;
 pub use preparation::prepare_application_commit;
-
-pub mod capability_revocation;
-pub mod delegation_activation;
-pub mod elevation_approval;
-pub mod elevation_close;
-pub mod elevation_request;
-pub mod mandatory_review;
 
 mod court_doors_for_test {
     use super::*;

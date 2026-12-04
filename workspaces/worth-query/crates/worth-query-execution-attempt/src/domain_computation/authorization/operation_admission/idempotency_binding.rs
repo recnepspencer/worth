@@ -1,4 +1,4 @@
-use super::WorthQueryAdmittedOperation;
+use super::{ErasedAuthorizationBasis, WorthQueryAdmittedOperation};
 
 impl WorthQueryAdmittedOperation {
     pub const fn operation_authority_identity_bytes(&self) -> &[u8; 32] {
@@ -47,11 +47,15 @@ impl WorthQueryAdmittedOperation {
     }
 
     pub fn governed_proposal_identity(&self) -> Option<&[u8; 32]> {
-        self.delegation_activation_binding()
-            .map(|binding| binding.proposal_identity())
-            .or_else(|| {
-                self.capability_revocation_binding()
-                    .map(|binding| binding.proposal_identity())
-            })
+        match &self.data.authorization_basis {
+            ErasedAuthorizationBasis::DelegationActivation { binding } => {
+                Some(binding.proposal_identity())
+            }
+            ErasedAuthorizationBasis::CapabilityRevocation { binding } => {
+                Some(binding.proposal_identity())
+            }
+            ErasedAuthorizationBasis::MaterializedProposal { identity } => Some(identity),
+            _ => None,
+        }
     }
 }

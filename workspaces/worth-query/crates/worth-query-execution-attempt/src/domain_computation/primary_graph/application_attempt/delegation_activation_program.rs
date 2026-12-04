@@ -1,30 +1,45 @@
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::effect_validation::denial;
-use super::elevation_lifecycle_effects::effects_are_exact;
-use super::{
-    WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
-    WorthQueryProjectedApplicationMutation,
-};
 use crate::domain_computation::authorization::delegation_progression::binding::program::WorthQueryDelegationActivationEffect;
 use crate::domain_computation::authorization::WorthQueryDelegationActivationBinding;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
-super::governance_materialization::governance_program! {
-    /// Exact child activation produced from Query-owned delegation authority.
-    WorthQueryDelegationActivationProgram
+use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};
+use super::provider_execution::elevation_currentness::WorthQueryElevationCommitCurrentness;
+use super::WorthQueryApplicationCommitOutcome;
+use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
+
+super::governance_kind_declaration::governance_kind! {
+    /// Selects the capability delegation lifecycle contract.
+    ///
+    /// The sealed program takes the binding at materialization. Live authority
+    /// and basis comparison govern commit. Direct denial carries no predecessor.
+    DelegationActivation => WorthQueryDelegationActivationProgram,
+    binding: WorthQueryDelegationActivationBinding => take_delegation_activation_binding,
+    target: Unit,
+    required: DelegationActivationRequired,
+    mismatch: DelegationActivationProgramMismatch,
+    direct_denial: DirectOnly,
+    currentness: None,
+    effects: expected_effects,
+    outcome: WorthQueryApplicationCommitOutcome,
 }
 
-impl<Schema, Operation, Input, Scope>
-    WorthQueryCompleteApplicationReadSet<
-        Schema,
-        Operation,
-        Input,
-        Scope,
-        WorthQueryProjectedApplicationMutation,
-    >
-{
+fn expected_effects<'binding, S, O, I, E>(
+    binding: &'binding WorthQueryDelegationActivationBinding,
+    read_set: &GovernanceReadSet<S, O, I, E>,
+    _target: (),
+) -> Result<GovernanceEffects<'binding>, WorthQueryApplicationAttemptDenial> {
+    let contracts = read_set.admission.allowed_graph_contract();
+
+    let effects = activation_effects(binding, contracts)?;
+    let count = effects.len();
+    Ok(GovernanceEffects::new(effects, count, None))
+}
+
+impl<Schema, Operation, Input, Scope> GovernanceReadSet<Schema, Operation, Input, Scope> {
     pub fn materialize_capability_delegation_program(
         self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
@@ -41,31 +56,7 @@ impl<Schema, Operation, Input, Scope>
                     "delegation-activation-phase",
                 )
             })?;
-        let binding = self
-            .admission
-            .delegation_activation_binding()
-            .ok_or_else(|| transition_required(self.admission.operation()))?;
-        let effects = activation_effects(binding, self.admission.allowed_graph_contract())?;
-        let program = self.materialize_governance_program(effects);
-        validate_delegation_activation_program(&program)?;
-        Ok(WorthQueryDelegationActivationProgram { program })
-    }
-}
-
-pub fn validate_delegation_activation_program<Schema, Operation, Input, Scope>(
-    program: &WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    let binding = program
-        .read_set
-        .admission
-        .delegation_activation_binding()
-        .ok_or_else(|| transition_required(program.read_set.admission.operation()))?;
-    let expected =
-        activation_effects(binding, program.read_set.admission.allowed_graph_contract())?;
-    if effects_are_exact(&program.core.effects, &expected) {
-        Ok(())
-    } else {
-        Err(program_mismatch(program.read_set.admission.operation()))
+        self.materialize_governance::<DelegationActivation, ()>(())
     }
 }
 
@@ -104,13 +95,6 @@ fn lower_effect(
             to,
         },
     }
-}
-
-fn transition_required(subject: impl Into<String>) -> WorthQueryApplicationAttemptDenial {
-    denial(
-        WorthQueryApplicationAttemptDenialKind::DelegationActivationRequired,
-        subject,
-    )
 }
 
 fn program_mismatch(subject: impl Into<String>) -> WorthQueryApplicationAttemptDenial {

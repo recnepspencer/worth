@@ -233,7 +233,7 @@ fn exact_relation_set_drift_stales_close_and_returns_approved_authority() {
 
     let outcome = world
         .application
-        .compare_and_commit_elevation_close(program, idempotency(175, 175));
+        .compare_and_commit_governance(program, idempotency(175, 175));
     let WorthQueryElevationCloseOutcome::Denied(denial, approved) = outcome else {
         panic!("the close bound to the prior product must deny before effects: {outcome:?}");
     };

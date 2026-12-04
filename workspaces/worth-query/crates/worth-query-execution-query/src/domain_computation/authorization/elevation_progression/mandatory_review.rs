@@ -29,98 +29,10 @@ use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
-impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
-where
-    Schema: ApplicationSchema,
-{
-    pub fn authorize_mandatory_review<Capability, Operation, Input>(
-        &self,
-        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-        mandatory: WorthQueryMandatoryReview,
-        access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
-        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        preconditions: TypedMutationPreconditions<
-            Schema,
-            Operation,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-    ) -> Result<
-        WorthQueryAdmittedApplicationOperation<
-            Schema,
-            Operation,
-            Input,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-        WorthQueryMandatoryReviewAuthorizationDenial,
-    >
-    where
-        Operation: ApplicationOperationMarkerIdentity<Schema>,
-        Input: ApplicationCapabilityRequest<Schema, Capability>,
-        Input: 'static,
-    {
-        if let Err(denial) = access.refuse_stale_incarnation(self) {
-            return Err(review_denial(mandatory, denial));
-        }
-        let execution = match phase.execution_request_for(&self.runtime.product_runtime) {
-            Ok(execution) => execution,
-            Err(_) => return Err(review_denial(mandatory, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
-        };
-        self.authorize_mandatory_review_with_request(
-            &execution,
-            mandatory,
-            access,
-            operation,
-            preconditions,
-        )
-    }
-
-    pub fn authorize_mandatory_review_with_request<Capability, Operation, Input>(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        mandatory: WorthQueryMandatoryReview,
-        access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
-        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        preconditions: TypedMutationPreconditions<
-            Schema,
-            Operation,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-    ) -> Result<
-        WorthQueryAdmittedApplicationOperation<
-            Schema,
-            Operation,
-            Input,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-        WorthQueryMandatoryReviewAuthorizationDenial,
-    >
-    where
-        Operation: ApplicationOperationMarkerIdentity<Schema>,
-        Input: ApplicationCapabilityRequest<Schema, Capability>,
-        Input: 'static,
-    {
-        if let Err(denial) = access.refuse_stale_incarnation(self) {
-            return Err(review_denial(mandatory, denial));
-        }
-        let draft = match bind_review(self, &mandatory, &access, operation) {
-            Ok(draft) => draft,
-            Err(denial) => return Err(review_denial(mandatory, denial)),
-        };
-        let admission = match progress_capability_operation(
-            execution,
-            self,
-            access,
-            operation,
-            preconditions,
-            WorthQueryCapabilityOperationProgression::ElevationLifecycle,
-        ) {
-            Ok(admission) => admission,
-            Err(denial) => return Err(review_denial(mandatory, denial)),
-        };
-        admission
-            .bind_mandatory_review(execution, draft.bind(mandatory))
-            .map_err(|(denial, binding)| review_denial(binding.into_mandatory(), denial))
-    }
+super::terminal_admission::terminal_admission! {
+    authorize_mandatory_review, authorize_mandatory_review_with_request,
+    WorthQueryMandatoryReview, WorthQueryMandatoryReviewAuthorizationDenial, review_denial,
+    bind_review, bind_mandatory_review, into_mandatory,
 }
 
 fn bind_review<Schema, Capability, Operation, Input>(

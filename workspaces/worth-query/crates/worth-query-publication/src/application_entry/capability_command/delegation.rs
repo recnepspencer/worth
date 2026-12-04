@@ -278,13 +278,11 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                     },
                     |admission| {
                         let prepared = prepare(phase, admission).map_err(Denial::Preparation)?;
-                        Ok(
-                            program_action.compare_and_commit_capability_delegation_in_advancement(
-                                phase,
-                                prepared,
-                                idempotency,
-                            ),
-                        )
+                        Ok(program_action.compare_and_commit_governance_in_advancement(
+                            phase,
+                            prepared,
+                            idempotency,
+                        ))
                     },
                 )
             },

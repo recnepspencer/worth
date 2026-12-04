@@ -38,7 +38,7 @@ pub fn commit_request(
         .expect("the request materialization owns its host call");
     match world
         .application
-        .compare_and_commit_elevation_request(program, idempotency(171, 171))
+        .compare_and_commit_governance(program, idempotency(171, 171))
     {
         WorthQueryElevationRequestOutcome::Requested(requested) => requested,
         unexpected => panic!("the canonical request prerequisite must commit: {unexpected:?}"),

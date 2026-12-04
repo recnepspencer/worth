@@ -145,7 +145,7 @@ where
                 };
                 (cause, binding.into_requested())
             })?;
-        match self.resolve_admitted_elevation_approval_replay_with_request(
+        match self.resolve_admitted_governance_replay_with_request::<worth_query_execution_attempt::facade::primary_graph::application_attempt::elevation_approval_program::ElevationApproval, _, _, _>(
             execution,
             &mut admission,
             idempotency,

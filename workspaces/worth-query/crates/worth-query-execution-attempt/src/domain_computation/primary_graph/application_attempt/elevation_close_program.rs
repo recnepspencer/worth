@@ -3,111 +3,55 @@ use std::collections::BTreeMap;
 
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::effect_validation::denial;
-use super::elevation_lifecycle_effects::lifecycle_effects_are_exact;
-use super::elevation_lifecycle_emission::append_lifecycle_emission;
 use super::elevation_lifecycle_facts::{
     lifecycle_facts_are_exact, LifecycleFactSelection, WorthQueryElevationLifecycleFactExpectation,
     WorthQueryExpectedLifecycleRelation,
-};
-use super::{
-    WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
-    WorthQueryProjectedApplicationMutation,
-};
-use crate::domain_computation::application_contract_admission::{
-    application_contract_exactly_matches_program_targets, graph_reads_exactly_match_targets,
 };
 use crate::domain_computation::authorization::WorthQueryElevationCloseBinding;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
-super::governance_materialization::governance_program! {
-    /// The exact effect program that closes one approved elevation, ready to commit
-    /// through the elevation close lane.
-    ///
-    /// Built by a projected read set's `materialize_elevation_close_program`, which
-    /// derives the close effects from the elevation binding and checks the read
-    /// facts, rather than taking effects from the caller. Commit it with
-    /// `compare_and_commit_elevation_close`.
-    WorthQueryElevationCloseProgram
+use super::elevation_close_outcome::closed_outcome;
+use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};
+use super::provider_execution::elevation_currentness::WorthQueryElevationCommitCurrentness;
+use super::WorthQueryApplicationCommitOutcome;
+use super::{WorthQueryApprovedElevation, WorthQueryElevationCloseOutcome};
+use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
+
+super::governance_kind_declaration::governance_kind! {
+    /// Selects the elevation close lifecycle contract.
+    ElevationClose => WorthQueryElevationCloseProgram,
+    binding: WorthQueryElevationCloseBinding => take_elevation_close_binding,
+    target: Unit,
+    required: ElevationTransitionRequired,
+    mismatch: ElevationCloseProgramMismatch,
+    direct_denial: CarriesPredecessor,
+    currentness: close,
+    effects: expected_effects,
+    outcome: WorthQueryElevationCloseOutcome => closed_outcome,
+    replay: elevation_close_binding => into_approved: WorthQueryApprovedElevation,
+    materialize: materialize_elevation_close_program,
 }
 
-impl<Schema, Operation, Input, Scope>
-    WorthQueryCompleteApplicationReadSet<
-        Schema,
-        Operation,
-        Input,
-        Scope,
-        WorthQueryProjectedApplicationMutation,
-    >
-{
-    pub fn materialize_elevation_close_program(
-        self,
-    ) -> Result<
-        WorthQueryElevationCloseProgram<Schema, Operation, Input, Scope>,
-        WorthQueryApplicationAttemptDenial,
-    > {
-        let binding = self
-            .admission
-            .elevation_close_binding()
-            .ok_or_else(|| transition_required(self.admission.operation()))?;
-        validate_installed_contract(binding, &self)?;
-        validate_lifecycle_facts(binding, &self.core.facts)?;
-        let mut effects = close_effects(binding);
-        append_lifecycle_emission(
-            &mut effects,
-            binding.lifecycle_effect(),
-            self.admission.operation(),
-        )?;
-        let program = self.materialize_governance_program(effects);
-        validate_elevation_close_program(&program)?;
-        Ok(WorthQueryElevationCloseProgram { program })
-    }
-}
-
-pub fn validate_elevation_close_program<Schema, Operation, Input, Scope>(
-    program: &WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    let binding = program
-        .read_set
-        .admission
-        .elevation_close_binding()
-        .ok_or_else(|| transition_required(program.read_set.admission.operation()))?;
-    validate_installed_contract(binding, &program.read_set)?;
-    validate_lifecycle_facts(binding, &program.read_set.core.facts)?;
-    let expected = close_effects(binding);
-    if lifecycle_effects_are_exact(
-        &program.core.effects,
-        &expected,
+fn expected_effects<'binding, S, O, I, E>(
+    binding: &'binding WorthQueryElevationCloseBinding,
+    read_set: &GovernanceReadSet<S, O, I, E>,
+    _target: (),
+) -> Result<GovernanceEffects<'binding>, WorthQueryApplicationAttemptDenial> {
+    super::elevation_lifecycle_contract::require_lifecycle_contract(
+        read_set.admission.allowed_graph_contract(),
+        binding.required_decision_reads(),
+        binding.required_program_targets(),
+        WorthQueryApplicationAttemptDenialKind::ElevationCloseProgramMismatch,
+        "elevation close operation contract",
+    )?;
+    validate_lifecycle_facts(binding, &read_set.core.facts)?;
+    let effects = close_effects(binding);
+    Ok(GovernanceEffects::new(
+        effects,
         1,
         binding.lifecycle_effect(),
-    ) {
-        Ok(())
-    } else {
-        Err(program_mismatch(program.read_set.admission.operation()))
-    }
-}
-
-fn validate_installed_contract<Schema, Operation, Input, Scope>(
-    binding: &WorthQueryElevationCloseBinding,
-    read_set: &WorthQueryCompleteApplicationReadSet<
-        Schema,
-        Operation,
-        Input,
-        Scope,
-        WorthQueryProjectedApplicationMutation,
-    >,
-) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    let contracts = read_set.admission.allowed_graph_contract();
-    if graph_reads_exactly_match_targets(contracts.graph_reads(), binding.required_decision_reads())
-        && application_contract_exactly_matches_program_targets(
-            contracts,
-            binding.required_program_targets(),
-        )
-    {
-        Ok(())
-    } else {
-        Err(program_mismatch("elevation close operation contract"))
-    }
+    ))
 }
 
 fn validate_lifecycle_facts(
@@ -155,13 +99,6 @@ fn close_effects(
             ),
         ]),
     }]
-}
-
-fn transition_required(subject: impl Into<String>) -> WorthQueryApplicationAttemptDenial {
-    denial(
-        WorthQueryApplicationAttemptDenialKind::ElevationTransitionRequired,
-        subject,
-    )
 }
 
 fn program_mismatch(subject: impl Into<String>) -> WorthQueryApplicationAttemptDenial {

@@ -223,7 +223,7 @@ pub fn close_exact(
         .expect("the lifecycle materialization owns its host call");
     match world
         .application
-        .compare_and_commit_elevation_close(program, idempotency(173, 173))
+        .compare_and_commit_governance(program, idempotency(173, 173))
     {
         WorthQueryElevationCloseOutcome::Closed(mandatory) => mandatory,
         _ => panic!("the canonical close transition must commit"),
@@ -329,7 +329,7 @@ pub fn review_exact(
         .expect("the lifecycle materialization owns its host call");
     match world
         .application
-        .compare_and_commit_mandatory_review(program, idempotency(174, 174))
+        .compare_and_commit_governance(program, idempotency(174, 174))
     {
         WorthQueryMandatoryReviewOutcome::Reviewed(reviewed) => reviewed,
         _ => panic!("the canonical mandatory review must commit"),

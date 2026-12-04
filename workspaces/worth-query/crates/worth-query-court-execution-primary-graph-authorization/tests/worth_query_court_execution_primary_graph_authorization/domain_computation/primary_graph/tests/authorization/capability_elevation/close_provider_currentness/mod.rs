@@ -31,7 +31,7 @@ fn provider_time_rejects_stale_revoked_classification_then_commits_exact_expired
         .script(std::iter::repeat_n(time(106), 16));
     let WorthQueryElevationCloseOutcome::Denied(denial, approved) = world
         .application
-        .compare_and_commit_elevation_close(program, idempotency(177, 177))
+        .compare_and_commit_governance(program, idempotency(177, 177))
     else {
         panic!("provider time must reject a Revoked close after the exact window expires");
     };
@@ -89,7 +89,7 @@ fn provider_time_rejects_stale_revoked_classification_then_commits_exact_expired
         .expect("the fixture read owns its installed host call");
     let WorthQueryElevationCloseOutcome::Closed(mandatory) = world
         .application
-        .compare_and_commit_elevation_close(program, idempotency(178, 178))
+        .compare_and_commit_governance(program, idempotency(178, 178))
     else {
         panic!("a freshly classified Expired close must commit");
     };

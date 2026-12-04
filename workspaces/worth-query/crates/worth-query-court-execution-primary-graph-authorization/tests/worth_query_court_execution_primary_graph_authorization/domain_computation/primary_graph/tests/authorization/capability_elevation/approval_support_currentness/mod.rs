@@ -46,7 +46,7 @@ fn exact_support_revocation_after_materialization_denies_provider_commit() {
 
     let WorthQueryElevationApprovalOutcome::Denied(denial, requested) = world
         .application
-        .compare_and_commit_elevation_approval(program, idempotency(175, 175))
+        .compare_and_commit_governance(program, idempotency(175, 175))
     else {
         panic!("support loss after materialization must deny before approval effects");
     };
@@ -106,7 +106,7 @@ fn unrelated_published_lifecycle_drift_stales_the_selected_product_mutation() {
 
     let outcome = world
         .application
-        .compare_and_commit_elevation_approval(program, idempotency(176, 176));
+        .compare_and_commit_governance(program, idempotency(176, 176));
     let WorthQueryElevationApprovalOutcome::Denied(denial, _requested) = outcome else {
         panic!("the mutation bound to the older product must deny before effects: {outcome:?}");
     };
@@ -163,7 +163,7 @@ fn request_expiry_after_approval_materialization_denies_provider_commit() {
 
     let WorthQueryElevationApprovalOutcome::Denied(denial, requested) = world
         .application
-        .compare_and_commit_elevation_approval(program, idempotency(177, 177))
+        .compare_and_commit_governance(program, idempotency(177, 177))
     else {
         panic!("a request that expired after materialization must not commit approval effects");
     };

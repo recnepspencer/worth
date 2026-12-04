@@ -161,7 +161,7 @@ pub fn denied_concurrent_review() -> (
 
     let outcome = world
         .application
-        .compare_and_commit_mandatory_review(program, idempotency(177, 177));
+        .compare_and_commit_governance(program, idempotency(177, 177));
     let WorthQueryMandatoryReviewOutcome::Stale(stale, mandatory) = outcome else {
         panic!("the changed review facts must stale before effects: {outcome:?}");
     };

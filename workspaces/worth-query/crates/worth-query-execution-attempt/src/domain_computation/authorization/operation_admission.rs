@@ -13,8 +13,8 @@ pub use admitted_operation_core::WorthQueryAdmittedOperation;
 use admitted_operation_core::WorthQueryAdmittedOperationData;
 #[path = "operation_admission/issuance.rs"]
 mod issuance;
-pub use issuance::OperationAdmission;
 pub use brand_tag::BrandTag;
+pub use issuance::OperationAdmission;
 
 #[path = "operation_admission/access.rs"]
 pub mod access;
@@ -31,16 +31,8 @@ pub use read_completion_loan::ReadCompletionAdmission;
 pub mod brand_phases;
 #[path = "operation_admission/brand_tag.rs"]
 pub mod brand_tag;
-#[path = "operation_admission/capability_revocation.rs"]
-pub mod capability_revocation;
-#[path = "operation_admission/delegation_activation.rs"]
-pub mod delegation_activation;
-#[path = "operation_admission/elevation_approval.rs"]
-pub mod elevation_approval;
-#[path = "operation_admission/elevation_close.rs"]
-pub mod elevation_close;
-#[path = "operation_admission/elevation_request.rs"]
-pub mod elevation_request;
+#[path = "operation_admission/governance_binding.rs"]
+mod governance_binding;
 #[path = "operation_admission/graph_work_inspection.rs"]
 pub mod graph_work_inspection;
 #[path = "operation_admission/idempotency_binding.rs"]
@@ -51,8 +43,6 @@ pub mod identity_admitted;
 pub mod incarnation;
 #[path = "operation_admission/installed_reentry.rs"]
 pub mod installed_reentry;
-#[path = "operation_admission/mandatory_review.rs"]
-pub mod mandatory_review;
 #[path = "operation_admission/original_input.rs"]
 pub mod original_input;
 #[path = "operation_admission/output_demand.rs"]

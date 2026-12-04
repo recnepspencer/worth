@@ -83,17 +83,17 @@ where
                 .unwrap_or_default()
         });
     if !authored_stages.is_empty() {
-        let stages: Vec<
-            crate::domain_computation::primary_graph::application_contribution::authored_edit::CapturedAuthoredEditStage<Schema>,
-        > = authored_stages
-            .into_iter()
-            .map(|stage| {
-                *stage
-                    .downcast::<crate::domain_computation::primary_graph::application_contribution::authored_edit::CapturedAuthoredEditStage<Schema>>()
-                    .ok()
-                    .expect("same-schema authored stage capture")
-            })
-            .collect();
+        let stages = authored_stages.into_iter().map(|stage| {
+            stage
+                .downcast::<crate::domain_computation::primary_graph::application_contribution::authored_edit::CapturedAuthoredEditStage<Schema>>()
+                .map(|stage| *stage)
+        }).collect::<Result<Vec<_>, _>>();
+        let Ok(stages) = stages else {
+            return terminal(denied_with_detail(
+                DenialStage::DecisionReadSet,
+                "authored stage does not match the program schema",
+            ));
+        };
         coupled_outputs.authored_stages = Some(Box::new(stages));
     }
     coupled_outputs.synchronous = synchronous_outputs;
@@ -162,10 +162,16 @@ where
     let ordinary_basis = conditional_definition.is_none()
         && aftermath_causality.is_none()
         && elevation_currentness.is_none();
-    if let Err(outcome) =
-        validate_elevation_currentness(admission.admitted_at(), elevation_currentness)
-    {
-        return terminal(outcome);
+    if let Some(currentness) = elevation_currentness {
+        let commit_at = phase.settle_admitted_at(|| {
+            application
+                .runtime
+                .authorization_clock
+                .admission_timestamp()
+        });
+        if let Err(outcome) = validate_elevation_currentness(commit_at, currentness) {
+            return terminal(outcome);
+        }
     }
     if let Err(outcome) = validate_workflow_deadline(workflow_deadline) {
         return terminal(outcome);
@@ -265,12 +271,15 @@ where
         execution,
         admission.scope_entity_id(),
     )?;
+    let advancement = phase
+        .execution_for(&application.runtime.product_runtime)
+        .map_err(|_| {
+            denied_with_detail(DenialStage::DecisionReadSet, "foreign commit advancement")
+        })?;
     crate::domain_computation::primary_graph::application_attempt::signed_creation::publish(
         signed_creation,
         effects,
-        phase
-            .execution_for(&application.runtime.product_runtime)
-            .expect("phase readmitted for this runtime"),
+        advancement,
         &lease,
         idempotency,
     )?;
@@ -280,9 +289,7 @@ where
             &lease,
             effects,
             facts,
-            phase
-                .execution_for(&application.runtime.product_runtime)
-                .expect("phase readmitted for this runtime"),
+            advancement,
             *idempotency.key_identity(),
         )?;
     let effect_routes = if effect_routes.matches_body(&lifecycle.facts) {

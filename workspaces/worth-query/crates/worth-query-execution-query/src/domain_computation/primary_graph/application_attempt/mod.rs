@@ -15,6 +15,7 @@ pub mod compare_and_commit {
 }
 pub mod dependency_identity;
 pub mod effect_program;
+mod governance_replay;
 pub mod idempotency_resolution;
 pub mod provider_execution;
 pub mod read_set;
@@ -63,9 +64,6 @@ pub use workflow_proposal_program::*;
 pub use workflow_transition_program::*;
 
 pub use dependency_identity::WorthQueryProducerIdentityDenial;
-pub mod elevation_approval_replay;
-pub mod elevation_close_replay;
-pub mod mandatory_review_replay;
 
 pub mod retained_commit;
 pub mod signing_lifecycle;

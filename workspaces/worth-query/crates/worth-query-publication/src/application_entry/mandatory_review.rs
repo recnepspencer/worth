@@ -12,8 +12,8 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::{
-        WorthQueryApplicationProjectionAuthority,
-        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
+        WorthQueryApplicationOperationInvariantProjectionReader,
+        WorthQueryApplicationProjectionAuthority, WorthQueryInvariantEntityIdentity,
         WorthQueryMandatoryReview, WorthQueryMandatoryReviewOutcome,
     },
 };
@@ -137,7 +137,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                 };
                 if let Some(outcome) = self
                     .application
-                    .resolve_admitted_mandatory_review_replay(phase, &mut admission, idempotency)
+                    .resolve_admitted_governance_replay::<worth_query_execution::facade::primary_graph::governance::MandatoryReview, _, _, _>(phase, &mut admission, idempotency)
                     .map_err(|(denial, mandatory)| {
                         Failure::retained(Denial::IdempotencyResolution(denial), mandatory)
                     })?
@@ -156,7 +156,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                     .materialize_mandatory_review_program()
                     .map_err(|denial| Failure::consumed(Denial::Attempt(denial)))?;
                 Ok(
-                    program_action.compare_and_commit_mandatory_review_in_advancement(
+                    program_action.compare_and_commit_governance_in_advancement(
                         phase,
                         program,
                         idempotency,

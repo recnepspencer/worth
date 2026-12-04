@@ -2,7 +2,7 @@
 
 mod capability_and_elevation_refusal;
 mod compare_and_commit;
-mod elevation_commit_and_readmission;
+mod governance_lifecycle;
 mod idempotency_and_replay;
 mod operation_body;
 mod original_operation;

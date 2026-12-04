@@ -93,9 +93,8 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
         }
         let mode = match &causality {
             ApplicationCommitCausality::DryRun => ApplicationCommitMode::DryRun,
-            ApplicationCommitCausality::Ordinary | ApplicationCommitCausality::RecordedCorrection(_) => {
-                ApplicationCommitMode::Publish
-            }
+            ApplicationCommitCausality::Ordinary
+            | ApplicationCommitCausality::RecordedCorrection(_) => ApplicationCommitMode::Publish,
         };
         let pending = match causality.admit(&entry.program.read_set().admission()) {
             Ok(pending) => pending,
@@ -110,23 +109,6 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
             coordination,
             outer_application,
             mode,
-        )
-    }
-    pub(crate) fn compare_and_commit_application_inner(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-        allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    ) -> WorthQueryApplicationCommitOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        self.compare_and_commit_application_inner_with_currentness(
-            execution,
-            idempotency,
-            None,
-            allocation_policy,
         )
     }
     pub(crate) fn compare_and_commit_application_inner_with_currentness(

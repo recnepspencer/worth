@@ -271,8 +271,7 @@ fn an_elevation_request_can_commit_after_the_fork_clock_passes_its_expiry() {
                 .unwrap()
         })
         .unwrap();
-    let outcome =
-        runtime.compare_and_commit_elevation_request(program, elevation::idempotency(183, 183));
+    let outcome = runtime.compare_and_commit_governance(program, elevation::idempotency(183, 183));
     assert!(
         matches!(
             outcome,

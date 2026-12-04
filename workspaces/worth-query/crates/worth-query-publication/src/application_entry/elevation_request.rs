@@ -15,8 +15,8 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::{
-        WorthQueryApplicationProjectionAuthority,
-        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryElevationRequestOutcome,
+        WorthQueryApplicationOperationInvariantProjectionReader,
+        WorthQueryApplicationProjectionAuthority, WorthQueryElevationRequestOutcome,
         WorthQueryInvariantEntityIdentity,
     },
 };
@@ -133,13 +133,11 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                     )?
                     .materialize_elevation_request_program()
                     .map_err(Denial::Attempt)?;
-                Ok(
-                    program_action.compare_and_commit_elevation_request_in_advancement(
-                        &phase,
-                        program,
-                        idempotency,
-                    ),
-                )
+                Ok(program_action.compare_and_commit_governance_in_advancement(
+                    &phase,
+                    program,
+                    idempotency,
+                ))
             })
             .map_err(WorthQueryApplicationElevationRequestDenial::ExecutionRequest)?
     }

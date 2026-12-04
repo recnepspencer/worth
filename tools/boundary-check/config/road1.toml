@@ -1316,3 +1316,42 @@ forbidden_identifier_fragments = [
   "RelationalHistoricalSource",
 ]
 guidance = "Live Native Relational model ownership and history selection are retired. Canonical selection records remain readable for replay."
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+forbidden_identifiers = [
+  "compare_and_commit_elevation_request_for_program",
+  "compare_and_commit_elevation_approval_for_program",
+  "compare_and_commit_elevation_close_for_program",
+  "compare_and_commit_mandatory_review_for_program",
+  "compare_and_commit_capability_revocation_for_program",
+  "compare_and_commit_capability_delegation_for_program",
+  "validate_elevation_request_program",
+  "validate_elevation_approval_program",
+  "validate_elevation_close_program",
+  "validate_mandatory_review_program",
+  "validate_capability_revocation_program",
+  "validate_delegation_activation_program",
+  "validate_capability_delegation_program",
+]
+guidance = "Declare the lifecycle contract in GovernanceLifecycleKind and use its generic commit entrance"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+exclude_paths = [
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/governance_materialization.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/carrier.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/governance.rs",
+]
+forbidden_identifiers = ["into_governance_commit_parts"]
+guidance = "Only the sealed governance program and its commit custody owner may separate a program from its binding"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+exclude_paths = [
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/governance.rs",
+  "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_attempt/runtime_forwarding/governance_lifecycle.rs",
+  "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/program/specialized_action.rs",
+]
+forbidden_identifiers = ["GovernanceCommitEntrance", "commit_installed_governance_in_advancement"]
+guidance = "Only installed program operation custody can enter the installed governance commit lane"

@@ -12,8 +12,8 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::{
-        WorthQueryApplicationProjectionAuthority,
-        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryApprovedElevation,
+        WorthQueryApplicationOperationInvariantProjectionReader,
+        WorthQueryApplicationProjectionAuthority, WorthQueryApprovedElevation,
         WorthQueryElevationCloseOutcome, WorthQueryInvariantEntityIdentity,
     },
 };
@@ -140,7 +140,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                 };
                 if let Some(outcome) = self
                     .application
-                    .resolve_admitted_elevation_close_replay(phase, &mut admission, idempotency)
+                    .resolve_admitted_governance_replay::<worth_query_execution::facade::primary_graph::governance::ElevationClose, _, _, _>(phase, &mut admission, idempotency)
                     .map_err(|(denial, approved)| {
                         Failure::retained(Denial::IdempotencyResolution(denial), approved)
                     })?
@@ -159,7 +159,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                     .materialize_elevation_close_program()
                     .map_err(|denial| Failure::consumed(Denial::Attempt(denial)))?;
                 Ok(
-                    program_action.compare_and_commit_elevation_close_in_advancement(
+                    program_action.compare_and_commit_governance_in_advancement(
                         phase,
                         program,
                         idempotency,

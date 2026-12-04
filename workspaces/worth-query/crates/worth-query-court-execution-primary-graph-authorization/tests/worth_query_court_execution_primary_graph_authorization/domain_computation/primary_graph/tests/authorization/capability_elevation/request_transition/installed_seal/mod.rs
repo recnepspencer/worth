@@ -37,9 +37,7 @@ fn foreign_installed_seal_is_stale_at_elevation_request_readmission_before_work(
         let _observation =
             worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
         let consults = observe_consults_for_test(|_| {});
-        let result = world
-            .application
-            .readmit_elevation_request_installation_for_test(program);
+        let result = world.application.validate_commit_program_for_test(program);
         if forged {
             let Err(WorthQueryElevationRequestOutcome::Denied(denial)) = result else {
                 panic!("a stale installed seal refuses the consuming lifecycle entry");

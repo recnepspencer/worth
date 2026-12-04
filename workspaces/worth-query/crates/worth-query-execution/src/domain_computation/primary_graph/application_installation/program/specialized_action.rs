@@ -1,8 +1,3 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
-mod capability_advancement;
-mod elevation_advancement;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::marker::PhantomData;
 
@@ -11,14 +6,13 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryProgramApplicationRuntime;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
-    WorthQueryApplicationIdempotencyBinding, WorthQueryCapabilityRevocationProgram,
-    WorthQueryDelegationActivationProgram, WorthQueryElevationApprovalOutcome,
-    WorthQueryElevationApprovalProgram, WorthQueryElevationCloseOutcome,
-    WorthQueryElevationCloseProgram, WorthQueryElevationRequestOutcome,
-    WorthQueryElevationRequestProgram, WorthQueryMandatoryReviewOutcome,
-    WorthQueryMandatoryReviewProgram,
+    WorthQueryApplicationCommitDenial, WorthQueryApplicationIdempotencyBinding,
 };
+use worth_query_execution_attempt::facade::primary_graph::application_attempt::governance_materialization::{
+    GovernanceLifecycleKind, GovernanceLifecycleProgram,
+};
+use worth_query_execution_query::facade::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::governance::GovernanceCommitEntrance;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 /// Exact installed-program membership, admitted before specialized preparation.
 pub struct WorthQueryAdmittedProgramOperation<'a, Schema, Program, Operation> {
@@ -80,312 +74,40 @@ where
     Schema: ApplicationSchema,
     Program: ApplicationProgramDefinition<Schema>,
 {
-    pub fn compare_and_commit_elevation_request<Input, Scope>(
+    pub fn compare_and_commit_governance<K: GovernanceLifecycleKind, Input, Scope>(
         self,
-        program: WorthQueryElevationRequestProgram<Schema, Operation, Input, Scope>,
+        program: GovernanceLifecycleProgram<K, Schema, Operation, Input, Scope>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryElevationRequestOutcome
+    ) -> K::Outcome
+    where
+        Operation: 'static,
+        Input: Clone + Send + Sync + 'static,
+    {
+        self.runtime
+            .backing
+            .runtime()
+            .inner
+            .compare_and_commit_governance(
+                program,
+                idempotency,
+                GovernanceCommitEntrance::Installed,
+            )
+    }
+
+    #[doc(hidden)]
+    pub fn compare_and_commit_governance_in_advancement<K: GovernanceLifecycleKind, Input, Scope>(
+        self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        program: GovernanceLifecycleProgram<K, Schema, Operation, Input, Scope>,
+        idempotency: WorthQueryApplicationIdempotencyBinding,
+    ) -> K::Outcome
     where
         Input: Clone + Send + Sync + 'static,
     {
-        let program = match self
-            .runtime
-            .backing
-            .runtime()
-            .inner
-            .readmit_elevation_request_installation(program)
-        {
-            Ok(program) => program,
-            Err(outcome) => return outcome,
-        };
-        let request = program.request_scope().clone();
-        let mut candidate = Some(program);
-        self.runtime
-            .backing
-            .runtime()
-            .with_application_advancement(&request, |active_phase| {
-                let execution = active_phase
-                    .execution_request_for(self.product_runtime())
-                    .map_err(
-                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
-                    )?;
-                Ok(
-                    match candidate
-                        .take()
-                        .expect("candidate admitted once")
-                        .in_advancement(&active_phase)
-                    {
-                        Ok(entry) => entry.compare_and_commit_elevation_request_for_program(
-                            &execution,
-                            idempotency,
-                        ),
-                        Err(outcome) => outcome,
-                    },
-                )
-            })
-            .and_then(std::convert::identity)
-            .unwrap_or_else(|denial| match candidate.take() {
-                Some(candidate) => candidate.refuse_advancement(denial),
-                None => WorthQueryElevationRequestOutcome::Indeterminate,
-            })
-    }
-
-    pub fn compare_and_commit_elevation_approval<Input, Scope>(
-        self,
-        program: WorthQueryElevationApprovalProgram<Schema, Operation, Input, Scope>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryElevationApprovalOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        let program = match self
-            .runtime
-            .backing
-            .runtime()
-            .inner
-            .readmit_elevation_approval_installation(program)
-        {
-            Ok(program) => program,
-            Err(outcome) => return outcome,
-        };
-        let request = program.request_scope().clone();
-        let mut candidate = Some(program);
-        self.runtime
-            .backing
-            .runtime()
-            .with_application_advancement(&request, |active_phase| {
-                let execution = active_phase
-                    .execution_request_for(self.product_runtime())
-                    .map_err(
-                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
-                    )?;
-                Ok(
-                    match candidate
-                        .take()
-                        .expect("candidate admitted once")
-                        .in_advancement(&active_phase)
-                    {
-                        Ok(entry) => entry.compare_and_commit_elevation_approval_for_program(
-                            &execution,
-                            idempotency,
-                            None,
-                        ),
-                        Err(outcome) => outcome,
-                    },
-                )
-            })
-            .and_then(std::convert::identity)
-            .unwrap_or_else(|denial| match candidate.take() {
-                Some(candidate) => candidate.refuse_advancement(denial),
-                None => WorthQueryElevationApprovalOutcome::Indeterminate,
-            })
-    }
-
-    pub fn compare_and_commit_elevation_close<Input, Scope>(
-        self,
-        program: WorthQueryElevationCloseProgram<Schema, Operation, Input, Scope>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryElevationCloseOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        let program = match self
-            .runtime
-            .backing
-            .runtime()
-            .inner
-            .readmit_elevation_close_installation(program)
-        {
-            Ok(program) => program,
-            Err(outcome) => return outcome,
-        };
-        let request = program.request_scope().clone();
-        let mut candidate = Some(program);
-        self.runtime
-            .backing
-            .runtime()
-            .with_application_advancement(&request, |active_phase| {
-                let execution = active_phase
-                    .execution_request_for(self.product_runtime())
-                    .map_err(
-                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
-                    )?;
-                Ok(
-                    match candidate
-                        .take()
-                        .expect("candidate admitted once")
-                        .in_advancement(&active_phase)
-                    {
-                        Ok(entry) => entry.compare_and_commit_elevation_close_for_program(
-                            &execution,
-                            idempotency,
-                            None,
-                        ),
-                        Err(outcome) => outcome,
-                    },
-                )
-            })
-            .and_then(std::convert::identity)
-            .unwrap_or_else(|denial| match candidate.take() {
-                Some(candidate) => candidate.refuse_advancement(denial),
-                None => WorthQueryElevationCloseOutcome::Indeterminate,
-            })
-    }
-
-    pub fn compare_and_commit_mandatory_review<Input, Scope>(
-        self,
-        program: WorthQueryMandatoryReviewProgram<Schema, Operation, Input, Scope>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryMandatoryReviewOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        let program = match self
-            .runtime
-            .backing
-            .runtime()
-            .inner
-            .readmit_mandatory_review_installation(program)
-        {
-            Ok(program) => program,
-            Err(outcome) => return outcome,
-        };
-        let request = program.request_scope().clone();
-        let mut candidate = Some(program);
-        self.runtime
-            .backing
-            .runtime()
-            .with_application_advancement(&request, |active_phase| {
-                let execution = active_phase
-                    .execution_request_for(self.product_runtime())
-                    .map_err(
-                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
-                    )?;
-                Ok(
-                    match candidate
-                        .take()
-                        .expect("candidate admitted once")
-                        .in_advancement(&active_phase)
-                    {
-                        Ok(entry) => entry.compare_and_commit_mandatory_review_for_program(
-                            &execution,
-                            idempotency,
-                            None,
-                        ),
-                        Err(outcome) => outcome,
-                    },
-                )
-            })
-            .and_then(std::convert::identity)
-            .unwrap_or_else(|denial| match candidate.take() {
-                Some(candidate) => candidate.refuse_advancement(denial),
-                None => WorthQueryMandatoryReviewOutcome::Indeterminate,
-            })
-    }
-
-    fn product_runtime(
-        &self,
-    ) -> &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime
-    {
         self.runtime
             .backing
             .runtime()
             .inner
-            .runtime
-            .product_runtime_ref()
-    }
-
-    pub fn compare_and_commit_capability_delegation<Input, Scope>(
-        self,
-        program: WorthQueryDelegationActivationProgram<Schema, Operation, Input, Scope>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryApplicationCommitOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        let program = match self
-            .runtime
-            .backing
-            .runtime()
-            .inner
-            .validate_commit_program(program)
-        {
-            Ok(program) => program,
-            Err(outcome) => return outcome,
-        };
-        let request = program.request_scope().clone();
-        let mut candidate = Some(program);
-        self.runtime
-            .backing
-            .runtime()
-            .with_application_advancement(&request, |active_phase| {
-                let execution = active_phase
-                    .execution_request_for(self.product_runtime())
-                    .map_err(
-                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
-                    )?;
-                Ok(
-                    match candidate
-                        .take()
-                        .expect("candidate admitted once")
-                        .in_advancement(&active_phase)
-                    {
-                        Ok(entry) => entry.compare_and_commit_capability_delegation_for_program(
-                            &execution,
-                            idempotency,
-                        ),
-                        Err(outcome) => outcome,
-                    },
-                )
-            })
-            .and_then(std::convert::identity)
-            .unwrap_or_else(|denial| denial.into_commit_outcome())
-    }
-
-    pub fn compare_and_commit_capability_revocation<Input, Scope>(
-        self,
-        program: WorthQueryCapabilityRevocationProgram<Schema, Operation, Input, Scope>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryApplicationCommitOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        let program = match self
-            .runtime
-            .backing
-            .runtime()
-            .inner
-            .validate_commit_program(program)
-        {
-            Ok(program) => program,
-            Err(outcome) => return outcome,
-        };
-        let request = program.request_scope().clone();
-        let mut candidate = Some(program);
-        self.runtime
-            .backing
-            .runtime()
-            .with_application_advancement(&request, |active_phase| {
-                let execution = active_phase
-                    .execution_request_for(self.product_runtime())
-                    .map_err(
-                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
-                    )?;
-                Ok(
-                    match candidate
-                        .take()
-                        .expect("candidate admitted once")
-                        .in_advancement(&active_phase)
-                    {
-                        Ok(entry) => entry.compare_and_commit_capability_revocation_for_program(
-                            &execution,
-                            idempotency,
-                        ),
-                        Err(outcome) => outcome,
-                    },
-                )
-            })
-            .and_then(std::convert::identity)
-            .unwrap_or_else(|denial| denial.into_commit_outcome())
+            .commit_installed_governance_in_advancement(phase, program, idempotency)
     }
 }

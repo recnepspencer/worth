@@ -87,23 +87,7 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_elev
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryElevationRequestProgram;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        #[doc(hidden)]
-        pub fn readmit_elevation_request_installation_for_test<Operation, Input, Scope>(
-            &self,
-            program: WorthQueryElevationRequestProgram<Schema, Operation, Input, Scope>,
-        ) -> Result<
-            ReadmittedCommitProgram<
-                '_,
-                Schema,
-                WorthQueryElevationRequestProgram<Schema, Operation, Input, Scope>,
-            >,
-            WorthQueryElevationRequestOutcome,
-        > {
-            self.inner
-                .readmit_elevation_request_installation_for_test::<Operation, Input, Scope>(program)
-        }
-    }
+    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {}
 }
 
 #[allow(unused_imports, dead_code)]

@@ -53,14 +53,14 @@ fn equivalent_request_retry_recovers_original_data_without_elevation_authority()
 
         let first_outcome = world
             .application
-            .compare_and_commit_elevation_request(first, idempotency(73, 73));
+            .compare_and_commit_governance(first, idempotency(73, 73));
         let original = match first_outcome {
             WorthQueryElevationRequestOutcome::Requested(original) => original,
             unexpected => panic!("first request must commit: {unexpected:?}"),
         };
         let retry_outcome = world
             .application
-            .compare_and_commit_elevation_request(retry, idempotency(73, 73));
+            .compare_and_commit_governance(retry, idempotency(73, 73));
         let recovered = match retry_outcome {
             WorthQueryElevationRequestOutcome::RecoveredCommitted(recovered) => recovered,
             unexpected => {

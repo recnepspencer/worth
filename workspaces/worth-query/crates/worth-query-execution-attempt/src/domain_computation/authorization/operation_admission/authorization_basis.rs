@@ -10,6 +10,9 @@ use crate::domain_computation::authorization::{
 pub enum ErasedAuthorizationBasis {
     Conventional,
     Capability,
+    MaterializedProposal {
+        identity: [u8; 32],
+    },
     DelegationActivation {
         binding: WorthQueryDelegationActivationBinding,
     },

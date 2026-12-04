@@ -7,26 +7,26 @@ A reference is one source file and one resolved defining item or module.
 Unexpanded macros, inferred receiver types, and unresolved paths are outside the
 reference count.
 
-| Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B |
-| --- | ---: | ---: | ---: | ---: |
-| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,232 |
-| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,320 |
-| Upward edges | 40 | 40 | 38 | 38 |
-| Upward references | 2,094 | 2,085 | 1,943 | 1,862 |
-| Upward type references | 1,912 | 1,904 | 1,763 | 1,684 |
-| Kernel upward references | 1,107 | 1,102 | 1,033 | 957 |
+| Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B | K1 governance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,232 | 14,155 |
+| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,320 | 10,257 |
+| Upward edges | 40 | 40 | 38 | 38 | 38 |
+| Upward references | 2,094 | 2,085 | 1,943 | 1,862 | 1,830 |
+| Upward type references | 1,912 | 1,904 | 1,763 | 1,684 | 1,663 |
+| Kernel upward references | 1,107 | 1,102 | 1,033 | 957 | 930 |
 
-| Ratchet | Step 1 | Step 2A | Step 2B |
-| --- | ---: | ---: | ---: |
-| F1 Split modules | 47 | 47 | 46 |
-| F2 Source twins | 0 | 0 | 0 |
-| F3 Cross-crate trait implementations | 94 | 94 | 94 |
-| F4 Erasure and downcasts | 623 | 623 | 622 |
-| F5 Forwarding | 480 | 480 | 480 |
-| F6 Cross-crate re-exports | 2,608 | 2,558 | 2,426 |
-| F7 Unreachable public items | 1,367 | 1,367 | 1,367 |
-| F8 Compatibility mechanisms | 15 | 15 | 15 |
-| F9 Kernel feature names | 0 | 0 | 0 |
+| Ratchet | Step 1 | Step 2A | Step 2B | K1 governance |
+| --- | ---: | ---: | ---: | ---: |
+| F1 Split modules | 47 | 47 | 46 | 46 |
+| F2 Source twins | 0 | 0 | 0 | 0 |
+| F3 Cross-crate trait implementations | 94 | 94 | 94 | 94 |
+| F4 Erasure and downcasts | 623 | 623 | 622 | 622 |
+| F5 Forwarding | 480 | 480 | 480 | 469 |
+| F6 Cross-crate re-exports | 2,608 | 2,558 | 2,426 | 2,422 |
+| F7 Unreachable public items | 1,367 | 1,367 | 1,367 | 1,367 |
+| F8 Compatibility mechanisms | 15 | 15 | 15 | 15 |
+| F9 Kernel feature names | 0 | 0 | 0 | 0 |
 
 Step 1 landed at `03f4c3e681`. Step 2A landed at `49a7b540d9`. The gate
 caps every upward edge using [the coupling baseline](coupling-baseline.json).
@@ -47,7 +47,29 @@ idempotency, and recovery refusals. Retained recovery denials keep their origina
 journal, correction material, and idempotency causes. Home retirement reads
 their owning facades directly.
 
-## Remaining upward type references
+## Step 3 K1 governance lifecycle
+
+One sealed `GovernanceLifecycleKind` declares each lifecycle's binding, exact
+facts and effects, currentness, and outcome. The generic materializer moves the
+binding into the program. Generic commit, readmission, and replay carry that
+binding through settlement and return the typed predecessor when settlement stops.
+
+The dedicated file classification in #764 gives the following physical line
+counts. The same classification is applied to the issue baseline, the
+`origin/master` starting point, and the sealed implementation. Shared owners
+contribute to the coupling and forwarding measurements above.
+
+| Lifecycle | #764 baseline | Before K1 | After K1 |
+| --- | ---: | ---: | ---: |
+| Elevation request | 696 | 696 | 338 |
+| Elevation approval | 874 | 874 | 294 |
+| Elevation close | 1,122 | 1,114 | 505 |
+| Mandatory review | 1,065 | 1,068 | 472 |
+| Capability revocation | 659 | 660 | 514 |
+| Delegation activation | 519 | 517 | 349 |
+| Total | 4,935 | 4,929 | 2,472 |
+
+## Step 2B upward type reference inventory
 
 The source resolver reports 498 remaining definitions. Each list below
 starts with the defining execution crate and domain. An assembly, receipt,
