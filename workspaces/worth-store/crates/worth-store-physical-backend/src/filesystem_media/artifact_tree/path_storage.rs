@@ -51,8 +51,8 @@ pub(super) fn open_bytes(component: &str) -> Option<u64> {
     validate_component(component).ok()?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        // native_component constructs exactly one NUL-terminated buffer after
-        // this backing is admitted; safe openat borrows it without another copy.
+        // Bound the terminated name borrowed by openat. The normal case
+        // uses native_component's fixed stack buffer.
         u64::try_from(component.len().checked_add(1)?).ok()
     }
     #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]

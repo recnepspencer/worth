@@ -41,6 +41,8 @@ fn qualified_component_open_bounds_cover_unicode_growth_and_missing_file() {
         let requested = allocation_probe::allocated_bytes_during(|| {
             opened = Some(component_read(&directory, &name).unwrap());
         });
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        assert_eq!(requested, 0, "native component opens use the stack");
         assert!(
             requested as u64 <= bound + uppercase as u64,
             "{name}: {requested} exceeds the peak envelope {bound} plus disposed uppercase {uppercase}"

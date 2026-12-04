@@ -48,11 +48,10 @@ pub(super) fn retained_displaced_segments<'reader>(
         .iter()
         .chain(std::iter::once(current))
         .collect::<Vec<_>>();
-    let candidates = collect_segment_candidates(&roots, |next, segment| {
-        let reader = membership(next);
-        sealed_generations(&reader, allocation, segment)
-    })?;
     let mut generations = SegmentMemberships::new(allocation);
+    let candidates = collect_segment_candidates(&roots, |next, segment, push| {
+        generations.for_each_sealed(|| membership(next), allocation, next, segment, push)
+    })?;
     let mut displaced = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let current_tail = current
@@ -106,7 +105,8 @@ fn collect_segment_candidates<'reader, E>(
     mut sealed_for_segment: impl FnMut(
         &'reader DurablePhysicalRootManifest,
         u64,
-    ) -> Result<std::collections::BTreeSet<u64>, E>,
+        &mut dyn FnMut(u64),
+    ) -> Result<(), E>,
 ) -> Result<Vec<(usize, (u64, u64))>, E> {
     let mut candidates = Vec::new();
     let mut lower_segment = 1_u64;
@@ -138,28 +138,12 @@ fn collect_segment_candidates<'reader, E>(
             continue;
         }
         for segment in lower_segment..=upper_segment {
-            for generation in sealed_for_segment(next, segment)? {
+            sealed_for_segment(next, segment, &mut |generation| {
                 candidates.push((born + 1, (segment, generation)));
-            }
+            })?;
         }
     }
     Ok(candidates)
-}
-
-/// The data generations `membership` names for `segment`, each once.
-fn sealed_generations(
-    membership: &SegmentMembershipReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    segment: u64,
-) -> Result<std::collections::BTreeSet<u64>, BootstrapTransitionFailure> {
-    let segment = PhysicalSegmentId::from_raw(segment).map_err(|_| current_root_damaged())?;
-    let mut discovery = ManifestDiscoveryCounterSnapshot::default();
-    Ok(membership
-        .segment_entries(allocation, segment, &mut discovery)
-        .map_err(membership_failure)?
-        .iter()
-        .map(|entry| entry.data_generation())
-        .collect())
 }
 
 /// The tail generation `before` read and `after` superseded, if any. A step

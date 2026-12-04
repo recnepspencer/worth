@@ -68,7 +68,7 @@ fn bootstrap_empty_root_to_collapsed_multi_segment_chain_discovers_sealed_segmen
     let repacked = root_with(11, Some((3, 1)), Some((3, 3)));
     let roots = [&bootstrap, &collapsed, &repacked];
 
-    let candidates = collect_segment_candidates(&roots, |root, segment| -> Result<_, ()> {
+    let candidates = collect_segment_candidates(&roots, |root, segment, visit| -> Result<_, ()> {
         let mut gens = BTreeSet::new();
         if root.generation() == 10 {
             match segment {
@@ -84,7 +84,8 @@ fn bootstrap_empty_root_to_collapsed_multi_segment_chain_discovers_sealed_segmen
                 _ => {}
             }
         }
-        Ok(gens)
+        gens.into_iter().for_each(visit);
+        Ok(())
     })
     .unwrap();
 
@@ -100,14 +101,15 @@ fn tail_cleared_collapsed_root_still_scans_sealed_segments_from_membership() {
     let repacked = root_with(11, None, None);
     let roots = [&bootstrap, &tail_cleared, &repacked];
 
-    let candidates = collect_segment_candidates(&roots, |root, segment| -> Result<_, ()> {
+    let candidates = collect_segment_candidates(&roots, |root, segment, visit| -> Result<_, ()> {
         let mut gens = BTreeSet::new();
         if root.generation() == 10 && segment == 1 {
             gens.insert(3);
         } else if root.generation() == 10 && segment == 2 {
             gens.insert(5);
         }
-        Ok(gens)
+        gens.into_iter().for_each(visit);
+        Ok(())
     })
     .unwrap();
 
@@ -123,7 +125,7 @@ fn intermediate_root_without_tail_preserves_lower_segment_bound_for_following_ch
     let roots = [&initial, &tail_cleared, &collapsed];
 
     let mut scanned = Vec::new();
-    let candidates = collect_segment_candidates(&roots, |root, segment| -> Result<_, ()> {
+    let candidates = collect_segment_candidates(&roots, |root, segment, visit| -> Result<_, ()> {
         scanned.push((root.generation(), segment));
         let mut gens = BTreeSet::new();
         if root.generation() == 12 && segment == 3 {
@@ -131,7 +133,8 @@ fn intermediate_root_without_tail_preserves_lower_segment_bound_for_following_ch
         } else if root.generation() == 12 && segment == 4 {
             gens.insert(2);
         }
-        Ok(gens)
+        gens.into_iter().for_each(visit);
+        Ok(())
     })
     .unwrap();
 
@@ -150,9 +153,9 @@ fn consecutive_same_segment_roots_do_not_scan_membership() {
     let roots = [&first, &second];
 
     let mut calls = 0_usize;
-    let candidates = collect_segment_candidates(&roots, |_, _| -> Result<_, ()> {
+    let candidates = collect_segment_candidates(&roots, |_, _, _| -> Result<_, ()> {
         calls += 1;
-        Ok(BTreeSet::new())
+        Ok(())
     })
     .unwrap();
 

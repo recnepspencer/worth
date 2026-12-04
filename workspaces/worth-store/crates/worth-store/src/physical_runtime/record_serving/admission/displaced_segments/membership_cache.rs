@@ -1,9 +1,10 @@
 //! Reuse exact segment membership during the historical naming-run search.
-use std::mem::size_of;
+use std::{collections::BTreeSet, mem::size_of};
 
 use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_format::{
-    DurablePhysicalRootManifest, PhysicalSegmentId, SegmentManifestBlockReference,
+    DurablePhysicalRootManifest, PhysicalSegmentId, RecordSegmentPageManifestEntry,
+    SegmentManifestBlockReference,
 };
 
 use super::super::super::access::{
@@ -21,6 +22,11 @@ struct Membership {
     segment: u64,
     generations: [u64; GENERATIONS],
     count: usize,
+}
+
+enum GenerationSet<'a> {
+    Small(&'a [u64]),
+    Wide(&'a [RecordSegmentPageManifestEntry]),
 }
 
 /// Reuse small generation sets from the same authenticated membership tree.
@@ -54,8 +60,55 @@ impl SegmentMemberships {
         }) {
             return Ok(true);
         }
+        self.with_generations(
+            reader,
+            allocation,
+            root,
+            segment,
+            |generations| match generations {
+                GenerationSet::Small(generations) => generations.contains(&generation),
+                GenerationSet::Wide(entries) => entries
+                    .iter()
+                    .any(|entry| entry.data_generation() == generation),
+            },
+        )
+    }
+
+    pub(super) fn for_each_sealed<'reader>(
+        &mut self,
+        reader: impl FnOnce() -> SegmentMembershipReader<'reader>,
+        allocation: &OperationAllocationGrant,
+        root: &DurablePhysicalRootManifest,
+        segment: u64,
+        visit: impl FnMut(u64),
+    ) -> Result<(), BootstrapTransitionFailure> {
+        self.with_generations(
+            reader,
+            allocation,
+            root,
+            segment,
+            |generations| match generations {
+                GenerationSet::Small(generations) => generations.iter().copied().for_each(visit),
+                GenerationSet::Wide(entries) => entries
+                    .iter()
+                    .map(|entry| entry.data_generation())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .for_each(visit),
+            },
+        )
+    }
+
+    fn with_generations<'reader, T>(
+        &mut self,
+        reader: impl FnOnce() -> SegmentMembershipReader<'reader>,
+        allocation: &OperationAllocationGrant,
+        root: &DurablePhysicalRootManifest,
+        segment: u64,
+        use_generations: impl FnOnce(GenerationSet<'_>) -> T,
+    ) -> Result<T, BootstrapTransitionFailure> {
         let Some(reference) = root.segment_root() else {
-            return Ok(false);
+            return Ok(use_generations(GenerationSet::Small(&[])));
         };
         let tree = root.tree_identity();
         let capacity = root.node_capacity();
@@ -71,7 +124,9 @@ impl SegmentMemberships {
             && cached.reference == reference
             && cached.segment == segment
         {
-            return Ok(cached.generations[..cached.count].contains(&generation));
+            return Ok(use_generations(GenerationSet::Small(
+                &cached.generations[..cached.count],
+            )));
         }
 
         let segment_id =
@@ -83,22 +138,21 @@ impl SegmentMemberships {
                 &mut ManifestDiscoveryCounterSnapshot::default(),
             )
             .map_err(membership_failure)?;
-        let names = entries
-            .iter()
-            .any(|entry| entry.data_generation() == generation);
-        if let Some(index) = index {
-            let mut generations = [0; GENERATIONS];
-            let mut count = 0;
-            for entry in entries {
-                let generation = entry.data_generation();
-                if !generations[..count].contains(&generation) {
-                    let Some(slot) = generations.get_mut(count) else {
-                        return Ok(names);
-                    };
-                    *slot = generation;
-                    count += 1;
-                }
+        let mut generations = [0; GENERATIONS];
+        let mut count = 0;
+        for entry in &entries {
+            let generation = entry.data_generation();
+            if generations[..count].contains(&generation) {
+                continue;
             }
+            let Some(slot) = generations.get_mut(count) else {
+                return Ok(use_generations(GenerationSet::Wide(&entries)));
+            };
+            *slot = generation;
+            count += 1;
+        }
+        generations[..count].sort_unstable();
+        if let Some(index) = index {
             self.slots[index] = Some(Membership {
                 tree,
                 capacity,
@@ -108,6 +162,6 @@ impl SegmentMemberships {
                 count,
             });
         }
-        Ok(names)
+        Ok(use_generations(GenerationSet::Small(&generations[..count])))
     }
 }
