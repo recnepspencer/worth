@@ -4,8 +4,12 @@ use std::sync::Arc;
 use super::HistoricalVisibilityBasis;
 
 impl HistoricalVisibilityBasis {
-    pub fn retained_root(&self) -> Option<&Arc<RelationalBranchRoot>> {
+    pub fn retained_root(&self) -> Option<&RelationalBranchRoot> {
         self.root.as_ref().map(|retained| retained.root())
+    }
+
+    pub(crate) fn shared_retained_root(&self) -> Option<Arc<RelationalBranchRoot>> {
+        self.root.as_ref().map(|retained| retained.shared_root())
     }
 }
 

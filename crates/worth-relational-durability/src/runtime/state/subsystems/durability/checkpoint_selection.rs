@@ -1,6 +1,7 @@
 //! Selected directory DATA and the independently completed catalog frontier.
 use worth_relational_branch::internal_port as branch;
 use worth_relational_contracts::internal_port as contracts;
+mod backing;
 mod naming;
 pub mod source_retirement;
 use crate::durability::checkpoint_admission::{
@@ -21,9 +22,9 @@ use worth_relational_storage::internal_port::durability::medium::checkpoint_ackn
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableColdSource;
 use worth_relational_storage::internal_port::storage::residency::working_set::WorkingSetAccountant;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct RelationalCheckpointManifestSelection {
-    selected: Arc<Mutex<CheckpointSelectionState>>,
+    selected: contracts::ThreadSafeArc<Mutex<CheckpointSelectionState>>,
 }
 #[derive(Debug, Clone)]
 struct CheckpointSelectionState {
@@ -167,7 +168,7 @@ impl RelationalCheckpointManifestSelection {
         // Pointer and completed semantic frontier come from ONE owner observation.
         let state = self.lock_state().clone();
         Self {
-            selected: Arc::new(Mutex::new(state)),
+            selected: contracts::ThreadSafeArc::new(Mutex::new(state)),
         }
     }
     pub(crate) fn prepare(

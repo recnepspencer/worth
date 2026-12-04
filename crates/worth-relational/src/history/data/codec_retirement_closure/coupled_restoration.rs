@@ -15,7 +15,6 @@ use crate::publication::data::PublicationError;
 use crate::runtime::RelationalRuntime;
 use crate::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use crate::transactions::data::primitives::RecordRef;
-use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
 use worth_relational_contracts::internal_port::publication::data::publication_error::PublicationErrorOwnerPort as _;
@@ -79,7 +78,9 @@ impl RelationalRuntime {
                     before,
                     crate::mvcc::CoupledSource::Restoration {
                         anchor,
-                        plan: Arc::new(restoration),
+                        plan: worth_relational_contracts::internal_port::ThreadSafeArc::new(
+                            restoration,
+                        ),
                     },
                     retirements,
                     Vec::new(),
@@ -170,7 +171,9 @@ impl RelationalRuntime {
             restoration.before().clone(),
             crate::mvcc::CoupledSource::Restoration {
                 anchor: source.anchor,
-                plan: Arc::new(restoration.clone()),
+                plan: worth_relational_contracts::internal_port::ThreadSafeArc::new(
+                    restoration.clone(),
+                ),
             },
             restoration.publications().clone(),
             owners,

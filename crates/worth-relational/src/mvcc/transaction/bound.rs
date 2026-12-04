@@ -5,13 +5,42 @@ use super::{
     DetachedRelationalTransactionOverlay, RelationalTransactionFootprint,
     RelationalTransactionIntent,
 };
+mod backing;
 mod replay_staging;
 mod selection_preparation;
 
 /// Move-only detached transaction bound to one owner-admitted exact basis.
 /// It contains no reference to `RelationalRuntime`.
 #[derive(Debug)]
-pub struct BranchBoundRelationalTransaction {
+pub struct BranchBoundRelationalTransaction(Box<dyn backing::BoundTransactionBacking>);
+
+impl BranchBoundRelationalTransaction {
+    pub(super) fn from_state(state: BranchBoundTransactionState) -> Self {
+        Self(Box::new(state))
+    }
+
+    pub(in crate::mvcc) fn into_state(self) -> BranchBoundTransactionState {
+        self.0.into_state()
+    }
+}
+
+impl std::ops::Deref for BranchBoundRelationalTransaction {
+    type Target = BranchBoundTransactionState;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.state()
+    }
+}
+
+impl std::ops::DerefMut for BranchBoundRelationalTransaction {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.state_mut()
+    }
+}
+
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct BranchBoundTransactionState {
     pub(crate) appendix_adoption:
         Option<std::sync::Arc<crate::history::data::CanonicalRequiredOutputOrigin>>,
     pub(crate) prepared_coupled_commands:

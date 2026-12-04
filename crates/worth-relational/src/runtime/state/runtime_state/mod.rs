@@ -5,6 +5,7 @@ mod checkpoint_projection;
 mod close_authority;
 mod codec_recovery_destination;
 mod configuration;
+use worth_relational_contracts::internal_port::ThreadSafeArc;
 mod configuration_epoch_control;
 pub(crate) use worth_relational_mutation::internal_port::runtime::state::runtime_state::configuration_snapshot;
 mod core_access;
@@ -107,8 +108,8 @@ pub struct RelationalRuntime {
     /// handle admitted for one operation keeps what was in force when it was
     /// admitted, so that operation never sees the registry and the contract
     /// runtime lowered from it disagree.
-    pub(crate) config: std::sync::Arc<crate::runtime::RelationalRuntimeConfig>,
-    pub(crate) schema_contract_runtime: std::sync::Arc<super::SchemaContractRuntimeSubsystem>,
+    pub(crate) config: ThreadSafeArc<crate::runtime::RelationalRuntimeConfig>,
+    pub(crate) schema_contract_runtime: ThreadSafeArc<super::SchemaContractRuntimeSubsystem>,
     state: state_backing::StrongRelationalRuntimeState,
     tenure: RelationalRuntimeTenure,
     _outer_memory: Option<worth_execution::ExecutionMemoryReservation>,
@@ -126,8 +127,8 @@ impl RelationalRuntime {
         );
         let installed = state.configuration.snapshot();
         Self {
-            config: installed.config,
-            schema_contract_runtime: installed.schema_contract_runtime,
+            config: installed.config.into(),
+            schema_contract_runtime: installed.schema_contract_runtime.into(),
             state: StrongRelationalRuntimeState::new(state),
             tenure: RelationalRuntimeTenure::Owner(close),
             _outer_memory: None,
@@ -144,8 +145,8 @@ impl RelationalRuntime {
     ) -> Self {
         let installed = state.configuration.snapshot();
         Self {
-            config: installed.config,
-            schema_contract_runtime: installed.schema_contract_runtime,
+            config: installed.config.into(),
+            schema_contract_runtime: installed.schema_contract_runtime.into(),
             state,
             tenure: RelationalRuntimeTenure::Admitted(operation),
             _outer_memory: None,
@@ -165,8 +166,8 @@ impl RelationalRuntime {
     ) {
         install(&self.state.configuration);
         let installed = self.state.configuration.snapshot();
-        self.config = installed.config;
-        self.schema_contract_runtime = installed.schema_contract_runtime;
+        self.config = installed.config.into();
+        self.schema_contract_runtime = installed.schema_contract_runtime.into();
     }
 
     /// The outer owner observes the current pair; an admitted operation keeps
@@ -176,8 +177,8 @@ impl RelationalRuntime {
             self.configuration_binding().snapshot()
         } else {
             RelationalRuntimeConfigurationSnapshot {
-                config: self.config.clone(),
-                schema_contract_runtime: self.schema_contract_runtime.clone(),
+                config: self.config.clone().into_arc(),
+                schema_contract_runtime: self.schema_contract_runtime.clone().into_arc(),
             }
         }
     }
@@ -282,8 +283,8 @@ fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census
             "RelationalRuntime",
             128 * 1024,
         );
-        owner.field::<std::sync::Arc<crate::runtime::RelationalRuntimeConfig>>("config");
-        owner.field::<std::sync::Arc<super::SchemaContractRuntimeSubsystem>>(
+        owner.field::<ThreadSafeArc<crate::runtime::RelationalRuntimeConfig>>("config");
+        owner.field::<ThreadSafeArc<super::SchemaContractRuntimeSubsystem>>(
             "schema_contract_runtime",
         );
         owner.field::<StrongRelationalRuntimeState>("state");

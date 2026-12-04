@@ -63,7 +63,7 @@ pub(crate) fn prepare_coupled_candidate(
                     &mutation.state,
                     &mutation.outcome.created_entities,
                     &mutation.outcome.created_relations,
-                    restoration.as_ref(),
+                    restoration,
                     crate::authority::commit::pipeline::request_lease(execution),
                     context,
                 )

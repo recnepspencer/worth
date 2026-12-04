@@ -183,7 +183,7 @@ impl HistorySubsystem {
         &self,
         identity: &RelationalBranchIdentity,
         root: &Arc<RelationalBranchRoot>,
-        head_retention: &Arc<crate::history::retention::RelationalBranchHeadRetentionCell>,
+        head_retention: &crate::history::retention::RelationalBranchHeadRetentionCell,
     ) -> Result<
         crate::history::retention::RelationalHeadRetirementReservation,
         RelationalRetentionAcquisitionDenial,

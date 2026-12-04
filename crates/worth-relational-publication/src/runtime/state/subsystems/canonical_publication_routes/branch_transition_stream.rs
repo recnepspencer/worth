@@ -67,11 +67,11 @@ struct BranchTransitionStreamState {
 
 /// Exact transition stream attached to the installed fork port.
 #[derive(Debug, Clone)]
-pub struct ForkTransitionRoutes(Arc<RelationalCanonicalPublicationRoutes>);
+pub struct ForkTransitionRoutes(contracts::ThreadSafeArc<RelationalCanonicalPublicationRoutes>);
 
 impl ForkTransitionRoutes {
     pub fn new(owner: Arc<RelationalCanonicalPublicationRoutes>) -> Self {
-        Self(owner)
+        Self(owner.into())
     }
 
     pub fn observe_original_frontiers(

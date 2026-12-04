@@ -198,7 +198,7 @@ impl SnapshotHandles {
     }
     pub fn try_remove_original(
         &self,
-        original: &Arc<PublishedSnapshotReleaseObservation>,
+        original: &PublishedSnapshotReleaseObservation,
         capacity: &PublishedSnapshotCapacityOwner,
     ) -> Result<Option<bool>, PublishedSnapshotRegistrationMismatch> {
         self.published.try_remove_original(original, capacity)

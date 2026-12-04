@@ -1,4 +1,5 @@
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use worth_relational_contracts::internal_port::ThreadSafeArc;
 
 /// One runtime subsystem's authoritative mutable state, owned behind its own
 /// lock so that ordinary services borrow the runtime shared rather than
@@ -10,7 +11,7 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 /// I/O, immutable-root construction, or derived projection work.
 #[derive(Debug)]
 pub struct RuntimeOwnedState<T> {
-    state: Arc<RwLock<T>>,
+    state: ThreadSafeArc<RwLock<T>>,
 }
 
 impl<T> RuntimeOwnedState<T> {
@@ -28,9 +29,12 @@ impl<T> RuntimeOwnedState<T> {
             Err(std::sync::TryLockError::WouldBlock) => None,
         }
     }
-    pub fn new(state: T) -> Self {
+    pub fn new(state: T) -> Self
+    where
+        T: Send + Sync + 'static,
+    {
         Self {
-            state: Arc::new(RwLock::new(state)),
+            state: ThreadSafeArc::new(RwLock::new(state)),
         }
     }
 
@@ -38,7 +42,7 @@ impl<T> RuntimeOwnedState<T> {
     /// bindings that outlive the borrow that produced them.
     pub fn share(&self) -> Self {
         Self {
-            state: Arc::clone(&self.state),
+            state: self.state.clone(),
         }
     }
 
@@ -51,13 +55,13 @@ impl<T> RuntimeOwnedState<T> {
     }
 }
 
-impl<T: Default> Default for RuntimeOwnedState<T> {
+impl<T: Default + Send + Sync + 'static> Default for RuntimeOwnedState<T> {
     fn default() -> Self {
         Self::new(T::default())
     }
 }
 
-impl<T: Clone> RuntimeOwnedState<T> {
+impl<T: Clone + Send + Sync + 'static> RuntimeOwnedState<T> {
     /// A detached deep copy for runtime forks, which must not share authority
     /// with the runtime they were taken from.
     pub fn detached(&self) -> Self {

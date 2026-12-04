@@ -82,7 +82,9 @@ impl AggregateProposalBorrow<'_> {
 /// access. The retracted graph may be transiently open elsewhere in the
 /// assembly, where no aggregate was requested.
 pub struct RetractedAggregateRead {
-    before: Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
+    before: worth_relational_contracts::internal_port::ThreadSafeArc<
+        worth_relational_branch::internal_port::branch::root::RelationalBranchRoot,
+    >,
     version: crate::contracts::identity::data::primitives::VersionId,
     occurrence: crate::contracts::history::data::coordinates::CommitId,
     has_entity_deletions: bool,
@@ -95,7 +97,7 @@ impl RetractedAggregateRead {
         has_entity_deletions: bool,
     ) -> Self {
         Self {
-            before: Arc::clone(selected.state().root()),
+            before: Arc::clone(selected.state().root()).into(),
             version: selected.version_id(),
             occurrence: identity.commit_id(),
             has_entity_deletions,
@@ -105,7 +107,9 @@ impl RetractedAggregateRead {
     pub(in crate::internal_port::aggregate_identity) fn before(
         &self,
     ) -> (
-        &Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
+        &worth_relational_contracts::internal_port::ThreadSafeArc<
+            worth_relational_branch::internal_port::branch::root::RelationalBranchRoot,
+        >,
         crate::contracts::identity::data::primitives::VersionId,
     ) {
         (&self.before, self.version)
@@ -122,7 +126,7 @@ impl RetractedAggregateRead {
         use super::super::{cohorts::scoped, consequence_plan};
         use crate::validation::engine::state_view::InvariantStateView;
         use worth_relational_branch::internal_port::branch::root::RelationalBranchRootState;
-        let root = RelationalBranchRootState::new(Arc::clone(&self.before));
+        let root = RelationalBranchRootState::new(self.before.to_arc());
         let before = InvariantStateView::new(&root, self.version);
         let registry = self.before.schema_authority().registry();
         match scoped::collect(

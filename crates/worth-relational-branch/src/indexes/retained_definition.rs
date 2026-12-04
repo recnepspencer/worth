@@ -1,6 +1,7 @@
 //! Installed definition meaning carries the backing that owns its allocation.
 use super::data::DerivedIndexDefinition;
 use std::sync::Arc;
+use worth_relational_contracts::internal_port::ThreadSafeArc;
 
 #[derive(Debug)]
 pub struct IndexDefinitionBacking {
@@ -29,7 +30,7 @@ pub struct RetainedIndexDefinitionMeaning {
 /// nor access to a generation; the receiver still admits the selected index.
 #[derive(Debug, Clone)]
 pub struct RetainedDerivedIndexDefinition {
-    meaning: Arc<RetainedIndexDefinitionMeaning>,
+    meaning: ThreadSafeArc<RetainedIndexDefinitionMeaning>,
 }
 impl RetainedDerivedIndexDefinition {
     /// Retain caller-owned descriptive data without granting runtime authority.
@@ -75,7 +76,7 @@ impl RetainedDerivedIndexDefinitionOwnerPort for RetainedDerivedIndexDefinition 
         backing: Option<Arc<IndexDefinitionBacking>>,
     ) -> Self {
         Self {
-            meaning: Arc::new(RetainedIndexDefinitionMeaning {
+            meaning: ThreadSafeArc::new(RetainedIndexDefinitionMeaning {
                 definition,
                 _backing: backing,
             }),

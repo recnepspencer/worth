@@ -27,7 +27,7 @@ use crate::branch::root::RelationalBranchRoot;
 use super::cost_counters::{record_acquire, record_release};
 use super::owner::{
     release_live_obligation_capacity, reserve_live_obligation_capacity,
-    RelationalBranchRetentionOwnerInner,
+    BranchRetentionOwnerBacking, RelationalBranchRetentionOwnerInner,
 };
 use super::{
     RelationalRetentionAcquisitionDenial, RelationalRetentionCostCounters,
@@ -36,8 +36,26 @@ use super::{
 
 #[derive(Debug, Clone)]
 pub struct RelationalBranchRetentionBinding {
-    pub(super) owner: Weak<RelationalBranchRetentionOwnerInner>,
-    lane: Arc<RelationalBranchRetentionLane>,
+    pub(super) owner: Weak<dyn BranchRetentionOwnerBacking>,
+    lane: Arc<dyn BranchRetentionLaneBacking>,
+}
+
+trait BranchRetentionLaneBacking: std::fmt::Debug + Send + Sync {
+    fn lane(&self) -> &RelationalBranchRetentionLane;
+}
+
+impl BranchRetentionLaneBacking for RelationalBranchRetentionLane {
+    fn lane(&self) -> &RelationalBranchRetentionLane {
+        self
+    }
+}
+
+impl std::ops::Deref for dyn BranchRetentionLaneBacking {
+    type Target = RelationalBranchRetentionLane;
+
+    fn deref(&self) -> &Self::Target {
+        self.lane()
+    }
 }
 
 #[derive(Debug)]
@@ -59,8 +77,8 @@ struct RelationalBranchRetentionLaneState {
 
 #[derive(Debug)]
 pub struct RelationalRetentionGuard {
-    pub(super) owner: Weak<RelationalBranchRetentionOwnerInner>,
-    lane: Arc<RelationalBranchRetentionLane>,
+    pub(super) owner: Weak<dyn BranchRetentionOwnerBacking>,
+    lane: Arc<dyn BranchRetentionLaneBacking>,
     owner_identity: usize,
     obligation_id: u64,
     roots: RetainedRoots,
@@ -95,7 +113,7 @@ impl RelationalBranchRetentionBinding {
     }
 
     pub(super) fn new(
-        owner: &Arc<RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn BranchRetentionOwnerBacking>,
         identity: Option<RelationalBranchIdentity>,
     ) -> Self {
         Self {
@@ -203,7 +221,7 @@ impl RelationalRetentionGuard {
             return RelationalRetentionOwnerRelationship::OwnerUnavailable;
         };
         if Arc::ptr_eq(&owner, &binding_owner)
-            && Arc::as_ptr(&owner) as usize == self.owner_identity
+            && Arc::as_ptr(&owner).cast::<()>() as usize == self.owner_identity
         {
             RelationalRetentionOwnerRelationship::SameOwner
         } else {
@@ -218,7 +236,7 @@ impl RelationalRetentionGuard {
     pub(super) fn transfer_to_performed_settlement(
         &mut self,
         current_root: Arc<RelationalBranchRoot>,
-        owner: &Arc<RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn BranchRetentionOwnerBacking>,
     ) {
         let mut state = lock_lane(&self.lane);
         let RelationalBranchRetentionLaneState {

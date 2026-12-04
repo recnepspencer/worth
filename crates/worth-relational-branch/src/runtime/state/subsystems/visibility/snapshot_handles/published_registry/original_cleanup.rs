@@ -9,7 +9,7 @@ pub struct PublishedSnapshotRegistrationMismatch;
 impl PublishedSnapshotHandleRegistry {
     pub fn try_remove_original(
         &self,
-        original: &Arc<PublishedSnapshotReleaseObservation>,
+        original: &PublishedSnapshotReleaseObservation,
         capacity: &PublishedSnapshotCapacityOwner,
     ) -> Result<Option<bool>, PublishedSnapshotRegistrationMismatch> {
         use std::sync::TryLockError;
@@ -25,7 +25,7 @@ impl PublishedSnapshotHandleRegistry {
         };
         let snapshot_id = original.snapshot_id();
         match entries.by_id.get(&snapshot_id) {
-            Some(entry) if !Arc::ptr_eq(&entry.release, original) => {
+            Some(entry) if !std::ptr::eq(entry.release.as_ref(), original) => {
                 return Err(PublishedSnapshotRegistrationMismatch)
             }
             None if !matches!(*phase, PublishedSnapshotRetirement::Registered) => {

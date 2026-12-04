@@ -1,5 +1,5 @@
 //! A live head cell lends checked custody before a retirement can have effects.
-use super::owner::RelationalBranchRetentionOwnerInner;
+use super::owner::BranchRetentionOwnerBacking;
 use super::{RelationalHeadRetentionObligation, RelationalRetentionAcquisitionDenial};
 use crate::branch::identity::RelationalBranchIdentity;
 use crate::branch::root::RelationalBranchRoot;
@@ -14,7 +14,7 @@ pub struct RelationalBranchHeadRetentionCell {
 #[derive(Debug)]
 pub(super) struct CheckedHeadObligation {
     obligation: Arc<Mutex<RelationalHeadRetentionObligation>>,
-    owner: Arc<RelationalBranchRetentionOwnerInner>,
+    owner: Arc<dyn BranchRetentionOwnerBacking>,
 }
 impl RelationalBranchHeadRetentionCell {
     /// Retire this exact live-head obligation without releasing its root data.
@@ -88,7 +88,7 @@ impl RelationalBranchHeadRetentionCell {
     }
     pub(super) fn reserve(
         &self,
-        owner: &Arc<RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn BranchRetentionOwnerBacking>,
         identity: &RelationalBranchIdentity,
     ) -> Result<CheckedHeadObligation, RelationalRetentionAcquisitionDenial> {
         let obligation = self

@@ -37,12 +37,7 @@ impl RequiredOutputPublication {
     pub(crate) fn authored_restoration(&self) -> Option<&super::RelationalAuthoredRestoration> {
         match self {
             Self::AuthoredCascadeRestoration { restoration, .. } => Some(restoration),
-            Self::CoupledAuthored { group } => group
-                .binding
-                .owners
-                .source
-                .restoration()
-                .map(|plan| plan.as_ref()),
+            Self::CoupledAuthored { group } => group.binding.owners.source.restoration(),
             _ => None,
         }
     }

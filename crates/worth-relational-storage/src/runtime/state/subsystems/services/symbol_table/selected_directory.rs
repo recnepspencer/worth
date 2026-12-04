@@ -2,7 +2,7 @@
 use super::*;
 use crate::durability::medium::NativeSourceMemberState;
 use crate::storage::data::symbol_page_roster::SymbolPageRoster;
-use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
+use worth_execution::ExecutionRequest;
 
 impl RuntimeSymbolTable {
     pub fn from_selected_directory_for_request(
@@ -13,24 +13,12 @@ impl RuntimeSymbolTable {
     ) -> Result<Self, ColdSymbolDirectoryDenial> {
         crate::execution::request_custody::check_request(request)
             .map_err(ColdSymbolDirectoryDenial::Request)?;
-        let bytes = arc_size::<RwLock<RuntimeSymbolState>>()?
-            .checked_add(arc_size::<
-                RwLock<Option<Arc<crate::storage::data::symbol_residency::RuntimeSymbolResidency>>>,
-            >()?)
-            .and_then(|n| {
-                n.checked_add(
-                    arc_size::<std::sync::Mutex<reservations::SymbolReservationDirectory>>()
-                        .ok()?,
-                )
-            })
-            .and_then(|n| n.checked_add(arc_size::<ExecutionMemoryReservation>().ok()?))
-            .ok_or(ColdSymbolDirectoryDenial::Request(
-                crate::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,
-            ))?;
+        let bytes = Self::backing_bytes().ok_or(ColdSymbolDirectoryDenial::Request(
+            crate::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,
+        ))?;
         let memory = request
-            .reserve_retained_memory(bytes as u64)
-            .map_err(|cause| ColdSymbolDirectoryDenial::Request(cause.into()))?
-            .map(Arc::new);
+            .reserve_retained_memory(bytes)
+            .map_err(|cause| ColdSymbolDirectoryDenial::Request(cause.into()))?;
         // The resident persistent roots share their intrinsic nodes. No mutable
         // page ledger or size-dependent directory is copied from the live table.
         let mut state = self.read_state(Clone::clone);
@@ -43,21 +31,6 @@ impl RuntimeSymbolTable {
                 roster, physical, request,
             )
             .map_err(ColdSymbolDirectoryDenial::Request)?;
-        Ok(Self {
-            state: Arc::new(RwLock::new(state)),
-            cold: Arc::new(RwLock::new(Some(pages))),
-            reservations: Arc::default(),
-            _memory: memory,
-        })
+        Ok(Self::new(state, Some(pages), memory))
     }
-}
-
-fn arc_size<T>() -> Result<usize, ColdSymbolDirectoryDenial> {
-    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
-        .map(|value| value.size())
-        .map_err(|_| {
-            ColdSymbolDirectoryDenial::Request(
-                crate::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,
-            )
-        })
 }

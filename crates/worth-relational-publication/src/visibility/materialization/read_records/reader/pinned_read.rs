@@ -41,8 +41,8 @@ pub use contracts::indexes::data::applied_candidate_qualification::RelationalApp
 /// only snapshot-backed pins expose snapshot and packet-plan doors.
 #[derive(Clone, Debug)]
 pub struct RelationalPinnedRead<Snapshot = SnapshotHandle> {
-    pub(super) aggregate_naming: Option<Arc<PinnedBranchNamingBasis>>,
-    pub(super) coupled_chain: Option<Arc<RelationalCoupledChainOverlay>>,
+    aggregate_naming: Option<contracts::ThreadSafeArc<PinnedBranchNamingBasis>>,
+    coupled_chain: Option<contracts::ThreadSafeArc<RelationalCoupledChainOverlay>>,
     pub(super) applied_changes: Option<candidate::changes::SharedAppliedReadChanges>,
     pub(super) current_version: contracts::identity::data::primitives::VersionId,
     pub(super) instrumentation:
@@ -366,7 +366,7 @@ impl<Snapshot> RelationalPinnedReadOwnerPort<Snapshot> for RelationalPinnedRead<
             basis,
             context,
             indexes,
-            aggregate_naming,
+            aggregate_naming: aggregate_naming.map(Into::into),
             coupled_chain: None,
             applied_changes: None,
         }

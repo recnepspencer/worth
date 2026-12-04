@@ -3,13 +3,13 @@ use std::sync::{Arc, Weak};
 use crate::branch::identity::RelationalBranchIdentity;
 use crate::branch::root::RelationalBranchRoot;
 
-use super::owner::RelationalBranchRetentionOwnerInner;
+use super::owner::BranchRetentionOwnerBacking;
 
 /// One owner-issued live-head obligation. The canonical branch coordination
 /// cell owns this token; detached reference snapshots never clone it.
 #[derive(Debug)]
 pub struct RelationalHeadRetentionObligation {
-    owner: Weak<RelationalBranchRetentionOwnerInner>,
+    owner: Weak<dyn BranchRetentionOwnerBacking>,
     owner_identity: usize,
     identity: RelationalBranchIdentity,
     root: Arc<RelationalBranchRoot>,
@@ -24,7 +24,7 @@ impl RelationalHeadRetentionObligation {
         reason = "Addresses serve live allocation lookup and custody; canonical order uses declared identity"
     )]
     pub(super) fn new(
-        owner: &Arc<RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn BranchRetentionOwnerBacking>,
         identity: RelationalBranchIdentity,
         root: Arc<RelationalBranchRoot>,
     ) -> Self {
@@ -32,7 +32,7 @@ impl RelationalHeadRetentionObligation {
         binding.record_head_install();
         Self {
             owner: Arc::downgrade(owner),
-            owner_identity: Arc::as_ptr(owner) as usize,
+            owner_identity: Arc::as_ptr(owner).cast::<()>() as usize,
             identity,
             publication_bases: Some(super::PublicationBasisImage::at_for_owner(&root, &binding)),
             root,
@@ -57,11 +57,11 @@ impl RelationalHeadRetentionObligation {
     )]
     pub(super) fn validate_binding(
         &self,
-        owner: &Arc<RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn BranchRetentionOwnerBacking>,
         identity: &RelationalBranchIdentity,
     ) -> Result<(), super::RelationalRetentionAcquisitionDenial> {
         if self.terminal
-            || self.owner_identity != Arc::as_ptr(owner) as usize
+            || self.owner_identity != Arc::as_ptr(owner).cast::<()>() as usize
             || &self.identity != identity
         {
             return Err(super::RelationalRetentionAcquisitionDenial::BindingMismatch);
@@ -82,7 +82,7 @@ impl RelationalHeadRetentionObligation {
     }
     pub(super) fn transfer(
         &mut self,
-        owner: &Arc<RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn BranchRetentionOwnerBacking>,
         next_root: &Arc<RelationalBranchRoot>,
     ) {
         self.publication_bases = Some(super::PublicationBasisImage::at_for_owner(

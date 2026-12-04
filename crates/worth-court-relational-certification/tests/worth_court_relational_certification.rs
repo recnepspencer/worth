@@ -1,5 +1,3 @@
-// Concrete retained metadata and fixed im chunks deepen auto-trait obligations.
-#![recursion_limit = "256"]
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 /// Counts every allocation (`stats_alloc` regions) and, while a naming cost
 /// court enables tracking, attributes each one by stack (`tracking_allocator`).

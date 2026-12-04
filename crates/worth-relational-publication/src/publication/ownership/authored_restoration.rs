@@ -19,7 +19,7 @@ use worth_relational_contracts::internal_port as contracts;
 #[derive(Clone)]
 pub struct RelationalAuthoredRestoration {
     pub(crate) before: AdmittedRelationalBranchBasis,
-    pub(crate) retirement: Arc<CanonicalCommitEnvelope>,
+    pub(crate) retirement: contracts::ThreadSafeArc<CanonicalCommitEnvelope>,
     pub(crate) anchor: CreatedEntityRef,
     pub(crate) entities: Vec<(EntityId, CreatedEntityRef)>,
     pub(crate) relations: Vec<(RelationId, CreatedRelationRef)>,
@@ -91,7 +91,7 @@ pub trait RelationalAuthoredRestorationFieldsPort: Sized {
     fn entities(&self) -> &Vec<(EntityId, CreatedEntityRef)>;
     fn publications(&self) -> &Vec<RelationalRequiredOutputPublication>;
     fn relations(&self) -> &Vec<(RelationId, CreatedRelationRef)>;
-    fn retirement(&self) -> &Arc<CanonicalCommitEnvelope>;
+    fn retirement(&self) -> &CanonicalCommitEnvelope;
 }
 
 impl RelationalAuthoredRestorationFieldsPort for RelationalAuthoredRestoration {
@@ -107,7 +107,7 @@ impl RelationalAuthoredRestorationFieldsPort for RelationalAuthoredRestoration {
     fn relations(&self) -> &Vec<(RelationId, CreatedRelationRef)> {
         &self.relations
     }
-    fn retirement(&self) -> &Arc<CanonicalCommitEnvelope> {
+    fn retirement(&self) -> &CanonicalCommitEnvelope {
         &self.retirement
     }
 }
@@ -141,7 +141,7 @@ impl RelationalAuthoredRestorationOwnerPort for RelationalAuthoredRestoration {
     ) -> Self {
         Self {
             before,
-            retirement,
+            retirement: retirement.into(),
             anchor,
             entities,
             relations,

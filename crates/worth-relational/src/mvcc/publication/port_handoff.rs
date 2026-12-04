@@ -58,9 +58,29 @@ impl PreparedMemoryRelationalCutover<'_, '_, '_> {
 }
 
 pub(super) struct PreparedRelationalCutover<'cutover, 'policy, 'request> {
-    prepared: &'cutover mut PreparedBranchPublicationPreflight,
+    prepared: &'cutover mut (dyn CutoverPreflight + 'cutover),
     execution: &'cutover ExecutionRequest<'policy, 'request>,
     outcome: &'cutover mut Option<RelationalPublicationOutcome>,
+}
+
+trait CutoverPreflight: Send + Sync {
+    fn perform_cutover(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+        deadline: Option<RelationalCutoverDeadline<'_>>,
+        allow_effect: Option<&mut dyn FnMut() -> bool>,
+    ) -> Option<RelationalPublicationOutcome>;
+}
+
+impl CutoverPreflight for PreparedBranchPublicationPreflight {
+    fn perform_cutover(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+        deadline: Option<RelationalCutoverDeadline<'_>>,
+        allow_effect: Option<&mut dyn FnMut() -> bool>,
+    ) -> Option<RelationalPublicationOutcome> {
+        PreparedBranchPublicationPreflight::perform_cutover(self, execution, deadline, allow_effect)
+    }
 }
 
 impl PreparedRelationalCutover<'_, '_, '_> {

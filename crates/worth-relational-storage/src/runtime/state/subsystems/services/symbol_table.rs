@@ -9,6 +9,10 @@ pub mod cold_pages;
 pub mod state;
 pub use cold_pages::ColdSymbolDirectoryDenial;
 use state::RuntimeSymbolState;
+use worth_relational_contracts::internal_port::ThreadSafeArc;
+
+type ColdSymbolDirectory =
+    Option<Arc<crate::storage::data::symbol_residency::RuntimeSymbolResidency>>;
 
 use std::sync::{Arc, RwLock};
 
@@ -20,33 +24,29 @@ use crate::symbols::data::{
 pub mod reservations;
 pub use reservations::{PendingSymbolMeanings, PreparedSymbolPublication, SymbolReservationDenial};
 
+#[derive(Debug, Clone)]
+pub struct RuntimeSymbolTable(ThreadSafeArc<RuntimeSymbolTableBacking>);
+
+#[doc(hidden)]
 #[derive(Debug)]
-pub struct RuntimeSymbolTable {
-    state: Arc<RwLock<RuntimeSymbolState>>,
-    cold: Arc<RwLock<Option<Arc<crate::storage::data::symbol_residency::RuntimeSymbolResidency>>>>,
+pub struct RuntimeSymbolTableBacking {
+    state: RwLock<RuntimeSymbolState>,
+    cold: RwLock<ColdSymbolDirectory>,
     reservations: Arc<std::sync::Mutex<reservations::SymbolReservationDirectory>>,
-    _memory: Option<Arc<worth_execution::ExecutionMemoryReservation>>,
+    _memory: Option<worth_execution::ExecutionMemoryReservation>,
+}
+
+impl std::ops::Deref for RuntimeSymbolTable {
+    type Target = RuntimeSymbolTableBacking;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 impl Default for RuntimeSymbolTable {
     fn default() -> Self {
-        Self {
-            state: Arc::default(),
-            cold: Arc::new(RwLock::new(None)),
-            reservations: Arc::default(),
-            _memory: None,
-        }
-    }
-}
-
-impl Clone for RuntimeSymbolTable {
-    fn clone(&self) -> Self {
-        Self {
-            state: Arc::clone(&self.state),
-            cold: self.cold.clone(),
-            reservations: self.reservations.clone(),
-            _memory: self._memory.clone(),
-        }
+        Self::new(RuntimeSymbolState::default(), None, None)
     }
 }
 
@@ -76,6 +76,27 @@ impl PartialEq for RuntimeSymbolTable {
 impl Eq for RuntimeSymbolTable {}
 
 impl RuntimeSymbolTable {
+    fn new(
+        state: RuntimeSymbolState,
+        cold: ColdSymbolDirectory,
+        memory: Option<worth_execution::ExecutionMemoryReservation>,
+    ) -> Self {
+        Self(ThreadSafeArc::new(RuntimeSymbolTableBacking {
+            state: RwLock::new(state),
+            cold: RwLock::new(cold),
+            reservations: Arc::default(),
+            _memory: memory,
+        }))
+    }
+
+    fn backing_bytes() -> Option<u64> {
+        use worth_foundational::allocation_layout::arc_bytes;
+        let bytes = arc_bytes::<RuntimeSymbolTableBacking>()?.checked_add(arc_bytes::<
+            std::sync::Mutex<reservations::SymbolReservationDirectory>,
+        >()?)?;
+        u64::try_from(bytes).ok()
+    }
+
     pub fn detached_owner_snapshot(&self) -> Self {
         let cold = self
             .cold
@@ -92,12 +113,7 @@ impl RuntimeSymbolTable {
             }
             None => (None, snapshot()),
         };
-        Self {
-            state: Arc::new(RwLock::new(state)),
-            reservations: Arc::default(),
-            cold: Arc::new(RwLock::new(cold)),
-            _memory: None,
-        }
+        Self::new(state, cold, None)
     }
 
     pub fn detached_owner_snapshot_for_request(
@@ -106,34 +122,10 @@ impl RuntimeSymbolTable {
     ) -> Result<Self, crate::execution::denial_cause::RelationalExecutionDenialCause> {
         use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
         crate::execution::request_custody::check_request(request)?;
-        let arc_size = |layout: std::alloc::Layout| {
-            worth_foundational::allocation_layout::arc_layout(layout)
-                .ok()
-                .map(|combined| combined.size())
-        };
-        let bytes = arc_size(std::alloc::Layout::new::<RwLock<RuntimeSymbolState>>())
-            .and_then(|n| {
-                n.checked_add(arc_size(std::alloc::Layout::new::<
-                    RwLock<
-                        Option<Arc<crate::storage::data::symbol_residency::RuntimeSymbolResidency>>,
-                    >,
-                >())?)
-            })
-            .and_then(|n| {
-                n.checked_add(arc_size(std::alloc::Layout::new::<
-                    std::sync::Mutex<reservations::SymbolReservationDirectory>,
-                >())?)
-            })
-            .and_then(|n| {
-                n.checked_add(arc_size(std::alloc::Layout::new::<
-                    worth_execution::ExecutionMemoryReservation,
-                >())?)
-            })
-            .ok_or(Cause::MemoryOverflow)?;
+        let bytes = Self::backing_bytes().ok_or(Cause::MemoryOverflow)?;
         let memory = request
-            .reserve_retained_memory(bytes as u64)
-            .map_err(Cause::from)?
-            .map(Arc::new);
+            .reserve_retained_memory(bytes)
+            .map_err(Cause::from)?;
         let cold = self
             .cold
             .read()
@@ -147,12 +139,7 @@ impl RuntimeSymbolTable {
             }
             None => (None, snapshot()),
         };
-        Ok(Self {
-            state: Arc::new(RwLock::new(state)),
-            reservations: Arc::default(),
-            cold: Arc::new(RwLock::new(cold)),
-            _memory: memory,
-        })
+        Ok(Self::new(state, cold, memory))
     }
     pub fn normalize_client_keys(
         &self,

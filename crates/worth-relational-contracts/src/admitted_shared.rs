@@ -8,7 +8,7 @@ use std::{
 };
 use worth_execution::ExecutionMemoryReservation;
 
-pub(crate) struct AdmittedShared<T: ?Sized>(Arc<Backing<T>>);
+pub(crate) struct AdmittedShared<T: ?Sized>(crate::thread_safe_arc::ThreadSafeArc<Backing<T>>);
 
 struct Backing<T: ?Sized> {
     value: Arc<T>,
@@ -17,8 +17,11 @@ struct Backing<T: ?Sized> {
 }
 
 impl<T: ?Sized> AdmittedShared<T> {
-    pub(crate) fn new(value: Arc<T>) -> Self {
-        Self(Arc::new(Backing {
+    pub(crate) fn new(value: Arc<T>) -> Self
+    where
+        T: Send + Sync + 'static,
+    {
+        Self(crate::thread_safe_arc::ThreadSafeArc::new(Backing {
             value,
             memory: OnceLock::new(),
         }))
@@ -90,7 +93,7 @@ impl<T: ?Sized + Serialize> Serialize for AdmittedShared<T> {
     }
 }
 
-impl<'de, T: ?Sized> Deserialize<'de> for AdmittedShared<T>
+impl<'de, T: ?Sized + Send + Sync + 'static> Deserialize<'de> for AdmittedShared<T>
 where
     Arc<T>: Deserialize<'de>,
 {

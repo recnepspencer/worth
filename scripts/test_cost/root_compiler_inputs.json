@@ -1,0 +1,27 @@
+{
+  "schema": 2,
+  "environments": [
+    {
+      "identity": "production",
+      "profile": "dev",
+      "packages": [
+        {
+          "audience": "Relational handle consumer",
+          "dependencies": [
+            {
+              "name": "worth-relational",
+              "path": "crates/worth-relational",
+              "features": [],
+              "default_features": true
+            }
+          ],
+          "sources": [
+            "crates/worth-court-relational-branch-reference-compile-time/tests/worth_court_relational_branch_reference_compile_time/sources/worth_relational/ui/handle_depth/runtime_handles.rs",
+            "crates/worth-court-relational-branch-reference-compile-time/tests/worth_court_relational_branch_reference_compile_time/sources/worth_relational/ui/handle_depth/read_handles.rs",
+            "crates/worth-court-relational-branch-reference-compile-time/tests/worth_court_relational_branch_reference_compile_time/sources/worth_relational/ui/handle_depth/transaction_handles.rs"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -15,7 +15,8 @@ thread_local! {
     static OBSERVERS: RefCell<Vec<LocalWeak<RefCell<Capture>>>> = const { RefCell::new(Vec::new()) };
 }
 struct Capture {
-    authority: std::sync::Weak<Mutex<RecordIdentityState>>,
+    authority:
+        worth_relational_contracts::internal_port::ThreadSafeWeak<Mutex<RecordIdentityState>>,
     bytes: ExecutionByteBuffer,
     maximum_records: usize,
     failure: Option<RecordReservationObservationDenial>,
@@ -69,7 +70,7 @@ impl RecordIdentitySubsystem {
             .checked_mul(RECORD_BYTES)
             .ok_or(RecordReservationObservationDenial::CapacityExceeded { maximum_records })?;
         let capture = Rc::new(RefCell::new(Capture {
-            authority: Arc::downgrade(&self.state),
+            authority: self.state.downgrade(),
             bytes: ExecutionByteBuffer::allocate(total, policy)?,
             maximum_records,
             failure: None,
@@ -128,7 +129,7 @@ impl Drop for RecordReservationObservation {
     }
 }
 pub(super) fn reserved(
-    authority: &Arc<Mutex<RecordIdentityState>>,
+    authority: &ThreadSafeArc<Mutex<RecordIdentityState>>,
     class: RecordAllocationClass,
     partition_id: PartitionId,
     slot: usize,
@@ -140,8 +141,7 @@ pub(super) fn reserved(
                 continue;
             };
             let mut captured = observer.borrow_mut();
-            if !captured.authority.ptr_eq(&Arc::downgrade(authority)) || captured.failure.is_some()
-            {
+            if !captured.authority.ptr_eq(&authority.downgrade()) || captured.failure.is_some() {
                 continue;
             }
             if captured.bytes.len() / RECORD_BYTES == captured.maximum_records {

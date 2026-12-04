@@ -67,7 +67,7 @@ pub enum CoupledSource {
     },
     Restoration {
         anchor: EntityId,
-        plan: Arc<RelationalAuthoredRestoration>,
+        plan: contracts::ThreadSafeArc<RelationalAuthoredRestoration>,
     },
     MemberEditRetirement {
         source: EntityId,
@@ -78,7 +78,7 @@ pub enum CoupledSource {
     },
     MemberEditRestoration {
         source: EntityId,
-        plan: Arc<RelationalAuthoredRestoration>,
+        plan: contracts::ThreadSafeArc<RelationalAuthoredRestoration>,
     },
     /// An admitted settlement's authored sources and additional installed
     /// producer sources selected by Query lineage.
@@ -104,7 +104,7 @@ impl CoupledSource {
                 .expect("admitted settlement source"),
         }
     }
-    pub fn restoration(&self) -> Option<&Arc<RelationalAuthoredRestoration>> {
+    pub fn restoration(&self) -> Option<&RelationalAuthoredRestoration> {
         match self {
             Self::Restoration { plan, .. } | Self::MemberEditRestoration { plan, .. } => Some(plan),
             _ => None,

@@ -222,7 +222,7 @@ impl crate::runtime::RelationalRuntime {
             crate::history::retention::RelationalTransactionRetentionObligation::acquire(
                 &basis.owner_inner().retention_binding,
                 basis.identity().clone(),
-                std::sync::Arc::clone(&basis.owner_inner().root),
+                basis.owner_inner().root.clone(),
             )
             .map_err(|denial| {
                 match denial {
@@ -271,39 +271,41 @@ impl crate::runtime::RelationalRuntime {
             0
         };
         let services = preflight_services.unwrap_or(&self.services);
-        Ok(super::BranchBoundRelationalTransaction {
-            appendix_adoption: None,
-            authored_coupling: None,
-            prepared_coupled_commands: std::sync::Mutex::new(None),
-            content: Default::default(),
-            symbols: services.symbols.clone(),
-            read_leases: Default::default(),
-            // Each transaction admits into its own residency (Store M4 D1).
-            basis: basis.for_operation(),
-            mutation_authority: crate::branch::issue_relational_branch_mutation_authority(),
-            transaction_id: services.next_transaction_id(),
-            intent,
-            schema_authority_input: None,
-            home_target: None,
-            home_step,
-            home_target_coverage: None,
-            recovered_codec_publication_custody: codec,
-            schema_origin: super::TransactionSchemaOrigin::BasisRoot,
-            schema_authority: basis.owner_inner().root.retained_schema_authority(),
-            overlay: super::DetachedRelationalTransactionOverlay::default(),
-            has_direct_reads: false,
-            maximum_savepoints,
-            footprint,
-            savepoints: Vec::new(),
-            next_savepoint_ordinal: 1,
-            last_merged_plan: None,
-            pending_symbols: None,
-            client_key_symbol_policy: self.config.identity.client_key_symbol_policy,
-            retention: std::sync::Arc::new(retention),
-            control,
-            naming_plan: None,
-            recorded_output_publication: None,
-        })
+        Ok(super::BranchBoundRelationalTransaction::from_state(
+            super::bound::BranchBoundTransactionState {
+                appendix_adoption: None,
+                authored_coupling: None,
+                prepared_coupled_commands: std::sync::Mutex::new(None),
+                content: Default::default(),
+                symbols: services.symbols.clone(),
+                read_leases: Default::default(),
+                // Each transaction admits into its own residency (Store M4 D1).
+                basis: basis.for_operation(),
+                mutation_authority: crate::branch::issue_relational_branch_mutation_authority(),
+                transaction_id: services.next_transaction_id(),
+                intent,
+                schema_authority_input: None,
+                home_target: None,
+                home_step,
+                home_target_coverage: None,
+                recovered_codec_publication_custody: codec,
+                schema_origin: super::TransactionSchemaOrigin::BasisRoot,
+                schema_authority: basis.owner_inner().root.retained_schema_authority(),
+                overlay: super::DetachedRelationalTransactionOverlay::default(),
+                has_direct_reads: false,
+                maximum_savepoints,
+                footprint,
+                savepoints: Vec::new(),
+                next_savepoint_ordinal: 1,
+                last_merged_plan: None,
+                pending_symbols: None,
+                client_key_symbol_policy: self.config.identity.client_key_symbol_policy,
+                retention: std::sync::Arc::new(retention),
+                control,
+                naming_plan: None,
+                recorded_output_publication: None,
+            },
+        ))
     }
 
     pub(crate) fn begin_branch_transaction_with_owner_inputs(

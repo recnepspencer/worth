@@ -90,7 +90,7 @@ impl RelationalBranchRetentionOwner {
 fn insert_lane(
     lanes: &mut ExecutionOrderedMap<usize, RelationalBranchRetentionBinding>,
     binding: &RelationalBranchRetentionBinding,
-    owner: &Arc<RelationalBranchRetentionOwnerInner>,
+    owner: &Arc<dyn BranchRetentionOwnerBacking>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
     if !std::sync::Weak::ptr_eq(&binding.owner, &Arc::downgrade(owner)) {

@@ -144,7 +144,7 @@ impl RelationalBranchRetentionBinding {
         Ok(RelationalRetentionGuard {
             owner: Arc::downgrade(&owner),
             lane: Arc::clone(&self.lane),
-            owner_identity: Arc::as_ptr(&owner) as usize,
+            owner_identity: Arc::as_ptr(&owner).cast::<()>() as usize,
             obligation_id: id,
             roots,
             terminal: false,

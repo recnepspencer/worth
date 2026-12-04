@@ -1,5 +1,5 @@
 //! Coordinate the existing Complete capture court with the retained owner cut.
-use super::super::{capture_pause::CapturePause, owner::RelationalBranchRetentionOwnerInner};
+use super::super::{capture_pause::CapturePause, owner::BranchRetentionOwnerBacking};
 use std::sync::{
     mpsc::{Receiver, SyncSender},
     Arc, Mutex,
@@ -7,7 +7,7 @@ use std::sync::{
 
 #[doc(hidden)]
 pub struct ComponentCaptureForTest {
-    owner: Arc<RelationalBranchRetentionOwnerInner>,
+    owner: Arc<dyn BranchRetentionOwnerBacking>,
 }
 
 impl ComponentCaptureForTest {
