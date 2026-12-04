@@ -12,6 +12,7 @@
 -- proof-mirror: crates/worth-execution/src/framing.rs:137-154 sha256:3dd527dbbff7e4e05c9554cda7f6d3d536171cbb159d9dd6e2b7ec50b35d210a
 -- proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:148-160 sha256:e05dce45e1109317e752ad4126fd5ca1d4de8df7e5e68a78e25cfe12b59b76ad
 -- proof-mirror: crates/worth-signal/src/logic/invalidation/causality/dependency_admission.rs:122-174 sha256:5ff86af1b1460db417deacc39440563d847d7738785d5042b6b8b6e2a80ccfa4
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:30-58 sha256:4373fed368bfee64d60ed763c30a8dd37685d478470a95252e119baffd43f8dd
 -- The indexed in-memory page representation of Signal's branch storage.
 import Std
 
