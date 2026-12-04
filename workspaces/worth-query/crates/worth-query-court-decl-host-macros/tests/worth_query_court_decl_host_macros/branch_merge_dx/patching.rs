@@ -1,7 +1,7 @@
 //! Making one commit, and picking or reverting it.
 use worth_query_host::facade::branches::{
-    BranchDenial, CherryPickOptions, CherryPickParent, MergeConflict, MergeDenial, PatchOutcome,
-    ProductRevision, RefSpec,
+    BranchDenial, CherryPickOptions, CherryPickParent, MergeDenial, MergePreviewConflict,
+    PatchOutcome, ProductRevision, RefSpec,
 };
 
 use super::*;
@@ -128,7 +128,7 @@ impl Stockroom {
         &self,
         on: &str,
         done: impl FnOnce(&Self) -> Result<PatchOutcome, BranchDenial>,
-    ) -> Vec<MergeConflict> {
+    ) -> Vec<MergePreviewConflict> {
         let before = self.revision(self.called(on));
         let conflicts = match done(self) {
             Ok(PatchOutcome::Conflicted(preview)) => preview.conflicts().to_vec(),

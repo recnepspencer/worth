@@ -1,4 +1,5 @@
 //! The relations of one merge, once its entities are decided.
+mod resolution;
 use std::collections::BTreeMap;
 
 use worth_merge_algebra::structural_merge::preserve_parent_child_ownership;
@@ -18,8 +19,10 @@ use super::field_merge::FieldMerge;
 use super::intents::Birth;
 use super::naming::{NamingDraft, RecordChoice};
 use super::opened_sides::OpenedSides;
+use super::owned_restorations::OwnedRestorations;
 use super::records::RelationState;
 use super::regions::TouchedRecords;
+use super::relation_payload::PayloadMerge;
 use super::relations::{
     reconcile_relation, set_members, EdgeTwin, EdgeTwins, MemberChange, RelationOutcome,
     RelationSides,
@@ -33,7 +36,7 @@ pub(super) fn draft_relations<'a, 'basis>(
     draft: &'a mut MergeDraft,
     sides: &'a OpenedSides<'a, 'basis>,
     fates: &'a BTreeMap<EntityId, Fate>,
-    (touched, naming): (&TouchedRecords, &NamingDraft),
+    (touched, naming, owned): (&TouchedRecords, &NamingDraft, &OwnedRestorations),
     fields: &'a FieldMerge<'basis>,
 ) -> Result<(), Denial> {
     let mut drafting = RelationDraft {
@@ -44,6 +47,7 @@ pub(super) fn draft_relations<'a, 'basis>(
         fields,
     };
     let (mut single, mut sets) = (Vec::new(), Vec::new());
+    let mut restoring = Vec::new();
     for id in &touched.relations {
         let choice = naming.choice(LineageRecordTarget::Relation(*id));
         if choice == Some(RecordChoice::Target) {
@@ -60,6 +64,10 @@ pub(super) fn draft_relations<'a, 'basis>(
             drafting.keep_source_lineage(&relation)?;
             continue;
         }
+        if let Some(&side) = owned.edges.get(id) {
+            restoring.push((relation, side));
+            continue;
+        }
         if basis.layout.relation_kind_owner(kind) == Some(PrimaryGraphKindOwner::Naming) {
             drafting.single(&relation, None)?;
             continue;
@@ -69,6 +77,7 @@ pub(super) fn draft_relations<'a, 'basis>(
             None => single.push(relation),
         }
     }
+    drafting.restore_owned(restoring)?;
     let twins = EdgeTwins::find(&single);
     for (place, relation) in single.iter().enumerate() {
         drafting.single(relation, twins.of(place))?;
@@ -85,38 +94,17 @@ struct RelationDraft<'a, 'basis> {
 }
 
 impl RelationDraft<'_, '_> {
-    fn keep_source_lineage(&mut self, relation: &RelationSides) -> Result<(), Denial> {
-        let decision = relation.decision(WorthQueryAppliedPolicy::FailOnConflict);
-        match (&relation.target, &relation.source) {
-            (None, None) => Ok(()),
-            (None, Some(source)) => self.create(source, relation.birth, decision),
-            (Some(target), None) => self.delete(target, decision),
-            (Some(target), Some(source)) if target == source => self.keep(target),
-            (Some(_), Some(source)) => {
-                if self.endpoint_retired(source)? {
-                    return Ok(());
-                }
-                let target = relation
-                    .target
-                    .as_ref()
-                    .expect("both sides hold the relation");
-                self.payload(relation, source, true)?;
-                if super::relations::edge(target) != super::relations::edge(source) {
-                    self.draft.intents.retarget_relation(source);
-                    self.changed(source, WorthQueryRecordChange::Moved, decision)?;
-                }
-                Ok(())
-            }
-        }
-    }
-
-    fn single(&mut self, relation: &RelationSides, twin: Option<EdgeTwin>) -> Result<(), Denial> {
+    fn single(
+        &mut self,
+        relation: &RelationSides,
+        twin: Option<EdgeTwin<'_>>,
+    ) -> Result<(), Denial> {
         let decision = relation.decision(WorthQueryAppliedPolicy::FailOnConflict);
         match reconcile_relation(relation) {
             RelationOutcome::Keep => {
                 if let Some(held) = &relation.target {
                     self.keep(held)?;
-                    self.payload(relation, held, false)?;
+                    self.payload(relation, held, PayloadMerge::Reconcile)?;
                 }
                 Ok(())
             }
@@ -125,9 +113,7 @@ impl RelationDraft<'_, '_> {
                 match twin {
                     None => self.create(born, relation.birth, decision),
                     Some(EdgeTwin::Same) => Ok(()),
-                    Some(EdgeTwin::Different) => {
-                        self.report(born, Kind::CreateCreateIdentity, false, Some(decision))
-                    }
+                    Some(EdgeTwin::Different(target)) => self.merge_twin(relation, target, born),
                 }
             }
             RelationOutcome::Delete => {
@@ -139,7 +125,7 @@ impl RelationDraft<'_, '_> {
                 if self.endpoint_retired(moved)? {
                     return Ok(());
                 }
-                self.payload(relation, moved, false)?;
+                self.payload(relation, moved, PayloadMerge::Reconcile)?;
                 self.draft.intents.retarget_relation(moved);
                 self.changed(moved, WorthQueryRecordChange::Moved, decision)
             }
@@ -187,7 +173,7 @@ impl RelationDraft<'_, '_> {
                             && !delete.contains(&add)
                         {
                             self.keep(held)?;
-                            self.payload(sides, held, false)?;
+                            self.payload(sides, held, PayloadMerge::Reconcile)?;
                         }
                     }
                     for (add, birth) in create {
@@ -201,7 +187,17 @@ impl RelationDraft<'_, '_> {
                 }
                 MemberChange::Conflict { bases_disagree } => {
                     let kind = Kind::ConcurrentAddRemove;
-                    self.conflict(&member.adds[0], kind, bases_disagree, decision)?;
+                    let Some(anchor) = member.adds.first().and_then(RelationSides::known) else {
+                        continue;
+                    };
+                    match self.basis.resolutions.relation(anchor.id) {
+                        Some(side) => {
+                            for sides in &member.adds {
+                                self.apply_side(sides, side)?;
+                            }
+                        }
+                        None => self.report(anchor, kind, bases_disagree, Some(decision))?,
+                    }
                 }
             }
         }
@@ -221,7 +217,14 @@ impl RelationDraft<'_, '_> {
                 .flatten()
                 .any(|base| base.fields != held.fields)
             {
-                self.report(held, kind, false, None)?;
+                match self.basis.resolutions.relation(held.id) {
+                    Some(side) => {
+                        for add in adds {
+                            self.apply_side(add, side)?;
+                        }
+                    }
+                    None => self.report(held, kind, false, None)?,
+                }
                 return Ok(true);
             }
         }
@@ -232,7 +235,7 @@ impl RelationDraft<'_, '_> {
         &mut self,
         relation: &RelationSides,
         endpoints: &RelationState,
-        keep_source: bool,
+        posture: PayloadMerge,
     ) -> Result<(), Denial> {
         let named = describe::relation(
             self.basis.layout,
@@ -249,7 +252,7 @@ impl RelationDraft<'_, '_> {
             self.fields,
             relation,
             named,
-            keep_source,
+            posture,
         )
     }
 
@@ -305,9 +308,19 @@ impl RelationDraft<'_, '_> {
         bases_disagree: bool,
         decision: WorthQueryMemberDecision,
     ) -> Result<(), Denial> {
-        match relation.known() {
-            Some(state) => self.report(&state.clone(), kind, bases_disagree, Some(decision)),
-            None => Ok(()),
+        let Some(state) = relation.known() else {
+            return Ok(());
+        };
+        let selected = self.basis.resolutions.relation(state.id);
+        if let (Some(target), Some(source)) = (&relation.target, &relation.source) {
+            match selected {
+                Some(side) => return self.select_endpoints(relation, target, source, side),
+                None => self.payload(relation, target, PayloadMerge::Reconcile)?,
+            }
+        }
+        match selected {
+            Some(side) => self.apply_side(relation, side),
+            None => self.report(state, kind, bases_disagree, Some(decision)),
         }
     }
 

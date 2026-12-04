@@ -21,6 +21,7 @@ use super::intents::Birth;
 use super::policies::{ColumnPolicy, FieldRef};
 use super::records::{referenced, EntityState};
 use super::resolution::WorthQueryResolvedSide;
+use super::resolution_choice::WorthQueryLifecycleResolution as Lifecycle;
 use super::WorthQueryBranchMergeDenial as Denial;
 
 pub(super) struct EntityDraft<'a, 'basis, 'merge> {
@@ -33,7 +34,7 @@ pub(super) struct EntityDraft<'a, 'basis, 'merge> {
 impl EntityDraft<'_, '_, '_> {
     pub(super) fn apply(
         &mut self,
-        sides: EntitySides,
+        mut sides: EntitySides,
         outcome: AgreedOutcome,
     ) -> Result<(), Denial> {
         let known = [&sides.target, &sides.source]
@@ -53,6 +54,7 @@ impl EntityDraft<'_, '_, '_> {
                 return Ok(());
             }
         };
+        let outcome = self.resolve_lifecycle(&mut sides, outcome);
         match outcome {
             EntityOutcome::Keep => {}
             EntityOutcome::Create => {
@@ -71,6 +73,48 @@ impl EntityDraft<'_, '_, '_> {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn restore_parent(
+        &mut self,
+        mut sides: EntitySides,
+        side: WorthQueryResolvedSide,
+    ) -> Result<(), Denial> {
+        match side {
+            WorthQueryResolvedSide::Target if sides.source.is_none() => Ok(()),
+            WorthQueryResolvedSide::Source if sides.target.is_none() => {
+                sides.birth = Birth::Fresh;
+                self.keep_source_lineage(sides)
+            }
+            WorthQueryResolvedSide::Target | WorthQueryResolvedSide::Source => {
+                let outcome = self.merge.reconcile(&sides)?;
+                self.apply(sides, outcome)
+            }
+        }
+    }
+
+    fn resolve_lifecycle(&self, sides: &mut EntitySides, outcome: EntityOutcome) -> EntityOutcome {
+        let direction = match outcome {
+            EntityOutcome::Conflict(kind @ (Kind::ModifyDelete | Kind::DeleteModify)) => kind,
+            other => return other,
+        };
+        let Some(choice) = self.basis.resolutions.lifecycle(sides.target_id) else {
+            return EntityOutcome::Conflict(direction);
+        };
+        use worth_merge_algebra::lifecycle_resolution::{resolve_modify_delete, LifecycleEdit};
+        match resolve_modify_delete(
+            sides.target.is_some(),
+            sides.source.is_some(),
+            choice == Lifecycle::AcceptDelete,
+        ) {
+            Some(LifecycleEdit::KeepTarget) => EntityOutcome::Keep,
+            Some(LifecycleEdit::DeleteTarget) => EntityOutcome::Delete,
+            Some(LifecycleEdit::RestoreSource) => {
+                sides.birth = Birth::Fresh;
+                EntityOutcome::Create
+            }
+            None => EntityOutcome::Conflict(direction),
+        }
     }
 
     /// A naming resolution selects the record held by the chosen lineage.

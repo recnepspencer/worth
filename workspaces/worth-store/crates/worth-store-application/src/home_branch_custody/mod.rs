@@ -28,8 +28,8 @@ pub use occurrences::HomeMergeOccurrence;
 pub use undo::{HomeRedoTip, HomeUndoStep, HomeUndoStepLabel};
 pub use vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
-    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeReviewEntry,
-    HomeReviewId, HomeReviewOpening, HomeReviewPhase, HomeReviewSettlement,
+    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeReviewChoice,
+    HomeReviewEntry, HomeReviewId, HomeReviewOpening, HomeReviewPhase, HomeReviewSettlement,
 };
 
 pub(crate) const HOME_BRANCH_CUSTODY_JOURNAL: &str = "home.branch-custody";

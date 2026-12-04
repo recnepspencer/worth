@@ -132,6 +132,7 @@ fn encode_subject(out: &mut Canonical<'_>, subject: &WorthQueryConflictSubject) 
                     out.u64(u64::from(id.semantic_version.minor));
                 }
                 WorthQueryViolatedRule::Schema => out.tag(1),
+                WorthQueryViolatedRule::AcyclicityViolation => out.tag(2),
             }
         }
         WorthQueryConflictSubject::Workflow { workflow, subject } => {

@@ -4,16 +4,19 @@ use std::marker::PhantomData;
 
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryNamingResolutionPosture,
-    WorthQueryResolvedSide,
+    WorthQueryConflictSubject, WorthQueryLifecycleResolution, WorthQueryRecordedResolution,
+    WorthQueryRelationResolution, WorthQueryResolutionChoice, WorthQueryViolatedRule,
 };
-use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewPhase};
+use worth_store_application::{HomeReviewChoice, HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 
 use super::super::audit_trail::{BranchAuditOperation as Operation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
 use super::super::BranchDenial;
 use super::proposal::MergeProposal;
-use super::session_choice::{FieldResolution, NamingResolution, UnresolvedConflict};
+use super::session_choice::{
+    FieldResolution, LifecycleConflict, MergeConflict, NamingResolution, RelationConflict,
+    UnresolvedConflict,
+};
 use super::{MergeReviewId, ReviewHandleHome};
 use crate::program::{InstallableProgram, Session};
 
@@ -102,23 +105,26 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
     pub fn next_unresolved<P: InstallableProgram<Schema = Schema>>(
         &mut self,
         agent: &Session<'_, P>,
-    ) -> Result<Option<UnresolvedConflict<Schema>>, BranchDenial> {
+    ) -> Result<Option<MergeConflict<Schema>>, BranchDenial> {
         self.home.require(agent.home.holds())?;
         operate(agent, |operation| {
             operation.admit_reading()?;
             let entry = operation.current_review(self.id, self.revision, HomeReviewPhase::Open)?;
             let heads = operation.pinned_heads(&entry)?;
-            let draft = operation.review_draft(&entry, &heads)?;
-            Ok(draft
-                .next_unresolved(&entry)
-                .map(|(index, conflict)| UnresolvedConflict {
-                    review: self.id,
-                    revision: self.revision,
-                    home: self.home.clone(),
-                    index,
-                    conflict: conflict.clone(),
-                    schema: PhantomData,
-                }))
+            operation
+                .next_review_conflict(&entry, &heads)?
+                .map(|(index, conflict)| {
+                    MergeConflict::of(UnresolvedConflict {
+                        review: self.id,
+                        revision: self.revision,
+                        home: self.home.clone(),
+                        index,
+                        conflict,
+                        schema: PhantomData,
+                    })
+                    .ok_or(BranchDenial::ReviewUnreadable)
+                })
+                .transpose()
         })
     }
 
@@ -134,7 +140,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
             agent,
             (resolution.review, resolution.revision),
             resolution.index,
-            resolution.side,
+            WorthQueryResolutionChoice::Value(resolution.side),
         )
     }
 
@@ -149,7 +155,52 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
             agent,
             (resolution.review, resolution.revision),
             resolution.index,
-            resolution.posture.side(),
+            WorthQueryResolutionChoice::Naming(resolution.posture),
+        )
+    }
+
+    /// Record the chosen edge or replacement payload for a relation conflict.
+    pub fn resolve_relation<P: InstallableProgram<Schema = Schema>>(
+        &mut self,
+        agent: &Session<'_, P>,
+        conflict: RelationConflict<Schema>,
+        resolution: WorthQueryRelationResolution,
+    ) -> Result<(), BranchDenial> {
+        let conflict = conflict.choose(resolution.clone())?;
+        self.resolve_conflict(
+            agent,
+            conflict,
+            WorthQueryResolutionChoice::Relation(resolution),
+        )
+    }
+
+    /// Decide whether the deletion or the modification survives.
+    pub fn resolve_lifecycle<P: InstallableProgram<Schema = Schema>>(
+        &mut self,
+        agent: &Session<'_, P>,
+        conflict: LifecycleConflict<Schema>,
+        resolution: WorthQueryLifecycleResolution,
+    ) -> Result<(), BranchDenial> {
+        let conflict = conflict.choose(resolution)?;
+        self.resolve_conflict(
+            agent,
+            conflict,
+            WorthQueryResolutionChoice::Lifecycle(resolution),
+        )
+    }
+
+    fn resolve_conflict<P: InstallableProgram<Schema = Schema>>(
+        &mut self,
+        agent: &Session<'_, P>,
+        conflict: UnresolvedConflict<Schema>,
+        choice: WorthQueryResolutionChoice,
+    ) -> Result<(), BranchDenial> {
+        self.home.require_same(&conflict.home)?;
+        self.resolve_at(
+            agent,
+            (conflict.review, conflict.revision),
+            conflict.index,
+            choice,
         )
     }
 
@@ -158,7 +209,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         agent: &Session<'_, P>,
         (review, revision): (HomeReviewId, u64),
         index: u32,
-        side: WorthQueryResolvedSide,
+        choice: WorthQueryResolutionChoice,
     ) -> Result<(), BranchDenial> {
         self.home.require(agent.home.holds())?;
         if review != self.id {
@@ -169,15 +220,30 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
                 current: self.revision,
             });
         }
+        let encoded = WorthQueryRecordedResolution::encode(&choice)
+            .and_then(|choice| HomeReviewChoice::new(choice.bytes()))
+            .ok_or(BranchDenial::ConflictNotResolvable)?;
         self.revision = operate(agent, |operation| {
             operation.mutate_review(Operation::ResolveConflict, self.id, || {
                 let at = (self.id, self.revision);
-                let choice = (index, side.code());
+                let choice = (index, encoded);
                 let author = operation.custody_principal();
                 Ok((operation.custody()).resolve(operation.execution, at, choice, author)?)
             })
         })?;
         Ok(())
+    }
+
+    /// Seal the validated draft and submit it for approval. The review id can
+    /// resume either durable phase if the operation is interrupted.
+    pub fn seal_and_submit<P: InstallableProgram<Schema = Schema>>(
+        self,
+        agent: &Session<'_, P>,
+    ) -> Result<MergeProposal<Schema>, BranchDenial> {
+        self.seal(agent)
+            .map_err(|(_, denial)| denial)?
+            .submit_proposal(agent)
+            .map_err(|(_, denial)| denial)
     }
 
     /// Fix the resolved draft and its review digest. Refuses while any conflict
@@ -193,8 +259,21 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
             operation.mutate_review(Operation::SealReview, self.id, || {
                 let phase = HomeReviewPhase::Open;
                 let entry = operation.current_review(self.id, self.revision, phase)?;
+                if entry.resolutions.len() != entry.opening.conflicts as usize {
+                    return Err(BranchDenial::ConflictsRemain);
+                }
                 let heads = operation.pinned_heads(&entry)?;
                 let draft = operation.review_draft(&entry, &heads)?;
+                if draft.resolved.conflicts().iter().any(|conflict| {
+                    matches!(
+                        conflict.subject(),
+                        WorthQueryConflictSubject::Invariant {
+                            rule: WorthQueryViolatedRule::AcyclicityViolation,
+                        }
+                    )
+                }) {
+                    return Err(BranchDenial::AcyclicityViolation);
+                }
                 let packet = draft.packet(&entry, &heads);
                 let digest = packet
                     .ok_or(BranchDenial::ConflictsRemain)?

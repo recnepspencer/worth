@@ -12,9 +12,9 @@ use worth_query_execution::facade::application_home_integration::{
     home_product_branch, preview_resolved_merge,
 };
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryMergePreview,
-    WorthQueryMergeResolutions, WorthQueryNamingResolutionPosture, WorthQueryPreviewOutcome,
-    WorthQueryResolvedSide, WorthQueryReviewHeads, WorthQueryReviewPacket,
+    WorthQueryMergeConflict, WorthQueryMergePreview, WorthQueryMergeResolutions,
+    WorthQueryPreviewOutcome, WorthQueryRecordedResolution, WorthQueryReviewHeads,
+    WorthQueryReviewPacket,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
 use worth_store_application::{HomeReviewEntry, HomeReviewOpening};
@@ -31,39 +31,18 @@ pub(super) struct PinnedHeads {
 
 /// A review's draft before and after the sides chosen so far.
 pub(super) struct ReviewDraft {
-    /// The unresolved draft's conflicts, in canonical order. Their indices are
-    /// what a resolution names.
-    pub(super) conflicts: Vec<WorthQueryMergeConflict>,
     pub(super) resolutions: WorthQueryMergeResolutions,
     pub(super) resolved: WorthQueryMergePreview,
 }
 
 impl ReviewDraft {
-    /// The first conflict that remains: an unresolved one by its index, or one
-    /// only the resolved draft shows, such as a broken rule, past them.
-    pub(super) fn next_unresolved(
-        &self,
-        entry: &HomeReviewEntry,
-    ) -> Option<(u32, &WorthQueryMergeConflict)> {
-        let unresolved = (0..entry.opening.conflicts)
-            .find(|index| !entry.resolutions.contains_key(index))
-            .and_then(|index| Some((index, self.conflicts.get(index as usize)?)));
-        unresolved.or_else(|| {
-            let index = entry.opening.conflicts;
-            self.resolved
-                .conflicts()
-                .first()
-                .map(|conflict| (index, conflict))
-        })
-    }
-
     /// The packet the sealed draft is reviewed as. None while a conflict remains.
     pub(super) fn packet(
         &self,
         entry: &HomeReviewEntry,
         heads: &PinnedHeads,
     ) -> Option<WorthQueryReviewPacket> {
-        let resolved = resolved_sides(entry).ok()?;
+        let resolved = recorded_choices(entry).ok()?;
         WorthQueryReviewPacket::seal(
             review_heads(&entry.opening, heads),
             &self.resolved,
@@ -85,16 +64,16 @@ pub(super) fn review_heads(
     }
 }
 
-fn resolved_sides(
+fn recorded_choices(
     entry: &HomeReviewEntry,
-) -> Result<Vec<(u32, WorthQueryResolvedSide)>, BranchDenial> {
+) -> Result<Vec<(u32, WorthQueryRecordedResolution)>, BranchDenial> {
     entry
         .resolutions
         .iter()
         .map(|(index, code)| {
-            let side =
-                WorthQueryResolvedSide::of_code(*code).ok_or(BranchDenial::ReviewUnreadable)?;
-            Ok((*index, side))
+            let choice = WorthQueryRecordedResolution::read(code.bytes())
+                .ok_or(BranchDenial::ReviewUnreadable)?;
+            Ok((*index, choice))
         })
         .collect()
 }
@@ -108,15 +87,57 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let opening = &entry.opening;
         let head = |branch| self.observe(home_product_branch(self.occurrence_of(branch)?));
         let target = head(opening.target_branch)?;
-        if target.selected_commit().ordinal() != opening.target_commit {
+        if target.selected_commit().ordinal() != opening.target_commit
+            || target.reference_generation().get() != opening.target_revision
+        {
             let current = ProductRevision(target.reference_generation().get());
             return Err(BranchDenial::ReviewedTargetMoved { current });
         }
         let source = head(opening.source_branch)?;
-        if source.selected_commit().ordinal() != opening.source_commit {
+        if source.selected_commit().ordinal() != opening.source_commit
+            || source.reference_generation().get() != opening.source_revision
+        {
             return Err(BranchDenial::SourceMoved);
         }
         Ok(PinnedHeads { target, source })
+    }
+
+    pub(super) fn next_review_conflict(
+        &self,
+        entry: &HomeReviewEntry,
+        heads: &PinnedHeads,
+    ) -> Result<Option<(u32, WorthQueryMergeConflict)>, BranchDenial> {
+        let Some(index) =
+            (0..entry.opening.conflicts).find(|index| !entry.resolutions.contains_key(index))
+        else {
+            return Ok(None);
+        };
+        let preview = self.preview_choices(heads, &WorthQueryMergeResolutions::default())?;
+        preview
+            .conflicts()
+            .get(index as usize)
+            .cloned()
+            .map(|conflict| Some((index, conflict)))
+            .ok_or(BranchDenial::ReviewUnreadable)
+    }
+
+    fn preview_choices(
+        &self,
+        heads: &PinnedHeads,
+        resolutions: &WorthQueryMergeResolutions,
+    ) -> Result<WorthQueryMergePreview, BranchDenial> {
+        match preview_resolved_merge(
+            self.graph,
+            self.phase,
+            &P::merge_policies(),
+            (&heads.target, &heads.source),
+            resolutions,
+        )
+        .map_err(BranchDenial::Merge)?
+        {
+            WorthQueryPreviewOutcome::Preview(preview) => Ok(preview),
+            WorthQueryPreviewOutcome::AlreadyCurrent => Err(BranchDenial::ReviewUnreadable),
+        }
     }
 
     /// The review's draft, unresolved and with the sides chosen so far.
@@ -125,7 +146,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         entry: &HomeReviewEntry,
         heads: &PinnedHeads,
     ) -> Result<ReviewDraft, BranchDenial> {
-        let sides = resolved_sides(entry)?;
+        let sides = recorded_choices(entry)?;
         self.sided_draft(heads, entry.opening.conflicts, &sides)
     }
 
@@ -135,48 +156,29 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         heads: &PinnedHeads,
         conflicts: u32,
-        sides: &[(u32, WorthQueryResolvedSide)],
+        sides: &[(u32, WorthQueryRecordedResolution)],
     ) -> Result<ReviewDraft, BranchDenial> {
-        let preview = |resolutions| {
-            let outcome = preview_resolved_merge(
-                self.graph,
-                self.phase,
-                &P::merge_policies(),
-                (&heads.target, &heads.source),
-                resolutions,
-            );
-            match outcome.map_err(BranchDenial::Merge)? {
-                WorthQueryPreviewOutcome::Preview(preview) => Ok(preview),
-                // A review is opened only of a merge that changes something.
-                WorthQueryPreviewOutcome::AlreadyCurrent => Err(BranchDenial::ReviewUnreadable),
-            }
-        };
-        let none = WorthQueryMergeResolutions::default();
-        let unresolved = preview(&none)?;
+        let unresolved = self.preview_choices(heads, &WorthQueryMergeResolutions::default())?;
         let found = conflicts as usize;
         let conflicts = unresolved.conflicts().to_vec();
         if conflicts.len() != found {
             return Err(BranchDenial::ReviewUnreadable);
         }
         let mut resolutions = WorthQueryMergeResolutions::default();
-        for (index, side) in sides {
-            let (index, side) = (*index, *side);
+        for (index, recorded) in sides {
             let conflict = conflicts
-                .get(index as usize)
+                .get(*index as usize)
                 .ok_or(BranchDenial::ReviewUnreadable)?;
-            match conflict.subject() {
-                WorthQueryConflictSubject::Naming { .. } => resolutions
-                    .resolve_naming(conflict, WorthQueryNamingResolutionPosture::from_side(side)),
-                _ => resolutions.resolve(conflict, side),
-            }
-            .map_err(|_| BranchDenial::ConflictNotResolvable)?;
+            let choice = recorded.choice().ok_or(BranchDenial::ReviewUnreadable)?;
+            resolutions
+                .apply_choice(conflict, choice)
+                .map_err(|_| BranchDenial::ConflictNotResolvable)?;
         }
         let resolved = match resolutions.is_empty() {
             true => unresolved,
-            false => preview(&resolutions)?,
+            false => self.preview_choices(heads, &resolutions)?,
         };
         Ok(ReviewDraft {
-            conflicts,
             resolutions,
             resolved,
         })

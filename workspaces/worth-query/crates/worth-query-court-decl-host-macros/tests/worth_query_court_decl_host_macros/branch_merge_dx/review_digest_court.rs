@@ -137,18 +137,17 @@ fn a_first_proposal_against_a_moved_target_is_refused_as_moved() {
     });
 }
 
-/// A conflict of a record's life takes no side: proposing it opens no session
-/// that could only be cancelled.
+/// A clean review cannot be made of an installed rule violation.
 #[test]
 fn a_proposal_whose_conflicts_take_no_side_records_nothing() {
     in_memory(|room| {
         let side = room.cut(room.main(), "side");
-        room.edit(side, "bolt", Edit::Discard);
-        room.edit(room.main(), "bolt", retitle("main bolt"));
+        room.edit(room.main(), "bolt", Edit::DependOn("nut".into(), 1));
+        room.edit(side, "nut", Edit::DependOn("bolt".into(), 1));
         for _ in 0..2 {
-            let outcome = propose(&room, room.main(), side, "lifecycle");
+            let outcome = propose(&room, room.main(), side, "cycle");
             let ProposeOutcome::Unresolvable(preview) = outcome else {
-                panic!("a lifecycle conflict takes no side");
+                panic!("a graph-law violation takes no side");
             };
             assert!(!preview.conflicts().is_empty());
         }

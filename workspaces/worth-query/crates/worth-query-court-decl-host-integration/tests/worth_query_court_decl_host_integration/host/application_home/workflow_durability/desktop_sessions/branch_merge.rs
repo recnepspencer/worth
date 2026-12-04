@@ -4,8 +4,8 @@
 use super::session_requests::{self, Original};
 use super::*;
 use worth_query_host::facade::branches::{
-    BranchDenial, BranchName, ConflictKind, ConflictSubject, ConflictValues, MergeConflict,
-    MergeDenial, MergeOutcome, MergePreview, PreviewOutcome, RefSpec, SemanticChange,
+    BranchDenial, BranchName, ConflictKind, ConflictSubject, ConflictValues, MergeDenial,
+    MergeOutcome, MergePreview, MergePreviewConflict, PreviewOutcome, RefSpec, SemanticChange,
     WorkflowChange,
 };
 use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
@@ -168,7 +168,7 @@ impl Lane {
     }
 
     /// Merge what must conflict, once, and prove that nothing moved.
-    fn conflict(&self, into: Branch, from: Branch) -> MergeConflict {
+    fn conflict(&self, into: Branch, from: Branch) -> MergePreviewConflict {
         let revision = || {
             self.on(self.main(), |session| {
                 session.branches().observe(into).unwrap().revision()
