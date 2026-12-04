@@ -110,13 +110,8 @@ impl PartitionState {
         match mode {
             PartitionCloneMode::Full => self.clone(),
             PartitionCloneMode::EntityOnly => Self {
-                partition_id: self.partition_id,
-                adjacency_policy: self.adjacency_policy.clone(),
-                relation_overlay_is_sparse: false,
                 entity_arena: self.entity_arena.clone(),
-                relation_arena: RelationArena::with_capacity(0),
-                adjacency: Default::default(),
-                reverse_adjacency: Default::default(),
+                ..Self::empty(self.partition_id, self.adjacency_policy.clone())
             },
             PartitionCloneMode::GraphSparseEntities => Self {
                 partition_id: self.partition_id,
@@ -190,38 +185,55 @@ impl PartitionState {
         }
     }
 
-    /// Apply one storage-owner overlay to an immutable branch-region copy.
-    ///
-    /// Branch roots cannot consult the runtime-wide partition map: a sibling
-    /// branch may have published a different current partition there.  The
-    /// publication journal therefore travels with the overlay and this
-    /// operation reconstructs the exact branch-local partition from the prior
-    /// region.  Empty journal axes deliberately retain the prior arena/graph.
+    pub(super) fn empty(partition_id: PartitionId, adjacency_policy: AdjacencyPolicy) -> Self {
+        Self {
+            partition_id,
+            adjacency_policy,
+            relation_overlay_is_sparse: false,
+            entity_arena: EntityArena::with_capacity(0),
+            relation_arena: RelationArena::with_capacity(0),
+            adjacency: Default::default(),
+            reverse_adjacency: Default::default(),
+        }
+    }
+
+    pub fn project_new_region(mut self) -> Self {
+        self.entity_arena.order_new_region_rows();
+        self.relation_arena.order_new_region_rows();
+        self
+    }
+
+    /// Adopt touched rows against the branch's own predecessor. The digest
+    /// binds physical rows, so new rows follow the journal's logical slot
+    /// order even when staged authoring and replay applied different orders.
     pub fn merge_overlay_from_owned(
         &mut self,
         overlay: &mut Self,
         journal: &PartitionMutationJournal,
     ) -> u64 {
-        let mut copied_bytes = 0_u64;
-        if !journal.entity_slots.is_empty() {
-            copied_bytes = self
-                .entity_arena
-                .merge_slots_from_owned(&mut overlay.entity_arena, &journal.entity_slots);
-        }
-        if !journal.relation_slots.is_empty() {
-            if overlay.relation_overlay_is_sparse {
-                copied_bytes =
-                    copied_bytes.saturating_add(self.relation_arena.merge_slots_from_owned(
-                        &mut overlay.relation_arena,
-                        &journal.relation_slots,
-                    ));
-            } else {
-                self.relation_arena = overlay.relation_arena.clone();
-            }
-        }
-        copied_bytes = copied_bytes.saturating_add(self.merge_adjacency_from(overlay, journal));
+        let entities = self
+            .entity_arena
+            .merge_slots_from_owned(&mut overlay.entity_arena, &journal.entity_slots);
+        let slots = &journal.relation_slots;
+        let relations = if slots.is_empty() {
+            0
+        } else if !overlay.relation_overlay_is_sparse
+            && slots
+                .iter()
+                .filter(|&&slot| self.relation_arena.physical_index(slot).is_none())
+                .zip(self.relation_arena.slot_count()..)
+                .all(|(&slot, row)| overlay.relation_arena.physical_index(slot) == Some(row))
+        {
+            self.relation_arena = overlay.relation_arena.clone();
+            0
+        } else {
+            self.relation_arena
+                .merge_slots_from_owned(&mut overlay.relation_arena, slots)
+        };
         self.relation_overlay_is_sparse = false;
-        copied_bytes
+        entities
+            .saturating_add(relations)
+            .saturating_add(self.merge_adjacency_from(overlay, journal))
     }
 
     pub fn merge_adjacency_from(

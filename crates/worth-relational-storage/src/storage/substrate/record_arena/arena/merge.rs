@@ -5,6 +5,18 @@ impl<K: RecordKind> RecordArena<K> {
         self.get(id).is_some_and(|view| view.is_live())
     }
 
+    pub(in crate::internal_port::storage) fn order_new_region_rows(&mut self) {
+        let physical = self.slots.slots().iter().map(|&slot| slot as usize);
+        if self.occupied_slots_iter().eq(physical) {
+            return;
+        }
+        let mut ordered = Self::with_capacity(0);
+        for slot in self.occupied_slots_iter() {
+            ordered.move_slot_from_overlay(self, slot);
+        }
+        *self = ordered;
+    }
+
     /// Adopt the journal-selected payload owners, recording actual path copies.
     pub fn merge_slots_from_owned<'slots>(
         &mut self,

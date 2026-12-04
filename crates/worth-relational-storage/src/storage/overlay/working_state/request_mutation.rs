@@ -1,10 +1,8 @@
 //! Original-request admission at the real working-state growth doors.
 use super::WorkingState;
-use crate::config::data::AdjacencyPolicy;
 use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use crate::identity::data::PartitionId;
 use crate::storage::overlay::{PartitionMutationJournal, PartitionState, TouchedSlots};
-use crate::storage::substrate::{EntityArena, RelationArena};
 use worth_execution::ExecutionRequest;
 
 impl WorkingState {
@@ -38,7 +36,7 @@ impl WorkingState {
         if !self.partitions.contains_key(&id) {
             self.partitions.insert_for_request(
                 id,
-                empty_partition(id, self.adjacency_policy.clone()),
+                PartitionState::empty(id, self.adjacency_policy.clone()),
                 request,
             )?;
         }
@@ -107,17 +105,5 @@ impl WorkingState {
         self.mark_for_request(id, slot, request, |journal| {
             &mut journal.reverse_adjacency_slots
         })
-    }
-}
-
-fn empty_partition(id: PartitionId, adjacency_policy: AdjacencyPolicy) -> PartitionState {
-    PartitionState {
-        partition_id: id,
-        adjacency_policy,
-        relation_overlay_is_sparse: false,
-        entity_arena: EntityArena::with_capacity(0),
-        relation_arena: RelationArena::with_capacity(0),
-        adjacency: Default::default(),
-        reverse_adjacency: Default::default(),
     }
 }
