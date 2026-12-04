@@ -1,6 +1,6 @@
 //! Native certification issues the sole consuming key for a Current result.
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use super::super::*;
 use super::PerformedMembers;

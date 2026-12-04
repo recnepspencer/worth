@@ -1,4 +1,5 @@
 use super::WorthQueryAdmittedOperation;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 impl WorthQueryAdmittedOperation {
     pub fn graph_work_session_identity(
@@ -45,13 +46,17 @@ impl WorthQueryAdmittedOperation {
 
     pub fn graph_work_mut(
         &mut self,
-    ) -> &mut crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession {
+    ) -> &mut crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    > {
         &mut self.data.graph_work
     }
 
     pub const fn graph_work(
         &self,
-    ) -> &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession {
+    ) -> &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    > {
         &self.data.graph_work
     }
 }

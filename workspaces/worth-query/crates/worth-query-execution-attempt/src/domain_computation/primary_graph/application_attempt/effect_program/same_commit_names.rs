@@ -9,8 +9,9 @@
 use worth_query_declaration::facade::application_naming::{
     ApplicationNameSubjectKind as Subject, WorthQuerySameCommitName,
 };
+use worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial;
 use worth_query_execution_lineage::facade::persistent_naming::{
-    same_commit_name_of, OperationOutputKey, WorthQueryOutputNameDenial,
+    same_commit_name_of, OperationOutputKey,
 };
 
 use super::persistent_names::refused;

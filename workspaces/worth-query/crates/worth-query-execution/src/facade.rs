@@ -356,6 +356,10 @@ pub mod application_naming {
         WorthQueryDecisionGroupResolution, WorthQueryDecisionNameDenial,
         WorthQueryDecisionNameResolution,
     };
+    pub use worth_query_execution_foundation::facade::installed_naming::{
+        ExecutionNamingDenial, LoweredExecutionGroupScheme, LoweredExecutionNameSchemeCatalog,
+        WorthQueryOutputNameDenial,
+    };
     pub use worth_query_execution_naming::facade::{
         admit_output_birth, admit_same_commit_names, candidate_entity_birth_of,
         candidate_entity_name_of, candidate_relation_birth_of, candidate_relation_name_of,
@@ -364,14 +368,12 @@ pub mod application_naming {
         CommittedNamedTransaction, DiscriminatorBasisDenialReason, ExecutionNameBirthPlan,
         ExecutionNameBirthPlanBuilder, ExecutionNameReadDenial, ExecutionNameReader,
         ExecutionNameResolveDenial, ExecutionNamedMergeKeeper, ExecutionNamingCommitAuthority,
-        ExecutionNamingDenial, ExecutionPendingEntityBirth, ExecutionPendingRelationBirth,
-        ExecutionSplitChildSpec, InvariantNameRead, LineageNameDenial, LineagePostureKind,
-        LineageRecordTarget, LoweredExecutionGroupScheme, LoweredExecutionNameSchemeCatalog,
+        ExecutionPendingEntityBirth, ExecutionPendingRelationBirth, ExecutionSplitChildSpec,
+        InvariantNameRead, LineageNameDenial, LineagePostureKind, LineageRecordTarget,
         NameReadCurrentness, NameReadDependencies, NameReadStaleness, NameResolutionCandidates,
         ObservedEntityNames, OperationMergeKeeper, OperationNamedOutput, OperationNamingEntry,
         OperationNamingProgram, OperationOutputKey, OutputBirthPosture, PersistentNameHolder,
         WorthQueryLeastMergeKeeper, WorthQueryOutputBirth, WorthQueryOutputMergeKeeper,
-        WorthQueryOutputNameDenial,
     };
     pub use worth_relational::facade::aggregate_identity::AggregateGroupNamingDenial;
 }

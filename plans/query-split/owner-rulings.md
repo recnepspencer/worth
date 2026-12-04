@@ -233,3 +233,80 @@ python3 scripts/query_split/churn_replay.py score \
     --domain-order plans/query-split/execution-domains/domain-order.json \
     plans/query-split/execution-domains/churn-commits.txt --out /tmp/execution-projection
 ```
+
+## Runtime dependency cuts toward Step 4B2
+
+Execution foundation owns the installed naming catalog and typed naming
+refusals that span layout, commit execution, and denial reporting. Layout
+still binds lowered schemes to the exact installed record kinds. Naming
+execution still owns birth planning, read admission, and commit wiring. The
+runtime and layout crates each shed their dependency on naming execution.
+
+The read owner binds the exact installed layout when it creates a native
+read source. A managed session and its prepared pin keep that layout in the
+same custody as the admitted binding and native source. The runtime compiles
+against the layout type parameter. The Query callers supply the concrete
+installed layout. Record-selection refusals also move to execution foundation,
+and candidate failure reporting receives the installed field names from the
+validation caller when Native reports a unique-key collision. Runtime sheds
+its Cargo dependency on layout.
+
+The primary graph and its retained integration handle expose the same internal
+operations through their owners. Their two forwarding traits are removed.
+The pin and session checks still compare the same snapshot, basis, binding,
+and completion identities.
+
+| Frozen 306-commit projection | Median reusable lines | Full recompiles | Upward edges | Upward references |
+| --- | ---: | ---: | ---: | ---: |
+| Merged PR #880 | 0 | 192 / 306 (62.75%) | 36 | 1,435 |
+| Runtime dependency cuts | 0 | 192 / 306 (62.75%) | 35 | 1,431 |
+| Step 4 acceptance | > 162,027 | ≤ 143 / 306 | 0 | 0 |
+
+Managed execution still couples durable run and provider-session state to
+the World lease. Output settlement refers to the provider's committed
+application and postcommit currentness types. Those links need real owner
+cuts before lifting the engine can clear the replay gates. The existing
+projection still reaches all eleven domains on kernel or runtime edits.
+Step 4B2 and Step 5 remain open.
+
+The cross-crate re-export ceiling (F6) drops from 2,399 to 2,395.
+The split public inventory loses one entry. The other F ceilings and
+the downcast inventory retain their previous counts.
+
+| Remaining upward edge | References |
+| --- | ---: |
+| aftermath → composition | 13 |
+| aftermath → product | 5 |
+| authorization → composition | 51 |
+| authorization → governance | 26 |
+| authorization → invariants | 6 |
+| authorization → product | 10 |
+| authorization → read | 9 |
+| authorization → workflow | 37 |
+| conditional → composition | 7 |
+| conditional → product | 4 |
+| governance → composition | 17 |
+| governance → product | 1 |
+| kernel → aftermath | 117 |
+| kernel → authorization | 82 |
+| kernel → composition | 119 |
+| kernel → conditional | 9 |
+| kernel → governance | 22 |
+| kernel → invariants | 62 |
+| kernel → outputs | 122 |
+| kernel → product | 72 |
+| kernel → read | 89 |
+| kernel → workflow | 66 |
+| outputs → aftermath | 2 |
+| outputs → composition | 107 |
+| outputs → conditional | 23 |
+| outputs → invariants | 21 |
+| outputs → product | 53 |
+| product → composition | 29 |
+| read → composition | 131 |
+| read → invariants | 18 |
+| read → outputs | 11 |
+| read → product | 51 |
+| substrate → composition | 1 |
+| workflow → composition | 31 |
+| workflow → product | 7 |

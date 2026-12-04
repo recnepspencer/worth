@@ -3,7 +3,7 @@ use super::*;
 use crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl;
 use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 use worth_query_execution_kernel::facade::StagedCandidate;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
 impl WorthQueryPrimaryGraphProvider {
@@ -213,8 +213,9 @@ impl WorthQueryPrimaryGraphProvider {
             }
         };
         let candidate = candidate?.map_err(|failure| {
-            map_failed_candidate(failure, &control)
-                .with_declared_unique_key(self.graph.layout_ref())
+            map_failed_candidate(failure, &control).with_declared_unique_key(|kind, locator| {
+                self.graph.layout_ref().unique_field_name(kind, locator)
+            })
         })?;
         let candidate = match restoration {
             Some(publication) => candidate

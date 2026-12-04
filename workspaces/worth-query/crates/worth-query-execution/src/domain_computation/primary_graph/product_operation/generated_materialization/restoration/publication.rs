@@ -28,7 +28,7 @@ where
     ) -> Result<WorthQueryRestoredGeneratedOutput, WorthQueryGeneratedOutputRestorationFailure>
     {
         use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-        use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
         let publication_execution = match execution_request_for(phase, &self.inner.product_runtime)
         {
             Ok(execution) => execution,

@@ -7,9 +7,9 @@ pub enum ManagedIndexReadSource {
     Applied(Arc<WorthQueryAppliedSourceRead>),
 }
 impl ManagedIndexReadSource {
-    pub(super) fn admits_parent<Stop>(
+    pub(super) fn admits_parent<Stop, Layout>(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<Layout>,
         admit: &mut impl FnMut(u64) -> Result<(), Stop>,
         overflow: impl FnOnce() -> Stop,
     ) -> Result<bool, Stop> {

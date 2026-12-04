@@ -26,7 +26,6 @@ use super::{
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 

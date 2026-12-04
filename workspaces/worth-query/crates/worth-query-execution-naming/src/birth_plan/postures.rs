@@ -15,7 +15,7 @@ use worth_relational::facade::lineage::{
 use worth_relational::facade::transactions::{CreatedEntityRef, CreatedRelationRef};
 
 use crate::birth_plan::assembly::ExecutionNameBirthPlanBuilder;
-use crate::denial::ExecutionNamingDenial;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNamingDenial;
 
 /// One newly created successor child inside an explicit `Split` posture.
 #[derive(Clone, Debug)]
@@ -75,7 +75,10 @@ impl ExecutionSplitChildSpec {
         }
     }
 
-    pub fn with_discriminator<D: ApplicationNameDiscriminator>(mut self, discriminator: &D) -> Self {
+    pub fn with_discriminator<D: ApplicationNameDiscriminator>(
+        mut self,
+        discriminator: &D,
+    ) -> Self {
         let (bytes, refs) = discriminator.canonical_bytes_with_references();
         self.canonical_discriminator = bytes;
         self.embedded_name_digests = refs;

@@ -77,7 +77,6 @@ pub use crate::candidate_reads::{
     candidate_relation_name_of, CandidateBirth,
 };
 pub use crate::commit_wiring::{CommittedNamedTransaction, ExecutionNamingCommitAuthority};
-pub use crate::denial::ExecutionNamingDenial;
 pub use crate::invariant_reads::resolution::{
     invariant_group_name_of, invariant_resolve_entity, invariant_resolve_group,
     invariant_resolve_relation, InvariantNameResolution,
@@ -86,12 +85,11 @@ pub use crate::invariant_reads::{
     invariant_entity_birth_of, invariant_entity_name_of, invariant_relation_birth_of,
     invariant_relation_name_of, InvariantNameRead,
 };
-pub use crate::lowering::{LoweredExecutionGroupScheme, LoweredExecutionNameSchemeCatalog};
 pub use crate::operation_outputs::{
     admit_output_birth, admit_same_commit_names, AuthoredOperationNaming, BoundOperationNaming,
     OperationMergeKeeper, OperationNamedOutput, OperationNamingEntry, OperationNamingProgram,
     OperationOutputKey, OutputBirthPosture, WorthQueryLeastMergeKeeper, WorthQueryOutputBirth,
-    WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial,
+    WorthQueryOutputMergeKeeper,
 };
 pub use crate::tracked_resolution::{
     ExecutionNameReadDenial, ExecutionNameReader, ExecutionNameResolveDenial, NameReadCurrentness,

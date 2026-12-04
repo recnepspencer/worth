@@ -1,6 +1,7 @@
 use super::WorthQueryApplicationBasisIdentity;
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_admission::facade::application_query::WorthQueryAdmittedApplicationQueryParameters;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::{
     WorthQueryCanonicalWorkPhases, WorthQueryInstalledApplicationQuery,
     WorthQueryInstalledApplicationQueryIdentity,
@@ -55,7 +56,9 @@ pub struct WorthQueryAdmittedApplicationQueryPlan<
     pub(crate) basis: WorthQueryApplicationQueryBasisCustody,
     pub(crate) index_posture: WorthQueryQueryIndexPosture,
     pub(crate) security_product: crate::basis::WorthQueryProductObservationLease,
-    pub graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    pub graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
     pub(crate) authorization:
         crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts,
     pub(crate) authorization_work: super::WorthQueryApplicationAuthorizationWorkEvidence,

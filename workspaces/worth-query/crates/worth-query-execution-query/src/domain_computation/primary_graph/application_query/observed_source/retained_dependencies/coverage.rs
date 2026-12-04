@@ -11,7 +11,6 @@ use crate::domain_computation::primary_graph::output_reuse::{
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 pub struct RetainedQuerySource {
     pub source: WorthQueryObservedSource<()>,

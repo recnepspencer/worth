@@ -2,7 +2,6 @@
 use worth_execution::ExecutionRequest;
 use worth_merge_algebra::custody_gate::{check_aftermath_rewind, check_effect_rewind};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::publication::{CommitTouchRange, CommitTouchRangeOutcome};

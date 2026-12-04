@@ -1,4 +1,5 @@
 //! Static capability admission and graph-work preparation.
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod selector_indexes;
 
@@ -118,7 +119,7 @@ pub struct PreparedCapabilityAdmission<
     governed_input_work: ApplicationCanonicalWork,
     sample: WorthQueryRuntimeTimeSample,
     operation_admission_identity: WorthQueryOperationAdmissionIdentity,
-    graph_work: WorthQueryManagedGraphWorkSession,
+    graph_work: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     pub workflow_actor: Option<crate::domain_computation::primary_graph::application_attempt::WorthQueryWorkflowActorContext>,
     _seal: PreparedSeal,
 }
@@ -176,7 +177,7 @@ where
         &self.sample
     }
 
-    const fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession {
+    const fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout> {
         &self.graph_work
     }
 

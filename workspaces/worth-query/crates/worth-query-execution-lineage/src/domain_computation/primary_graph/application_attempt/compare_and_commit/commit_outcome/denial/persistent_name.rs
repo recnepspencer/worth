@@ -2,7 +2,8 @@
 use super::denial_cause::DenialCause;
 use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
-use worth_query_execution_naming::facade::{LineageNameDenial, WorthQueryOutputNameDenial};
+use worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial;
+use worth_query_execution_naming::facade::LineageNameDenial;
 
 impl WorthQueryApplicationCommitDenial {
     /// The operation's declared output names could not be lowered against the

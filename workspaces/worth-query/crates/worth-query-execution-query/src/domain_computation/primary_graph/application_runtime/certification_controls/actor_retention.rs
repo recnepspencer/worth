@@ -1,6 +1,6 @@
 //! Runs the existing native retention owner, without changing policy or pins.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_installation::facade::ApplicationSchema;

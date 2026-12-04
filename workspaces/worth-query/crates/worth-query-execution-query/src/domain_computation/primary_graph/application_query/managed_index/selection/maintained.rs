@@ -1,6 +1,7 @@
 //! The public lease retains the exact Native physical Source association.
 use super::super::source::occurrences::PersistentSourceRows;
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::runtime::ManagedIndexSourceObservation;
 
 struct MaintainedCurrency {
@@ -28,8 +29,13 @@ impl RootCurrency for MaintainedCurrency {
 impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'authority> {
     #[allow(clippy::too_many_arguments)]
     pub fn issue_maintained(
-        proof: WorthQueryManagedIndexSelectionProof<'parent, 'request, 'authority>,
-        parent: &WorthQueryManagedGraphWorkSession,
+        proof: WorthQueryManagedIndexSelectionProof<
+            'parent,
+            'request,
+            'authority,
+            WorthQueryPrimaryGraphLayout,
+        >,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &WorthQueryRequestScope,
         association: &WorthQueryInstalledManagedIndexParent,
         source: Arc<WorthQueryCompletedSourceRead>,

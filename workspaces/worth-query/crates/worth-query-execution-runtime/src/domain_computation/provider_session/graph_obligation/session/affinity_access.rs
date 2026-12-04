@@ -1,6 +1,6 @@
 use super::{WorthQueryGraphWorkBranchAffinity, WorthQueryManagedGraphWorkSession};
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub const fn branch(&self) -> &WorthQueryGraphWorkBranchAffinity {
         &self.branch
     }

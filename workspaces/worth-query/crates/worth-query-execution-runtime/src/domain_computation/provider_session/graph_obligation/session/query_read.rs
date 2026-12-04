@@ -103,9 +103,9 @@ pub struct WorthQueryQuerySourceContext {
 }
 
 impl WorthQueryQuerySourceContext {
-    pub fn admits_parent<Stop>(
+    pub fn admits_parent<Stop, Layout>(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<Layout>,
         admit: &mut impl FnMut(u64) -> Result<(), Stop>,
         overflow: impl FnOnce() -> Stop,
     ) -> Result<bool, Stop> {
@@ -127,7 +127,7 @@ impl WorthQueryQuerySourceContext {
     }
 }
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     /// Compare genuine admitted occurrences, independently of each Query's
     /// snapshot issuance. Exact snapshot/session/proof checks remain separate.
     pub fn admits_managed_product<Stop>(
@@ -203,10 +203,7 @@ impl WorthQueryManagedGraphWorkSession {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         basis: &WorthQueryApplicationBasisIdentity,
-        read: impl FnOnce(
-            &worth_relational::facade::runtime::RelationalRuntime,
-            &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-        ) -> T,
+        read: impl FnOnce(&worth_relational::facade::runtime::RelationalRuntime, &Layout) -> T,
     ) -> Result<(T, WorthQuerySessionGraphReadProof), WorthQueryManagedGraphReadDenial> {
         let super::ProductReadBasis { identity, port, .. } = self.query_read_basis()?;
         if identity != basis || !self.branch.admits_query_basis(basis) {
@@ -269,17 +266,14 @@ impl WorthQueryManagedGraphWorkSession {
     }
 }
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     /// The same query session and exact basis acceptance under an existing
     /// native owner borrow. Completion consumes its ordinary sealed read proof.
     pub fn execute_query_read_borrowed<T>(
         &self,
         basis: &WorthQueryApplicationBasisIdentity,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
-        read: impl FnOnce(
-            &worth_relational::facade::runtime::RelationalRuntime,
-            &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-        ) -> T,
+        read: impl FnOnce(&worth_relational::facade::runtime::RelationalRuntime, &Layout) -> T,
     ) -> Result<(T, WorthQuerySessionGraphReadProof), WorthQueryManagedGraphReadDenial> {
         let super::ProductReadBasis { identity, port, .. } = self.query_read_basis()?;
         if identity != basis || !self.branch.admits_query_basis(basis) {

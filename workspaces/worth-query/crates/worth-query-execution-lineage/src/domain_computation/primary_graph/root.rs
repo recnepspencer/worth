@@ -1,7 +1,5 @@
 pub mod application_publication;
 pub mod home_retirement;
-pub(crate) mod integration_handle_port;
-pub(crate) mod internal_port;
 pub mod runtime_access;
 pub mod snapshot_release;
 
@@ -11,7 +9,10 @@ use worth_query_execution_runtime::facade::ports::RelationalSourceOwnerInternalP
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_relational::facade::runtime::RelationalRuntime;
 
+use self::application_publication::ApplicationPublication;
+use self::home_retirement::PrimaryGraphSourceCustody;
 use super::ordinary_read::WorthQueryReadingTable;
+use super::output_lineage::SharedOutputLineage;
 use super::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryRelationalSourceOwner;
 
@@ -46,7 +47,7 @@ pub struct WorthQueryPrimaryGraph {
 }
 
 impl WorthQueryPrimaryGraph {
-    pub(crate) fn from_installed_native(
+    pub fn from_installed_native(
         runtime_authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
         binding_identity: ApplicationSchemaBindingIdentity,
         layout: Arc<WorthQueryPrimaryGraphLayout>,
@@ -74,7 +75,7 @@ impl WorthQueryPrimaryGraph {
         )
     }
 
-    pub(crate) fn from_installed_source(
+    pub fn from_installed_source(
         runtime_authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
         binding_identity: ApplicationSchemaBindingIdentity,
         layout: Arc<WorthQueryPrimaryGraphLayout>,
@@ -103,7 +104,7 @@ impl WorthQueryPrimaryGraph {
         }
     }
 
-    pub(crate) fn with_workflow_retention(
+    pub fn with_workflow_retention(
         mut self,
         workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
     ) -> Self {
@@ -111,10 +112,7 @@ impl WorthQueryPrimaryGraph {
         self
     }
 
-    pub(crate) fn bind_truth_partition(
-        &mut self,
-        role: worth_foundational::facade::TruthPartitionRole,
-    ) {
+    pub fn bind_truth_partition(&mut self, role: worth_foundational::facade::TruthPartitionRole) {
         self.source_owner
             .bind_truth_partition(
                 "primary",
@@ -129,29 +127,29 @@ impl WorthQueryPrimaryGraph {
         &self.binding_identity
     }
 
-    pub(crate) const fn runtime_authority(
+    pub const fn runtime_authority(
         &self,
     ) -> crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity {
         self.runtime_authority
     }
 
-    pub(crate) const fn relational_runtime_instance_id(&self) -> u64 {
+    pub const fn relational_runtime_instance_id(&self) -> u64 {
         self.relational_runtime_instance_id
     }
 
-    pub(crate) fn layout(&self) -> &WorthQueryPrimaryGraphLayout {
+    pub fn layout(&self) -> &WorthQueryPrimaryGraphLayout {
         &self.layout
     }
 
-    pub(crate) fn retain_layout(&self) -> Arc<WorthQueryPrimaryGraphLayout> {
+    pub fn retain_layout(&self) -> Arc<WorthQueryPrimaryGraphLayout> {
         Arc::clone(&self.layout)
     }
 
-    pub(crate) fn managed_derived_views(&self) -> Arc<dyn crate::ports::ManagedDerivedViewPort> {
+    pub fn managed_derived_views(&self) -> Arc<dyn crate::ports::ManagedDerivedViewPort> {
         Arc::clone(&self.managed_derived_views)
     }
 
-    pub(crate) fn integration_handle(&self) -> WorthQueryPrimaryGraphIntegrationHandle {
+    pub fn integration_handle(&self) -> WorthQueryPrimaryGraphIntegrationHandle {
         WorthQueryPrimaryGraphIntegrationHandle {
             application_publication: self.application_publication.clone(),
             source_owner: self.source_owner.clone(),
@@ -166,9 +164,39 @@ impl WorthQueryPrimaryGraph {
         }
     }
 
-    pub(crate) fn product_read_session_port(
+    pub fn install_readings(&mut self, readings: Option<WorthQueryReadingTable>) {
+        self.installation_contract_digest =
+            super::ordinary_read::reading_table::installed_contract_digest(
+                &self.binding_identity,
+                readings.as_ref(),
+            );
+        self.readings = readings.map(Arc::new);
+    }
+
+    pub fn layout_ref(&self) -> &Arc<WorthQueryPrimaryGraphLayout> {
+        &self.layout
+    }
+
+    pub fn application_publication_ref(&self) -> Option<&Arc<ApplicationPublication>> {
+        self.application_publication.as_ref()
+    }
+
+    pub fn application_publication_mut(&mut self) -> &mut Option<Arc<ApplicationPublication>> {
+        &mut self.application_publication
+    }
+
+    pub fn set_application_publication(
+        &mut self,
+        publication: Option<Arc<ApplicationPublication>>,
+    ) {
+        self.application_publication = publication;
+    }
+
+    pub fn product_read_session_port(
         &self,
-    ) -> crate::domain_computation::provider_session::WorthQueryGraphReadOwnerPort {
+    ) -> crate::domain_computation::provider_session::WorthQueryGraphReadOwnerPort<
+        WorthQueryPrimaryGraphLayout,
+    > {
         crate::domain_computation::provider_session::WorthQueryGraphReadOwnerPort::new(
             self.binding_identity.clone(),
             self.source_owner.retain_live(),
@@ -204,6 +232,28 @@ pub struct WorthQueryPrimaryGraphIntegrationHandle {
 }
 
 impl WorthQueryPrimaryGraphIntegrationHandle {
+    pub fn application_publication_ref(&self) -> Option<&Arc<ApplicationPublication>> {
+        self.application_publication.as_ref()
+    }
+
+    pub fn source_owner_ref(&self) -> &PrimaryGraphSourceCustody {
+        &self.source_owner
+    }
+
+    pub fn layout_ref(&self) -> &Arc<WorthQueryPrimaryGraphLayout> {
+        &self.layout
+    }
+
+    pub fn primary_index_ids_ref(
+        &self,
+    ) -> &Arc<[worth_relational::facade::indexes::DerivedIndexId]> {
+        &self.primary_index_ids
+    }
+
+    pub fn output_lineage_ref(&self) -> &SharedOutputLineage {
+        &self.output_lineage
+    }
+
     pub const fn installation_contract_digest(
         &self,
     ) -> worth_foundational::facade::CanonicalDigestId {

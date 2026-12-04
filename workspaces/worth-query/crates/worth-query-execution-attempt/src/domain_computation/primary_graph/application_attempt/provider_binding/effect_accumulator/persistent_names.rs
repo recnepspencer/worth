@@ -5,8 +5,9 @@
 use std::collections::BTreeMap;
 
 use worth_query_declaration::facade::application_naming::ApplicationNameSubjectKind;
+use worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial;
 use worth_query_execution_lineage::facade::persistent_naming::{
-    AuthoredOperationNaming, BoundOperationNaming, OperationOutputKey, WorthQueryOutputNameDenial,
+    AuthoredOperationNaming, BoundOperationNaming, OperationOutputKey,
 };
 use worth_relational::facade::lineage::{CommitNamingPlan, PendingBirthTarget};
 use worth_relational::facade::transactions::{

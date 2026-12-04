@@ -15,7 +15,8 @@ use crate::domain_computation::primary_graph::{
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationScalarValueBinding, ApplicationSchema, WorthQueryInstalledApplicationOperation,
@@ -49,7 +50,9 @@ where
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         scope_identity: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+            WorthQueryPrimaryGraphLayout,
+        >,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
         self.observe_operation_authorization_with_scope(
@@ -74,7 +77,9 @@ where
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         scope_identity: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+            WorthQueryPrimaryGraphLayout,
+        >,
         scope: OperationScopeObservation<'_>,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {

@@ -5,7 +5,7 @@ use std::fmt;
 
 use worth_query_declaration::facade::application_naming::ApplicationNameSubjectKind;
 
-use crate::denial::ExecutionNamingDenial;
+use super::denial::ExecutionNamingDenial;
 
 /// Why an operation's declared persistent-name birth or posture was refused
 /// before its commit. Relational's own commit-time refusals (`MissingBirth`,

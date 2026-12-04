@@ -9,7 +9,8 @@ use worth_query_admission::integration::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_installation::facade::{
     WorthQueryCanonicalWorkPhases, WorthQueryInstalledApplicationQuery,
     WorthQueryInstalledGraphObligationSetIdentity,
@@ -361,7 +362,10 @@ where
         basis: &super::super::basis::WorthQueryApplicationQueryBasisCustody,
         security_product: &crate::basis::WorthQueryProductObservationLease,
         graph: &WorthQueryPrimaryGraph,
-    ) -> Result<WorthQueryManagedGraphWorkSession, WorthQueryApplicationQueryAdmissionDenial> {
+    ) -> Result<
+        WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+        WorthQueryApplicationQueryAdmissionDenial,
+    > {
         let capability_identity = pending_governance
             .map(WorthQueryPendingApplicationQueryGovernance::installed_capability_identity);
         let affinity = capability_identity.map_or_else(

@@ -9,11 +9,12 @@ use std::{any::Any, sync::Arc};
 use worth_foundational::facade::AspectValue;
 use worth_proof::BorrowedManagedCoverageFrame as Borrowed;
 use worth_query_declaration::facade::application_query::ApplicationManagedIndexMatchPosture as MatchPosture;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::runtime::{ManagedIndexSourceObservation, ManagedIndexSourceRead};
 
 #[derive(Clone, Copy)]
 enum Audience<'a, 'loan> {
-    Public(Borrowed<'a, WorthQueryManagedGraphWorkSession>),
+    Public(Borrowed<'a, WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>>),
     Committed(Borrowed<'a, ManagedIndexSourceRead<'loan>>),
     Proposed(Borrowed<'a, ManagedIndexSourceRead<'loan>>),
     Applied {
@@ -62,7 +63,7 @@ impl<'a, 'loan> CoverageFrame<'a, 'loan> {
         nodes: &'a Arc<dyn Any + Send + Sync>,
         source: &'a dyn Any,
         probe: &'a AspectValue,
-        parent: &'a WorthQueryManagedGraphWorkSession,
+        parent: &'a WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         posture: MatchPosture,
     ) -> Self {
         Self {

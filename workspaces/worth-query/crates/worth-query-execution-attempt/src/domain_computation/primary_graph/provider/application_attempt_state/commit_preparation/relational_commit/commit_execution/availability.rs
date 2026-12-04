@@ -1,6 +1,6 @@
 //! Availability is non-driving, but its source and image remain commit dependencies.
 use super::*;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 pub mod validation;
 use crate::domain_computation::primary_graph::application_attempt::Movement;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;

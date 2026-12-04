@@ -1,6 +1,6 @@
 //! Each writer admits its own contract under one genuine Native invariant judgment.
 use super::*;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 enum CoupledContribution<'a> {
     Producer(&'a worth_relational::facade::mvcc::RequiredOutputPublicationMeaning),
     AuthoredStage(usize),

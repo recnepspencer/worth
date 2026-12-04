@@ -10,7 +10,7 @@ use worth_foundational::facade::ForkPrincipalPolicy;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind;

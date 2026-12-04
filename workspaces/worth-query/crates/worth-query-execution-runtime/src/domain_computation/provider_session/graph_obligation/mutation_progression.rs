@@ -58,7 +58,7 @@ pub struct WorthQueryMutationGraphWorkCompletion {
 
 impl Eq for WorthQueryMutationGraphWorkCompletion {}
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn bind_mutation_run(
         &self,
         run: &crate::domain_computation::WorthQueryRunningDirectRun,

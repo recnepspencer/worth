@@ -3,12 +3,12 @@ use super::*;
 use crate::domain_computation::primary_graph::WorthQueryApplicationBasisSelectionIdentity;
 use worth_query_installation::facade::WorthQueryInstalledResourceAccessContract;
 
-pub(super) struct ProductReadBasis {
+pub(super) struct ProductReadBasis<Layout> {
     pub(super) identity: WorthQueryApplicationBasisIdentity,
     // Retain query-truth custody separately from current authorization custody.
     pub(super) _product: crate::basis::WorthQueryProductObservationLease,
     pub(super) authorization_product: crate::basis::WorthQueryProductObservationLease,
-    pub(super) port: WorthQueryGraphReadOwnerPort,
+    pub(super) port: WorthQueryGraphReadOwnerPort<Layout>,
 }
 
 pub(super) enum ProductReadIntent {
@@ -46,7 +46,7 @@ impl WorthQueryPreparedProductReadSessionIdentity {
     }
 }
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn resource_read_binding(
         &self,
     ) -> Option<(
@@ -76,7 +76,7 @@ impl WorthQueryManagedGraphWorkSession {
         product: crate::basis::WorthQueryProductObservationLease,
         authorization_product: &crate::basis::WorthQueryProductObservationLease,
         provider: &str,
-        port: WorthQueryGraphReadOwnerPort,
+        port: WorthQueryGraphReadOwnerPort<Layout>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         let branch = WorthQueryGraphWorkBranchAffinity::from_query_basis(basis);
         let authorization_branch =
@@ -119,7 +119,7 @@ impl WorthQueryManagedGraphWorkSession {
 
     pub(super) fn query_read_basis(
         &self,
-    ) -> Result<&ProductReadBasis, WorthQueryManagedGraphReadDenial> {
+    ) -> Result<&ProductReadBasis<Layout>, WorthQueryManagedGraphReadDenial> {
         match &self.basis {
             WorthQueryGraphWorkBasis::ProductRead {
                 intent: ProductReadIntent::Query,

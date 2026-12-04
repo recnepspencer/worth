@@ -2,7 +2,7 @@
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ApplicationOutputLineageInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 #[inline(never)]
 pub(super) fn install<S: ApplicationSchema + 'static>(
     phase: &crate::domain_computation::primary_graph::WorthQueryBootstrapAdvancementPhase<'_>,
@@ -30,7 +30,10 @@ pub(super) fn install<S: ApplicationSchema + 'static>(
         resources,
     } = published.consume();
     let mut graph = graph.consume();
-    let authoritative_commit_cursor = graph.bridge.latest_touch_position().map_err(publication_denial)?;
+    let authoritative_commit_cursor = graph
+        .bridge
+        .latest_touch_position()
+        .map_err(publication_denial)?;
     let conditional_operations =
         crate::domain_computation::primary_graph::conditional_operation::install_pending_bindings(
             bindings,

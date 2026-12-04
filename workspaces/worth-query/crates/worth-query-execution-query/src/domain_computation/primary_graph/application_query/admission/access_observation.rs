@@ -1,4 +1,5 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 pub mod freshness_denial;
 use super::super::{
     WorthQueryApplicationAuthorizationWorkEvidence, WorthQueryApplicationQueryAccessContext,
@@ -29,7 +30,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     >(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        graph_work: &mut crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        graph_work: &mut crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         query: &WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
         access: &WorthQueryApplicationQueryAccessContext<
             '_,

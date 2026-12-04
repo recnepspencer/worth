@@ -4,8 +4,7 @@ use crate::domain_computation::primary_graph::bootstrap::{
     BootstrapPublicationReservation, BootstrapPublicationStorage,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 pub(super) struct PublishedNativeGraph {
     runtime: WorthQueryExecutionRuntime,
     resource_support: crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphResourceSupport,

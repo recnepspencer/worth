@@ -1,5 +1,6 @@
 //! Independently admit Source READ before borrowing an exact Native applied image.
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use crate::domain_computation::primary_graph::application_attempt::fact::source_read_authorization::applied::SourceReadAuthorizationAppliedExt;
 use super::super::{source::occurrences::PersistentSourceRows, source_image::SourceBinding};
 use super::*;
@@ -19,7 +20,7 @@ pub struct AdmittedSource {
 pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     execution: &ExecutionRequest<'_, '_>,
     access: &SourceQueryReaderAccess<'_, S>,
-    parent: &WorthQueryManagedGraphWorkSession,
+    parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     association: &WorthQueryInstalledManagedIndexParent,
     selector: &WorthQueryObservedScopeSelector,
     adapter: &Arc<dyn InstalledIndexProvider<S, I>>,

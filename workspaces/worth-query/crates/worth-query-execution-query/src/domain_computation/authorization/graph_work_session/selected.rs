@@ -7,6 +7,7 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_admission::integration::admit_prepared_application_operation_graph_work;
 use worth_query_admission::integration::WorthQueryPreparedApplicationOperationGraphWork;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_query_installation::facade::WorthQueryCurrentRetainedMutationBinding;
 use worth_relational::facade::identity::EntityId;
@@ -40,7 +41,10 @@ pub fn start_selected_operation_graph_work_admitted<Schema, Binding>(
     principal: EntityId,
     access: WorthQueryGraphWorkAccessContextAffinity,
     request: &WorthQueryRequestScope,
-) -> Result<WorthQueryManagedGraphWorkSession, SelectedOperationGraphWorkStop>
+) -> Result<
+    WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+    SelectedOperationGraphWorkStop,
+>
 where
     Schema: ApplicationSchema,
     Binding: ApplicationMutationBinding<Schema>,

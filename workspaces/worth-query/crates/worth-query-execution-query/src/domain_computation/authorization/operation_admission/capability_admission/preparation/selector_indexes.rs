@@ -5,7 +5,8 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchema;
@@ -14,7 +15,7 @@ use worth_relational::facade::indexes::DerivedIndexBuildRequest;
 pub fn prepare<Schema: ApplicationSchema, Scope, Context>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     projection: &ApplicationCapabilityRequestProjection<Schema, Scope, Context>,
     operation: &str,
     principal: &crate::domain_computation::primary_graph::WorthQueryPrimaryPrincipalBindingLayout,

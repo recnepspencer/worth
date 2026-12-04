@@ -2,7 +2,7 @@
 use super::WorthQueryApplicationInspectionTarget;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_query::facade::ports::ApplicationQueryObservationInternalPort as _;
 
 mod evaluation;

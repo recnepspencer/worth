@@ -4,7 +4,7 @@ use crate::domain_computation::authorization::delegation_admission::WorthQueryCa
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::{

@@ -3,6 +3,7 @@ use super::*;
 use crate::domain_computation::primary_graph::application_query::managed_index::index_fold::{
     AdmittedOrderedIndexFold, IndexRootWitness, IndexRows, WorthQueryManagedIndexFold,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 /// A fold and the whole Source condition it depends on.
 pub struct MaintainedFold<Summary> {
@@ -15,7 +16,7 @@ pub fn fold<S, I>(
     execution: &ExecutionRequest<'_, '_>,
     application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
     access: &SourceQueryReaderAccess<'_, S>,
-    parent: &WorthQueryManagedGraphWorkSession,
+    parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     request: &WorthQueryRequestScope,
     association: &WorthQueryInstalledManagedIndexParent,
     selector: &WorthQueryObservedScopeSelector,

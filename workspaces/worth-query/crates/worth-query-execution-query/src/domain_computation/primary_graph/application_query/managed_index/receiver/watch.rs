@@ -15,6 +15,7 @@ use crate::domain_computation::{
 };
 use std::{marker::PhantomData, num::NonZeroUsize, rc::Rc};
 use worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::identity::EntityId;
 use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition as Disposition;
 
@@ -44,7 +45,9 @@ struct Audience {
 }
 impl Audience {
     fn of(
-        plan: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        plan: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+            WorthQueryPrimaryGraphLayout,
+        >,
     ) -> Result<Self, ReceiverCause> {
         let context = plan
             .retain_query_source_context()

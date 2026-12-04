@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ManagedTruthReadRequestInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
@@ -18,7 +19,9 @@ static NEXT_APPLICATION_QUERY_LIVE_LEASE: AtomicU64 = AtomicU64::new(1);
 pub fn admit_live_managed_basis<Schema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     buffer_capacity: usize,
-    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
     subject: &str,
     execution: worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<WorthQueryManagedLowerExecutionBasis, WorthQueryApplicationLiveOpenDenial> {

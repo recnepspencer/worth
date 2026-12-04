@@ -1,4 +1,3 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
 use crate::domain_computation::primary_graph::provider::session_commit::provider_failure;

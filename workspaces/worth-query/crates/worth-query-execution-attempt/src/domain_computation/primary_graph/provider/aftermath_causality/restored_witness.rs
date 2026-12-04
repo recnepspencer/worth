@@ -3,7 +3,7 @@ use super::{canonical_record, WorthQueryPrimaryGraphProvider};
 use crate::domain_computation::application_aftermath::WorthQueryCommittedAftermathCausality;
 use crate::domain_computation::primary_graph::provider::CorrectionWitnessDenial;
 use worth_execution::ExecutionRequest;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 
 impl WorthQueryPrimaryGraphProvider {

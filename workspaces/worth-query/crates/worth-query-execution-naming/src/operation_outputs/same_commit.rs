@@ -15,11 +15,11 @@ use std::sync::Arc;
 use worth_query_declaration::facade::application_naming::SAME_COMMIT_NAME_PLACEHOLDER;
 use worth_relational::facade::lineage::PersistentNameIdentity;
 
-use super::{
-    OperationNamedOutput, OperationNamingProgram, WorthQueryOutputBirth, WorthQueryOutputNameDenial,
+use super::{OperationNamedOutput, OperationNamingProgram, WorthQueryOutputBirth};
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNamingDenial;
+use worth_query_execution_foundation::facade::installed_naming::{
+    LoweredExecutionNameSchemeCatalog, WorthQueryOutputNameDenial,
 };
-use crate::denial::ExecutionNamingDenial;
-use crate::lowering::LoweredExecutionNameSchemeCatalog;
 
 /// Admits the same-commit references of `birth`, about to be named under
 /// `scheme_id` in `program`, before any effect.

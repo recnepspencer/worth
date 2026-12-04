@@ -1,7 +1,7 @@
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_owner;
 
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;

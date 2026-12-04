@@ -2,7 +2,8 @@
 use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod active_currentness;
 use worth_query_execution_attempt::facade::domain_computation::authorization::capability_revalidation::denial as denial_mod;
@@ -37,7 +38,9 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         authorization: &mut WorthQueryRetainedCapabilityAuthorization,
-        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+            WorthQueryPrimaryGraphLayout,
+        >,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
         let product = graph_work.authorization_product().ok_or_else(|| {
             denial(

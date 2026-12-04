@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryWor
 use crate::domain_computation::primary_graph::index_currency::ensure_selected_field_indexes_admitted;
 use crate::domain_computation::primary_graph::index_currency::SelectedFieldIndexAdmissionStop;
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;

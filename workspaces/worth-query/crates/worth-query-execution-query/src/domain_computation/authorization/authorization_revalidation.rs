@@ -1,6 +1,6 @@
 use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;

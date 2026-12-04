@@ -1,4 +1,3 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::dependency_identity::*;
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::dependency_identity::content_tree::CompletedFactRoutes;

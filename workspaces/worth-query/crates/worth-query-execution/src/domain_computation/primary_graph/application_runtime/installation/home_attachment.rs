@@ -5,7 +5,7 @@ use super::*;
 use crate::domain_computation::authorization::WorthQueryRuntimeClock;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_query::facade::ports::QueryExecutionRuntimeInternalPort as _;
 
 pub(in crate::domain_computation::primary_graph) struct HomeApplicationServices<

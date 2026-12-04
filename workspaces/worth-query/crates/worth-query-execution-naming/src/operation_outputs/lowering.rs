@@ -14,13 +14,15 @@ use worth_relational::facade::lineage::{
 use super::same_commit::{resolve_same_commit_names, ResolvedOutputName};
 use super::{
     BoundOperationNaming, OperationMergeKeeper, OperationNamedOutput, OperationNamingEntry,
-    WorthQueryOutputBirth, WorthQueryOutputNameDenial,
+    WorthQueryOutputBirth,
 };
 use crate::birth_plan::{
     ExecutionNameBirthPlanBuilder, ExecutionNamedMergeKeeper, ExecutionPendingEntityBirth,
     ExecutionPendingRelationBirth, ExecutionSplitChildSpec,
 };
-use crate::lowering::LoweredExecutionNameSchemeCatalog;
+use worth_query_execution_foundation::facade::installed_naming::{
+    ExecutionNamingDenial, LoweredExecutionNameSchemeCatalog, WorthQueryOutputNameDenial,
+};
 
 /// Which posture a declared output birth takes part in.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -59,15 +61,13 @@ pub fn admit_output_birth(
     let scheme_id = layout.scheme_id().to_owned();
     let refused = |denial| Err(WorthQueryOutputNameDenial::Assembly(denial));
     if layout.role_rank(birth.role_path()).is_none() {
-        return refused(crate::denial::ExecutionNamingDenial::UndeclaredRole {
+        return refused(ExecutionNamingDenial::UndeclaredRole {
             scheme_id,
             role_path: birth.role_path().to_owned(),
         });
     }
     if layout.require_authored_occurrence() && birth.occurrence_key().trim().is_empty() {
-        return refused(
-            crate::denial::ExecutionNamingDenial::MissingAuthoredOccurrenceKey { scheme_id },
-        );
+        return refused(ExecutionNamingDenial::MissingAuthoredOccurrenceKey { scheme_id });
     }
     let discriminated = match posture {
         OutputBirthPosture::Birth => false,
@@ -75,12 +75,10 @@ pub fn admit_output_birth(
         OutputBirthPosture::MergeSurvivor => layout.split_capable(),
     };
     if discriminated && !birth.has_discriminator() {
-        return refused(
-            crate::denial::ExecutionNamingDenial::MissingSplitDiscriminator {
-                scheme_id,
-                role_path: birth.role_path().to_owned(),
-            },
-        );
+        return refused(ExecutionNamingDenial::MissingSplitDiscriminator {
+            scheme_id,
+            role_path: birth.role_path().to_owned(),
+        });
     }
     Ok(scheme_id)
 }

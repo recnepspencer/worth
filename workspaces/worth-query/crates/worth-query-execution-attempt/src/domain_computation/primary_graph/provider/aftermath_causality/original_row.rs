@@ -1,7 +1,6 @@
 //! Original causal meaning is bounded by the exact Native creation delta.
 use super::*;
 use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 impl WorthQueryPrimaryGraphProvider {
     pub fn original_aftermath_causality(

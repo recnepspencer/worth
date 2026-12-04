@@ -11,13 +11,11 @@
 //! finally lowered against the commit basis's name index into one
 //! [`worth_relational::facade::lineage::CommitNamingPlan`].
 
-mod denial;
 mod group_lowering;
 mod least_merge;
 mod lowering;
 mod same_commit;
 
-pub use denial::WorthQueryOutputNameDenial;
 pub use least_merge::WorthQueryLeastMergeKeeper;
 pub use lowering::{admit_output_birth, OutputBirthPosture};
 pub use same_commit::admit_same_commit_names;

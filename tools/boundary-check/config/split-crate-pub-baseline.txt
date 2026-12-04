@@ -4064,7 +4064,6 @@ worth_query_execution_naming::birth_plan::assembly::ExecutionNameBirthPlan::pend
 worth_query_execution_naming::birth_plan::assembly::ExecutionNameBirthPlan::posture_count
 worth_query_execution_naming::birth_plan::assembly::ExecutionNameBirthPlan::relational_plan
 worth_query_execution_naming::commit_wiring::CommittedNamedTransaction::admitted_names
-worth_query_execution_naming::lowering::LoweredExecutionGroupScheme::relational_scheme
 worth_query_execution_naming::operation_outputs::OperationNamingEntry::named_outputs
 worth_query_execution_naming::operation_outputs::OperationNamingProgram::named_outputs
 worth_query_execution_obligations::aftermath::recovery_posture::WorthQueryDispatchOutboxDurabilityPosture::as_decision58_label

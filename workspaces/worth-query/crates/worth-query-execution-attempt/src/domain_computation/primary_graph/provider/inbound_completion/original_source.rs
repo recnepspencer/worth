@@ -4,7 +4,7 @@ use super::source_read::{native_read_denial, world_read_denial};
 use super::*;
 use crate::domain_computation::primary_graph::provider::OriginalPublication;
 use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_runtime_world::facade::{
     CompositeCommitIdentity, ProductBranchIncarnation, RuntimeWorldObservationPort,
 };

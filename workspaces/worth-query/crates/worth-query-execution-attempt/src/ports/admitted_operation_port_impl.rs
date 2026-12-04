@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 impl<Schema, Operation, Input, Scope>
     AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>
@@ -185,10 +186,12 @@ impl<Schema, Operation, Input, Scope>
     fn graph_work_provider(&self) -> &str {
         Self::graph_work_provider(self)
     }
-    fn graph_work_mut(&mut self) -> &mut WorthQueryManagedGraphWorkSession {
+    fn graph_work_mut(
+        &mut self,
+    ) -> &mut WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout> {
         Self::graph_work_mut(self)
     }
-    fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession {
+    fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout> {
         Self::graph_work(self)
     }
     fn operation_authority_identity_bytes(&self) -> &[u8; 32] {

@@ -60,9 +60,9 @@ impl WorthQueryGraphReadCompletion {
 }
 
 impl WorthQueryCompletedSourceRead {
-    pub fn admits_parent<Stop>(
+    pub fn admits_parent<Stop, Layout>(
         &self,
-        parent: &super::super::session::WorthQueryManagedGraphWorkSession,
+        parent: &super::super::session::WorthQueryManagedGraphWorkSession<Layout>,
         admit: &mut impl FnMut(u64) -> Result<(), Stop>,
         overflow: impl FnOnce() -> Stop,
     ) -> Result<bool, Stop> {

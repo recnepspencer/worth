@@ -17,14 +17,10 @@ use worth_query_execution_attempt::facade::domain_computation::authorization::su
     ResolvedSubjectReach, SubjectReachBasis, SubjectReachCacheKey,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_runtime::facade::ports::{
-    ProductBranchLeaseInternalPort as _,
-};
+
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
-use worth_relational::facade::authorization::{
-    RelationalAuthorizationSubjectReachPlan,
-};
+use worth_relational::facade::authorization::RelationalAuthorizationSubjectReachPlan;
 use worth_relational::facade::history::CommitId;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalRuntime;

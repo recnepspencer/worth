@@ -1,7 +1,7 @@
 //! Retain principal currentness from the installed layout under one admission.
 
 use worth_query_execution_contracts::facade::PrincipalCurrentnessCaptureStop;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryAuthenticatedPrincipal;

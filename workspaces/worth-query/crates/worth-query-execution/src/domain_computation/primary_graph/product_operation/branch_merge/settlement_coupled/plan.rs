@@ -5,7 +5,6 @@ use worth_foundational::facade::{
     AspectFieldLocator, AspectValue, CanonicalFieldPath, LocatorAuthority,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{

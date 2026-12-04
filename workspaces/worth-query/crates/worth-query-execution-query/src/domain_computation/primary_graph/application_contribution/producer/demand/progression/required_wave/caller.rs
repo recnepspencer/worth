@@ -11,7 +11,7 @@ use crate::domain_computation::primary_graph::output_lineage::invalidation::Sour
 use crate::domain_computation::primary_graph::provider::FactlessCurrentness;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 

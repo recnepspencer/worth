@@ -29,6 +29,7 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationSchema,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
@@ -63,7 +64,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     adapter: &dyn InstalledIndexProvider<S, I>,
-    parent: &WorthQueryManagedGraphWorkSession,
+    parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     association: &WorthQueryInstalledManagedIndexParent,
     selected: &WorthQuerySelectedProductOperation<'_, S>,
     selector: &WorthQueryObservedScopeSelector,

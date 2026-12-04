@@ -17,6 +17,7 @@ use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSessi
 use worth_query_admission::facade::application_query::WorthQueryAdmittedApplicationQueryParameters;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 pub struct AdmittedApplicationQueryAuthorities {
     pub authorization: WorthQueryRetainedAuthorizationDecisionFacts,
@@ -37,7 +38,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     >(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        graph_work: &mut WorthQueryManagedGraphWorkSession,
+        graph_work: &mut WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         basis: &crate::domain_computation::primary_graph::application_query::WorthQueryApplicationQueryBasisCustody,
         security_product: &crate::basis::WorthQueryProductObservationLease,
         index_posture: &WorthQueryQueryIndexPosture,

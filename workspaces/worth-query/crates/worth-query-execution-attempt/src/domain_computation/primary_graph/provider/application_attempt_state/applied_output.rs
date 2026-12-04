@@ -2,7 +2,7 @@
 use crate::domain_computation::primary_graph::invariant_projection::{
     WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind as Kind,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::{
     AppliedConsumedOutput, ConsumedOutputEvidence,
 };

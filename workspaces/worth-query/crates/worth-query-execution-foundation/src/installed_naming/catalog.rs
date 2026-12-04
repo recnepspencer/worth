@@ -15,7 +15,7 @@ use worth_relational::facade::lineage::{
     InstalledPersistentNameScheme, InstalledPersistentNameSchemeRegistry,
 };
 
-use crate::denial::ExecutionNamingDenial;
+use super::denial::ExecutionNamingDenial;
 
 // A structural-identity discriminator the declaration admits at compile
 // time is one Relational admits at commit.

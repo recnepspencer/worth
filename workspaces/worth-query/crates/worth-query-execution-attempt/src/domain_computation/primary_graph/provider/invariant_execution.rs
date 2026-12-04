@@ -1,4 +1,3 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 pub mod publication_appendix;
 
 pub mod authored_coupling;

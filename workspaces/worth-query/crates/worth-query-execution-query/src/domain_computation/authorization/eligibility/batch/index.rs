@@ -18,7 +18,7 @@ use worth_query_declaration::facade::application_schema::{
 use worth_query_execution_attempt::facade::domain_computation::authorization::subject_reach_cache::{
     ScopeKeyIndex, ScopeKeyIndexKey,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_lineage::facade::primary_graph::WorthQueryPrimaryGraph;
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::invariant_projection::read_basis::{
     CapturedReadFootprint, ReadFootprintRecorder,

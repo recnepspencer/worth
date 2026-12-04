@@ -41,8 +41,7 @@ pub mod ports {
     };
     pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::current_output::CurrentOutputDenialInternalPort;
     pub use crate::domain_computation::primary_graph::output_lineage::internal_port::ApplicationOutputLineageInternalPort;
-    pub use crate::domain_computation::primary_graph::root::integration_handle_port::PrimaryGraphIntegrationHandleInternalPort;
-    pub use crate::domain_computation::primary_graph::root::internal_port::PrimaryGraphInternalPort;
+
     pub use crate::domain_computation::product_publication::unpublished_internal_port::ProductUnpublishedApplicationInternalPort;
     pub use crate::ports::*;
 }
@@ -51,9 +50,8 @@ pub mod ports {
 pub mod persistent_naming {
     pub use worth_query_execution_naming::facade::{
         admit_output_birth, admit_same_commit_names, same_commit_name_of, AuthoredOperationNaming,
-        BoundOperationNaming, LoweredExecutionNameSchemeCatalog, OperationMergeKeeper,
-        OperationNamedOutput, OperationNamingEntry, OperationOutputKey, OutputBirthPosture,
-        WorthQueryOutputBirth, WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial,
+        BoundOperationNaming, OperationMergeKeeper, OperationNamedOutput, OperationNamingEntry,
+        OperationOutputKey, OutputBirthPosture, WorthQueryOutputBirth, WorthQueryOutputMergeKeeper,
     };
 }
 pub mod test_read_stops {

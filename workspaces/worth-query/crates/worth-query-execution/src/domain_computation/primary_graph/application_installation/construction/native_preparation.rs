@@ -11,7 +11,6 @@ use crate::domain_computation::primary_graph::{
     bootstrap::{BootstrapPublicationReservation, BootstrapPublicationStorage},
     program_occurrence::WorthQueryProgramActivationCell,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 
 pub(super) struct PreparedMemoryApplication<S: ApplicationSchemaComposition> {
     pub(super) graph: WorthQueryPrimaryGraphBootstrap<S>,

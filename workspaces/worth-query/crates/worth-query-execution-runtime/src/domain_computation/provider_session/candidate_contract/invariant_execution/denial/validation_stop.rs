@@ -7,8 +7,8 @@ use super::{
     WorthQueryInvariantExecutionFailurePosture as Posture,
 };
 use worth_query_execution_contracts::facade::{
-    classify_relational_commit, commit_execution_kind,
-    RelationalCommitStop as Stop, WorthQueryProviderSessionDenialKind as Session,
+    classify_relational_commit, commit_execution_kind, RelationalCommitStop as Stop,
+    WorthQueryProviderSessionDenialKind as Session,
 };
 use worth_relational::facade::{
     mvcc::RelationalPublicationDeferred as Deferred,
@@ -36,17 +36,24 @@ impl Failure {
         }
     }
 
-    pub fn with_declared_unique_key(
+    pub fn with_declared_unique_key<'layout>(
         mut self,
-        layout: &worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout,
+        names: impl FnOnce(
+            worth_relational::facade::identity::KindId,
+            &worth_foundational::facade::AspectFieldLocator,
+        ) -> Option<&'layout (String, String, String)>,
     ) -> Self {
-        use worth_relational::facade::transactions::InvariantViolationFields::UniqueEntityField;
-        let Some(UniqueEntityField { entity_kind_id, field_locator, value }) =
-            self.relational_commit_error().and_then(TransactionCommitError::invariant_violation_fields)
+        let Some(InvariantViolationFields::UniqueEntityField {
+            entity_kind_id,
+            field_locator,
+            value,
+        }) = self
+            .relational_commit_error()
+            .and_then(TransactionCommitError::invariant_violation_fields)
         else {
             return self;
         };
-        if let Some((entity, _, field)) = layout.unique_field_name(*entity_kind_id, field_locator) {
+        if let Some((entity, _, field)) = names(*entity_kind_id, field_locator) {
             self.keyed_entity = Some(Arc::new(
                 worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal::already_exists(
                     entity, field, Some(value.clone()),
@@ -56,7 +63,9 @@ impl Failure {
         self
     }
 
-    pub fn keyed_entity(&self) -> Option<&worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal> {
+    pub fn keyed_entity(
+        &self,
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal> {
         self.keyed_entity.as_deref()
     }
 

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, CommitReceiptInternalPort as _,
     OutputDemandSettlementInternalPort as _, OutputDemandSettlementParts,

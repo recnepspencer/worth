@@ -18,14 +18,15 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 
 #[allow(clippy::too_many_arguments)]
 pub fn select<'a, 'request, 'authority, S, I>(
     execution: &ExecutionRequest<'request, 'authority>,
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
-    parent: &'a WorthQueryManagedGraphWorkSession,
+    parent: &'a WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     request: &'a WorthQueryRequestScope,
     association: &WorthQueryInstalledManagedIndexParent,
     selected: &crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation<'_, S>,

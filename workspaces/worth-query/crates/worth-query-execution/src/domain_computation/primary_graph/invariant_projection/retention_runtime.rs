@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use worth_query_execution_lineage::facade::ports::ApplicationInvariantProjectionAuthorityInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 
 use crate::domain_computation::primary_graph::{

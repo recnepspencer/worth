@@ -1,7 +1,7 @@
 //! Retained output liveness keeps request failures separate from absent output.
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 pub fn read(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     view: &worth_relational::facade::runtime::VisibilityProjectionView,

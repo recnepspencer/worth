@@ -9,7 +9,6 @@ use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInter
 
 use crate::domain_computation::application_aftermath::commit_records::AftermathCommitRecords;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 #[path = "provider_registration/consumed_capacity.rs"]
 pub mod consumed_capacity;

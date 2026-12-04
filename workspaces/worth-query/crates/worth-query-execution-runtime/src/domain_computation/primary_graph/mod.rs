@@ -18,7 +18,6 @@ pub use basis_identities::{
     WorthQueryApplicationBasisIdentity, WorthQueryApplicationBasisReleaseReceipt,
     WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationSnapshotRelease,
 };
-pub use schema_layout::WorthQueryPrimaryGraphLayout;
 pub use worth_query_execution_contracts::facade::{
     SourceFactsAllocation, VerificationCapacityStop,
     WorthQueryGeneratedOutputInvariantAdmissionDenial, WorthQueryHomeRetirementOwner,
@@ -27,4 +26,3 @@ pub use worth_query_execution_contracts::facade::{
     WorthQueryMemoryLimitLevel, WorthQueryOperationHomeRetirementProgress,
 };
 pub use worth_query_execution_foundation::facade::primary_graph::publication_request_denial;
-pub use worth_query_execution_layout::facade::schema_layout;

@@ -34,7 +34,7 @@ enum AttemptDenialCause {
     IndexedLookup(Box<worth_relational::facade::indexes::BoundedEntityFieldLookupDenial>),
     OutputObservation(Box<worth_query_execution_contracts::facade::ConsumedOutputVerificationStop>),
     RetainedInput(Box<worth_query_declaration::facade::application_operation::ApplicationRetainedInputDenial>),
-    PersistentName(Box<worth_query_execution_naming::facade::WorthQueryOutputNameDenial>),
+    PersistentName(Box<worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial>),
     KeyedEntity(Box<worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal>),
     None,
     ApprovalEncoding(ApprovalEncodingDenial),
@@ -100,11 +100,11 @@ impl WorthQueryApplicationAttemptDenial {
     }
 }
 
-impl From<worth_query_execution_layout::facade::schema_layout::WorthQueryUndeclaredRecordSelection>
+impl From<worth_query_execution_foundation::facade::WorthQueryUndeclaredRecordSelection>
     for WorthQueryApplicationAttemptDenial
 {
     fn from(
-        cause: worth_query_execution_layout::facade::schema_layout::WorthQueryUndeclaredRecordSelection,
+        cause: worth_query_execution_foundation::facade::WorthQueryUndeclaredRecordSelection,
     ) -> Self {
         Self::new(
             WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,

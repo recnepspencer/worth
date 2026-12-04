@@ -4,7 +4,7 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInt
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::ApplicationIdentityScalarValueBinding;
 use worth_query_installation::facade::ApplicationScalarValueBinding;
 use worth_query_installation::facade::ApplicationSchema;

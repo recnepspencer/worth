@@ -16,9 +16,10 @@ use worth_relational::facade::lineage::{
     PersistentNameObservationView, PersistentNameSubjectKind,
 };
 
-use super::{OperationNamingEntry, WorthQueryOutputNameDenial as Denial};
-use crate::denial::ExecutionNamingDenial;
-use crate::lowering::LoweredExecutionNameSchemeCatalog;
+use super::OperationNamingEntry;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNamingDenial;
+use worth_query_execution_foundation::facade::installed_naming::LoweredExecutionNameSchemeCatalog;
+use worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial as Denial;
 
 /// Lowers every declared group partition of a bound program.
 ///

@@ -8,7 +8,6 @@ use crate::basis::{
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchCloseReceipt;
 use worth_query_declaration::facade::branch::WorthQueryProductBranchOwners;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_runtime_bridge::facade::BridgePreviewSessionHandle;

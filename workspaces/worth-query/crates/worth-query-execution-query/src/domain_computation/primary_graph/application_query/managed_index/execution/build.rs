@@ -22,14 +22,14 @@ use worth_query_admission::facade::authenticated_principal::{
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 #[allow(clippy::too_many_arguments)]
 pub fn rebuild<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     execution: &ExecutionRequest<'_, '_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     state: &Arc<ManagedIndexState<S, I>>,
-    parent: &WorthQueryManagedGraphWorkSession,
+    parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     selected: &WorthQuerySelectedProductOperation<'_, S>,
     selector: &WorthQueryObservedScopeSelector,
     external: &WorthQueryAuthenticatedExternalPrincipal<S>,
@@ -58,7 +58,7 @@ pub fn rebuild_claimed<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S
     execution: &ExecutionRequest<'_, '_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     state: &Arc<ManagedIndexState<S, I>>,
-    parent: &WorthQueryManagedGraphWorkSession,
+    parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     selected: &WorthQuerySelectedProductOperation<'_, S>,
     selector: &WorthQueryObservedScopeSelector,
     external: &WorthQueryAuthenticatedExternalPrincipal<S>,

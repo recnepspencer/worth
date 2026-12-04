@@ -54,7 +54,7 @@ mod provider_dispatch_outbox;
 pub mod provider_idempotency;
 pub mod provider_inbound_completion;
 mod record_selection;
-pub use record_selection::WorthQueryUndeclaredRecordSelection;
+
 mod registry_lowering;
 mod relation_payload;
 mod self_grant;

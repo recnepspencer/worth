@@ -9,7 +9,7 @@ use worth_relational::facade::transactions::CommitResult;
 
 use crate::admission::AdmittedCommitNames;
 use crate::birth_plan::ExecutionNameBirthPlan;
-use crate::denial::ExecutionNamingDenial;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNamingDenial;
 
 /// Sealed Relational commit together with the persistent names minted and
 /// admitted from its canonical `LineageEventRecord`s.

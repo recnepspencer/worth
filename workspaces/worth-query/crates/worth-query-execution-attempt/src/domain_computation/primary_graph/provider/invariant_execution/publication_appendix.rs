@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::{
     output_lineage::ExecutedAdoptionSelection,
     provider::{ReceiptAppendix, WorthQueryPrimaryGraphApplicationAttempt},
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::RelationalSourceOwnerInternalPort as _;
 use worth_relational::facade::mvcc::{
     RelationalPublicationAdoptionRequest, RequiredOutputProducingImplementation,

@@ -1,4 +1,5 @@
 //! Additive admitted identities describe actual originals and their fresh session.
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationQueryObservationInternalPort as _;
 mod evaluation;
@@ -53,7 +54,7 @@ pub enum InspectionOriginalReference {
 
 pub(super) fn identities<Stop>(
     target: &Arc<WorthQueryApplicationInspectionTarget>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     reference: InspectionOriginalReference,
     availability: Option<&super::availability::WorthQueryInspectionEvidenceAvailability>,
     admit: &mut impl FnMut(usize, usize) -> Result<(), Stop>,
@@ -239,7 +240,7 @@ pub(super) fn comparison_identity<Stop>(
 pub(super) fn connected_identity<Stop>(
     query: &super::report::InspectionReportPayload,
     source: &Arc<WorthQueryApplicationInspectionTarget>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     connection: &super::connection::WorthQueryApplicationProducerConnection,
     admit: &mut impl FnMut(usize, usize) -> Result<(), Stop>,
 ) -> Result<BridgeIdentityEvidence, InspectionIdentityStop<Stop>> {

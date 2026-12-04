@@ -2,6 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::causal_inspection::WorthQueryApplicationInspectionTarget;
 use std::sync::Arc;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 pub fn prepare_application_inspection_governance(
     contract: WorthQueryAdmittedApplicationDisclosureContract,
@@ -27,7 +28,7 @@ impl WorthQueryPreparedApplicationGovernance {
 impl WorthQueryApplicationQueryGovernance {
     pub fn inspection_matches(
         &self,
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         target: &Arc<WorthQueryApplicationInspectionTarget>,
         parameters: &CanonicalDigestId,
         principal: EntityId,
@@ -58,7 +59,7 @@ mod court_doors_for_test {
         #[doc(hidden)]
         pub fn inspection_matches_for_test(
             &self,
-            graph_work: &WorthQueryManagedGraphWorkSession,
+            graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
             target: &Arc<WorthQueryApplicationInspectionTarget>,
             parameters: &CanonicalDigestId,
             principal: EntityId,

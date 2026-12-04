@@ -1,5 +1,6 @@
 //! Native query completion before selecting its public result or source closure.
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 pub struct CompletedOneShotRead<Query, QueryResult, Capture = ()> {
     pub read: WorthQueryApplicationOneShotResult<Query, QueryResult>,
@@ -72,7 +73,9 @@ impl<Query> CompletedOneShotRead<Query, ()> {
 }
 
 pub fn complete_query(
-    session: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    session: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
     proof: crate::domain_computation::provider_session::WorthQuerySessionGraphReadProof,
     observed: crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork,
     release: crate::domain_computation::primary_graph::WorthQueryApplicationBasisReleaseReceipt,

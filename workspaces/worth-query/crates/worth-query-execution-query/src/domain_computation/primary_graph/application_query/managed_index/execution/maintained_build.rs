@@ -17,7 +17,8 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_relational::facade::runtime::ManagedIndexSourceRebuild;
 
 #[allow(clippy::too_many_arguments)]
@@ -25,13 +26,13 @@ pub fn rebuild<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     execution: &ExecutionRequest<'_, '_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     state: &Arc<ManagedIndexState<S, I>>,
-    parent: &WorthQueryManagedGraphWorkSession,
+    parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     selected: &WorthQuerySelectedProductOperation<'_, S>,
     request: &WorthQueryRequestScope,
     epoch: u64,
     source: &SourceImage<S, I>,
     loan: &ManagedIndexSourceRebuild,
-    session: WorthQueryManagedIndexReadSession<'_, '_, '_>,
+    session: WorthQueryManagedIndexReadSession<'_, '_, '_, WorthQueryPrimaryGraphLayout>,
 ) -> Result<(), Denial> {
     let installed = state.adapter.installed();
     let read = installed.source_read();

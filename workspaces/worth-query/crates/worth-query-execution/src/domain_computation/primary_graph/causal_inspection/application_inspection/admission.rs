@@ -33,6 +33,7 @@ use crate::domain_computation::{
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 pub enum InspectionAdmissionDenial {
     Request(worth_execution::WorkCeilingDenial),
@@ -79,7 +80,7 @@ pub struct InspectionRead<'a, 'storage, Schema, Scope> {
     principal: worth_relational::facade::identity::EntityId,
     basis: WorthQueryApplicationBasisIdentity,
     target: Arc<WorthQueryApplicationInspectionTarget>,
-    session: WorthQueryManagedGraphWorkSession,
+    session: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     authorization: WorthQueryRetainedAuthorizationDecisionFacts,
     governance: WorthQueryApplicationQueryGovernance,
     diagnostic: Option<WorthQueryApplicationQueryGovernance>,

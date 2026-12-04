@@ -34,7 +34,7 @@ impl MutationProductBasis {
     }
 }
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn arm_coupled_handler_any(&mut self, handler: Box<dyn std::any::Any + Send + Sync>) {
         let WorthQueryGraphWorkBasis::Mutation(basis) = &mut self.basis else {
             unreachable!("typed mutation admission")

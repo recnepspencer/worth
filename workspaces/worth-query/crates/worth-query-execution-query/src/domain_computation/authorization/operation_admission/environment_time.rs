@@ -3,6 +3,7 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationR
 use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession;
 use crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial;
 use worth_foundational::facade::CanonicalTimestamp;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::history::BranchId;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -10,7 +11,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// No credential is ever judged at it.
     pub(super) fn environment_time(
         &self,
-        work: &WorthQueryManagedGraphWorkSession,
+        work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     ) -> Option<CanonicalTimestamp> {
         self.environment_time_of(work.branch().relational())
     }

@@ -13,7 +13,9 @@ pub enum DenialCause {
     InvariantExecution(crate::domain_computation::WorthQueryInvariantExecutionFailure),
     /// The operation's declared output names were refused against the
     /// commit basis before the transaction was staged.
-    PersistentNameOutput(worth_query_execution_naming::facade::WorthQueryOutputNameDenial),
+    PersistentNameOutput(
+        worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial,
+    ),
     ProviderSession(crate::domain_computation::WorthQueryProviderSessionFailure),
     /// The entity type, unique field and key a refused unique write names.
     KeyedEntity(crate::domain_computation::primary_graph::WorthQueryKeyedEntityRefusal),

@@ -1,7 +1,6 @@
 //! Provider candidate for a completed installed outbound transport attempt.
 
 use std::collections::BTreeMap;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_foundational::facade::AspectValue;
 use worth_relational::facade::{

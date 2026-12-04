@@ -11,7 +11,8 @@ use worth_query_declaration::facade::application_naming::{
     ApplicationNameSubjectKind, WorthQueryName,
 };
 
-use super::{WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial};
+use super::WorthQueryOutputMergeKeeper;
+use worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial;
 
 /// Where the least parent's name lives on after a least-keeper merge;
 /// `Target` is the created-output handle of the merged kind.

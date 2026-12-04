@@ -1,5 +1,5 @@
 //! Move-only recovery state for Query publication after Relational movement.
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationReceiptInternalPort as _;
 pub mod custody;
 pub use custody::WorthQueryPendingApplicationPublication;

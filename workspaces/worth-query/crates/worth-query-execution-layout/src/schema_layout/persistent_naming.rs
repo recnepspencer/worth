@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use worth_query_declaration::facade::application_naming::ApplicationNameSubjectKind;
-use worth_query_execution_naming::facade::LoweredExecutionNameSchemeCatalog;
+use worth_query_execution_foundation::facade::installed_naming::LoweredExecutionNameSchemeCatalog;
 use worth_query_installation::facade::{
     install_schema_name_schemes, ErasedApplicationSchemaDeclaration,
 };

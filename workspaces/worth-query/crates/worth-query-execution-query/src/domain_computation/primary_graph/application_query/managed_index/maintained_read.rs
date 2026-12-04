@@ -39,7 +39,8 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::runtime::{
     ManagedIndexSourceObservation, ManagedIndexSourcePreparationDenial,
@@ -50,7 +51,7 @@ pub fn select<'a, 'request, 'authority, S, I>(
     execution: &ExecutionRequest<'request, 'authority>,
     application: &'a crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
     access: &SourceQueryReaderAccess<'_, S>,
-    parent: &'a WorthQueryManagedGraphWorkSession,
+    parent: &'a WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     request: &'a WorthQueryRequestScope,
     association: &WorthQueryInstalledManagedIndexParent,
     selector: &WorthQueryObservedScopeSelector,
@@ -164,7 +165,7 @@ where
 fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     execution: &ExecutionRequest<'_, '_>,
     access: &SourceQueryReaderAccess<'_, S>,
-    parent: &WorthQueryManagedGraphWorkSession,
+    parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     association: &WorthQueryInstalledManagedIndexParent,
     selector: &WorthQueryObservedScopeSelector,
     adapter: &Arc<dyn InstalledIndexProvider<S, I>>,

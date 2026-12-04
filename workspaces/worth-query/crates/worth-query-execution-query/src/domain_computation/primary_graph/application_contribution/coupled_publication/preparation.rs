@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::{
     ReadObservationRuntimeExt as _, WorthQueryApplicationReadObservation,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod pending;
 mod producer;

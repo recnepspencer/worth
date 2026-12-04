@@ -37,12 +37,18 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::{identity::EntityId, runtime::ManagedIndexAppliedSourceRead};
 
 /// Candidate rows cannot impersonate the positioned SelectionRows contract.
 pub struct AppliedManagedSelectionLease<'a, 'request, 'authority> {
-    proof: WorthQueryManagedIndexSelectionProof<'a, 'request, 'authority>,
+    proof: WorthQueryManagedIndexSelectionProof<
+        'a,
+        'request,
+        'authority,
+        WorthQueryPrimaryGraphLayout,
+    >,
     source: Arc<WorthQueryAppliedSourceRead>,
     association: WorthQueryInstalledManagedIndexParent,
     roots: ExecutionArray<EntityId>,
@@ -78,7 +84,7 @@ impl AppliedSelectionRows<'_> {
 impl AppliedManagedSelectionLease<'_, '_, '_> {
     pub fn rows(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &WorthQueryRequestScope,
         candidate: &worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
     ) -> Result<AppliedSelectionRows<'_>, Denial> {
@@ -104,7 +110,7 @@ impl AppliedManagedSelectionLease<'_, '_, '_> {
 
     pub fn roots(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &WorthQueryRequestScope,
         association: &WorthQueryInstalledManagedIndexParent,
         loan: &ManagedIndexAppliedSourceRead<'_>,
@@ -125,7 +131,7 @@ pub fn select<'a, 'request, 'authority, S, I>(
     execution: &ExecutionRequest<'request, 'authority>,
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
     access: &SourceQueryReaderAccess<'_, S>,
-    parent: &'a WorthQueryManagedGraphWorkSession,
+    parent: &'a WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     request: &'a WorthQueryRequestScope,
     association: &WorthQueryInstalledManagedIndexParent,
     selector: &WorthQueryObservedScopeSelector,

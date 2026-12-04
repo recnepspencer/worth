@@ -3,6 +3,7 @@
 //! `worth-query-execution`). Never re-exported on `worth-query-execution::facade` or Host.
 
 use std::sync::Arc;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 pub use crate::domain_computation::authorization::operation_admission::OperationAdmission;
 
@@ -158,8 +159,10 @@ pub trait AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>: Sized
     fn graph_work_scope_entity_id(&self) -> Option<EntityId>;
     fn graph_work_capability_identity(&self) -> Option<[u8; 32]>;
     fn graph_work_provider(&self) -> &str;
-    fn graph_work_mut(&mut self) -> &mut WorthQueryManagedGraphWorkSession;
-    fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession;
+    fn graph_work_mut(
+        &mut self,
+    ) -> &mut WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>;
+    fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>;
     fn operation_authority_identity_bytes(&self) -> &[u8; 32];
     fn operation_definition_identity(&self) -> &[u8; 32];
     fn governed_input_identity(&self) -> Option<&[u8; 32]>;

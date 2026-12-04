@@ -1,6 +1,5 @@
 //! Effect-free correspondence for an original guarded request. Never mutation authority.
 
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 

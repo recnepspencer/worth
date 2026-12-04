@@ -1,6 +1,6 @@
 //! Exclusive installation custody ends before the operational source is shared.
 use super::*;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt;
 

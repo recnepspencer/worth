@@ -2,7 +2,7 @@
 use super::read::{completion_locators, decode_completion_row, WorthQueryCanonicalCompletionRow};
 use super::*;
 use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_runtime_world::facade::{RuntimeWorldObservationPort, WorldObservedHomePublication};
 
 impl WorthQueryPrimaryGraphProvider {

@@ -3,7 +3,6 @@ use super::admission::admit;
 use super::*;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryWorkflowVocabulary;
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 

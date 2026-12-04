@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryPrincipalBindingLayout;
@@ -56,7 +57,9 @@ impl WorthQueryPrincipalCurrentnessDependency {
 
     pub(in crate::domain_computation::authorization) fn admits_graph_principal(
         &self,
-        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+            WorthQueryPrimaryGraphLayout,
+        >,
     ) -> bool {
         self.entity == graph_work.principal() && self.runtime == graph_work.runtime_authority()
     }

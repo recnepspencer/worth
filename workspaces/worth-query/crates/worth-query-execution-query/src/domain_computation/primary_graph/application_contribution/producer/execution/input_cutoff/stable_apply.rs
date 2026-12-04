@@ -1,7 +1,7 @@
 //! Stable publication occurs only when the canonical owner cursor applies it.
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 pub fn publish<Schema, Binding, OperationType, Input, Scope>(

@@ -5,7 +5,7 @@ use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationResource, WorthQueryResourceAccessPurpose,
 };
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     #[allow(clippy::too_many_arguments)]
     pub fn start_resource<Schema, Binding>(
         reserved: WorthQueryPreparedProductReadSessionIdentity,
@@ -19,7 +19,7 @@ impl WorthQueryManagedGraphWorkSession {
         product: crate::basis::WorthQueryProductObservationLease,
         authorization_product: &crate::basis::WorthQueryProductObservationLease,
         provider: &str,
-        port: WorthQueryGraphReadOwnerPort,
+        port: WorthQueryGraphReadOwnerPort<Layout>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial>
     where
         Schema: ApplicationSchema,

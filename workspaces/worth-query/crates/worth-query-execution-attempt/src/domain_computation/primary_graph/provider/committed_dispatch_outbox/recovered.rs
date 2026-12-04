@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_relational::facade::{
     durability::{RelationalAssociatedEffectRefusal, RelationalAssociatedEffectSubject},
     identity::EntityId,

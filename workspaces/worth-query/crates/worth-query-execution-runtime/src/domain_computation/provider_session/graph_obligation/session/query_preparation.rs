@@ -2,7 +2,7 @@
 use super::product_read::ProductReadIntent;
 use super::*;
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     #[allow(clippy::too_many_arguments)]
     pub fn start_query(
         plan: WorthQueryAdmittedGraphWorkPlan,
@@ -16,7 +16,7 @@ impl WorthQueryManagedGraphWorkSession {
         product: crate::basis::WorthQueryProductObservationLease,
         authorization_product: &crate::basis::WorthQueryProductObservationLease,
         provider: &str,
-        port: WorthQueryGraphReadOwnerPort,
+        port: WorthQueryGraphReadOwnerPort<Layout>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         Self::start_query_with_reserved_identity(
             WorthQueryPreparedProductReadSessionIdentity::reserve()?,
@@ -49,7 +49,7 @@ impl WorthQueryManagedGraphWorkSession {
         product: crate::basis::WorthQueryProductObservationLease,
         authorization_product: &crate::basis::WorthQueryProductObservationLease,
         provider: &str,
-        port: WorthQueryGraphReadOwnerPort,
+        port: WorthQueryGraphReadOwnerPort<Layout>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         if plan.intent().kind()
             != worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkIntentKind::ApplicationQueryRead

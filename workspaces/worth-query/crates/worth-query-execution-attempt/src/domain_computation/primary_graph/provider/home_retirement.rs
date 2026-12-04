@@ -10,7 +10,7 @@ use crate::domain_computation::primary_graph::{
 };
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_relational::facade::runtime::RelationalRuntime;
 
 pub struct PrimaryProviderCustody {

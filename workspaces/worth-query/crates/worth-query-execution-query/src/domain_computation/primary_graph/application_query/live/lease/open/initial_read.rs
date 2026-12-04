@@ -8,10 +8,11 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 pub struct WorthQueryApplicationLiveInitialRead {
     pub governance: crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance,
     pub scope_identity: worth_foundational::facade::AspectValue,
-    pub graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    pub graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     pub read_proof: crate::domain_computation::provider_session::WorthQuerySessionGraphReadProof,
     pub initial_read_work: crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork,
     pub basis_release: super::super::super::super::WorthQueryApplicationBasisReleaseReceipt,

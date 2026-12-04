@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::{
     RequiredOutputDemandContext, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use std::sync::Arc;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     branch::AdmittedRelationalBranchBasis,

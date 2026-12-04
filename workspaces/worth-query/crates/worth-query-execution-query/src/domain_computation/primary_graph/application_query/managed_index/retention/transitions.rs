@@ -3,6 +3,7 @@ use super::*;
 use crate::domain_computation::provider_session::WorthQueryManagedIndexSelectionProof;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_contracts::facade::WorthQueryManagedIndexLifecycle as Status;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use WorthQueryManagedIndexLifecycleDenial as Denial;
 
@@ -127,8 +128,8 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedIndexSta
         &self,
         epoch: u64,
         root: Arc<ReadyIndex<S, I>>,
-        proof: &WorthQueryManagedIndexSelectionProof<'_, '_, '_>,
-        parent: &WorthQueryManagedGraphWorkSession,
+        proof: &WorthQueryManagedIndexSelectionProof<'_, '_, '_, WorthQueryPrimaryGraphLayout>,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &WorthQueryRequestScope,
     ) -> Result<(), Denial> {
         proof.consult().map_err(Denial::Session)?;
