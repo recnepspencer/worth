@@ -376,3 +376,5 @@ pub mod transitive_propagation;
 pub mod unchanged_history;
 #[path = "verified_current/mod.rs"]
 pub mod verified_current;
+
+mod current_selection;

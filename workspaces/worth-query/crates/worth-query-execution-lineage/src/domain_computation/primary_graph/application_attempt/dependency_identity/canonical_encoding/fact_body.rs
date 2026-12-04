@@ -12,14 +12,28 @@ pub fn append_fact(
             entity(entries, prefix, "source", observed.edge.from);
             entity(entries, prefix, "target", observed.edge.to);
             number_u64(entries, prefix, "kind", u64::from(observed.kind.as_u32()));
-            optional_u64(entries, prefix, "revision", observed.revision.map(|r| r.version().0));
-            push(entries, format!("{prefix}.presence"), CanonicalBasisEntryKind::Value,
-                observed.revision.map_or(CanonicalBasisValue::Null, |revision| {
-                    text(match revision.presence() {
-                        worth_relational::facade::runtime::RelationalFieldPresence::Present => "present",
-                        worth_relational::facade::runtime::RelationalFieldPresence::Absent => "absent",
-                    })
-                }),
+            optional_u64(
+                entries,
+                prefix,
+                "revision",
+                observed.revision.map(|r| r.version().0),
+            );
+            push(
+                entries,
+                format!("{prefix}.presence"),
+                CanonicalBasisEntryKind::Value,
+                observed
+                    .revision
+                    .map_or(CanonicalBasisValue::Null, |revision| {
+                        text(match revision.presence() {
+                            worth_relational::facade::runtime::RelationalFieldPresence::Present => {
+                                "present"
+                            }
+                            worth_relational::facade::runtime::RelationalFieldPresence::Absent => {
+                                "absent"
+                            }
+                        })
+                    }),
             );
         }
         WorthQueryApplicationObservedFact::SourceReadAuthorization { observation } => {
@@ -128,6 +142,12 @@ pub fn append_fact(
         }
         WorthQueryApplicationObservedFact::SourcePublication { observation } => {
             source_publication::append(entries, prefix, observation)
+        }
+        WorthQueryApplicationObservedFact::CurrentOutput { observation } => {
+            kind(entries, prefix, observation.answer.label());
+            for (ordinal, selected) in observation.answer.entities().iter().enumerate() {
+                entity(entries, prefix, &format!("selected.{ordinal}"), *selected);
+            }
         }
         WorthQueryApplicationObservedFact::RetiredOutputEntity {
             entity_id,

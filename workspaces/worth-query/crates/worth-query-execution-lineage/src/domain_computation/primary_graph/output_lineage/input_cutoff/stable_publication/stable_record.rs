@@ -160,6 +160,7 @@ impl<'lane, 'selected> PreparedStableLineageAddress<'lane, 'selected> {
             address: self,
             recorded,
             facts,
+            selection_publications: verified.selection_publications,
         })
     }
 }

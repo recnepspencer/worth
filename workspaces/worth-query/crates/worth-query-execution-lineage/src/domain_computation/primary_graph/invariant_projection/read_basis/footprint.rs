@@ -71,7 +71,7 @@ impl ReadFootprintRecorder {
 
     /// One root's range of a maintained reachability closure, whatever it
     /// held. Closure maintenance posts the ranges each commit changed.
-    pub fn reachability_row(
+    pub(crate) fn reachability_row(
         &self,
         index: DerivedIndexId,
         root: EntityId,

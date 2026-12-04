@@ -23,6 +23,8 @@ pub fn write(
         WorthQueryApplicationObservedFact::StructuralWalk { observation } => observation.key().write_locator(output),
         WorthQueryApplicationObservedFact::SourcePublication { observation } =>
             write!(output, "application-source-publication:{:?}", observation.address()),
+        WorthQueryApplicationObservedFact::CurrentOutput { observation } =>
+            write!(output, "application-current-output:{:?}", observation.address),
         WorthQueryApplicationObservedFact::RetiredOutputEntity { read_locator, .. } => output.write_str(read_locator),
         WorthQueryApplicationObservedFact::PersistentGroup { read, .. } => read.write_locator(output),
         WorthQueryApplicationObservedFact::PersistentNameHistory { read, .. } => {

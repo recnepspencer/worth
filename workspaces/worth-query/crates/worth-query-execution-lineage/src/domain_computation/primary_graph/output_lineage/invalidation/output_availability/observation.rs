@@ -1,11 +1,21 @@
 //! Native comparison of a retained source slot; no scheduling or producer work.
 
+use super::super::mark_state::MarkState;
+use crate::domain_computation::primary_graph::application_attempt::fact::{
+    effect_support::source_stop, image::FactReadImage, source_currentness::attempt_failure,
+};
 use std::fmt;
 use std::sync::Arc;
+use worth_execution::ExecutionRequest;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_relational::facade::mvcc::CompanionPreflightStop;
 
-use worth_relational::facade::runtime::RelationalRuntime;
+use worth_relational::facade::runtime::{
+    RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime,
+};
 use worth_relational::facade::snapshots::SnapshotHandle;
 
+use super::super::full_verification::FullVerificationDecision;
 use super::ObservedSourcePublication;
 use super::OutputSourceAddress;
 use super::SourceInvalidationOwner;
@@ -15,6 +25,20 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 /// Sealed owner port prevents a retained fact from owning its native index
 /// recursively. Only the original invalidation owner implements or issues it.
 pub trait SourcePublicationReader: Send + Sync {
+    fn selection_image(
+        &self,
+        at: &PositionedRelationalSnapshot,
+    ) -> Result<(Option<Arc<MarkState>>, bool), CompanionPreflightStop>;
+
+    fn compare_current_candidate(
+        &self,
+        candidate: &super::super::super::WorthQueryCurrentOutputCandidate,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &RelationalRuntime,
+        snapshot: &SnapshotHandle,
+        selected: &PositionedRelationalSnapshot,
+    ) -> Result<Option<FullVerificationDecision>, Stop>;
+
     fn compare(
         &self,
         observed: &ObservedSourcePublication,
@@ -202,6 +226,24 @@ impl ObservedSourcePublication {
 }
 
 impl SourcePublicationReader for SourceInvalidationOwner {
+    fn selection_image(
+        &self,
+        at: &PositionedRelationalSnapshot,
+    ) -> Result<(Option<Arc<MarkState>>, bool), CompanionPreflightStop> {
+        self.selected_family_image(at)
+    }
+
+    fn compare_current_candidate(
+        &self,
+        candidate: &super::super::super::WorthQueryCurrentOutputCandidate,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &RelationalRuntime,
+        snapshot: &SnapshotHandle,
+        selected: &PositionedRelationalSnapshot,
+    ) -> Result<Option<FullVerificationDecision>, Stop> {
+        candidate.compare_at(execution, runtime, snapshot, self, selected)
+    }
+
     fn compare(
         &self,
         observed: &ObservedSourcePublication,
@@ -210,8 +252,9 @@ impl SourcePublicationReader for SourceInvalidationOwner {
         snapshot: &SnapshotHandle,
         positioned: &PositionedRelationalSnapshot,
     ) -> Result<bool, Stop> {
-        let cell = self.cell_for_read(positioned)
-            .map_err(|stop| Stop::OutputObservation(crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop(stop)))?
+        let cell = self
+            .cell_for_read(positioned)
+            .map_err(publication_admission_stop)?
             .ok_or(Stop::Unavailable)?;
         let image = cell.read_image();
 
@@ -253,5 +296,53 @@ impl SourcePublicationReader for SourceInvalidationOwner {
                 .map_err(Stop::OutputObservation)?;
         }
         Ok(equal)
+    }
+}
+
+impl ObservedSourcePublication {
+    pub(crate) fn remains_equal_in(
+        &self,
+        image: &FactReadImage<'_>,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<bool, Stop> {
+        let FactReadImage {
+            runtime,
+            before: snapshot,
+            applied,
+        } = *image;
+        if !self.remains_equal(runtime, execution, snapshot)? {
+            return Ok(false);
+        }
+        match applied {
+            Some(pin) if self.applied_candidate().is_some() => self
+                .applied_current_in(execution, runtime, snapshot, pin)
+                .map_err(attempt_failure),
+            Some(_) => Ok(false),
+            None => Ok(true),
+        }
+    }
+
+    pub(crate) fn remains_equal_in_pair(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        runtime: &RelationalRuntime,
+        before: &SnapshotHandle,
+        after_own: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+        complete: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+    ) -> Result<bool, Denial> {
+        Ok(self.applied_candidate().is_some()
+            && self
+                .remains_equal(runtime, execution, before)
+                .map_err(source_stop)?
+            && self.applied_support_equal(execution, runtime, before, after_own, complete)?)
+    }
+}
+
+pub(crate) fn publication_admission_stop(stop: CompanionPreflightStop) -> Stop {
+    match stop {
+        CompanionPreflightStop::Execution(cause) => Stop::Execution(cause),
+        other => Stop::OutputObservation(
+            crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop(other),
+        ),
     }
 }

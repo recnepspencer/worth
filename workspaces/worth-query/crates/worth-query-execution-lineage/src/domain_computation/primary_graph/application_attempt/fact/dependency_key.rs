@@ -130,6 +130,9 @@ impl WorthQueryApplicationObservedFact {
                 Self::SourcePublication { observation: a },
                 Self::SourcePublication { observation: b },
             ) => a.address() == b.address(),
+            (Self::CurrentOutput { observation: a }, Self::CurrentOutput { observation: b }) => {
+                a.address == b.address
+            }
             (
                 Self::RetiredOutputEntity {
                     read_locator: a, ..

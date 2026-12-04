@@ -37,6 +37,9 @@ pub fn evaluate(fact: &WorthQueryApplicationObservedFact, candidate: EntityId) -
         WorthQueryApplicationObservedFact::SourcePublication { observation } => {
             observation.touches_entity(candidate)
         }
+        WorthQueryApplicationObservedFact::CurrentOutput { observation } => {
+            observation.producer() == candidate || observation.answer.entities().contains(&candidate)
+        }
         WorthQueryApplicationObservedFact::RetiredOutputEntity { entity_id, .. } => {
             *entity_id == candidate
         }

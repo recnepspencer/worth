@@ -93,6 +93,7 @@ impl ChargedBytes for WorthQueryApplicationObservedFact {
             | Self::ManagedIndexSource { .. }
             | Self::SourceReadAuthorization { .. }
             | Self::SourcePublication { .. }
+            | Self::CurrentOutput { .. }
             | Self::DerivedSource { .. }
             | Self::StructuralWalk { .. }
             | Self::IndexedRelationSelection { .. }

@@ -18,6 +18,7 @@ pub struct OwnedVerifiedInputCutoff {
     fresh_key: Option<PreparedInputReuseKey>,
     verified_facts: super::super::super::ComparableSourceFacts,
     verified_consumed: Option<std::sync::Arc<[ConsumedOutputEvidence]>>,
+    selection_publications: Option<SelectionPublications>,
 }
 
 impl RetainedInputCutoffCandidate {
@@ -51,6 +52,7 @@ impl RetainedInputCutoffCandidate {
                     fresh_key,
                     verified_facts,
                     verified_consumed,
+                    selection_publications,
                 } = verified;
                 Ok(OwnedInputCutoffDecision::Reuse(OwnedVerifiedInputCutoff {
                     computation,
@@ -59,6 +61,7 @@ impl RetainedInputCutoffCandidate {
                     fresh_key,
                     verified_facts,
                     verified_consumed,
+                    selection_publications,
                 }))
             }
         }
@@ -89,6 +92,7 @@ impl OwnedVerifiedInputCutoff {
             return Err(InputCutoffVerificationStop::SelectedSourceMismatch);
         }
         observation::reach(Gate::PublicationPrefix);
+        let selection_publications = owner.selection_publications(selected)?;
         let prefix = self
             .candidate
             .completed_handler_fact_count()
@@ -156,6 +160,7 @@ impl OwnedVerifiedInputCutoff {
         }
         // Only the owner which compared every prepared input, consumed output
         // and retained postcondition can move the exact native registration basis.
+        self.selection_publications = selection_publications;
         self.selected = basis.into_positioned();
         Ok(self)
     }
@@ -173,6 +178,7 @@ impl OwnedVerifiedInputCutoff {
             fresh_key,
             verified_facts,
             verified_consumed,
+            selection_publications,
         } = self;
         publish(VerifiedInputCutoff {
             _computation: computation,
@@ -181,6 +187,7 @@ impl OwnedVerifiedInputCutoff {
             fresh_key,
             verified_facts,
             verified_consumed,
+            selection_publications,
         })
     }
 }

@@ -37,6 +37,7 @@ pub use marking_observation::WorthQueryMarkedOutputForTest;
 pub use marking_observation::WorthQueryNativeMarkingForTest;
 pub mod mark_state;
 pub mod output_availability;
+pub(crate) mod selection_publication;
 pub use output_availability::SourcePublicationReadFence;
 pub mod output_facts;
 

@@ -171,7 +171,9 @@ pub fn select(
                 return Err(unsupported("PersistentNameHistory", fact))
             }
             Fact::ComponentSelection { .. } => return Err(unsupported("ComponentSelection", fact)),
-            Fact::SourcePublication { .. } => return Err(unsupported("SourcePublication", fact)),
+            Fact::CurrentOutput { .. } | Fact::SourcePublication { .. } => {
+                return Err(unsupported("SourcePublication", fact))
+            }
             Fact::ManagedIndexSource { observation } => {
                 if !observation.has_verified_realized_footprint() {
                     return Err(unsupported("unqualified-managed-influence", fact));

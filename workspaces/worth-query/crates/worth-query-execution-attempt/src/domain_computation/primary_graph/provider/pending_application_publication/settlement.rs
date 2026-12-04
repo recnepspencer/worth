@@ -99,6 +99,7 @@ pub(super) fn finish_writer(
                 .and_then(|recorded| recorded.output_witness.as_ref())
                 .and_then(|witness| witness.get()));
         if let Err(reason) = registration_result {
+            owner.retain_output_selection_visibility(after.branch_id(), &identity);
             provider
                 .graph
                 .output_lineage_ref()
