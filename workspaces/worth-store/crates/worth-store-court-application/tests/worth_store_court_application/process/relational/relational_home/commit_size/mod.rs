@@ -239,10 +239,16 @@ fn selected_checkpoint_reopens_the_original_large_commit() {
         .unwrap();
     let expected = crate::workload::artifacts_of(&execution, runtime);
     assert!(expected.last().unwrap().len() > 40 << 20);
-    world
-        .home
-        .checkpoint(&execution)
-        .expect("World Home checkpoints a large canonical frame");
+    world.home.checkpoint(&execution).unwrap_or_else(|cause| {
+        use worth_store::physical_runtime::AnchoredRecordPublicationFailure;
+        if let worth_store_application::ApplicationHomeCheckpointDenial::Publication(
+            AnchoredRecordPublicationFailure::OwnedPublication(failure),
+        ) = &cause
+        {
+            panic!("World checkpoint publication: {:?}", failure.cause());
+        }
+        panic!("World Home checkpoints a large canonical frame: {cause:?}");
+    });
     let selected = crate::workload::artifacts_of(&execution, runtime);
     assert!(
         expected == selected,

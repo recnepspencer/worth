@@ -43,3 +43,36 @@ fn forward_reference_and_duplicate_declaration_are_malformed() {
         ));
     }
 }
+
+#[test]
+fn byte_suffixes_share_a_value_across_string_binary_and_index_encodings() {
+    let bytes = vec![b'a'; 4096];
+    let mut logical = vec![0x93, 0xda, 0x10, 0];
+    logical.extend_from_slice(&bytes);
+    logical.extend_from_slice(&[0xc5, 0x10, 0x01, 3]);
+    logical.extend_from_slice(&bytes);
+    logical.extend_from_slice(&[0xdc, 0x10, 0x02, 4, 5]);
+    logical.extend_from_slice(&bytes);
+    let plan = Normalization::build(&logical, |_| Ok::<_, ()>(None))
+        .ok()
+        .unwrap();
+    let mut normalized = Vec::new();
+    plan.emit(&logical, |piece| {
+        normalized.extend_from_slice(piece);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert!(normalized.len() < bytes.len() + 32);
+    let mut expanded = Vec::new();
+    assert!(decode(
+        &normalized,
+        logical.len(),
+        |_| Ok::<_, ()>(None),
+        |piece| {
+            expanded.extend_from_slice(piece);
+            Ok(())
+        }
+    )
+    .is_ok());
+    assert_eq!(expanded, logical);
+}

@@ -8,15 +8,13 @@ use worth_execution::{
     ExecutionRequestArrayBuilder,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordMember, AnchoredRecordReadMembership, AnchoredRecords,
+    encode_anchored_extent_descriptor, AnchoredRecordMember, AnchoredRecordReadMembership,
+    AnchoredRecords, ANCHORED_RECORD_EXTENT_BYTES as EXTENT_BYTES,
 };
 
 use super::{ApplicationHomeCheckpointDenial as Denial, HomeManifestDenial};
 use crate::frame_encoding::{self, EncodedHomeFrame};
 
-const MAGIC: &[u8; 8] = b"WAPHEXT1";
-const DESCRIPTOR_BYTES: usize = MAGIC.len() + 8 + 8 + 32;
-const EXTENT_BYTES: usize = 4 << 20;
 const MAXIMUM_FRAME_BYTES: usize = 1 << 30;
 
 pub(super) fn prepare(
@@ -57,11 +55,10 @@ pub(super) fn prepare(
             bytes,
         });
     }
-    let descriptor = frame_encoding::encode(DESCRIPTOR_BYTES, request, |bytes| {
-        bytes.extend_from_slice(MAGIC);
-        bytes.extend_from_slice(&(length as u64).to_le_bytes());
-        bytes.extend_from_slice(&(first as u64).to_le_bytes());
-        bytes.extend_from_slice(&full.finalize());
+    let descriptor =
+        encode_anchored_extent_descriptor(length as u64, first, full.finalize().into());
+    let descriptor = frame_encoding::encode(descriptor.len(), request, |bytes| {
+        bytes.extend_from_slice(&descriptor);
     })
     .map_err(Denial::Execution)?;
     Ok((descriptor, memory))
@@ -72,37 +69,23 @@ pub(super) fn expand(
     records: &AnchoredRecords<'_>,
     membership: &AnchoredRecordReadMembership,
     request: &ExecutionRequest<'_, '_>,
-) -> Result<Option<ExecutionImmutableBytes>, Denial> {
-    let Some(descriptor) = bytes.strip_prefix(MAGIC) else {
+) -> Result<Option<(ExecutionImmutableBytes, AnchoredRecordReadMembership)>, Denial> {
+    let Some((membership, first)) = membership
+        .admit_extent_descriptor(bytes, MAXIMUM_FRAME_BYTES as u64)
+        .map_err(Denial::Read)?
+    else {
         return Ok(None);
     };
-    let malformed = || Denial::Manifest(HomeManifestDenial::Malformed);
-    let (length, descriptor) = descriptor.split_first_chunk::<8>().ok_or_else(malformed)?;
-    let (first, digest) = descriptor.split_first_chunk::<8>().ok_or_else(malformed)?;
-    let length = usize::try_from(u64::from_le_bytes(*length))
-        .ok()
-        .filter(|length| (1..=MAXIMUM_FRAME_BYTES).contains(length))
-        .ok_or_else(malformed)?;
-    let first = usize::try_from(u64::from_le_bytes(*first)).map_err(|_| malformed())?;
-    let members = membership.membership().members();
-    let tail = members.get(first..).ok_or_else(malformed)?;
-    if digest.len() != 32 || length.div_ceil(EXTENT_BYTES) != tail.len() {
-        return Err(malformed());
-    }
-    for (index, member) in tail.iter().enumerate() {
-        let expected = (length - index * EXTENT_BYTES).min(EXTENT_BYTES);
-        if member.length() != expected as u64 {
-            return Err(malformed());
-        }
-    }
-
+    let (length, digest) = membership.payload_commitment();
+    let length = usize::try_from(length).map_err(|_| Denial::SizeLimit)?;
+    let end = membership.membership().members().len();
     let mut output =
         ExecutionRequestArrayBuilder::allocate(*request, length).map_err(Denial::Payload)?;
     let mut full = Sha256::new();
     let mut scratch = [0; 64 << 10];
-    for index in first..members.len() {
+    for index in first..end {
         let mut stream = records
-            .open_read_member(membership, index, EXTENT_BYTES as u64)
+            .open_read_member(&membership, index, EXTENT_BYTES as u64)
             .map_err(Denial::PayloadMember)?;
         loop {
             request.consult().map_err(Denial::Execution)?;
@@ -119,13 +102,11 @@ pub(super) fn expand(
                 .map_err(Denial::Payload)?;
         }
     }
-    if output.len() != length || full.finalize().as_slice() != digest {
-        return Err(malformed());
+    if output.len() != length || <[u8; 32]>::from(full.finalize()) != digest {
+        return Err(Denial::Manifest(HomeManifestDenial::Malformed));
     }
-    output
-        .seal_immutable_bytes()
-        .map(Some)
-        .map_err(Denial::Payload)
+    let bytes = output.seal_immutable_bytes().map_err(Denial::Payload)?;
+    Ok(Some((bytes, membership)))
 }
 
 fn charge(request: &ExecutionRequest<'_, '_>, bytes: usize) -> Result<(), Denial> {

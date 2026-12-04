@@ -1,7 +1,9 @@
--- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:49-86 sha256:2f16c15e5e89c76bb907bd17d26dcb049c03fb4978c8da8093fcb2eefd5816d2
--- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/encode.rs:19-45 sha256:64055079b8731cd51a6afd8c7ce4be969560012e11d3ae3fcdaf654c51b82652
--- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/decode.rs:6-39 sha256:1a66e3428fb54d057168759cc08ad9c7df103e3a05095ea3d35f24d488e8e708
--- proof-mirror: crates/worth-relational-contracts/src/durability/canonical_commit_artifact/borrowed_payload/cursor.rs:198-214 sha256:c46760771534510b253627b2f6b736326f6549aed5df242a69120507a0220c7d
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:54-91 sha256:5e78fd3c4f81e9541b0ca9461f8476e8dcce987cdfb29097e164ce4201fb294e
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:113-163 sha256:8028cd5247078540bb415b886d7700c873461592af4919642c06936aa06f9e56
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/bulk.rs:17-37 sha256:75b13098970560578b019bcbd9855bdccd21fdf9b453879f23213ab3b67e7fed
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/encode.rs:20-54 sha256:34a55b7ab2ebd525fe803e4ddf92cef0c4a0d2a3dfae34f95d1924d1bc21d928
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/decode.rs:6-59 sha256:7c5a43964e52db2e2fc51ad634c1300f776c5aa3eb7b5f0277f5774e6d4111bb
+-- proof-mirror: crates/worth-relational-contracts/src/durability/canonical_commit_artifact/borrowed_payload/cursor.rs:198-235 sha256:13f0c3e7e0ffba29707ca0b0b0135862fb4017fe4988a3c6809b778c96ed64b8
 import Lean
 
 namespace CommitValueTable
@@ -97,5 +99,42 @@ theorem declarationVector :
 theorem pastEndVector :
     decode [.literal [146], .literal name, .reference 1] = none :=
   by decide
+
+/-- A long value occurrence retains its own structural prefix even when
+the table supplies its aligned byte suffix from a different occurrence. -/
+structure Slice where
+  headBytes : Token
+  suffix : Token
+  deriving DecidableEq, Repr
+
+private def joinSlices : List Token → List Token → Option (List Slice)
+  | [], [] => some []
+  | headBytes :: prefixes, suffix :: suffixes =>
+    (joinSlices prefixes suffixes).map (fun rest => ⟨headBytes, suffix⟩ :: rest)
+  | _, _ => none
+
+theorem joinExact (slices : List Slice) :
+    joinSlices (slices.map Slice.headBytes) (slices.map Slice.suffix) = some slices := by
+  induction slices with
+  | nil => rfl
+  | cons slice rest ih =>
+    cases slice
+    simp [joinSlices, ih]
+
+def encodeSlices (slices : List Slice) : List Token × List Wire :=
+  (slices.map Slice.headBytes, encode (slices.map Slice.suffix))
+
+def decodeSlices (stored : List Token × List Wire) : Option (List Slice) :=
+  (decode stored.2).bind (joinSlices stored.1)
+
+theorem roundTripSlices (slices : List Slice) :
+    decodeSlices (encodeSlices slices) = some slices := by
+  simp [decodeSlices, encodeSlices, roundTrip, joinExact]
+
+theorem canonicalSlicesInjective
+    (first second : List Slice) (equal : encodeSlices first = encodeSlices second) :
+    first = second := by
+  have decoded := congrArg decodeSlices equal
+  simpa only [roundTripSlices, Option.some.injEq] using decoded
 
 end CommitValueTable

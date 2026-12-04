@@ -54,45 +54,109 @@ pub(crate) fn logical_canonical_frame(frame: &[u8]) -> Vec<u8> {
     logical
 }
 
-/// Prepare fixture bytes from the published table grammar. A linear search
-/// makes this independent of the production index used for declarations.
-fn table_tokens(input: &[u8], expand: bool) -> Vec<u8> {
-    use crate::durability::canonical_commit_artifact::borrowed_payload::Cursor;
+const BULK_REFERENCE: &[u8] = &[0xc1, 0x80, 0];
 
-    let mut cursor = Cursor::for_frame(input);
-    let mut literals = Vec::<&[u8]>::new();
+fn table_tokens(input: &[u8], expand: bool) -> Vec<u8> {
+    let mut declarations = Vec::<&[u8]>::new();
+    let mut indexes = std::collections::BTreeMap::new();
     let mut output = Vec::new();
-    let mut pending = 1;
-    while pending > 0 {
-        let (token, children) = cursor.token(expand).unwrap();
-        pending = pending - 1 + children;
-        if expand && token[0] == 0xc1 {
-            let index = token[1..]
-                .iter()
-                .enumerate()
-                .map(|(group, byte)| usize::from(byte & 0x7f) << (group * 7))
-                .sum::<usize>();
-            output.extend_from_slice(literals[index]);
-        } else if children == 0 && token.len() > 6 {
-            if let Some(index) = literals.iter().position(|literal| *literal == token) {
-                assert!(!expand);
+    let mut at = 0;
+    while at < input.len() {
+        if input[at] == 0xc1 {
+            assert!(expand);
+            if input[at..].starts_with(BULK_REFERENCE) {
+                at += BULK_REFERENCE.len();
+                let (prefix, _) = byte_suffix(&input[at..]).unwrap();
+                output.extend_from_slice(&input[at..at + prefix]);
+                at += prefix;
+            }
+            let index = read_index(input, &mut at);
+            output.extend_from_slice(declarations[index]);
+            continue;
+        }
+        let bulk = byte_suffix(&input[at..]).filter(|&(prefix, size)| {
+            let array_header = match input[at] {
+                0xdc => 3,
+                0xdd => 5,
+                _ => return true,
+            };
+            input[at + array_header..at + prefix + size].is_ascii()
+        });
+        let (token, prefix) = match bulk {
+            Some((prefix, suffix)) => {
+                let start = at;
+                at += prefix + suffix;
+                (&input[start..at], prefix)
+            }
+            None => (ordinary_token(input, &mut at), 0),
+        };
+        if token.len() <= 6 {
+            output.extend_from_slice(token);
+            continue;
+        }
+        match indexes.entry((prefix != 0, &token[prefix..])) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(declarations.len() as u32);
+                declarations.push(&token[prefix..]);
+                output.extend_from_slice(token);
+            }
+            std::collections::btree_map::Entry::Occupied(entry) => {
+                assert!(!expand, "the declaration is unique");
+                if prefix != 0 {
+                    output.extend_from_slice(BULK_REFERENCE);
+                    output.extend_from_slice(&token[..prefix]);
+                }
                 output.push(0xc1);
-                let mut index = index;
+                let mut index = *entry.get();
                 while index >= 128 {
                     output.push((index as u8 & 0x7f) | 0x80);
                     index >>= 7;
                 }
                 output.push(index as u8);
-            } else {
-                literals.push(token);
-                output.extend_from_slice(token);
             }
-        } else {
-            output.extend_from_slice(token);
         }
     }
-    cursor.finish().unwrap();
     output
+}
+
+fn read_index(input: &[u8], at: &mut usize) -> usize {
+    assert_eq!(input[*at], 0xc1);
+    *at += 1;
+    let mut index = 0;
+    for group in 0..5 {
+        let byte = input[*at];
+        *at += 1;
+        index |= usize::from(byte & 0x7f) << (group * 7);
+        if byte < 128 {
+            return index;
+        }
+    }
+    panic!("invalid table index");
+}
+
+fn ordinary_token<'a>(input: &'a [u8], at: &mut usize) -> &'a [u8] {
+    use crate::durability::canonical_commit_artifact::borrowed_payload::Cursor;
+    let mut cursor = Cursor::for_frame(&input[*at..]);
+    let (token, _) = cursor.token(false).unwrap();
+    *at += token.len();
+    token
+}
+
+fn byte_suffix(input: &[u8]) -> Option<(usize, usize)> {
+    let (header, length) = match input[0] {
+        0xc4 | 0xd9 => (2, usize::from(input[1])),
+        0xc5 | 0xda | 0xdc => (
+            3,
+            usize::from(u16::from_be_bytes(input[1..3].try_into().unwrap())),
+        ),
+        0xc6 | 0xdb | 0xdd => (
+            5,
+            u32::from_be_bytes(input[1..5].try_into().unwrap()) as usize,
+        ),
+        _ => return None,
+    };
+    let prefix = length % 4096;
+    (length > prefix).then_some((header + prefix, length - prefix))
 }
 
 pub(crate) fn logical_canonical_payload(frame: &[u8]) -> Vec<u8> {

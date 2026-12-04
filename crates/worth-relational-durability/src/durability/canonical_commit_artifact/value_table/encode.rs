@@ -1,9 +1,10 @@
-use super::{eligible, scan, Failure, Values, Work, MAX_REFERENCE_BYTES, REFERENCE};
+use super::{bulk, eligible, scan, Failure, Token, Values, Work, MAX_REFERENCE_BYTES, REFERENCE};
 use worth_execution::ExecutionMemoryReservation;
 
 struct Substitution {
     offset: usize,
     original_bytes: usize,
+    prefix: usize,
     index: u32,
 }
 
@@ -26,15 +27,23 @@ impl Normalization {
             body_len: logical.len(),
             memory: Vec::new(),
         };
-        let residual = scan(logical, false, |offset, token, children, charge| {
+        let residual = scan(logical, false, |offset, token, charge| {
             if charge != 0 {
                 work(Work::Scan(charge)).map_err(Failure::Request)?;
             }
-            if eligible(token, children) {
-                if let Some(index) = table.indexes.get(token).copied() {
-                    plan.substitute(offset, token.len(), index, &mut work)?;
+            let Token::Literal {
+                original,
+                prefix,
+                children,
+            } = token
+            else {
+                return Err(Failure::Malformed);
+            };
+            if let Some(literal) = eligible(original, children, prefix) {
+                if let Some(index) = table.indexes.get(&literal).copied() {
+                    plan.substitute(offset, original.len(), prefix, index, &mut work)?;
                 } else {
-                    table.declare(token, &mut work)?;
+                    table.declare(literal, &mut work)?;
                 }
             }
             Ok(())
@@ -47,6 +56,7 @@ impl Normalization {
         &mut self,
         offset: usize,
         original_bytes: usize,
+        prefix: usize,
         index: u32,
         work: &mut impl FnMut(Work) -> Result<Option<ExecutionMemoryReservation>, E>,
     ) -> Result<(), Failure<E>> {
@@ -62,10 +72,16 @@ impl Normalization {
                 .try_reserve_exact(additional)
                 .map_err(|_| Failure::Allocation)?;
         }
-        self.body_len -= original_bytes - reference_len(index);
+        let wrapper = if prefix == 0 {
+            0
+        } else {
+            bulk::ESCAPE.len() + prefix
+        };
+        self.body_len -= original_bytes - (wrapper + reference_len(index));
         self.substitutions.push(Substitution {
             offset,
             original_bytes,
+            prefix,
             index,
         });
         Ok(())
@@ -83,6 +99,10 @@ impl Normalization {
         let mut start = 0;
         for substitution in &self.substitutions {
             sink(&logical[start..substitution.offset])?;
+            if substitution.prefix != 0 {
+                sink(&bulk::ESCAPE)?;
+                sink(&logical[substitution.offset..substitution.offset + substitution.prefix])?;
+            }
             let mut reference = [REFERENCE; MAX_REFERENCE_BYTES];
             let len = reference_len(substitution.index);
             let mut index = substitution.index;

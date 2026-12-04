@@ -1,4 +1,4 @@
-use super::{eligible, scan, Failure, Values, Work, REFERENCE};
+use super::{eligible, scan, Failure, Token, Values, Work};
 use worth_execution::ExecutionMemoryReservation;
 
 /// Decode the one table grammar. Check declaration uniqueness and reference
@@ -12,20 +12,40 @@ pub(in super::super) fn decode<E>(
     let mut table = Values::new();
     let mut emitted = 0_usize;
     let mut start = 0;
-    let residual = scan(body, true, |offset, token, children, charge| {
+    let residual = scan(body, true, |offset, token, charge| {
         if charge != 0 {
             work(Work::Scan(charge)).map_err(Failure::Request)?;
         }
-        if token[0] == REFERENCE {
-            let literal = table.resolve(token).ok_or(Failure::Malformed)?;
-            emit(&body[start..offset], logical_len, &mut emitted, &mut sink)?;
-            emit(literal, logical_len, &mut emitted, &mut sink)?;
-            start = offset + token.len();
-        } else if eligible(token, children) {
-            if table.indexes.contains_key(token) {
-                return Err(Failure::Malformed);
+        match token {
+            Token::Reference {
+                original,
+                index,
+                prefix,
+                layout,
+            } => {
+                let literal = table.resolve(index).ok_or(Failure::Malformed)?;
+                if literal.bulk != layout.is_some()
+                    || layout.is_some_and(|layout| !layout.admits_reference(prefix, literal.bytes))
+                {
+                    return Err(Failure::Malformed);
+                }
+                emit(&body[start..offset], logical_len, &mut emitted, &mut sink)?;
+                emit(prefix, logical_len, &mut emitted, &mut sink)?;
+                emit(literal.bytes, logical_len, &mut emitted, &mut sink)?;
+                start = offset + original.len();
             }
-            table.declare(token, &mut work)?;
+            Token::Literal {
+                original,
+                prefix,
+                children,
+            } => {
+                if let Some(literal) = eligible(original, children, prefix) {
+                    if table.indexes.contains_key(&literal) {
+                        return Err(Failure::Malformed);
+                    }
+                    table.declare(literal, &mut work)?;
+                }
+            }
         }
         Ok(())
     })?;

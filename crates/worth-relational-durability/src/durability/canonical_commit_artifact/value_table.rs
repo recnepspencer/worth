@@ -1,12 +1,11 @@
-//! A commit-local table of complete MessagePack scalar values, including map
-//! keys. The first occurrence declares the value at its traversal index. Every
-//! subsequent occurrence is a reference to that index. Container headers and
-//! scalars too short to save space stay in the token stream.
+//! One commit-local table of MessagePack scalar values and aligned byte
+//! suffixes, declared at their first occurrence in wire traversal order.
 
 use std::collections::HashMap;
 use worth_execution::ExecutionMemoryReservation;
 use worth_relational_contracts::internal_port::durability::canonical_commit_artifact::borrowed_payload::cursor::Cursor;
 
+mod bulk;
 mod decode;
 mod encode;
 pub(super) use decode::decode;
@@ -29,9 +28,15 @@ pub(super) enum Failure<E> {
 
 // Index order is the traversal order. The map is used only for equality and
 // never supplies an ordering, a wire value, or an identity.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Literal<'a> {
+    bytes: &'a [u8],
+    bulk: bool,
+}
+
 struct Values<'a> {
-    indexes: HashMap<&'a [u8], u32>,
-    literals: Vec<&'a [u8]>,
+    indexes: HashMap<Literal<'a>, u32>,
+    literals: Vec<Literal<'a>>,
     funded: usize,
     memory: Vec<ExecutionMemoryReservation>,
 }
@@ -48,7 +53,7 @@ impl<'a> Values<'a> {
 
     fn declare<E>(
         &mut self,
-        literal: &'a [u8],
+        literal: Literal<'a>,
         work: &mut impl FnMut(Work) -> Result<Option<ExecutionMemoryReservation>, E>,
     ) -> Result<(), Failure<E>> {
         let index = u32::try_from(self.literals.len()).map_err(|_| Failure::Malformed)?;
@@ -73,7 +78,7 @@ impl<'a> Values<'a> {
         Ok(())
     }
 
-    fn resolve(&self, reference: &[u8]) -> Option<&'a [u8]> {
+    fn resolve(&self, reference: &[u8]) -> Option<Literal<'a>> {
         let index = reference[1..]
             .iter()
             .enumerate()
@@ -84,35 +89,109 @@ impl<'a> Values<'a> {
     }
 }
 
-fn eligible(token: &[u8], children: usize) -> bool {
-    children == 0 && token.len() > MAX_REFERENCE_BYTES
+enum Token<'a> {
+    Literal {
+        original: &'a [u8],
+        prefix: usize,
+        children: usize,
+    },
+    Reference {
+        original: &'a [u8],
+        index: &'a [u8],
+        prefix: &'a [u8],
+        layout: Option<bulk::Layout>,
+    },
 }
 
-/// Walk one tree in wire order. References represent a single scalar token,
-/// so they have the same child count as the first literal that declared them.
+fn eligible(original: &[u8], children: usize, prefix: usize) -> Option<Literal<'_>> {
+    (children == 0 && original.len() > MAX_REFERENCE_BYTES).then(|| Literal {
+        bytes: &original[prefix..],
+        bulk: prefix != 0,
+    })
+}
+
+fn token<'a, E>(
+    cursor: &mut Cursor<'a, '_>,
+    input: &'a [u8],
+    references: bool,
+) -> Result<Token<'a>, Failure<E>> {
+    if references && input.starts_with(&bulk::ESCAPE) {
+        cursor
+            .take(bulk::ESCAPE.len())
+            .map_err(|_| Failure::Malformed)?;
+        let layout = bulk::layout(&input[bulk::ESCAPE.len()..]).ok_or(Failure::Malformed)?;
+        let prefix = cursor.take(layout.prefix).map_err(|_| Failure::Malformed)?;
+        let (index, _) = cursor.token(true).map_err(|_| Failure::Malformed)?;
+        if index[0] != REFERENCE {
+            return Err(Failure::Malformed);
+        }
+        let width = bulk::ESCAPE.len() + prefix.len() + index.len();
+        return Ok(Token::Reference {
+            original: &input[..width],
+            index,
+            prefix,
+            layout: Some(layout),
+        });
+    }
+    if let Some(layout) = bulk::layout(input)
+        && let Some(original) = layout.literal(input)
+    {
+        cursor
+            .take(original.len())
+            .map_err(|_| Failure::Malformed)?;
+        return Ok(Token::Literal {
+            original,
+            prefix: layout.prefix,
+            children: 0,
+        });
+    }
+    let (original, children) = cursor.token(references).map_err(|_| Failure::Malformed)?;
+    if original[0] == REFERENCE {
+        return Ok(Token::Reference {
+            original,
+            index: original,
+            prefix: &[],
+            layout: None,
+        });
+    }
+    Ok(Token::Literal {
+        original,
+        prefix: 0,
+        children,
+    })
+}
+
+/// Walk the exact MessagePack tree. Packed arrays contain their own whole
+/// child sequence; every normalized reference occupies a single value slot.
 fn scan<'a, E>(
     input: &'a [u8],
     references: bool,
-    mut visit: impl FnMut(usize, &'a [u8], usize, usize) -> Result<(), Failure<E>>,
+    mut visit: impl FnMut(usize, Token<'a>, usize) -> Result<(), Failure<E>>,
 ) -> Result<usize, Failure<E>> {
     let mut cursor = Cursor::for_frame(input);
     let mut pending = 1_usize;
     let mut offset = 0;
     let mut charged = 0;
     while pending != 0 {
-        let (token, children) = cursor.token(references).map_err(|_| Failure::Malformed)?;
+        let token = token(&mut cursor, &input[offset..], references)?;
+        let (length, children) = match token {
+            Token::Literal {
+                original, children, ..
+            } => (original.len(), children),
+            Token::Reference { original, .. } => (original.len(), 0),
+        };
         pending = (pending - 1)
             .checked_add(children)
             .ok_or(Failure::Malformed)?;
-        let uncharged = offset + token.len() - charged;
+        let uncharged = offset + length - charged;
         let charge = if uncharged >= WORK_BYTES {
             charged += uncharged;
             uncharged
         } else {
             0
         };
-        visit(offset, token, children, charge)?;
-        offset += token.len();
+        visit(offset, token, charge)?;
+        offset += length;
     }
     cursor.finish().map_err(|_| Failure::Malformed)?;
     Ok(offset - charged)

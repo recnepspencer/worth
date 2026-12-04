@@ -186,6 +186,11 @@ impl Octets<'_, '_> {
             self.cursor.take(count)?;
             self.remaining -= count;
         } else {
+            self.cursor.check_live()?;
+            if self.cursor.skip_fixints(count) {
+                self.remaining -= count;
+                return Ok(());
+            }
             for _ in 0..count {
                 self.byte()?;
             }

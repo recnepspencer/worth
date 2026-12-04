@@ -76,8 +76,8 @@ impl<'a, 'request> Cursor<'a, 'request> {
     pub fn array_length(&mut self) -> Result<usize, Refusal> {
         let count = match self.marker()? {
             marker @ 0x90..=0x9f => usize::from(marker & 15),
-            0xdc => self.length(2)?,
-            0xdd => self.length(4)?,
+            0xdc => self.array_children(2)?,
+            0xdd => self.array_children(4)?,
             _ => return Err(malformed()),
         };
         self.count(count)
@@ -182,8 +182,8 @@ impl<'a, 'request> Cursor<'a, 'request> {
             }
             0x90..=0x9f => usize::from(marker & 15),
             0x80..=0x8f => usize::from(marker & 15) * 2,
-            0xdc => self.length(2)?,
-            0xdd => self.length(4)?,
+            0xdc => self.array_children(2)?,
+            0xdd => self.array_children(4)?,
             0xde => self.length(2)?.checked_mul(2).ok_or_else(malformed)?,
             0xdf => self.length(4)?.checked_mul(2).ok_or_else(malformed)?,
             0xc1 if references => {
@@ -193,6 +193,27 @@ impl<'a, 'request> Cursor<'a, 'request> {
             _ => return Err(malformed()),
         };
         Ok((&self.bytes[start..self.next], children))
+    }
+
+    fn array_children(&mut self, width: usize) -> Result<usize, Refusal> {
+        let count = self.length(width)?;
+        // A long array of fixints has exactly one byte per child. Skipping that
+        // verified run is identical to walking every child separately.
+        if count >= 4096 && self.skip_fixints(count) {
+            return Ok(0);
+        }
+        Ok(count)
+    }
+
+    pub(super) fn skip_fixints(&mut self, count: usize) -> bool {
+        if let Some(end) = self.next.checked_add(count)
+            && self.bytes.get(self.next..end).is_some_and(<[u8]>::is_ascii)
+        {
+            self.next = end;
+            true
+        } else {
+            false
+        }
     }
 
     fn table_reference(&mut self) -> Result<(), Refusal> {

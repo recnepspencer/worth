@@ -110,10 +110,10 @@ pub(super) fn prepare_home_source(
             cold_source
                 .select_initial_members_from_read(membership, execution)
                 .map_err(RelationalSectionReadmissionDenial::MemberSelection)?;
-            let version = membership.membership().version();
-            if version.payload_bytes() != backing.len() as u64
+            let (payload_bytes, payload_digest) = membership.payload_commitment();
+            if payload_bytes != backing.len() as u64
                 || super::admission_section::digest(backing.bytes(), execution)
-                    .map_err(RelationalSectionReadmissionDenial::AdmissionImage)? != version.payload_sha256()
+                    .map_err(RelationalSectionReadmissionDenial::AdmissionImage)? != payload_digest
             {
                 return Err(RelationalSectionReadmissionDenial::AdmissionImage(
                     worth_relational::facade::durability::RelationalCheckpointAdmissionRefusal::BindingMismatch(

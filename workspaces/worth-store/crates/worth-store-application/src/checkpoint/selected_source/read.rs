@@ -30,13 +30,16 @@ pub(super) fn selected(
         }
         return Ok(None);
     }
-    if selected.expanded.is_none() {
-        selected.expanded = crate::checkpoint::manifest_transport::expand(
+    if selected.expanded.is_none()
+        && let Some((expanded, membership)) = crate::checkpoint::manifest_transport::expand(
             selected.bytes.as_ref(),
             &records,
             &selected.membership,
             request,
-        )?;
+        )?
+    {
+        selected.membership = membership;
+        selected.expanded = Some(expanded);
     }
     let bytes = selected.expanded.as_ref().unwrap_or(&selected.bytes);
     SelectedHomeManifest::from_verified_read(bytes.clone(), selected.membership.clone())

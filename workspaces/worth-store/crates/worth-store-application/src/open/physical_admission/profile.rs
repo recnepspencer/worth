@@ -27,7 +27,7 @@ pub use certification::ApplicationHomeCertificationProfile;
 /// Bytes one WAL segment may hold before the WAL rolls to the next.
 pub(crate) const WAL_SEGMENT_BYTES: u64 = 64 << 20;
 /// Bytes recovery may admit along each byte-bounded dimension.
-const RECOVERY_BYTES: u64 = 512 << 20;
+const RECOVERY_BYTES: u64 = 1 << 30;
 /// Free-range index the Home's extent arenas fund. Every displaced extent a
 /// checkpoint retires leaves a free range until its neighbours are released
 /// or reused, and retirement keeps one batch's reservation share free. The
@@ -36,8 +36,9 @@ const RECOVERY_BYTES: u64 = 512 << 20;
 /// refused. 1 MiB funds 255 ranges; a batch still reserves at most 7.
 const ARENA_INDEX_BYTES: u32 = 1 << 20;
 /// WAL bytes the Home retains uncheckpointed before writes meet retention
-/// pressure; recovery must always admit a tail this long.
-const RETAINED_WAL_TAIL_BYTES: u64 = 256 << 20;
+/// pressure. The window includes both the original journal redo and new
+/// checkpoint members until the checkpoint publishes and retires that tail.
+const RETAINED_WAL_TAIL_BYTES: u64 = RECOVERY_BYTES / 2;
 
 pub(crate) fn record_format() -> AdmittedPhysicalRecordFormat {
     AdmittedPhysicalRecordFormat::admit(

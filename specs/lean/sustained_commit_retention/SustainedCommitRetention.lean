@@ -42,7 +42,7 @@ clone) is bounded by one row instead of N (`new_commit_cost_bounded`).
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:31-37 sha256:60c4955ef5a01bf9a74feaad0a50cfc4c07b385a802c2fec96df42a148416fa6
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:50-56 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:51-57 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:79-81 sha256:15a383e633cb44df67b7b6691e52a686fe882ba399343c7fcb757537aa0f865c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:83-98 sha256:375a07815f183a8d80994cd8956df754d3922727afa320650910052bb738c661
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:233-250 sha256:48387946beb9953ae249cddb095e58557a3014436c69faa7dc5d1d94342f8f0d
