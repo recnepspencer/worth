@@ -129,6 +129,9 @@ where
         Option<WorthQueryManagedIndexNodeId>,
         WorthQueryManagedIndexProviderStop<Self::Denial>,
     > {
+        if sources.is_empty() {
+            return Ok(None);
+        }
         let mut index = MultikeyPostingIndex::<D::Key, StableRowKey>::new();
         for slot in sources.slots() {
             let slot = slot?;
@@ -196,6 +199,12 @@ where
         Option<WorthQueryManagedIndexNodeId>,
         WorthQueryManagedIndexProviderStop<Self::Denial>,
     > {
+        if after.is_empty() {
+            if let Some(root) = root {
+                nodes.remove(root)?;
+            }
+            return Ok(None);
+        }
         let mut index = match root {
             Some(id) => nodes.get(id)?.index.edit(),
             None => MultikeyPostingIndex::new(),

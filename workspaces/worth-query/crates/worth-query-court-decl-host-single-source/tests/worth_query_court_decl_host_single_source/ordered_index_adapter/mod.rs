@@ -11,6 +11,7 @@ mod harness;
 mod merge_court;
 mod operations;
 mod queries;
+mod ranked_titles;
 mod schema;
 mod title_prefix;
 mod tree_shape;
@@ -69,6 +70,12 @@ impl Registration<DaymarkSchema> for Contracts {
             .application_query_binding::<FindFocusOverlapBinding>()
             .application_query(footprint_court::untracked_parent())
             .application_query_binding::<footprint_court::UntrackedTitleBinding>()
+            .application_query(ranked_titles::query())
+            .application_query_binding::<ranked_titles::RankedTitlesBinding>()
+            .managed_index(ApplicationManagedIndexDefinition::<
+                DaymarkSchema,
+                ranked_titles::RankedTitles,
+            >::new())
             .invariant(fold_court::definition())
             .managed_index(ApplicationManagedIndexDefinition::<
                 DaymarkSchema,
@@ -152,6 +159,13 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
             .with_predicate_routing()
             .with_fold()
             .require_verified_footprint()
+            .install()?;
+        setup
+            .managed_index_provider::<ranked_titles::RankedTitles, _>(
+                worth_query_host::facade::ordered_index::WorthQueryMultikeyIndexAdapter::new(
+                    ranked_titles::TitleTerms,
+                ),
+            )
             .install()?;
         fold_court::install_rule(setup, configuration.fold_records)?;
         setup.handler::<CreateTaskBinding, _>(CreateTaskHandler)?;

@@ -29,14 +29,14 @@ fn focus_q(start: i64, end: i64) -> FindFocusOverlap {
 
 #[test]
 fn bounded_work_ceiling_leaves_ordered_indexes_consistent() {
-    // 1. Tight work ceiling: normal queries pass, heavy 50 KiB native watch probes
-    //    deterministically hit WorkCeiling, and both indexes remain consistent after refusal.
+    // Fund all three Sources during seeding and still exhaust the ceiling
+    // with an oversized native watch probe.
     let seed = [
         (1, "Alpha", 10, 30),
         (2, "Alpine", 25, 60),
         (3, "Beta", 50, 90),
     ];
-    let bounded = install(&seed, None, Some(500_000));
+    let bounded = install(&seed, None, Some(560_000));
     let scope = request_scope();
     let principal = authenticate_operator(bounded.installed_schema(), &scope);
     let request = bounded.runtime().request(&principal, &scope);
@@ -61,7 +61,7 @@ fn bounded_work_ceiling_leaves_ordered_indexes_consistent() {
     let mut watches = Vec::new();
     let mut hit_work_ceiling = false;
     for ch in ['m', 'n', 'o', 'p', 'q', 'r', 's', 't'] {
-        let heavy = prefix_q(&std::iter::repeat_n(ch, 50_000).collect::<String>());
+        let heavy = prefix_q(&std::iter::repeat_n(ch, 60_000).collect::<String>());
         match request.query(heavy).watch_index::<TitlePrefixIndex>() {
             Ok((_, w)) => watches.push(w),
             Err(WorthQueryApplicationRequestQueryDenial::ManagedIndex(cause))
@@ -84,7 +84,7 @@ fn bounded_work_ceiling_leaves_ordered_indexes_consistent() {
     }
     assert!(
         hit_work_ceiling,
-        "50 KiB native probes must hit WorkCeiling"
+        "60,000-byte native probes must hit WorkCeiling"
     );
     assert_eq!(
         keys(request.query(prefix_q("al")).execute().unwrap().rows()),
