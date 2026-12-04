@@ -90,7 +90,9 @@ layer = 3
 # redo, checkpoint and recovery, reusing the historical-fork cut.
 # +125 for selecting replaced intervals at checkpoint and retaining the exact
 # branch naming roots and cold sources admitted by a pinned reader.
-cap = 29079
+# +161 for owning both fork directions together and verifying inheritance
+# against forward ancestry after custody compaction, reopen and detached re-fork.
+cap = 29240
 floor = 7100
 depends = ["contracts", "storage", "branch"]
 

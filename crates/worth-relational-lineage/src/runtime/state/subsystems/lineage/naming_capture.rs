@@ -237,7 +237,7 @@ impl LineageSubsystem {
         let cold = state.cold_naming.as_ref().and_then(|source| source.store());
         FrozenLineageNaming {
             branches,
-            branch_forks: state.branch_forks.clone(),
+            branch_forks: state.fork_ancestry.parents().clone(),
             captured_branches,
             group_log: state.published_group_lineage.clone(),
             cold,

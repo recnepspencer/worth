@@ -23,8 +23,7 @@ pub struct LineageState {
     pub(super) nodes: CowMap<LineageId, LineageNode>,
     pub(super) relation_lineages: CowMap<RelationId, LineageId>,
     pub(super) relation_lineage_holders: CowMap<LineageId, RelationId>,
-    pub(super) branch_forks: CowMap<BranchId, (BranchId, CommitId)>,
-    pub(super) fork_children: CowMap<BranchId, CowMap<CommitId, BTreeSet<BranchId>>>,
+    pub(super) fork_ancestry: super::fork_ancestry::ForkAncestry,
     pub(super) name_indexes: BranchNameIndexes,
     pub(super) naming_rebuilt_event_frontier: Option<u64>,
     pub(super) published_events: im::Vector<PublishedLineageEvent>,
@@ -64,8 +63,7 @@ impl LineageState {
             nodes: CowMap::new(),
             relation_lineages: CowMap::new(),
             relation_lineage_holders: CowMap::new(),
-            branch_forks: CowMap::new(),
-            fork_children: CowMap::new(),
+            fork_ancestry: Default::default(),
             name_indexes: BranchNameIndexes::default(),
             naming_rebuilt_event_frontier: None,
             published_events: im::Vector::new(),
@@ -134,7 +132,7 @@ impl LineageState {
         if let Some((branch, transitions)) = batch.groups {
             self.record_group_lineage(&branch, publication_commit_id, transitions);
         }
-        self.ingest_installed_name_events(from, from_group);
+        self.ingest_installed_name_events(from, from_group, publication_commit_id);
     }
 
     pub(crate) fn install_recovered_event_batch(
@@ -173,7 +171,7 @@ impl LineageState {
         for event in events.iter().cloned() {
             self.record_event(event, publication_commit_id);
         }
-        self.ingest_installed_name_events(from, from_group);
+        self.ingest_installed_name_events(from, from_group, publication_commit_id);
         self.identity_allocator.advance_to(None, next_event_id);
         Ok(())
     }
@@ -328,6 +326,7 @@ impl LineageState {
         &mut self,
     ) -> impl Iterator<Item = (LineageEventRecord, CommitId)> + use<> {
         self.published_event_positions.clear();
+        self.resolution_indexes.clear_events();
         self.name_indexes.clear();
         std::mem::take(&mut self.published_events)
             .into_iter()

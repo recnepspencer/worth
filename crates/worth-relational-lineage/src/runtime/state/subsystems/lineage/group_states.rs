@@ -183,7 +183,7 @@ impl LineageState {
     /// Complexity: O(branches * published group lineage).
     pub(super) fn rebuild_group_states(&mut self, full: &FullLineageRecoveryToken) {
         full.assert_owner(self.state_id);
-        let mut branches: Vec<BranchId> = self.branch_forks.keys().cloned().collect();
+        let mut branches: Vec<BranchId> = self.fork_ancestry.parents().keys().cloned().collect();
         branches.extend(
             self.published_group_lineage
                 .iter()
@@ -212,7 +212,7 @@ impl LineageState {
         branch: &BranchId,
         cutoff: CommitId,
     ) -> Result<BranchGroupState, GroupStateDenial> {
-        let bounds: BTreeMap<_, _> = self.ancestry(branch, cutoff).into_iter().collect();
+        let bounds: BTreeMap<_, _> = self.fork_ancestry.ancestors(branch, cutoff).collect();
         let mut state = BranchGroupState::default();
         let records = self.published_group_lineage.iter();
         for record in records.take_while(|record| record.commit <= cutoff) {
@@ -244,10 +244,9 @@ impl LineageState {
     ) -> Vec<&PublishedGroupLineage> {
         self.published_group_lineage
             .iter()
+            .take_while(|record| record.commit <= bound)
             .filter(|record| {
-                &record.branch == branch
-                    && record.commit <= bound
-                    && !self.navigation_hides(branch, record.commit, bound)
+                &record.branch == branch && !self.navigation_hides(branch, record.commit, bound)
             })
             .collect()
     }
