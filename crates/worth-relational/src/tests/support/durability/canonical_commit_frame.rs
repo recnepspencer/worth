@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 
 pub(crate) fn reseal_canonical_commit_frame(bytes: &mut [u8]) {
     assert_eq!(&bytes[..8], b"WRTHRCCA");
-    assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 13);
+    assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 14);
     assert_ne!(bytes[66], 0xc1, "hostile fixtures reseal logical payloads");
     let mut leaves = [[0; 32]; 3];
     let mut seen = 0u8;

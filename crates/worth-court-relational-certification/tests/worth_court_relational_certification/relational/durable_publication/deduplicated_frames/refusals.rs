@@ -1,9 +1,9 @@
 //! A coded payload fails closed: a damaged seal, a malformed or out-of-range
 //! back-reference, a coding of other bytes, a valid but non-canonical coding,
-//! or a version 12 frame claiming a coding each refuse before any owner exists.
+//! or a frame of an older format version each refuse before any owner exists.
 use super::*;
 use super::{authored_text, exported, indexed_entity, write};
-use crate::canonical_commit_frame::{coded_frame, is_coded, logical_payload};
+use crate::canonical_commit_frame::{coded_frame, is_coded, logical_frame, logical_payload};
 use worth_relational::facade::durability::{
     RecoveryFailureClass, RelationalCanonicalCommitArtifactFrameRefusal as FrameRefusal,
     RelationalCanonicalCommitArtifactRefusal as ReadRefusal, RelationalRecoveryStop,
@@ -40,15 +40,24 @@ fn a_damaged_coded_payload_fails_its_seal_before_decoding() {
 }
 
 #[test]
-fn a_version_twelve_frame_claiming_a_coding_is_malformed() {
+fn a_frame_of_an_older_format_version_is_refused_as_unsupported() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
-    let mut frame = coded(request);
-    frame[8..10].copy_from_slice(&12_u16.to_le_bytes());
-    assert!(matches!(
-        Artifact::from_untrusted_bytes(frame),
-        Err(FrameRefusal::InvalidPayloadShape)
-    ));
+    let coded = coded(request);
+    for carriage in [logical_frame(&coded), coded] {
+        for version in [12_u16, 13] {
+            let mut frame = carriage.clone();
+            frame[8..10].copy_from_slice(&version.to_le_bytes());
+            assert!(matches!(
+                Artifact::from_untrusted_bytes(frame.clone()),
+                Err(FrameRefusal::UnsupportedVersion(_))
+            ));
+            assert!(matches!(
+                Artifact::readmit(&frame, request),
+                Err(ReadRefusal::Frame(FrameRefusal::UnsupportedVersion(_)))
+            ));
+        }
+    }
 }
 
 #[test]

@@ -20,13 +20,14 @@
 //! the composite commitment also binds the header position and commit. See
 //! `payload_digest` for its exact domain-separated grammar.
 //!
-//! Version 13 may store that logical MessagePack map as its canonical
-//! deduplicated coding (`payload_dedup`): each repeated run of a commit's
-//! authored values is stored once. The commitment always covers the LOGICAL
-//! leaves; a coded payload is sealed to the header, expanded under the
-//! readmitting request, and refused unless it is exactly the canonical coding
-//! of bytes whose commitment the header records. Version 12 frames carry only
-//! the logical map and remain readable.
+//! Version 14 writes `SchemaAuthoritySnapshotParts` positionally (interning
+//! each kind's schema against the primary schema) and may store the logical
+//! MessagePack map as its canonical deduplicated coding (`payload_dedup`):
+//! each repeated run of a commit's authored values is stored once. The
+//! commitment always covers the LOGICAL leaves; a coded payload is sealed to
+//! the header, expanded under the readmitting request, and refused unless it
+//! is exactly the canonical coding of bytes whose commitment the header
+//! records. Pre-v14 frames are refused with `UnsupportedVersion`.
 
 use worth_relational_contracts::internal_port as contracts;
 pub mod body_read;
@@ -126,9 +127,8 @@ impl RelationalCanonicalCommitArtifact {
         worth_foundational::facade::BoundaryProtocolIdentity::new(
             "worth.relational.canonical-commit",
         );
-    /// The artifact format version this build writes. It also readmits
-    /// version 12 logical frames; any other version is refused, never
-    /// reinterpreted.
+    /// The only artifact format version this build writes and readmits; any
+    /// other version is refused, never reinterpreted.
     pub const FORMAT_VERSION: u16 = frame::FORMAT_VERSION;
 
     /// Accept bytes from an untrusted medium after checking the frame only:

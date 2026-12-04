@@ -1,9 +1,9 @@
-//! Independently reseal hostile V13 logical data using the published digest grammar.
+//! Independently reseal hostile V14 logical data using the published digest grammar.
 use sha2::{Digest, Sha256};
 
 pub(crate) fn reseal(frame: &mut [u8]) {
     assert_eq!(&frame[..8], b"WRTHRCCA");
-    assert_eq!(u16::from_le_bytes(frame[8..10].try_into().unwrap()), 13);
+    assert_eq!(u16::from_le_bytes(frame[8..10].try_into().unwrap()), 14);
     assert_ne!(frame[66], 0xc1, "hostile fixtures reseal logical payloads");
     let mut digest = Sha256::new();
     digest.update(b"worth.relational.canonical.v8\0");

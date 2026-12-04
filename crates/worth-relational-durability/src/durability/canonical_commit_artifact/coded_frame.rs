@@ -1,4 +1,4 @@
-//! Version 13 carriage: emit the canonical dedup coding of a logical payload
+//! Version 14 carriage: emit the canonical dedup coding of a logical payload
 //! and expand a stored coding back to its exact logical bytes under a request.
 use super::payload_dedup::{walk_operations, DedupPlan, StoredOperation};
 use contracts::durability::canonical_commit_artifact::coded_payload::{

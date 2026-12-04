@@ -1,6 +1,6 @@
-//! Version 13 stores each repeated authored value of a commit once. The
+//! A coded frame stores each repeated authored value of a commit once. The
 //! logical payload, its digest and every readmitted owner stay identical to
-//! the logical (and version 12) carriage of the same commit.
+//! the logical carriage of the same commit.
 use super::branch_history_publications::{
     create_entity_outcome_on_branch, delete_entity, update_entity,
 };
@@ -83,23 +83,19 @@ pub(super) fn exported(
 }
 
 /// Every exported frame re-exports identically, keeps its logical digest in
-/// the logical and version 12 carriages, and readmits to identical owners.
+/// the logical carriage, and readmits to identical owners.
 fn assert_carriage_parity(request: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime) {
     let first = exported(request, runtime);
     assert_eq!(first.len(), exported(request, runtime).len());
     for (artifact, again) in first.iter().zip(exported(request, runtime)) {
         assert_eq!(artifact.as_bytes(), again.as_bytes());
         let coded = Artifact::readmit(artifact.as_bytes(), request).unwrap();
-        let logical = logical_frame(artifact.as_bytes());
-        let mut legacy = logical.clone();
-        legacy[8..10].copy_from_slice(&12_u16.to_le_bytes());
-        for carriage in [logical, legacy] {
-            let framed = Artifact::from_untrusted_bytes(carriage.clone()).unwrap();
-            assert_eq!(framed.payload_digest(), artifact.payload_digest());
-            let readmitted = Artifact::readmit(&carriage, request).unwrap();
-            assert_eq!(readmitted.position(), coded.position());
-            assert_eq!(readmitted.envelope(), coded.envelope());
-        }
+        let carriage = logical_frame(artifact.as_bytes());
+        let framed = Artifact::from_untrusted_bytes(carriage.clone()).unwrap();
+        assert_eq!(framed.payload_digest(), artifact.payload_digest());
+        let readmitted = Artifact::readmit(&carriage, request).unwrap();
+        assert_eq!(readmitted.position(), coded.position());
+        assert_eq!(readmitted.envelope(), coded.envelope());
     }
 }
 

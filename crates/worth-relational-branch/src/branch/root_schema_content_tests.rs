@@ -139,7 +139,7 @@ fn content_schema_compact_roundtrip_preserves_empty_and_nonempty_optional_tails(
         registry(1, 4096, 2).authority_snapshot(),
     ] {
         let bytes = rmp_serde::to_vec(&snapshot).unwrap();
-        assert_eq!(bytes[0], 0x97, "all seven positional fields are present");
+        assert_eq!(bytes[0], 0x99, "all nine positional slots are present");
         let decoded: SchemaAuthoritySnapshot = rmp_serde::from_slice(&bytes).unwrap();
         assert_eq!(decoded, snapshot);
         assert_eq!(
@@ -151,22 +151,15 @@ fn content_schema_compact_roundtrip_preserves_empty_and_nonempty_optional_tails(
             serde_json::from_value::<SchemaAuthoritySnapshot>(json.clone()).unwrap(),
             snapshot
         );
-        assert!(json
-            .as_object_mut()
-            .unwrap()
-            .remove("content_formats")
-            .is_some());
-        assert_eq!(
-            serde_json::from_value::<SchemaAuthoritySnapshot>(json)
-                .unwrap_err()
-                .to_string(),
-            "missing field `content_formats`"
-        );
+        // Dropping the required content slot shifts the naming tail into it.
+        json.as_array_mut().unwrap().remove(6);
+        assert!(serde_json::from_value::<SchemaAuthoritySnapshot>(json).is_err());
         if snapshot.content_formats.is_empty() {
-            assert_eq!(&bytes[bytes.len() - 3..], &[0x92, 0x90, 0x90]);
+            assert_eq!(&bytes[bytes.len() - 5..], &[0x92, 0x90, 0x90, 0x90, 0x90]);
             let mut missing = bytes;
-            missing.truncate(missing.len() - 3);
-            missing[0] = 0x96;
+            missing.truncate(missing.len() - 5);
+            missing.extend([0x90, 0x90]);
+            missing[0] = 0x98;
             assert!(rmp_serde::from_slice::<SchemaAuthoritySnapshot>(&missing).is_err());
         }
     }
