@@ -275,7 +275,7 @@ fn raw_and_directly_deserialized_graphs_fail_closed_until_cause_readmission() {
     let mut compute = |_id, _graph: &SignalGraph| Ok(AspectVersion::zero());
     assert!(evaluate(&mut raw, consumer, &mut compute).is_err());
 
-    let mut round_trip = graph.clone_stateful();
+    let mut round_trip = graph.materialize_isolated();
     round_trip.cause_sets =
         serde_json::from_slice(&serde_json::to_vec(&graph.cause_sets).unwrap()).unwrap();
     round_trip.cause_readmission_required = false;

@@ -105,7 +105,7 @@ fn fixture() -> Fixture {
 }
 
 fn completes(fixture: &Fixture, memory: u64) -> bool {
-    let mut graph = fixture.graph.clone();
+    let mut graph = fixture.graph.materialize_isolated();
     let calls = AtomicUsize::new(0);
     let lease = authority().request_lease(admission(memory)).unwrap();
     let outcome = graph.execute_prepared_plan_checked(

@@ -73,7 +73,7 @@ fn fixture() -> (SignalGraph, Vec<NodeId>, Vec<NodeId>) {
 }
 
 fn trial(base: &SignalGraph, sources: &[NodeId], targets: &[NodeId], memory: u64) -> Option<Trial> {
-    let mut graph = base.clone();
+    let mut graph = base.materialize_isolated();
     let before = graph.published_output_commit_order_for_test().len();
     let mut plan = graph
         .build_evaluation_plan(targets, EvaluationRequestMode::Default)

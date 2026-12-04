@@ -56,7 +56,7 @@ fn initial_empty_root_requires_untouched_producer_origin_and_exact_meaning() {
         let empty_wire = serde_json::to_vec(&SignalGraph::new()).unwrap();
         for graph in [
             modified,
-            SignalGraph::new().clone(),
+            SignalGraph::new().materialize_isolated(),
             serde_json::from_slice(&empty_wire).unwrap(),
         ] {
             let (_runtime, port, basis) = seal(with_aspect_claim(graph, claimed));

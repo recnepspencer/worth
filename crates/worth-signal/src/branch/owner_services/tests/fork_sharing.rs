@@ -149,7 +149,7 @@ fn exact_fork_and_first_write_have_no_node_count_allocation_slope() {
             let deep_clone_region = Region::new(&INSTRUMENTED_SYSTEM);
             source_cell
                 .with_state(&source_admission, |source, _| {
-                    black_box(source.state().graph().clone());
+                    black_box(source.state().graph().materialize_isolated());
                 })
                 .expect("eager-copy sensitivity probe admits");
             eager_copy_bytes = Some(deep_clone_region.change().bytes_allocated);

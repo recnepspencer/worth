@@ -101,12 +101,12 @@ fn full_parallel_policy_matrix_preserves_semantic_artifacts_on_tolerance_heavy_p
     }
 
     let (base_graph, source, branch_a, branch_b) = build_graph();
-    let mut seed_graph = base_graph.clone();
+    let mut seed_graph = base_graph.materialize_isolated();
     bootstrap(&mut seed_graph, source, branch_a, branch_b);
-    let baseline = run_with_lease(seed_graph.clone(), source, branch_b, 1);
+    let baseline = run_with_lease(seed_graph.materialize_isolated(), source, branch_b, 1);
 
     for (label, workers) in worker_matrix() {
-        let observed = run_with_lease(seed_graph.clone(), source, branch_b, workers);
+        let observed = run_with_lease(seed_graph.materialize_isolated(), source, branch_b, workers);
         assert_eq!(
             baseline, observed,
             "lease {label} drifted semantic artifacts"
@@ -230,7 +230,7 @@ fn repeated_executor_policy_churn_keeps_tolerance_boundary_artifacts_stable() {
     bootstrap(&mut seed_graph, source, shell, core, target);
 
     for next_version in [101_u64, 102, 101, 102] {
-        let mut baseline_graph = seed_graph.clone();
+        let mut baseline_graph = seed_graph.materialize_isolated();
         let baseline = run_once(
             &mut baseline_graph,
             source,
@@ -241,7 +241,7 @@ fn repeated_executor_policy_churn_keeps_tolerance_boundary_artifacts_stable() {
             1,
         );
         for (label, workers) in worker_matrix() {
-            let mut candidate_graph = seed_graph.clone();
+            let mut candidate_graph = seed_graph.materialize_isolated();
             let observed = run_once(
                 &mut candidate_graph,
                 source,

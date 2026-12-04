@@ -5,7 +5,7 @@ fn resource_replay_availability_budget_history_denial_is_distinct_from_restore_c
 ) {
     let mut graph = SignalGraph::new();
     let node = graph.node().build();
-    let mut strict_runtime = TestRuntime::build(graph.clone());
+    let mut strict_runtime = TestRuntime::build(graph.materialize_isolated());
     strict_runtime
         .declare_resource_node(resource_declaration(node))
         .expect("resource declaration should lower");

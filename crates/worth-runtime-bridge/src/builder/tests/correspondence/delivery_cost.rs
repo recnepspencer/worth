@@ -37,17 +37,29 @@ fn installed_correspondence_fans_out_into_real_signal_slots() {
                 .get(target.aspect())
         })
         .collect::<Vec<_>>();
+    let envelope = field_change_envelope();
     let TransitionOutcome::Success(receipt) = installed_runtime
-        .deliver_installed_correspondence_envelope(
-            &correspondence,
-            &mut graph,
-            &field_change_envelope(),
-        )
+        .deliver_installed_correspondence_envelope(&correspondence, &mut graph, &envelope)
     else {
         panic!("matching authoritative change should invalidate Signal targets");
     };
     assert_delivery_width(&receipt, 2);
-    for (target, before) in correspondence.targets().zip(before) {
+    let delta = receipt.changed_branch_signal_inputs().unwrap();
+    assert_eq!(Some(delta.branch()), envelope.branch_identity().branch_id());
+    assert_eq!(
+        Some(delta.branch_head_commit()),
+        envelope.commit_identity().commit_id()
+    );
+    let keys = delta.keys().map(|(key, _)| key);
+    assert_eq!(keys.len(), 2);
+    for ((target, before), key) in correspondence.targets().zip(before).zip(keys) {
+        assert_eq!(
+            key.truth_class,
+            crate::facade::BridgeSignalInputTruthClass::Branched(delta.branch())
+        );
+        assert_eq!(key.graph_instance, target.signal_graph_instance_id());
+        assert_eq!(key.node, target.node());
+        assert_eq!(key.aspect, target.aspect());
         assert_eq!(
             graph
                 .node_aspect_version(target.node())

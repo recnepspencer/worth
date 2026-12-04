@@ -21,7 +21,7 @@ where
             .with_state(admission, |state, _| {
                 (
                     state.handle().clone(),
-                    state.state().clone(),
+                    state.state().materialize_for_state_transfer(),
                     state.head_generation(),
                     state.restore_snapshot_id(),
                 )

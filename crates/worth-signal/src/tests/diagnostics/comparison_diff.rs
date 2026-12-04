@@ -120,7 +120,7 @@ fn serial_and_parallel_reports_are_semantically_equivalent() {
         .unwrap();
     dependencies.commit().unwrap();
 
-    let mut graph_parallel = graph_serial.clone();
+    let mut graph_parallel = graph_serial.materialize_isolated();
 
     let evaluator = |ctx: &mut EvaluationContext<'_, ()>| {
         let result = if ctx.node() == c {
@@ -221,7 +221,7 @@ fn repeated_serial_parallel_lifecycle_parity_stays_stable() {
         .append_partition_dependency(tail, source, ASPECT_A, "tail")
         .unwrap();
     dependencies.commit().unwrap();
-    let mut graph_parallel = graph_serial.clone();
+    let mut graph_parallel = graph_serial.materialize_isolated();
 
     let evaluator = |ctx: &mut EvaluationContext<'_, ()>| {
         let result = if ctx.node() == source {

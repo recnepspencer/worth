@@ -5,7 +5,7 @@ use crate::data::telemetry::RuntimeTelemetry;
 use crate::logic::checkpoint::CheckpointRuntime;
 use crate::logic::transaction::runtime::config::SignalRuntimeConfig;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(in crate::logic::transaction::runtime) struct AuthorityState<T>
 where
     T: Copy + Ord,
@@ -20,7 +20,7 @@ where
 {
     pub fn capture(graph: &SignalGraph, config: &SignalRuntimeConfig<T>) -> Self {
         Self {
-            graph: Box::new(graph.clone_stateful()),
+            graph: Box::new(graph.materialize_isolated()),
             config: config.clone(),
         }
     }

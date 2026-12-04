@@ -15,6 +15,7 @@ mod capacity_edit_tests;
 mod charge_update_tests;
 mod charge_updates;
 mod fork_page;
+mod fork_page_position;
 mod iteration;
 mod retained_charge;
 #[cfg(test)]

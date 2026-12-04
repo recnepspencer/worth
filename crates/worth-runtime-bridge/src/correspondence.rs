@@ -101,10 +101,14 @@ pub use semantic_dependency_candidate::{
 };
 pub use signal_execution::BridgePreparedScopedSignalInvalidation;
 pub use signal_graph_binding::BridgeSignalGraphBinding;
+pub use signal_input_changes::{
+    BridgeBranchSignalInputChanges, BridgeSignalInputKey, BridgeSignalInputTruthClass,
+};
 pub use signal_target_declaration::BridgeSignalAspectTargetDeclaration;
 pub(crate) use signal_target_declaration::BridgeSignalSlotRequest;
 
 mod signal_failure;
+mod signal_input_changes;
 pub use signal_failure::BridgeCorrespondenceSignalFailure;
 #[cfg(test)]
 #[path = "correspondence_inline_type_budget.rs"]

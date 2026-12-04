@@ -4,8 +4,10 @@ use crate::schema::data::SignalSchemaRegistry;
 
 use super::{EdgeTopology, NodeArena, RuntimeObservation, SignalGraph, TraversalResources};
 
-impl Clone for SignalGraph {
-    fn clone(&self) -> Self {
+impl SignalGraph {
+    /// Materialize an independent graph for a snapshot or a reconstructed
+    /// runtime. Managed branch forks share persistent roots instead.
+    pub(crate) fn materialize_isolated(&self) -> Self {
         let instance_id = super::next_signal_graph_instance_id();
         let mut cause_sets = self.cause_sets.operational_clone();
         cause_sets.readmit_graph_instance(instance_id);
@@ -144,10 +146,6 @@ impl SignalGraph {
         let mut graph = Self::new();
         graph.arena.compaction = CompactionState::new(gc_threshold);
         graph
-    }
-
-    pub(crate) fn clone_stateful(&self) -> Self {
-        self.clone()
     }
 
     pub fn with_schema_registry(mut self, schema_registry: SignalSchemaRegistry) -> Self {

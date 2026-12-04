@@ -140,7 +140,7 @@ impl SignalGraph {
                 dependency_snapshot_batch: self.capture_checkpoint_dependency_snapshot_batch(),
                 graph_telemetry,
             },
-            diagnostic_graph: self.clone(),
+            diagnostic_graph: self.materialize_isolated(),
             diagnostics: self
                 .diagnostics_state()
                 .snapshot_payload_with_retention(artifact_retention),

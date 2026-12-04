@@ -158,7 +158,7 @@ where
         &self,
         snapshot_id: SignalSnapshotId,
     ) -> Result<SignalPreparedBranchSnapshot<D, I, T>, SignalError> {
-        let mut state = self.state.clone();
+        let mut state = self.state.materialize_for_state_transfer();
         let (snapshot, snapshot_state) = state.capture_for_owner_cell(snapshot_id)?;
         let generation = self.next_generation()?;
         let observation = self.observation_for(generation, Some(snapshot_id), None)?;

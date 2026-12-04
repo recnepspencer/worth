@@ -88,6 +88,7 @@ fn owned_correspondence_delivery_and_execution_share_the_sealed_signal_root() {
     assert_eq!(receipt.signal_seeds_emitted(), 1);
     assert_eq!(receipt.node_fan_out(), 1);
     assert_eq!(receipt.slots_touched(), 1);
+    assert!(receipt.changed_branch_signal_inputs().is_none());
 
     let old_basis = execute_session(&owner, &lowering, &pinned, 2);
     assert_eq!(

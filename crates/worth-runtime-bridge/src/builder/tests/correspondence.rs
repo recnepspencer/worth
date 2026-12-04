@@ -92,7 +92,10 @@ fn foreign_runtime_and_cloned_graph_require_distinct_recovery_paths() {
         original_before
     );
 
-    let mut cloned_graph = graph.clone();
+    let (mut cloned_graph, _) = graph
+        .reconstitute_for_runtime_rebind()
+        .expect("graph reconstitutes independently")
+        .into_parts();
     let clone_before = cloned_graph.node_aspect_version(node).unwrap().get(aspect);
     assert!(matches!(
         installed_runtime.deliver_installed_correspondence_envelope(
