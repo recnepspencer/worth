@@ -355,7 +355,14 @@ pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock, unrelated: us
         None => WorthQueryApplicationHome::open_memory(config),
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
-    .unwrap_or_else(|denial| panic!("stock Home opens: {denial}"))
+    .unwrap_or_else(|denial| {
+        let phase = denial.phase();
+        let recovery = phase.checkpoint_recovery_denial();
+        let native = recovery
+            .as_ref()
+            .and_then(|cause| cause.native_recovery_cause());
+        panic!("stock Home opens: {phase:?}, recovery: {native:?}")
+    })
 }
 
 pub fn principal(

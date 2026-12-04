@@ -242,3 +242,13 @@ impl<S: ApplicationSchema, Spec: ApplicationWorkflowSpec<Schema = S>, P> WorthQu
         Summary::from_denial(self.denial())
     }
 }
+
+impl WorthQueryUserFacingRefusal for crate::facade::checkpoint_recovery::RelationalRecoveryStop {
+    fn user_summary(&self) -> Summary {
+        Summary::of(match self {
+            Self::Allocation(_) => Category::Capacity,
+            Self::Request(_) => Category::Interrupted,
+            Self::AdmissionImage(_) | Self::Durability(_) | Self::Content(_) => Category::Storage,
+        })
+    }
+}
