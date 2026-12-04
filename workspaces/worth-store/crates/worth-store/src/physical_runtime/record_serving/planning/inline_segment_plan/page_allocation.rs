@@ -105,10 +105,10 @@ fn remap_existing_page_records(
 ) -> Result<bool, RecordAppendError> {
     let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
     let mut selected = Vec::with_capacity(records.len());
+    let mut routes = selected_routes.selected_inline_routes(allocation);
     for descriptor in records {
-        let Some(route_metadata) = selected_routes
-            .selected_inline_metadata_if_routed(
-                allocation,
+        let Some(route_metadata) = routes
+            .metadata_if_routed(
                 descriptor.record,
                 source_page,
                 descriptor.slot,

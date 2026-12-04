@@ -127,6 +127,7 @@ impl RecordPublicationDirector {
         let selected_routes = crate::physical_runtime::record_serving::access::manifest_routing::ManifestReader::serving(
             self.residency.clone(), self.format, self.access, current_root.clone(),
         );
+        let mut routes = selected_routes.selected_inline_routes(&allocation);
         let mut records = Vec::new();
         let mut logical_bytes = 0_u64;
         let mut membership = Vec::with_capacity(selected.len());
@@ -168,9 +169,8 @@ impl RecordPublicationDirector {
                         .map_err(|_| damaged())?,
                     );
                 // A released (unrouted) slot cannot be republished unwitnessed.
-                let route_metadata = selected_routes
-                    .selected_inline_metadata_if_routed(
-                        &allocation,
+                let route_metadata = routes
+                    .metadata_if_routed(
                         descriptor.record,
                         source_page,
                         descriptor.slot,

@@ -76,3 +76,62 @@ fn multileaf_drop_targets_only_its_child_and_preserves_untouched_child() {
     assert_eq!(children[1].first(), id(3));
     assert_eq!(children[1].last(), id(4));
 }
+
+/// The map semantics the one-pass merge replaces: every update inserts or
+/// replaces its record's route, then every drop removes the record's route.
+fn map_merge(
+    entries: &[CurrentPhysicalRecordPlacement],
+    updates: &BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
+    drops: &BTreeSet<PersistedRecordIdentity>,
+) -> (Vec<CurrentPhysicalRecordPlacement>, u64, u64) {
+    let mut merged: BTreeMap<_, _> = entries
+        .iter()
+        .map(|entry| (entry.record(), *entry))
+        .collect();
+    let inserted = updates
+        .iter()
+        .filter(|(record, placement)| merged.insert(**record, **placement).is_none())
+        .count() as u64;
+    let removed = drops
+        .iter()
+        .filter(|record| merged.remove(record).is_some())
+        .count() as u64;
+    (merged.into_values().collect(), inserted, removed)
+}
+
+/// A replacement route for `ordinal`, distinct from `route(ordinal)`.
+fn replacement(ordinal: u64) -> CurrentPhysicalRecordPlacement {
+    let CurrentPhysicalRecordPlacement::Extent(extent) = route(ordinal + 8) else {
+        unreachable!("route builds extent placements")
+    };
+    let moved = DurableExtentRecordPlacement::legacy_unknown(
+        id(ordinal),
+        extent.extent_cell(),
+        32,
+        extent.arena_range(),
+    )
+    .unwrap();
+    CurrentPhysicalRecordPlacement::Extent(moved)
+}
+
+#[test]
+fn one_pass_merge_equals_the_map_merge_for_every_leaf_over_five_records() {
+    let members = |mask: u32| (1..=5_u64).filter(move |ordinal| mask & (1 << (ordinal - 1)) != 0);
+    for leaf in 0..32 {
+        let entries: Vec<_> = members(leaf).map(route).collect();
+        for updated in 0..32 {
+            let updates: BTreeMap<_, _> = members(updated)
+                .map(|ordinal| (id(ordinal), replacement(ordinal)))
+                .collect();
+            for dropped in 0..32 {
+                let drops: BTreeSet<_> = members(dropped).map(id).collect();
+                let merged = merge_leaf(entries.clone(), &updates, &drops);
+                assert_eq!(
+                    (merged.entries, merged.inserted, merged.removed),
+                    map_merge(&entries, &updates, &drops),
+                    "leaf {leaf:05b} updates {updated:05b} drops {dropped:05b}"
+                );
+            }
+        }
+    }
+}
