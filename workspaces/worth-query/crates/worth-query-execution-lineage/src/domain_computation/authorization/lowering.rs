@@ -17,7 +17,7 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryCompiledStepPlan;
 
-pub fn lower_authorization_path(
+pub(crate) fn lower_authorization_path(
     layout: &WorthQueryPrimaryGraphLayout,
     path: &ApplicationAuthorizationPath,
 ) -> Result<RelationalAuthorizationPathPlan, WorthQueryOperationAuthorizationDenial> {
