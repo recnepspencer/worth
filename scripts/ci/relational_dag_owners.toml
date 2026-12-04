@@ -364,6 +364,7 @@ depends = ["contracts", "storage", "branch", "lineage", "mutation", "indexes", "
 "authorization/request_admission.rs" = "runtime"
 "authorization/runtime_dependencies.rs" = "runtime"
 "authorization/runtime_freshness.rs" = "runtime"
+"authorization/reachability_selection.rs" = "runtime"
 "authorization/runtime_observation.rs" = "runtime"
 "authorization/tests" = "runtime"
 "branch/basis_currentness_runtime.rs" = "runtime"
@@ -1044,6 +1045,7 @@ reconstruction = ["durability/reconstruction", "durability/recovery", "replay", 
 # Runtime binds live authorization and invariant authority. Publication reads current ownership.
 "authorization/runtime_dependencies.rs" = "runtime"
 "authorization/runtime_freshness.rs" = "runtime"
+"authorization/reachability_selection.rs" = "runtime"
 "authorization/runtime_observation.rs" = "runtime"
 "validation/preparation_invariant_authority.rs" = "runtime"
 
