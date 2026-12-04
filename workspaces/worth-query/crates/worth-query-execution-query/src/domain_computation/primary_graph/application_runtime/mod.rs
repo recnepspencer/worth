@@ -324,6 +324,9 @@ impl WorthQueryApplicationLiveDeliveryCloseReceipt {
 mod runtime_diagnostics;
 pub use runtime_diagnostics::WorthQuerySignalRuntimeDiagnosticsDenial;
 
+mod reachability_closures;
+pub use reachability_closures::WorthQueryReachabilityClosureState;
+
 mod retained_storage;
 pub use retained_storage::{
     WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,

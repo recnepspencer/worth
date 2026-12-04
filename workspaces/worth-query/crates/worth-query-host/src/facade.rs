@@ -148,6 +148,8 @@ pub mod branches {
 pub mod diagnostics {
     pub use crate::application_home::branch_catalog::BranchCapabilitySummary;
     pub use crate::application_home::diagnostics::*;
+    pub use worth_query_execution::facade::application_home_integration::WorthQueryReachabilityClosureState;
+    pub use worth_relational::facade::indexes::ReachabilityOverBudget;
 }
 /// A schema-driven, read-only inspector of a session's branch or a pinned
 /// snapshot, governed by the program's branch authorization.

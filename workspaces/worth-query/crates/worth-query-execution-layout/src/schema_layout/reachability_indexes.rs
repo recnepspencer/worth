@@ -59,6 +59,16 @@ impl WorthQueryPrimaryGraphLayout {
         self.reachability.get(&relation).copied()
     }
 
+    /// Each installed closure: its relation, its declared index name and its
+    /// installed index, in relation order.
+    pub fn reachability_closures(&self) -> impl Iterator<Item = (&str, &str, DerivedIndexId)> + '_ {
+        self.relation_kinds.iter().filter_map(|(name, relation)| {
+            let closure = relation.recursive.as_ref()?;
+            let index = self.reachability.get(&relation.kind)?;
+            Some((name.as_str(), closure.index.as_str(), *index))
+        })
+    }
+
     pub fn reachability_index_ids(&self) -> impl Iterator<Item = DerivedIndexId> + '_ {
         self.reachability.values().copied()
     }

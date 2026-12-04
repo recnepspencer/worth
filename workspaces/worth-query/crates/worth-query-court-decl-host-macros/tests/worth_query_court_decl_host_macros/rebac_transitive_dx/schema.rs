@@ -271,10 +271,10 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
             }
             GraphEdit::LinkSubfolder { from, to } => {
                 let from_e = reader
-                    .resolve_entity(FolderFacts::folder_id(), from.clone())
+                    .resolve_entity(FolderRow::COL.folder_id, from.clone())
                     .map_err(exec_err)?;
                 let to_e = reader
-                    .resolve_entity(FolderFacts::folder_id(), to.clone())
+                    .resolve_entity(FolderRow::COL.folder_id, to.clone())
                     .map_err(exec_err)?;
                 Ok(EditDecision::Link {
                     from: reader.mutation_target(&from_e).map_err(exec_err)?,

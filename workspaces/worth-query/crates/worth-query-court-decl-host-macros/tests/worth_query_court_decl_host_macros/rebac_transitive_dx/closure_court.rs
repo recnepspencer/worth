@@ -1,7 +1,8 @@
 //! Folder recursion answered by the maintained closure the schema declares on
 //! `Subfolder` (#777 layer 2): checks read closure entries, every edge write
-//! moves the closure in its own commit, and a link that would exceed the
-//! declared depth is refused with the closure left as it was.
+//! moves the closure in its own commit, and a link past the declared depth
+//! commits with the closure over budget, its checks falling back to the
+//! live walk until the link is cut.
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
 use worth_query_host::facade::eligibility::{
     WorthQueryAbilityEligibility as Verdict, WorthQueryEligibilityQuestion,
@@ -12,11 +13,18 @@ use super::schema::*;
 
 fn read_via_folder(
     doc: &str,
-) -> WorthQueryEligibilityQuestion<TransitiveSchema, Desktop, ReadViaFolder, DocId> {
+) -> WorthQueryEligibilityQuestion<
+    TransitiveSchema,
+    Desktop,
+    ReadViaFolder,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("doc_id") },
+    >>::Selector,
+> {
     WorthQueryEligibilityQuestion::new(
         Desktop,
         ReadViaFolder::reference(),
-        DocumentFacts::doc_id(),
+        DocumentRow::COL.doc_id,
         doc.to_owned(),
     )
 }
@@ -92,27 +100,74 @@ fn a_shortcut_link_and_its_removal_move_the_closure_in_their_own_commits() {
     assert_eq!((d3, d4), (Verdict::Eligible, Verdict::Denied));
 }
 
+/// A link past the declared depth commits: the closure goes over budget,
+/// diagnostics name the exceeded limit, every check answers the same through
+/// the live walk (counted as fallbacks), and unlinking restores the closure.
 #[test]
-fn a_link_past_the_declared_depth_is_refused_and_leaves_the_closure_unchanged() {
+fn a_link_past_the_declared_depth_commits_and_checks_fall_back_until_it_is_cut() {
+    use worth_query_host::facade::diagnostics::ReachabilityOverBudget;
     let clock = WorthQueryAdmissionClock::system();
     let home = open_memory(&clock);
-    let before = alice_on_deep_documents(&home, &clock);
+    let state = || {
+        let closures = home
+            .diagnostics()
+            .reachability_closures()
+            .expect("inspectable");
+        assert_eq!(closures.len(), 1);
+        assert_eq!(
+            (closures[0].relation.as_str(), closures[0].index.as_str()),
+            ("Subfolder", "subfolder_closure")
+        );
+        closures[0].over_budget
+    };
+    let fallbacks = || {
+        let alice = home.session(principal(&home, &clock, "alice"));
+        let ((d3, d4), ledger) = alice.with_work_ledger().record(|session| {
+            (
+                session.eligibility(&read_via_folder("D3")).unwrap(),
+                session.eligibility(&read_via_folder("D4")).unwrap(),
+            )
+        });
+        (
+            d3,
+            d4,
+            ledger.authorization_index_entries_read(),
+            ledger.authorization_index_fallbacks(),
+        )
+    };
+    assert_eq!(state(), None);
+    let (d3, d4, read, fell_back) = fallbacks();
+    assert!(read > 0 && fell_back == 0);
     // F0 -> F4 is already the declared four hops; F4 -> F_ADMIN makes five.
-    let refused = edit(
+    let past = GraphEdit::LinkSubfolder {
+        from: "F4".to_owned(),
+        to: "F_ADMIN".to_owned(),
+    };
+    edit(&home, &clock, past).expect("capacity never refuses a commit");
+    assert_eq!(
+        state(),
+        Some(ReachabilityOverBudget::Depth { maximum_depth: 4 })
+    );
+    let (over_d3, over_d4, over_read, over_fell_back) = fallbacks();
+    assert_eq!(
+        (over_d3, over_d4),
+        (d3, d4),
+        "the live walk answers the same"
+    );
+    assert_eq!(over_read, 0);
+    assert!(over_fell_back > 0, "every check counted its fallback");
+    edit(
         &home,
         &clock,
-        GraphEdit::LinkSubfolder {
+        GraphEdit::UnlinkSubfolder {
             from: "F4".to_owned(),
             to: "F_ADMIN".to_owned(),
         },
     )
-    .expect_err("the closure ceiling refuses the link");
-    assert!(
-        refused.contains("ReachabilityCapacityExceeded"),
-        "the refusal names the closure ceiling: {refused}"
-    );
-    let after = alice_on_deep_documents(&home, &clock);
-    assert_eq!((after.0, after.1), (before.0, before.1));
+    .expect("the revocation commits");
+    assert_eq!(state(), None, "back within the declaration");
+    let (_, _, read, fell_back) = fallbacks();
+    assert!(read > 0 && fell_back == 0);
 }
 
 /// The compiled plan an operator inspects is the plan that runs: the folder

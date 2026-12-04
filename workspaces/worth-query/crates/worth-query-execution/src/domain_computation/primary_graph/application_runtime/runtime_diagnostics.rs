@@ -39,7 +39,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 }
 
 pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::{
-    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
+    WorthQueryReachabilityClosureState, WorthQueryRetainedStorageDiagnostics,
+    WorthQueryRetainedStorageDiagnosticsDenial,
 };
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn inspect_retained_storage(
@@ -48,6 +49,16 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
     {
         self.inner.inspect_retained_storage(phase)
+    }
+
+    /// Every declared reachability closure's state at the application branch
+    /// head: its pairs and, while over budget, the limit its graph exceeds.
+    pub fn inspect_reachability_closures(
+        &self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+    ) -> Result<Vec<WorthQueryReachabilityClosureState>, WorthQueryRetainedStorageDiagnosticsDenial>
+    {
+        self.inner.inspect_reachability_closures(phase)
     }
 }
 

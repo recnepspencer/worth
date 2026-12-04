@@ -240,7 +240,8 @@ mod runtime_forwarding;
 mod truth_writeback;
 
 pub use runtime_diagnostics::{
-    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
+    WorthQueryReachabilityClosureState, WorthQueryRetainedStorageDiagnostics,
+    WorthQueryRetainedStorageDiagnosticsDenial,
 };
 
 mod live_delivery_court_doors_for_test;

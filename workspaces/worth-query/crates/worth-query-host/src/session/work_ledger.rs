@@ -118,7 +118,7 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
     /// Authorization steps that named a reachability closure over budget at
     /// the read and walked their relation live instead. Nonzero means a
     /// closure's declared `max_depth` or `max_pairs` is too small for its
-    /// graph.
+    /// graph; `HomeDiagnostics::reachability_closures` names it.
     pub fn authorization_index_fallbacks(&self) -> u64 {
         self.authorization(Event::AuthorizationIndexFallback)
     }

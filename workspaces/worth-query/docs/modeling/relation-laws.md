@@ -697,10 +697,13 @@ pub struct Contains;
   product and re-derives what remaining paths still join (delete and
   rederive). Cycles need no special case. The proofs are in
   `proofs/lean/reachability_closure`.
-- A write that would make a shortest path longer than `max_depth`, or the
-  closure larger than `max_pairs`, is refused with
-  `ReachabilityCapacityExceeded`; the refused commit leaves the closure as
-  it was.
+- A write that makes a shortest path longer than `max_depth`, or the
+  closure larger than `max_pairs`, still commits (a revocation always
+  lands): the closure goes over budget, holding its edges and no pairs, and
+  authorization over the relation walks it live with the same answers. The
+  work ledger counts these fallbacks (`authorization_index_fallbacks`) and
+  `home.diagnostics().reachability_closures()` names the exceeded limit;
+  the first commit whose graph fits again re-derives the closure.
 - Transitive authorization steps over the relation read the closure, in
   ability paths, capability graph rules and capability resource paths
   alike. A transitive step deeper than 8 hops over a relation without a

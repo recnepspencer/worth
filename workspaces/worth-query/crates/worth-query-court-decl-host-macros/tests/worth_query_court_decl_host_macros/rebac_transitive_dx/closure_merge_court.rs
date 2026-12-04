@@ -28,7 +28,7 @@ fn verdicts(
                     .eligibility(&WorthQueryEligibilityQuestion::new(
                         Desktop,
                         ReadViaFolder::reference(),
-                        DocumentFacts::doc_id(),
+                        DocumentRow::COL.doc_id,
                         (*doc).to_owned(),
                     ))
                     .unwrap()
