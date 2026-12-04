@@ -1400,6 +1400,7 @@ workspaces/worth-store/crates/worth-store-physical-format/src/
 │   ├── coverage.rs
 │   ├── version.rs
 │   ├── family.rs                                   [stable family identity]
+│   ├── wal_payloads.rs                             [copy and rewrite body projections]
 │   └── families/
 │       ├── mod.rs
 │       ├── namespace_identity.rs                   [C.4 trust-anchor declaration]
@@ -1451,9 +1452,12 @@ src/offline_walk/                                   [move C.9 observation to the
 
 The dominant axis under `integrity_declarations/` is persisted meaning shared
 across runtimes: algorithm identity, coverage ranges, version identity, and
-artifact-family declaration. It contains no byte-reading effect, parser,
-checksum execution, admission decision, classification, recovery policy, or
-lifecycle.
+artifact-family declaration. It contains no byte-reading effect, frame
+validation, admission decision, classification, recovery policy, or lifecycle.
+The narrow `wal_payloads` seam exposes descriptive extent-copy and
+extent-rewrite body decoding, as required by #756. The observer independently
+checks the containing WAL frame, its checksum, and the member's Store and LSN
+scope before using this grammar.
 
 The `families/` axis prevents new persisted formats from accumulating in one
 declaration bag. Root, checkpoint, and free-space are directories because their
@@ -1485,9 +1489,11 @@ and maps those owner types to and from the format-owned field-code DTOs. The old
 WAL and Store byte/checksum implementations are deleted in the same Phase 2
 move; neither owner keeps a private duplicate. Runtime integrity may call
 the format mechanisms behind validation. The offline C.9 observer imports
-only `integrity_declarations` and separately implements checksum calculation and
-parsing. A source/dependency guard rejects imports from family runtime codecs or
-checksum execution into `worth-store-offline-integrity-observer`.
+only `integrity_declarations` and separately implements frame parsing and
+checksum calculation. The `wal_payloads` seam is limited to copy and rewrite
+body observations and supplies no runtime or recovery authority. A
+source/dependency guard rejects imports from family runtime codecs or checksum
+execution into `worth-store-offline-integrity-observer`.
 
 Rust dependency direction means the lower physical-format crate cannot accept
 higher-layer admitted or dirty types. Its cross-crate raw codecs therefore
@@ -2190,8 +2196,10 @@ ownership. More workers are not admitted when they would share a choke file or
 make the same authority decision.
 
 Runtime and offline implementations of the same family must have different
-owners and may share only the canonical format declaration and literal bytes.
-This makes apparent agreement less likely to be shared-defect agreement.
+owners. They share the canonical format declaration and literal bytes and use
+the narrow copy and rewrite WAL body seam described above. Their independence
+in framing, checksums, and integrity decisions makes apparent agreement less
+likely to be shared-defect agreement.
 Advance Phase 7 work in Waves 4 and 5 cannot depend on unmerged runtime family
 branches; it is rebased from approved contracts and remains disposable until
 its own merge gate.

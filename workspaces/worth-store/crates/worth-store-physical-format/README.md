@@ -9,11 +9,14 @@ semantic artifacts or decide canonical truth.
 
 ## Integrity declarations and mechanisms
 
-`integrity_declarations` is the stable declaration-only facade for artifact
+`integrity_declarations` is the stable facade for artifact
 families, supported format versions, checksum algorithms, fields, and covered
 byte ranges. Writers and runtime validators use the canonical checksum
-mechanism; the independent offline observer may import declarations only and
-implements its own framing, field decoding, and checksums.
+mechanism. The independent offline observer implements its own framing,
+checksums, and integrity decisions. Its sole physical-format import route is
+`integrity_declarations`. The `wal_payloads` submodule exposes the narrow wire
+grammar for extent-copy and extent-rewrite bodies after independent frame and
+member checks.
 
 A new family starts with its named declaration under
 `integrity_declarations/families/`: define its family/version, exact checksum

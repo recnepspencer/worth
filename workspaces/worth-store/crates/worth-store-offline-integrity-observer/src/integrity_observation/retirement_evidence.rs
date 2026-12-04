@@ -6,6 +6,7 @@ mod rewrite;
 
 use super::copy_evidence::{CopyEvidence, CopyFinalFact, CopyIntentFact, CopyResolutionFact};
 use super::families::durable_frame::read_u64;
+use worth_store_physical_format::integrity_declarations::wal_payloads::PhysicalRecordFormatDeclaration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RetirementFact {
@@ -113,7 +114,7 @@ impl RetirementEvidence {
         &mut self,
         lsn: (u64, u64),
         store: Option<[u8; 16]>,
-        format: Option<worth_store_physical_format::PhysicalRecordFormatDeclaration>,
+        format: Option<PhysicalRecordFormatDeclaration>,
         payload: &[u8],
     ) {
         if let Some(record) = RetirementFact::decode(payload) {

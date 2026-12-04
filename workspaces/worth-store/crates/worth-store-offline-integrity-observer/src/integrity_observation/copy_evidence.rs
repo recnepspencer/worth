@@ -5,8 +5,8 @@ use super::{
     sha256::sha256,
 };
 
-use worth_store_physical_format::{
-    decode_source_copy_publication, ExtentArenaRange, PersistedRecordIdentity,
+use worth_store_physical_format::integrity_declarations::wal_payloads::{
+    project_source_copy_publication, ExtentArenaRange, PersistedRecordIdentity,
     PhysicalExtentCopyIntent, PhysicalExtentCopyRecord, PhysicalExtentCopyResolutionKind,
     PhysicalRecordFormatDeclaration, SelectedRecordRouteMetadata,
 };
@@ -168,9 +168,8 @@ impl CopyFinalFact {
         format: PhysicalRecordFormatDeclaration,
     ) -> Option<Self> {
         let member = ObservedRedoMember::decode(payload, store, lsn)?;
-        let (projection, recipe) =
-            decode_source_copy_publication(member.redo, lsn, member.operation, format)?;
-        let source_root = projection.source_root_generation();
+        let (source_root, recipe) =
+            project_source_copy_publication(member.redo, lsn, member.operation, format)?;
         Some(Self {
             intent: CopyIntentFact::new(
                 recipe.intent(),
