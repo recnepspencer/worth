@@ -3,7 +3,8 @@ use crate::runtime::RelationalRuntime;
 use worth_relational_branch::internal_port::snapshots::data::SnapshotHandleFieldsPort as _;
 use worth_relational_mutation::internal_port::authorization::evidence::RelationalAuthorizationObservationEvidenceOwnerPort as _;
 
-use super::admission::{self, ObservationResult, UnrestrictedObservation};
+use super::admission::{self, ObservationResult};
+use super::request_admission::with_request_admission;
 use super::observation_identity::mint_observation_identity;
 use super::{
     RelationalAuthorizationBudgetedObservationStop as Stop,
@@ -46,8 +47,9 @@ impl RelationalRuntime {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RelationalAuthorizationObservationEvidence, RelationalAuthorizationObservationDenial>
     {
-        self.observe_authorization_budgeted(plan, &mut UnrestrictedObservation, execution)
-            .map_err(admission::legacy_stop)
+        with_request_admission(execution, |admission| {
+            self.observe_authorization_budgeted(plan, admission, execution)
+        })
     }
 
     pub fn observe_subject_reach_budgeted<A: RelationalAuthorizationObservationAdmission>(
@@ -90,8 +92,9 @@ impl RelationalRuntime {
         plan: RelationalAuthorizationSubjectReachPlan,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RelationalAuthorizationSubjectReach, RelationalAuthorizationObservationDenial> {
-        self.observe_subject_reach_budgeted(plan, &mut UnrestrictedObservation, execution)
-            .map_err(admission::legacy_stop)
+        with_request_admission(execution, |admission| {
+            self.observe_subject_reach_budgeted(plan, admission, execution)
+        })
     }
 
     pub(super) fn evaluate_authorization_admitted<

@@ -3,5 +3,6 @@
 //! invalidation, historical pin reads after head cache population, and
 //! multi-branch cache isolation.
 mod court;
+mod seeded_pages;
 mod program;
 mod schema;

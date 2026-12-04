@@ -30,10 +30,6 @@ pub enum ApplicationAuthorizationRuleDenial {
     /// A deny condition reads an optional field. An absent value never
     /// matches, so the deny would silently fail open.
     DenyConditionOnOptionalField { path: String, condition: String },
-    /// A deny path traverses `relation` transitively or with `all`. A bounded
-    /// transitive step stops at its depth and `all` fails closed on an empty
-    /// predecessor set, so the deny would silently stop matching.
-    DenyPathExtendedTraversal { path: String, relation: String },
     /// The rule has no allow path, so it would admit nobody.
     NoAllowPath,
     /// No role of the matrix grants this ability; installing it would admit nobody.
@@ -68,10 +64,6 @@ impl std::fmt::Display for ApplicationAuthorizationRuleDenial {
             Self::DenyConditionOnOptionalField { path, condition } => write!(
                 formatter,
                 "deny path `{path}` reads optional `{condition}` and would fail open when absent"
-            ),
-            Self::DenyPathExtendedTraversal { path, relation } => write!(
-                formatter,
-                "deny path `{path}` traverses `{relation}` transitively or with all and could fail open"
             ),
             Self::NoAllowPath => formatter.write_str("the rule has no allow path"),
             Self::RoleLessAbility { ability } => {
