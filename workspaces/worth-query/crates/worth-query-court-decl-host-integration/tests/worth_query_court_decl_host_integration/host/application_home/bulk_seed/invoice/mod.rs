@@ -161,6 +161,28 @@ pub(super) mod cost {
     }
 
     #[test]
+    fn declared_rows_fund_opening_and_keep_serving_at_the_default_ceiling() {
+        let config = WorthQueryHomeConfig::new(
+            ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
+            (BillingRuntime::new(),),
+        )
+        .with_initial_state_rows(7)
+        .with_initial_state(|phase, graph, schema| {
+            assert_eq!(
+                phase.execution_request().work_ceiling(),
+                Some((1_u64 << 32) + 7 * (1_u64 << 22))
+            );
+            graph.initialize_managed_index::<ByReference>(phase)?;
+            bind_invoices(2, graph, schema)
+        });
+        let home = WorthQueryApplicationHome::<InvoiceSchema, InvoiceProgram>::open_memory(config)
+            .expect("two invoices open with the scoped seed allowance");
+        let graph = home.runtime().runtime();
+        assert_eq!(graph.publication().policy_relation_count(), 2);
+        assert_interactive_ceiling(graph);
+    }
+
+    #[test]
     #[ignore = "release ceiling run"]
     fn atomic_invoice_seed_publishes_on_memory_home() {
         seed_invoices(false);

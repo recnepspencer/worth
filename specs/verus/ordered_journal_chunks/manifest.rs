@@ -2,7 +2,7 @@
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/frame.rs:24-27 sha256:53dbc179cd35aba2038306315a81edb2224071408406d0039544e151a151d7d6
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/frame.rs:192-211 sha256:d25f6b9391e9196e75946e20e60057342ee184b7e7dde8c08396166c3762579a
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks.rs:119-148 sha256:4dbaa88ccd8ce968b334765d69eec3b90b25477feee5b95a463e9b42f604e1f0
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/checkpoint.rs:14-54 sha256:cc225fdf0525f43cb79d00d8bacd75df5d8e72c9a423efa5d1ba8e3a2b7b0380
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/checkpoint.rs:15-157 sha256:b2cda1c33f8d271788cca668c1faeed3253cc0cf51156217828cd731a4a2f739
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush.rs:207-220 sha256:10a84c9f368c61eb096b0a1709e8eb7a7471efae6c156b8a3f1b6432f3dacdec
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/read.rs:29-82 sha256:42a4c593b69ed13df898d8fbf78bebcde8b7ccbf49fdaf216d432242a73807b3
 //! A manifest can name only the exact receipts produced by successful
@@ -36,17 +36,63 @@ spec fn select(
     }
 }
 
-spec fn checkpoint_wal(receipts: Seq<u64>) -> (Seq<u64>, nat) {
-    (receipts, 0)
+struct WalWindow {
+    receipts: Seq<u64>,
+    covered: nat,
+    redo: nat,
 }
 
-proof fn retiring_redo_preserves_manifest_admission(
-    prior: Seq<u64>, planned: Seq<u64>, receipts: Seq<u64>, manifest_durable: bool,
-)
+spec fn within_window(window: WalWindow, capacity: nat) -> bool {
+    window.covered + window.redo == window.receipts.len() && window.redo <= capacity
+}
+
+spec fn append_wal(window: WalWindow, receipt: u64, capacity: nat) -> Option<WalWindow> {
+    if window.redo < capacity {
+        Some(WalWindow {
+            receipts: window.receipts.push(receipt),
+            covered: window.covered,
+            redo: window.redo + 1,
+        })
+    } else {
+        None
+    }
+}
+
+spec fn checkpoint_wal(window: WalWindow) -> WalWindow {
+    WalWindow { receipts: window.receipts, covered: window.receipts.len(), redo: 0 }
+}
+
+proof fn append_consumes_one_wal_slot(window: WalWindow, receipt: u64, capacity: nat)
+    requires within_window(window, capacity),
     ensures
-        checkpoint_wal(receipts).1 == 0,
-        select(prior, planned, checkpoint_wal(receipts).0, manifest_durable)
-            == select(prior, planned, receipts, manifest_durable),
+        window.redo == capacity ==> append_wal(window, receipt, capacity).is_none(),
+        window.redo < capacity ==> {
+            let next = append_wal(window, receipt, capacity).unwrap();
+            within_window(next, capacity) && next.redo == window.redo + 1
+        },
+{
+}
+
+proof fn retiring_redo_preserves_recovery(
+    prior: Seq<u64>, planned: Seq<u64>, window: WalWindow, capacity: nat,
+)
+    requires within_window(window, capacity), window.redo > 0,
+    ensures
+        within_window(checkpoint_wal(window), capacity),
+        checkpoint_wal(window).covered - window.covered == window.redo,
+        checkpoint_wal(window).covered > window.covered,
+        checkpoint_wal(window).receipts.take(checkpoint_wal(window).covered as int)
+            =~= window.receipts,
+        select(prior, planned, checkpoint_wal(window).receipts, false) == prior,
+{
+    assert(window.receipts.take(window.receipts.len() as int) =~= window.receipts);
+}
+
+proof fn retiring_undurable_redo_violates_window(window: WalWindow, capacity: nat)
+    ensures !within_window(
+        WalWindow { receipts: window.receipts, covered: window.receipts.len() + 1, redo: 0 },
+        capacity,
+    ),
 {
 }
 
