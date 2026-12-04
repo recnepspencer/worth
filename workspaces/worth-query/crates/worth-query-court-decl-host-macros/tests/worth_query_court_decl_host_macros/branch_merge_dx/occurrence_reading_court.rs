@@ -18,7 +18,7 @@ use super::*;
 #[worth_query(
     schema = StockSchema, identity = "branch-merge.item-title.v1", scope = Item,
     root = ItemRow::COL.sku, context = Desktop, stopped = String,
-    reads(entities(Item)), memoize(capacity = 16)
+    reads(entities(Item)), memoize(capacity = 16, bytes = 65_536)
 )]
 pub struct ItemTitle;
 

@@ -29,10 +29,24 @@ impl AuthoredPublicationReads<'_> {
         mut owners: RelationalAuthoredCoupledOwners,
         later: &[EntityId],
     ) -> Result<RelationalAuthoredCoupledOwners, TransactionCommitError> {
+        if !owners.stages.is_empty() {
+            return Err(origin_denial("authored stage roster was already bound"));
+        }
+        self.extend_authored_stage_owners(execution, installed, &mut owners, later)?;
+        Ok(owners)
+    }
+
+    /// Extend an unpublished round's roster. A stopped round is abandoned.
+    pub fn extend_authored_stage_owners(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        installed: &RelationalInstalledApplicationPublicationAuthority,
+        owners: &mut RelationalAuthoredCoupledOwners,
+        later: &[EntityId],
+    ) -> Result<(), TransactionCommitError> {
         if installed.runtime_instance_id != self.runtime_instance_id()
             || owners.before.descriptor().runtime_instance_id() != self.runtime_instance_id()
             || !owners.before.is_current()
-            || !owners.stages.is_empty()
             || owners.source.settlement_sources().is_some()
         {
             return Err(origin_denial(
@@ -132,6 +146,6 @@ impl AuthoredPublicationReads<'_> {
                 .0?;
             owners.stages.push(*source);
         }
-        Ok(owners)
+        Ok(())
     }
 }

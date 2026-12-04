@@ -22,6 +22,15 @@ pub(super) struct ReadingMemoAddress {
     request: Vec<u8>,
 }
 
+impl ReadingMemoAddress {
+    pub(super) fn retained_bytes(&self) -> usize {
+        use worth_foundational::allocation_layout::{arc_bytes, vec_bytes};
+        arc_bytes::<Self>()
+            .expect("reading memo key layout")
+            .saturating_add(vec_bytes::<u8>(self.request.capacity()).expect("live key layout"))
+    }
+}
+
 /// What one kept answer answers: these parts, whole and length-prefixed, so
 /// no two requests that differ anywhere share a key.
 pub(super) struct ReadingMemoKey<'a, A, Parameters> {

@@ -21,7 +21,7 @@ pub mod application_entry {
     };
 }
 
-/// Internal Host entry to settled-fork custody, kept off application's request facade.
+/// Internal Host entry points for settled-fork custody and feature refresh.
 pub mod host_integration {
     pub use crate::application_entry::operation::durable_original::{
         open_expired_fork_settlement, WorthQueryExpiredForkOriginal,
@@ -29,4 +29,7 @@ pub mod host_integration {
         WorthQueryExpiredForkOriginalSettlement,
     };
     pub use crate::domain_refusal_code::stock_domain_refusal_code;
+    pub use worth_query_execution::publication_boundary::authored_edit::{
+        AuthoredStageDiscoveryContext, AuthoredStageImage,
+    };
 }

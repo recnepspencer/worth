@@ -25,7 +25,7 @@ use authorized::AuthorizedMutation;
 use preparation::prepare_authorized;
 mod binding_dispatch;
 mod capability;
-pub(in crate::application_entry) use binding_dispatch::WorthQueryBindingAdmission;
+pub use binding_dispatch::WorthQueryBindingAdmission;
 pub(super) use capability::admit_capability_for_assessment;
 pub(in crate::application_entry) use capability::prepare_capability_selected;
 

@@ -14,6 +14,7 @@ pub mod admitted;
 pub mod admitted_projection;
 pub mod applied;
 pub mod inspection_reader;
+pub(in crate::domain_computation::primary_graph) mod reading_observation;
 pub use applied::AppliedOperationProjection;
 pub mod borrowed;
 pub mod content;

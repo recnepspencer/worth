@@ -185,7 +185,7 @@ impl ReadFootprintRecorder {
         self.addresses
             .into_inner()
             .map(|addresses| CapturedReadFootprint {
-                addresses,
+                addresses: addresses.into_iter().collect(),
                 requires_aggregate_touches: self.requires_aggregate_touches.into_inner(),
             })
     }
@@ -200,12 +200,24 @@ pub fn direction(relation: RelationDirection) -> Direction {
 
 /// The addresses one committed read depended on.
 pub struct CapturedReadFootprint {
-    addresses: BTreeSet<Key>,
+    addresses: Box<[Key]>,
     requires_aggregate_touches: bool,
 }
 
 impl CapturedReadFootprint {
-    pub(super) fn requires_aggregate_touches(&self) -> bool {
+    pub(crate) fn retained_address_bytes(&self) -> usize {
+        self.addresses.iter().fold(
+            worth_foundational::allocation_layout::vec_bytes::<Key>(self.addresses.len())
+                .expect("live address layout"),
+            |bytes, key| bytes.saturating_add(key.owned_retained_bytes()),
+        )
+    }
+
+    pub(in crate::domain_computation::primary_graph) fn addresses(&self) -> &[Key] {
+        &self.addresses
+    }
+
+    pub(crate) fn requires_aggregate_touches(&self) -> bool {
         self.requires_aggregate_touches
     }
 
@@ -214,7 +226,7 @@ impl CapturedReadFootprint {
     /// Complexity: O(log addresses) for each address the touch lowers to.
     pub fn intersects(&self, touch: &RelationalDescriptiveTouch) -> bool {
         touch_keys::visit(touch, |key| {
-            if self.addresses.contains(&key) {
+            if self.addresses.binary_search(&key).is_ok() {
                 Err(())
             } else {
                 Ok(())

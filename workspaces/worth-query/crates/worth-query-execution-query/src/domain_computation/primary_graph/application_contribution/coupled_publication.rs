@@ -12,6 +12,7 @@ mod applied_outputs;
 mod assembly_round;
 mod authored_stages;
 mod candidate_reads;
+mod discovered_stages;
 mod disposal;
 mod input_preparation;
 mod ledger;

@@ -172,3 +172,16 @@ fn an_edited_feature_that_never_exists_is_refused_by_name() {
     assert!(matches!(refused.denial(), Denial::UnknownFeature(9)));
     assert_eq!(shop.shapes(1), [1]);
 }
+
+#[test]
+fn a_touch_outside_the_supplied_cone_discards_the_gesture() {
+    let shop = Shop::open(3, &[(2, 1)], &[]);
+    let session = shop.session();
+    let gesture = session.workspace().begin_gesture("omitted-change").unwrap();
+    let refused = gesture
+        .run_refreshing::<Parts, _>(&[3], edit(1, Verb::SetBase(2)))
+        .err()
+        .expect("the edit touched a part outside the supplied cone");
+    assert!(matches!(refused.denial(), Denial::IncompleteTouchCoverage));
+    assert_eq!(shop.shapes(3), [1, 2, 1]);
+}

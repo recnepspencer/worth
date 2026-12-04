@@ -47,7 +47,6 @@ impl WholeResultStageObserver for CallbackStageObserver<'_> {
 }
 
 use std::marker::PhantomData;
-use std::rc::Rc;
 
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
@@ -65,7 +64,7 @@ use recipe::WholeResultInvalidationRecipe;
 ///
 /// Call `next` with a fresh principal and request for each poll/delivery;
 /// every call re-admits and re-authorizes against current truth before polling
-/// or delivering. The lease is not `Send`; end it with `close`.
+/// or delivering. End the lease with `close`.
 pub struct WorthQueryApplicationWholeResultLiveLease<
     'runtime,
     Schema,
@@ -97,7 +96,6 @@ pub struct WorthQueryApplicationWholeResultLiveLease<
         Option<crate::domain_computation::provider_session::WorthQueryGraphReadCompletion>,
     pub(super) resume_basis: Option<worth_runtime_bridge::facade::BridgeLiveResumeBasis>,
     pub(super) _principal: PhantomData<fn() -> (Principal, PrincipalIdentity)>,
-    pub(super) _thread_affinity: PhantomData<Rc<()>>,
 }
 
 impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope>

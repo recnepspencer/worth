@@ -118,6 +118,16 @@ impl WorthQueryApplicationReadObservation {
             .version_id()
     }
 
+    /// Exact Relational history coordinate of this product occurrence.
+    pub fn relational_commit_id(&self) -> Option<worth_relational::facade::history::CommitId> {
+        self.product
+            .observation()
+            .basis()
+            .relational_basis()
+            .observation()
+            .commit_id()
+    }
+
     pub(crate) fn matches_occurrence(
         &self,
         runtime_authority: u64,

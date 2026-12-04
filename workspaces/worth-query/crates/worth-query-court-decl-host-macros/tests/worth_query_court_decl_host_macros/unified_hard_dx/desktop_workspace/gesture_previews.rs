@@ -163,3 +163,28 @@ fn a_preview_detaches_when_its_gesture_is_adopted_on_another_thread() {
     assert_closed(&mut preview, &session);
     assert_eq!(task_state(&session, 1), "DONE");
 }
+
+#[test]
+fn a_preview_can_move_and_its_gesture_cancels_while_the_view_is_still_held() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open(None, &clock);
+    let session = owned(&home, &clock);
+    let (gesture, preview) = previewed(&session);
+    let (ready, wait_ready) = std::sync::mpsc::channel();
+    let (settled, wait_settled) = std::sync::mpsc::channel();
+    let reader = session.clone();
+    let observer = std::thread::spawn(move || {
+        let mut preview = preview;
+        assert!(preview.current().is_some());
+        ready.send(()).unwrap();
+        wait_settled.recv().unwrap();
+        assert_closed(&mut preview, &reader);
+    });
+    wait_ready.recv().unwrap();
+    let discarded = gesture.cancel();
+    settled.send(()).unwrap();
+    observer.join().unwrap();
+    discarded.unwrap_or_else(|(_, denial)| panic!("the view blocks discard: {denial:?}"));
+    assert_eq!(task_state(&session, 1), "OPEN");
+    retire(home);
+}

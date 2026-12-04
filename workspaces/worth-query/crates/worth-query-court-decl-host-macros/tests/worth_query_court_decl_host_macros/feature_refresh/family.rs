@@ -25,7 +25,7 @@ pub struct Parts;
 #[worth_query(
     schema = PartSchema, identity = "feature-refresh.part-shape.v1", scope = Part,
     root = PartRow::COL.id, context = Desk, stopped = String,
-    reads(entities(Part)), memoize(capacity = 64)
+    reads(entities(Part)), memoize(capacity = 64, bytes = 65_536)
 )]
 pub struct PartShape;
 
@@ -49,5 +49,39 @@ impl Reading<PartSchema> for PartShape {
         _: &mut Checkpoint<'_>,
     ) -> Result<u64, WorthQueryManagedComputationDenial<String>> {
         Ok(shape)
+    }
+}
+
+/// A variable-size retained answer for the same installed feature.
+#[derive(WorthQueryReading)]
+#[worth_query(
+    schema = PartSchema, identity = "feature-refresh.part-profile.v1", scope = Part,
+    root = PartRow::COL.id, context = Desk, parameters = (u64, usize), stopped = String,
+    reads(entities(Part)), memoize(capacity = 64, bytes = 32_768)
+)]
+pub struct PartProfile;
+
+impl Reading<PartSchema> for PartProfile {
+    type Observation = (u8, usize);
+    type Value = Vec<u8>;
+
+    fn observe(
+        &self,
+        reader: &mut InspectProjectionReader<'_, '_, PartSchema, PartProfileRead>,
+        part: &Identity<PartSchema, Part>,
+        &(profile, bytes): &(u64, usize),
+    ) -> Result<Self::Observation, String> {
+        let shape = reader
+            .field(part, PartRow::COL.shape)
+            .ok_or_else(|| "a part has a shape".to_owned())?;
+        Ok(((shape ^ profile) as u8, bytes))
+    }
+
+    fn compute(
+        &self,
+        (shape, bytes): Self::Observation,
+        _: &mut Checkpoint<'_>,
+    ) -> Result<Self::Value, WorthQueryManagedComputationDenial<String>> {
+        Ok(vec![shape; bytes])
     }
 }

@@ -23,13 +23,9 @@ use crate::session::{
 /// A `'static` live view of a gesture's fork, from
 /// [`OwnedWorkspaceGesture::subscribe_preview`].
 ///
-/// Adopting, cancelling or dropping the gesture on the thread that opened this
-/// view releases it, so no close ordering is owed. Afterwards `current`
-/// is empty and `refresh` refuses `PreviewClosed`, or `HomeClosed` once the
-/// Home has closed. Its native lease is pinned to the opening thread: a
-/// gesture adopted on another thread leaves the view to release itself at its
-/// next `refresh`, and a gesture cancelled on another thread may refuse until
-/// then.
+/// Adopting, cancelling or dropping the gesture releases this view from
+/// any thread. Afterwards `current` is empty and `refresh` refuses
+/// `PreviewClosed`, or `HomeClosed` once the Home has closed.
 #[must_use]
 pub struct OwnedPreviewSubscription<Schema, Intent>
 where
@@ -117,7 +113,7 @@ where
                 Schema,
                 <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
             >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>> + Send,
 {
         self.with_session(|session| {
             let liveness = self

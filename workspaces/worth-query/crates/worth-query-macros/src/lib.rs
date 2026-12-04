@@ -195,7 +195,7 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 
 /// Declares an executable reading and, unless `operation` names one, its
 /// `{Name}Read` operation observing exactly `reads(..)`. With `root` and
-/// `context` a session reads it; `memoize(capacity = N)` keeps its answers.
+/// `context` a session reads it; `memoize(capacity = N, bytes = B)` keeps its answers.
 #[proc_macro_derive(WorthQueryReading, attributes(worth_query))]
 pub fn derive_reading(input: TokenStream) -> TokenStream {
     expand(input, reading::expand)

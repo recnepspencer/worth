@@ -26,7 +26,7 @@ mod preview;
 mod refusal;
 mod request;
 mod retirement;
-mod runtime;
+pub(crate) mod runtime;
 pub(super) mod storage;
 mod streams;
 pub use streams::HomeStreams;

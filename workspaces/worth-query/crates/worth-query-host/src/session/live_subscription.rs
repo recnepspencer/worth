@@ -26,7 +26,6 @@ use worth_query_publication::facade::application_entry::{
 use super::live::LiveSessionAffinity;
 use super::live_slot::LiveSlot;
 use super::{QueryMarker, QueryRow, WorthQueryHostSession};
-use crate::application_home::owned_holds::OwnedRuntimeHold;
 
 /// Every non-`Pending`/non-`Delivered` failure or termination returned by
 /// [`WorthQueryTypedLiveSubscription::refresh`].
@@ -140,20 +139,20 @@ where
     fn set_publication(&mut self, publication: Option<WorthQueryCommittedProductPublication>) {
         match &self.inner {
             LiveSlot::Direct(_) => self.last_publication = publication,
-            LiveSlot::Held(held) => *held.publication() = publication,
+            LiveSlot::Held(held) => held.set_publication(publication),
         }
     }
 
     /// Returns `true` while this subscription holds a valid current snapshot.
-    pub const fn is_current(&self) -> bool {
-        self.current.is_some()
+    pub fn is_current(&self) -> bool {
+        self.current_snapshot().is_some()
     }
 
     /// Whether an owner of this subscription already released it.
     pub(super) fn is_released(&self) -> bool {
         match &self.inner {
             LiveSlot::Direct(_) => false,
-            LiveSlot::Held(held) => held.native().is_none(),
+            LiveSlot::Held(held) => held.is_released(),
         }
     }
 
@@ -161,12 +160,15 @@ where
     /// after an authority, overflow, limit, cancellation, or transport refusal
     /// invalidated currentness.
     pub fn current(&self) -> Option<&[QueryRow<Schema, Intent>]> {
-        self.current.as_ref().map(|snapshot| snapshot.rows())
+        self.current_snapshot().map(|snapshot| snapshot.rows())
     }
 
     /// Borrows the complete latest snapshot while current, or `None` once
     /// invalidated.
-    pub const fn current_snapshot(&self) -> Option<&Snapshot<Schema, Intent>> {
+    pub fn current_snapshot(&self) -> Option<&Snapshot<Schema, Intent>> {
+        if self.is_released() {
+            return None;
+        }
         self.current.as_ref()
     }
 
@@ -183,7 +185,7 @@ where
     pub fn last_publication(&self) -> Option<WorthQueryCommittedProductPublication> {
         match &self.inner {
             LiveSlot::Direct(_) => self.last_publication.clone(),
-            LiveSlot::Held(held) => held.publication().clone(),
+            LiveSlot::Held(held) => held.publication(),
         }
     }
 
@@ -212,7 +214,7 @@ where
         };
         let polled = match &mut self.inner {
             LiveSlot::Direct(native) => Some(poll(native)),
-            LiveSlot::Held(held) => held.native().as_mut().map(poll),
+            LiveSlot::Held(held) => held.lend(poll),
         };
         let Some((polled, resume_basis)) = polled else {
             return self.released();
@@ -238,7 +240,7 @@ where
         };
         let polled = match &mut self.inner {
             LiveSlot::Direct(native) => Some(poll(native)),
-            LiveSlot::Held(held) => held.native().as_mut().map(poll),
+            LiveSlot::Held(held) => held.lend(poll),
         };
         let Some((polled, resume_basis)) = polled else {
             return self.released();
@@ -256,7 +258,7 @@ where
         &mut self,
     ) -> Result<Option<&[QueryRow<Schema, Intent>]>, WorthQueryTypedLiveRefreshDenial> {
         if let LiveSlot::Held(held) = &self.inner {
-            OwnedRuntimeHold::release(held.as_ref());
+            held.release_native();
         }
         self.invalidate();
         Err(WorthQueryTypedLiveRefreshDenial::Closed)
@@ -352,7 +354,7 @@ where
     fn close_native(self) -> Option<WorthQueryApplicationLiveCloseOutcome> {
         match self.inner {
             LiveSlot::Direct(native) => Some(native.close()),
-            LiveSlot::Held(held) => held.native().take().map(Native::close),
+            LiveSlot::Held(held) => held.take_native().map(Native::close),
         }
     }
 }

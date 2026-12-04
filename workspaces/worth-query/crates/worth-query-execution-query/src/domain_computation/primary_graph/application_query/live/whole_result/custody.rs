@@ -133,7 +133,6 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
             read_completion,
             resume_basis,
             _principal,
-            _thread_affinity,
         } = self;
         Ok(WorthQueryApplicationWholeResultLiveLease {
             opening_product,
@@ -153,7 +152,6 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
             read_completion,
             resume_basis,
             _principal,
-            _thread_affinity,
         })
     }
 

@@ -1,9 +1,9 @@
 pub(in crate::application_entry) mod envelope;
 pub use envelope::{
-    AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages, WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope,
+    AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages,
+    WorthQueryDerivedEditStageKey, WorthQueryDiscoveredEditStage, WorthQueryEditEnvelope,
     WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
-    WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
-    WorthQueryEditStageControls,
+    WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject, WorthQueryEditStageControls,
     WorthQueryEditStageDomainDenial, WorthQueryEditStageExecutionDenial,
     WorthQueryEditStageResultDenial, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
     WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope, WorthQuerySharedEditStageKey,
@@ -86,3 +86,6 @@ pub use prepared_program::{
 #[cfg(test)]
 #[path = "mutation_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+#[doc(hidden)]
+pub use authorization::WorthQueryBindingAdmission;

@@ -18,7 +18,7 @@ use super::{
     workflow::{install_vocabulary, resources, RequestWorkflow},
 };
 
-fn open_bound_home() -> Home<BirthProgram> {
+pub(crate) fn open_bound_home() -> Home<BirthProgram> {
     let home =
         Home::<BirthProgram>::open_memory(config(Arc::new(ControlledTime::at_unix_secs(42))))
             .expect("open the seeded program");

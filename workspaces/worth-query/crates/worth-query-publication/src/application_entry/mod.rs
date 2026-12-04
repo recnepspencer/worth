@@ -1,12 +1,12 @@
 // Ordering refusals retain their installed subjects and scopes through the consumer entry.
 pub use mutation::{
     AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages,
-    WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope, WorthQueryEditEnvelopeExecutionDenial,
-    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
-    WorthQueryEditStageControls, WorthQueryEditStageDomainDenial,
-    WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
-    WorthQueryExplicitEditStageKey, WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope,
-    WorthQuerySharedEditStageKey,
+    WorthQueryDerivedEditStageKey, WorthQueryDiscoveredEditStage, WorthQueryEditEnvelope,
+    WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
+    WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject, WorthQueryEditStageControls,
+    WorthQueryEditStageDomainDenial, WorthQueryEditStageExecutionDenial,
+    WorthQueryEditStageResultDenial, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
+    WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope, WorthQuerySharedEditStageKey,
 };
 pub use worth_query_execution::publication_boundary::authored_edit::{
     DeclaredEditDependency, DeclaredEditParticipant, DeclaredEditReadScope, DeclaredEditScopeCycle,
@@ -249,3 +249,6 @@ pub use worth_query_execution::facade::primary_graph::WorthQueryApplicationQuery
 #[cfg(test)]
 #[path = "mod_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+#[doc(hidden)]
+pub use mutation::WorthQueryBindingAdmission;

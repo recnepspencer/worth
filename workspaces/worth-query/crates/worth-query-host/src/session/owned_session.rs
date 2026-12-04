@@ -1,5 +1,5 @@
 //! Owned `'static` sessions: a session that holds its Home's shared interior
-//! instead of borrowing the Home, so a desktop or GUI value can store the Home,
+//! through a serving attachment, so a desktop or GUI value can store the Home,
 //! its session, its gestures and its owned live subscriptions side by side.
 //! Each call lends the full Home (workspace, previews, branch comparison).
 //! Closing the Home releases the session, after which every call refuses
@@ -18,7 +18,8 @@ use worth_query_execution::facade::{
 
 use super::{SessionHome, SessionSettings, WorthQueryHostSession};
 use crate::application_home::owned_holds::{OwnedRuntimeHold, OwnedRuntimeHolds};
-use crate::application_home::{HomeInner, WorthQueryApplicationHome};
+use crate::application_home::runtime::HomeAttachment;
+use crate::application_home::WorthQueryApplicationHome;
 use crate::background::call_worker::CallWorker;
 use crate::background::commit_watch::{
     CommitWatchRegistry, WorthQueryCommitWatchDenial, WorthQueryCommitWatchGuard,
@@ -42,7 +43,7 @@ pub enum WorthQueryOwnedSessionDenial<Denial> {
 
 /// A session with no Home borrow, from [`WorthQueryHostSession::into_owned`].
 ///
-/// Clones share one hold on the Home. [`Self::with_session`] lends the
+/// Clones share an attachment to the serving Home. [`Self::with_session`] lends the
 /// borrowed API. Use [`Self::try_with_session`] for a fallible operation.
 /// A renewing session keeps renewing. Each unpinned call selects the
 /// current serving branch.
@@ -69,7 +70,7 @@ pub(crate) struct OwnedRuntime<Schema, Program> {
 }
 
 enum OwnedSessionView<Schema, Program> {
-    Home(Arc<HomeInner<Schema, Program>>),
+    Home(HomeAttachment<Schema, Program>),
     Fork(WorthQueryProgramApplicationRuntime<Schema, Program>),
 }
 
@@ -82,7 +83,7 @@ impl<Schema, Program> OwnedRuntime<Schema, Program> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()?
         {
-            OwnedSessionView::Home(home) => Some(WorthQueryApplicationHome::lend(Arc::clone(home))),
+            OwnedSessionView::Home(home) => home.attached(),
             OwnedSessionView::Fork(_) => None,
         }
     }
@@ -96,31 +97,6 @@ impl<Schema: 'static, Program: 'static> OwnedRuntimeHold for OwnedRuntime<Schema
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take(),
         );
-    }
-
-    fn park_query_alias(&self) -> bool {
-        self.view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-            .is_some()
-    }
-
-    fn restore_query_alias(&self, home: &dyn std::any::Any) {
-        if let Some(home) = home.downcast_ref::<Arc<HomeInner<Schema, Program>>>() {
-            *self
-                .view
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(if self.fork {
-                OwnedSessionView::Fork(
-                    WorthQueryApplicationHome::lend(Arc::clone(home))
-                        .runtime()
-                        .clone(),
-                )
-            } else {
-                OwnedSessionView::Home(Arc::clone(home))
-            });
-        }
     }
 }
 
@@ -146,12 +122,11 @@ where
     Program: ApplicationProgramDefinition<Schema> + 'static,
 {
     /// The same session (principal, renewal, branch, policy and limits) as an
-    /// owned `'static` value that holds the Home until either it is dropped or
-    /// the Home closes.
+    /// owned `'static` value that lends the Home during each call.
     pub fn into_owned(self) -> WorthQueryOwnedSession<Schema, Program> {
         let home = self.home.home();
         let view = match home {
-            Some(home) => OwnedSessionView::Home(home.share()),
+            Some(home) => OwnedSessionView::Home(home.attach_owned()),
             None => OwnedSessionView::Fork(self.home.runtime().clone()),
         };
         let custody = Arc::new(OwnedRuntime {
@@ -213,11 +188,15 @@ where
 
     /// Whether the Home is still open for this session.
     pub fn is_attached(&self) -> bool {
-        self.custody
-            .view
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_some()
+        if self.custody.fork {
+            return self
+                .custody
+                .view
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some();
+        }
+        self.custody.attached().is_some()
     }
 
     pub(crate) fn custody(&self) -> &Arc<OwnedRuntime<Schema, Program>> {

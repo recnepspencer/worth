@@ -58,6 +58,18 @@ impl WorthQueryEditEnvelopeReceipt {
             .as_ref()
             .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)
     }
+    pub fn into_stage_result<R, D>(
+        self,
+        token: WorthQueryEditStageToken<R, D>,
+    ) -> Result<(WorthQueryApplicationCommitReceipt, R), WorthQueryEditStageResultDenial> {
+        if !Arc::ptr_eq(&self.brand, &token.brand) {
+            return Err(WorthQueryEditStageResultDenial::ForeignEnvelope);
+        }
+        let retained = Arc::into_inner(token.values)
+            .and_then(|values| values.result.into_inner())
+            .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)?;
+        Ok((self.receipt, retained.result))
+    }
     pub fn stage_count(&self) -> usize {
         self.stage_count
     }
@@ -111,6 +123,17 @@ impl WorthQueryEditStageDomainDenial {
     /// Transfer the original cleanup/recovery owner after projecting the denial.
     pub fn into_commit_outcome(self) -> Option<WorthQueryApplicationUncommitted> {
         self.outcome
+    }
+    pub fn into_stage_denial<R, D>(
+        self,
+        token: WorthQueryEditStageToken<R, D>,
+    ) -> Result<D, WorthQueryEditStageResultDenial> {
+        if !Arc::ptr_eq(&self.brand, &token.brand) {
+            return Err(WorthQueryEditStageResultDenial::ForeignEnvelope);
+        }
+        Arc::into_inner(token.values)
+            .and_then(|values| values.denial.into_inner())
+            .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)
     }
     pub fn identity(&self) -> &ApplicationEditStageIdentity {
         &self.identity

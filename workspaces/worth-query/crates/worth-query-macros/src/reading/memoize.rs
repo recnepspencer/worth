@@ -1,4 +1,4 @@
-//! `memoize(capacity = N[, disclosure_scope_key = principal])`.
+//! `memoize(capacity = N, bytes = B[, disclosure_scope_key = principal])`.
 use crate::facade_paths::host;
 use crate::grammar::Once;
 use proc_macro2::TokenStream;
@@ -9,34 +9,32 @@ use syn::{Expr, ExprLit, Lit, Path};
 
 pub(super) struct Memoize {
     capacity: Expr,
+    bytes: Expr,
     per_principal: bool,
 }
 
 impl Memoize {
     pub(super) fn parse(meta: &ParseNestedMeta<'_>) -> syn::Result<Self> {
         let mut capacity = Once::<Expr>::new("capacity");
+        let mut bytes = Once::<Expr>::new("bytes");
         let mut disclosure = Once::<Path>::new("disclosure_scope_key");
         meta.parse_nested_meta(|meta| {
             if meta.path.is_ident("capacity") {
                 capacity.set(&meta, crate::grammar::value(&meta)?)
+            } else if meta.path.is_ident("bytes") {
+                bytes.set(&meta, crate::grammar::value(&meta)?)
             } else if meta.path.is_ident("disclosure_scope_key") {
                 disclosure.set(&meta, crate::grammar::value(&meta)?)
             } else {
-                Err(meta.error("expected `capacity = N` or `disclosure_scope_key = principal`"))
+                Err(meta.error(
+                    "expected `capacity = N`, `bytes = B`, or `disclosure_scope_key = principal`",
+                ))
             }
         })?;
         let capacity = capacity.required(meta.path.span(), "WorthQueryReading")?;
-        if let Expr::Lit(ExprLit {
-            lit: Lit::Int(literal),
-            ..
-        }) = &capacity
-            && literal.base10_parse::<u64>()? == 0
-        {
-            return Err(syn::Error::new_spanned(
-                literal,
-                "a memoized reading keeps at least one answer",
-            ));
-        }
+        let bytes = bytes.required(meta.path.span(), "WorthQueryReading")?;
+        positive_limit(&capacity)?;
+        positive_limit(&bytes)?;
         let per_principal =
             match disclosure.optional() {
                 None => false,
@@ -48,21 +46,46 @@ impl Memoize {
             };
         Ok(Self {
             capacity,
+            bytes,
             per_principal,
         })
     }
 
-    pub(super) fn contract(&self) -> TokenStream {
+    pub(super) fn contract(&self, schema: &syn::Type) -> TokenStream {
         let host = host();
         let capacity = &self.capacity;
+        let bytes = &self.bytes;
         let disclosed = self
             .per_principal
             .then(|| quote!(.disclosed_per_principal()));
         quote! {
             const MEMO: ::core::option::Option<#host::primary_graph::WorthQueryReadingMemo> =
                 ::core::option::Option::Some(
-                    #host::primary_graph::WorthQueryReadingMemo::capacity(#capacity) #disclosed
+                    #host::primary_graph::WorthQueryReadingMemo::bounded(#capacity, #bytes) #disclosed
                 );
+
+            fn memo_footprint(
+                value: &<Self as #host::primary_graph::WorthQueryReading<#schema>>::Value,
+            ) -> ::core::option::Option<usize> {
+                ::core::option::Option::Some(
+                    #host::primary_graph::MemoFootprint::owned_retained_bytes(value),
+                )
+            }
         }
     }
+}
+
+fn positive_limit(limit: &Expr) -> syn::Result<()> {
+    if let Expr::Lit(ExprLit {
+        lit: Lit::Int(literal),
+        ..
+    }) = limit
+        && literal.base10_parse::<u64>()? == 0
+    {
+        return Err(syn::Error::new_spanned(
+            literal,
+            "a reading memo requires positive limits",
+        ));
+    }
+    Ok(())
 }

@@ -5,21 +5,15 @@
 //! observes under a read loan, the loan and the admission end, and the reading
 //! computes on what it owns.
 
-use super::super::application_attempt::retained_decision_facts::StorageControl;
 use super::super::application_contribution::computation::unplaced::run_unplaced_computation;
-use super::super::invariant_projection::locked_reader::NativeReadAccess;
-use super::super::invariant_projection::operation_reader::admitted::{self, SourceAccess};
-use super::super::invariant_projection::read_basis::{
-    CapturedReadFootprint, ReadFootprintRecorder,
-};
-use super::super::invariant_projection::work::WorthQueryInvariantProjectionWorkBudget;
 use super::super::invariant_projection::{
-    admission_denial, WorthQueryInvariantProjectionDenial, WorthQueryOperationProjectionDenialKind,
+    operation_reader::reading_observation::Observed, WorthQueryInvariantProjectionDenial,
+    WorthQueryOperationProjectionDenialKind,
 };
-use super::projection::{InspectProjectionReader, WorthQueryApplicationProjectionAuthority};
-use super::reading::WorthQueryReading;
+use super::projection::WorthQueryApplicationProjectionAuthority;
+use super::reading::{WorthQueryReading, WorthQuerySessionReading};
 use super::reading_key::{ReadingMemoAddress, ReadingMemoKey};
-use super::reading_memo::{InstalledReadingMemo, KeptReading};
+use super::reading_memo::InstalledReadingMemo;
 use super::reading_table::InstalledReading;
 use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
@@ -27,20 +21,19 @@ use crate::domain_computation::primary_graph::invariant_projection::admission_de
 use crate::ports::TypedAdmittedOperationPort;
 use serde::Serialize;
 use std::any::Any;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
-use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest, WorkLedgerEvent};
+use worth_execution::WorkLedgerEvent;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationValueEncodeDenial,
 };
 use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
 };
-use worth_relational::facade::history::CommitId;
 use {
     crate::domain_computation::primary_graph::{
-        WorthQueryInvariantEntityIdentity, WorthQueryManagedComputationDenial,
-        WorthQueryOperationProjectionDenial,
+        WorthQueryApplicationEntityIdentity, WorthQueryEntityResolutionDenial,
+        WorthQueryManagedComputationDenial, WorthQueryOperationProjectionDenial,
     },
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
@@ -76,28 +69,48 @@ worth_query_admission::query_denial_report!(
     }
 );
 
+#[derive(Clone, Copy)]
+pub struct AppliedReadingImage<'a> {
+    pub before: &'a worth_relational::facade::runtime::RelationalPinnedRead,
+    pub current: &'a worth_relational::facade::runtime::RelationalPinnedRead<
+        worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+    >,
+}
+
 /// One admitted request for one installed reading.
 pub struct AdmittedReading<'a, A, Parameters> {
     pub phase: &'a WorthQueryAdvancementPhase<'a>,
     pub runtime: &'a WorthQueryProductRuntime,
     pub admission: A,
     pub retained: Option<&'a WorthQueryProductBranchLease>,
+    pub applied: Option<AppliedReadingImage<'a>>,
     pub parameters: &'a Parameters,
 }
 
-/// What a read loan left behind: owned values only.
-struct Observed<Observation> {
-    observation: Observation,
-    /// `None` when some answer depended on more than addresses can say.
-    footprint: Option<CapturedReadFootprint>,
-    basis: Option<CommitId>,
-}
-
 impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
+    /// Resolve the installed reading's root in the unpublished edit image.
+    pub fn resolve_applied_reading_root<R: WorthQuerySessionReading<Schema>>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        image: AppliedReadingImage<'_>,
+        root: <R::Root as RecordSelection>::Value,
+    ) -> Result<
+        WorthQueryApplicationEntityIdentity<Schema, R::Scope>,
+        WorthQueryEntityResolutionDenial,
+    > {
+        self.entity_resolution.resolve_applied_field(
+            execution,
+            image.before,
+            image.current,
+            R::root(),
+            root,
+        )
+    }
+
     /// The answer of reading `R` at the admitted basis.
     ///
-    /// Complexity: O(log capacity) and O(touches since the kept answer) on a
-    /// hit; otherwise the observation and the computation the reading runs.
+    /// A hit checks the memo's addresses regardless of intervening history.
+    /// A miss runs the observation and the computation the reading declares.
     pub fn read_admitted_reading<R, A>(
         &self,
         request: AdmittedReading<'_, A, R::Parameters>,
@@ -109,15 +122,16 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         A: TypedAdmittedOperationPort<Schema, Operation = R::Operation, Scope = R::Scope>,
     {
         use WorthQueryReadingDenial as Denial;
-        let InstalledReading { reading, memo } = self
-            .readings()
-            .and_then(|readings| readings.installed::<Schema, R>())
+        let readings = self.readings().ok_or(Denial::NotInstalled)?;
+        let InstalledReading { reading, memo } = readings
+            .installed::<Schema, R>()
             .ok_or(Denial::NotInstalled)?;
         let AdmittedReading {
             phase,
             runtime,
             admission,
             retained,
+            applied,
             parameters,
         } = request;
         admission
@@ -136,6 +150,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 .expect("admitted operation retains its selected mutation lease")
         });
         let key = memo
+            .filter(|_| applied.is_none())
             .map(|memo| {
                 ReadingMemoKey {
                     installation: self.graph.installation_contract_digest(),
@@ -150,16 +165,24 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             .transpose()
             .map_err(Denial::Parameters)?;
         if let Some((memo, key)) = &key {
-            if let Some(value) = self.kept_answer::<R::Value>(&execution, memo, key, product) {
+            if let Some(value) = Self::kept_answer::<R::Value>(memo, key, product) {
                 execution.record_work(WorkLedgerEvent::ReadingCacheHit, R::IDENTITY);
                 return Ok(value);
             }
         }
         let observed = self
-            .observe_admitted(&execution, &admission, product, |reader, root| {
+            .observe_admitted(&execution, &admission, product, applied, |reader, root| {
                 reading.observe(reader, root, parameters)
             })
             .map_err(Denial::Projection)?;
+        let branch = key.as_ref().map(|_| {
+            product
+                .relational_basis()
+                .observation()
+                .identity()
+                .branch_id()
+                .clone()
+        });
         // Release the admission after the graph loan and before computing.
         drop(admission);
         let Observed {
@@ -175,14 +198,27 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             })
             .map_err(Denial::Computation)?,
         );
-        if let (Some((memo, key)), Some(footprint)) = (key, footprint) {
+        if let (Some((memo, key)), Some(branch), Some(footprint)) = (key, branch, footprint)
+            && let Some(bytes) = R::memo_footprint(&value)
+        {
+            let value_bytes = bytes.saturating_add(
+                worth_foundational::allocation_layout::arc_bytes::<R::Value>()
+                    .expect("live reading answer layout"),
+            );
+            if !readings.epochs.is_listening() {
+                self.graph.with_runtime(&execution, |runtime| {
+                    readings
+                        .epochs
+                        .listen(runtime.publication().commit_touches());
+                });
+            }
             memo.insert(
                 key,
-                KeptReading {
-                    basis,
-                    footprint: Some(Arc::new(footprint)),
-                    value: Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
-                },
+                &readings.epochs,
+                (branch, basis),
+                footprint,
+                Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
+                value_bytes,
             );
         }
         Ok(value)
@@ -191,89 +227,16 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
     /// The kept answer, when the branch proves it still holds. Anything short
     /// of proof is a miss.
     fn kept_answer<Value: Send + Sync + 'static>(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
         memo: &InstalledReadingMemo,
         key: &ReadingMemoAddress,
         product: &WorthQueryProductBranchLease,
     ) -> Option<Arc<Value>> {
         let kept = memo.probe(key)?;
         let basis = product.relational_basis().observation().commit_id();
-        if kept.basis != basis {
-            let holds = self.graph.with_runtime(execution, |runtime| {
-                kept.holds_at(execution, runtime, basis)
-            });
-            if !holds {
-                return None;
-            }
-            memo.advance(key, &kept, basis);
+        if !kept.holds_at(basis) {
+            return None;
         }
         Arc::clone(&kept.value).downcast().ok()
-    }
-
-    /// Run one observation under a read loan that ends before this returns.
-    fn observe_admitted<A, Output>(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        admission: &A,
-        product: &WorthQueryProductBranchLease,
-        observe: impl FnOnce(
-            &mut InspectProjectionReader<'_, '_, Schema, A::Operation>,
-            &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
-        ) -> Output,
-    ) -> Result<Observed<Output>, WorthQueryOperationProjectionDenial>
-    where
-        A: TypedAdmittedOperationPort<Schema>,
-    {
-        let refused = |denial: WorthQueryInvariantProjectionDenial| {
-            WorthQueryOperationProjectionDenial::from_invariant(denial, admission.operation())
-        };
-        let basis = product.relational_basis();
-        let snapshot = self
-            .graph
-            .with_runtime(execution, |runtime| {
-                runtime
-                    .snapshots()
-                    .snapshot_for_observation(&basis.observation())
-                    .map_err(admission_denial::from_snapshot_admission_denial)
-            })
-            .map_err(refused)?;
-        let recorder = ReadFootprintRecorder::default();
-        let read = catch_unwind(AssertUnwindSafe(|| {
-            self.read_native_with_access(
-                execution,
-                admission.projection_work_budget().map_or_else(
-                    WorthQueryInvariantProjectionWorkBudget::unbounded,
-                    WorthQueryInvariantProjectionWorkBudget::bounded,
-                ),
-                basis,
-                &snapshot,
-                NativeReadAccess::AcquireRecorded(&recorder),
-                |reader| {
-                    let (output, _reads) = admitted::project(
-                        self,
-                        reader,
-                        admission,
-                        product,
-                        observe,
-                        SourceAccess::none(),
-                    );
-                    output
-                },
-                StorageControl::new(
-                    ExecutionAllocationPolicy::SystemAllocation,
-                    Some(admission.publication_request()),
-                )
-                .with_execution(*execution),
-            )
-        }));
-        self.graph.release_query_snapshot(&snapshot);
-        let read = read.unwrap_or_else(|panic| resume_unwind(panic));
-        Ok(Observed {
-            observation: read.map_err(refused)?.output,
-            footprint: recorder.finish(),
-            basis: basis.observation().commit_id(),
-        })
     }
 }
 

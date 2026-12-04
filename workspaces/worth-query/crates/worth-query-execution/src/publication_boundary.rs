@@ -178,8 +178,9 @@ pub mod authored_edit {
         crate::domain_computation::primary_graph::application_contribution::authored_edit::{
             order_authored_stages, stage_admission_refusal, with_resolved_edit_envelope,
             AuthoredEditStageAdmission, AuthoredEditStageCapture, AuthoredEditStageContext,
-            AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial,
-            AuthoredStageExecutionCause, AuthoredStageExecutionDenial, AuthoredStageRun,
+            AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, AuthoredStageDiscovery,
+            AuthoredStageDiscoveryContext, AuthoredStageExecutionCause,
+            AuthoredStageExecutionDenial, AuthoredStageImage, AuthoredStageRun,
             AuthoredStageRunSlot, CapturedAuthoredEditStage, DeclaredEditDependency,
             DeclaredEditOrderRefusal, DeclaredEditParticipant, DeclaredEditReadScope,
             DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead,

@@ -17,14 +17,15 @@ use {
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
+pub use inner::AuthoredEditStageContext as AuthoredStageDiscoveryContext;
 pub use inner::{
     order_authored_stages, stage_admission_refusal, with_resolved_edit_envelope,
     AuthoredEditStageAdmission, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial,
-    AuthoredStageExecutionCause, AuthoredStageExecutionDenial, AuthoredStageRun,
-    AuthoredStageRunSlot, CapturedAuthoredEditStage, DeclaredEditDependency,
-    DeclaredEditOrderRefusal, DeclaredEditParticipant, DeclaredEditReadScope,
-    DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead, RetainedAuthoredStageResult,
-    UnseenAuthoredEnvelope,
+    AuthoredStageDiscovery, AuthoredStageExecutionCause, AuthoredStageExecutionDenial,
+    AuthoredStageImage, AuthoredStageRun, AuthoredStageRunSlot, CapturedAuthoredEditStage,
+    DeclaredEditDependency, DeclaredEditOrderRefusal, DeclaredEditParticipant,
+    DeclaredEditReadScope, DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead,
+    RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
 };
 
 pub struct AuthoredEditStageContext<'a, 'run, 'phase, S> {
