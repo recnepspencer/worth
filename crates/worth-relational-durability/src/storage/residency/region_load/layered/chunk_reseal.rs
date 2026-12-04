@@ -205,19 +205,24 @@ impl Reseal<'_> {
             }
             // A base chunk that is itself a recipe composes: the new recipe still
             // rebuilds from the durable chunk the earlier one did.
-            let earlier = old
-                .and_then(|(_, binding)| self.previous?.entry(binding.head_locator()))
-                .and_then(|member| match member {
-                    OverlayMember::Derived(recipe) => recipe
-                        .as_any()
-                        .downcast_ref::<ChunkRecipe>()
-                        .map(|recipe| (recipe.old, recipe.edits.clone())),
-                    OverlayMember::Bytes(_) => None,
-                });
-            let mut recipe_edits = earlier
-                .as_ref()
-                .map(|(_, heads)| heads.clone())
-                .unwrap_or_default();
+            let previous_member = old.and_then(|(_, binding)| {
+                let previous = self.previous?;
+                previous
+                    .entry(binding.head_locator())
+                    .or_else(|| previous.entry(binding.history_locator()))
+            });
+            let earlier = previous_member.as_ref().and_then(|member| match member {
+                OverlayMember::Derived(recipe) => recipe
+                    .as_any()
+                    .downcast_ref::<ChunkRecipe>()
+                    .map(|recipe| (recipe.old, recipe.edits.clone())),
+                OverlayMember::Bytes(_) => None,
+            });
+            // A materialized predecessor lives in the retiring overlay.
+            // A successor recipe can only carry a durable member binding.
+            let materialized_predecessor = previous_member.is_some() && earlier.is_none();
+            let (old_binding, mut recipe_edits) =
+                earlier.unwrap_or_else(|| (old.map(|(_, binding)| *binding), BTreeMap::new()));
             for (&slot, edit) in changed {
                 let mut edit = edit.clone();
                 if edit.adjacency.is_none() {
@@ -229,7 +234,7 @@ impl Reseal<'_> {
                 range,
                 domain,
                 domain_slots,
-                old: earlier.map_or_else(|| old.map(|(_, binding)| *binding), |(old, _)| old),
+                old: old_binding,
                 edits: recipe_edits,
             };
             if let Some((_, binding)) = old {
@@ -250,18 +255,20 @@ impl Reseal<'_> {
                 })?;
                 self.replaced.extend(reached.1.into_inner());
             } else if let Some(binding) = &recipe.old {
-                // An unspilled chunk is its head and history members alone; its
-                // reseal reruns from them, so the overlay keeps only the recipe.
+                // An inline chunk is read from its head and history members.
                 inline_chunk(self.source, domain, binding, self.limit, &mut canonical)?;
             }
             let mut sink = CollectedMembers::default();
             let sealed = recipe.seal(canonical, &mut sink)?;
-            let recipe = Arc::new(recipe);
+            let materialize_bytes = spilled
+                || materialized_predecessor
+                || sealed.binding.continuation_directory_locator().is_some();
+            let recipe = (!materialize_bytes).then(|| Arc::new(recipe));
             self.added
                 .extend(sink.members.into_iter().map(|(locator, bytes)| {
-                    let member = match spilled {
-                        true => OverlayMember::Bytes(Arc::new(bytes.into_boxed_slice())),
-                        false => OverlayMember::Derived(recipe.clone()),
+                    let member = match &recipe {
+                        Some(recipe) => OverlayMember::Derived(recipe.clone()),
+                        None => OverlayMember::Bytes(Arc::new(bytes.into_boxed_slice())),
                     };
                     (locator, member)
                 }));
