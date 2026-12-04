@@ -9,7 +9,7 @@ use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::invalidation::output_availability::observation::{
-    bind_owner, publication_admission_stop, SourcePublicationReader,
+    publication_admission_stop, SourcePublicationReader,
 };
 use super::invalidation::selection_publication::{publication, SelectionPublication};
 use super::invalidation::SourceInvalidationOwner;
@@ -68,7 +68,7 @@ pub(crate) struct SelectedFamilyFrontier {
     publications: Vec<(SemanticSource, Option<Arc<SelectionPublication>>)>,
     candidates: Frontier,
     excluded: Vec<usize>,
-    owner: Weak<dyn SourcePublicationReader>,
+    owner: Weak<SourceInvalidationOwner>,
     lineage: WeakOutputLineage,
 }
 
@@ -106,7 +106,7 @@ impl SelectedFamilyFrontier {
             publications,
             candidates,
             excluded,
-            owner: bind_owner(owner),
+            owner: Arc::downgrade(owner),
             lineage: lineage.downgrade(),
         })
     }
@@ -144,10 +144,16 @@ impl SelectedFamilyFrontier {
             return Ok(false);
         }
         let lineage = self.lineage.upgrade().ok_or(Stop::Unavailable)?;
-        // Only the original Native position certifies the original Product
-        // ceiling. At a later position, include all published family heads on
-        // this occurrence even when their settlement registrations stopped.
-        let generation = if state.is_some() && selected.position() == self.selected.position() {
+        // A later Native position may expose a newer Product generation.
+        // An empty publication image could also be a freshly minted cell
+        // after a failed registration. Include newer indexed heads in both
+        // cases, even when they carry no installed selection witness.
+        let original_ceiling = selected.position() == self.selected.position()
+            && self
+                .publications
+                .iter()
+                .any(|(_, witness)| witness.is_some());
+        let generation = if original_ceiling {
             self.coordinate.generation
         } else {
             u64::MAX
@@ -185,7 +191,9 @@ impl SelectedFamilyFrontier {
             return Ok(false);
         }
         for &ordinal in &self.excluded {
-            if !resolved.candidates[ordinal].still_excluded_at(execution, image, &selected)? {
+            if !resolved.candidates[ordinal]
+                .still_excluded_at(execution, image, &owner, &selected)?
+            {
                 return Ok(false);
             }
         }

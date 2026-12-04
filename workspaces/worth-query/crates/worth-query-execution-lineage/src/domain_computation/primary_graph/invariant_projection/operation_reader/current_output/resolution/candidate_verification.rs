@@ -9,6 +9,11 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::*;
 use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::invalidation::{
+    full_verification::{FullVerificationDecision, FullVerificationStop},
+    output_availability::observation::publication_admission_stop,
+    SourceInvalidationOwner,
+};
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::output_lineage::WorthQueryCurrentOutputCandidate;
 use worth_query_execution_contracts::facade::FullVerificationReason;
@@ -144,6 +149,7 @@ impl WorthQueryCurrentOutputCandidate {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         image: &crate::domain_computation::primary_graph::application_attempt::fact::image::FactReadImage<'_>,
+        owner: &SourceInvalidationOwner,
         selected: &PositionedRelationalSnapshot,
     ) -> Result<bool, crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure>{
         use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Stop;
@@ -168,19 +174,17 @@ impl WorthQueryCurrentOutputCandidate {
                 native_output_witness: Some(witness),
                 selected_native_root: selected,
             };
-        let verdict = ConsumedOutputEvidence::compare_in_full(
-            execution,
-            evidence,
-            image.runtime,
-            image.before,
-            selected,
-        )
-        .map_err(Stop::OutputObservation)?;
-        Ok(matches!(
-            verdict,
-            ConsumedOutputVerification::ChangedDirectFact(_)
-                | ConsumedOutputVerification::ChangedOutput
-                | ConsumedOutputVerification::ChangedUpstream
-        ))
+        let comparison_stop = |stop| match stop {
+            FullVerificationStop::Admission(stop) => publication_admission_stop(stop),
+            FullVerificationStop::SourceRead(stop) => stop,
+            _ => Stop::Unavailable,
+        };
+        let verifier = owner
+            .capture_full_verification(image.runtime, image.before, selected)
+            .map_err(comparison_stop)?;
+        Ok(verifier
+            .verify_source_view(execution, evidence)
+            .map_err(comparison_stop)?
+            == FullVerificationDecision::Changed)
     }
 }
