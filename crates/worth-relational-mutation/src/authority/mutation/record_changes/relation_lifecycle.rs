@@ -20,7 +20,9 @@ pub(in crate::internal_port::authority::mutation) fn retain_relation_dangling_fo
 ) -> Result<(), crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError>
 {
     let slot = relation_id.slot_index();
-    if !relation_is_visible_for_audit_retention(state, relation_id) {
+    // Audit retention keeps the relation in adjacency for audit reads. A
+    // later endpoint deletion can reach it again without a new lifecycle change.
+    if !relation_is_live(state, relation_id) {
         return Ok(());
     }
 
@@ -133,18 +135,6 @@ pub(in crate::internal_port::authority::mutation) fn delete_relation(
         },
     )?;
     Ok(())
-}
-
-fn relation_is_visible_for_audit_retention(state: &WorkingState, relation_id: RelationId) -> bool {
-    state
-        .get_current_partition(relation_id.partition_id)
-        .and_then(|partition| partition.relation_arena().get(&relation_id))
-        .is_some_and(|relation_slot| {
-            matches!(
-                relation_slot.lifecycle(),
-                RecordLifecycleState::Live | RecordLifecycleState::RetainedDanglingForAudit
-            )
-        })
 }
 
 fn relation_is_live(state: &WorkingState, relation_id: RelationId) -> bool {

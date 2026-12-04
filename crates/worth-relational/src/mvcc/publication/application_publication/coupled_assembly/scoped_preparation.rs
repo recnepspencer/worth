@@ -62,6 +62,7 @@ impl RelationalPreparationPort {
         // round Native abandons or re-runs starts again from exactly that.
         let authored_naming = transaction.naming_plan.clone();
         let selected = SelectedRelationalBranchState::from_admitted_basis(&basis);
+        let mut reserved = Default::default();
         let complete = crate::storage::residency::probe_head(
             execution,
             &selected.with_symbol_admission(&runtime.services.symbols),
@@ -90,6 +91,7 @@ impl RelationalPreparationPort {
                             let issued = runtime.issue_mutation_proposal_identity(
                                 transaction.transaction_id,
                                 &input,
+                                &mut reserved,
                             )?;
                             let complete = super::candidate_completion::prepare_coupled_candidate(
                                 execution,

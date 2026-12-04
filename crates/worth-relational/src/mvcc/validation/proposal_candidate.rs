@@ -1,4 +1,5 @@
 //! Candidate construction returns before invariant and aggregate preparation.
+use super::proposal_sequence::ReservedProposalCoordinates;
 use super::proposal_source::RelationalProposalSource;
 use crate::authority::commit::phases::applied_mutation::{
     apply_mutation_draft, apply_retained_entity_selection_draft, AppliedDraftCustody,
@@ -51,6 +52,7 @@ pub(super) fn prepare(
     context: Option<&dyn crate::validation::candidate_source::ManagedIndexSourceContextFactory>,
     mut symbols: crate::runtime::PendingSymbolMeanings,
     round: &RelationalPreparationRuntime,
+    reserved: &mut ReservedProposalCoordinates,
 ) -> Result<CommitPhaseBacking<PreparedProposalCandidate>, MutationApplyDenial> {
     let storage = CommitPhaseReservation::prepare(execution)?;
     transaction.ensure_current_basis(owner)?;
@@ -66,7 +68,7 @@ pub(super) fn prepare(
     transaction.validate_staged_branch_locality(&selected, symbols.interner())?;
     let input = RelationalTransactionValidationInput::from_transaction(transaction);
     let (identity, source_interpretation) =
-        owner.issue_mutation_proposal_identity(transaction.transaction_id, &input)?;
+        owner.issue_mutation_proposal_identity(transaction.transaction_id, &input, reserved)?;
     crate::execution::transaction_stage(execution, owner.commit_work_budget.as_ref(), || {
         source_interpretation.bind_context(execution, context)
     })?;
