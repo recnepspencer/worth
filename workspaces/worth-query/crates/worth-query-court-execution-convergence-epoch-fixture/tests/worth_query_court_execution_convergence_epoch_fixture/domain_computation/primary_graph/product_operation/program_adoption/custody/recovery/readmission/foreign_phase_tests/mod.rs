@@ -1,5 +1,5 @@
 //! The private recovery continuation retains the native custody refusal.
-use worth_query_execution::facade::domain_computation::WorthQueryBranchAdoptionRecoveryDenial;
+use worth_query_execution::facade::domain_computation::RecoveryStage;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::product_operation::program_adoption::custody::recovery::readmission::recovery_execution;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial;
@@ -22,7 +22,7 @@ fn private_recovery_keeps_the_foreign_phase_cause() {
             let denied =
                 recovery_execution(&phase, receiver.application.product_runtime()).unwrap_err();
             match denied {
-                WorthQueryBranchAdoptionRecoveryDenial::ExecutionDenied(cause) => assert_eq!(
+                RecoveryStage::ExecutionDenied(cause) => assert_eq!(
                     cause,
                     WorthQueryAdvancementDenial::Resource(
                         WorthQueryManagedComputationResourceDenial::ForeignAdvancementPhase

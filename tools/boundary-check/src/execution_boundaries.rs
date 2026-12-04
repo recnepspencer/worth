@@ -5,6 +5,7 @@ mod item_rules;
 mod mechanisms;
 mod public_reach;
 mod ratchet;
+mod recovery_families;
 mod source_twins;
 mod split_pub_baseline;
 #[cfg(test)]
@@ -230,6 +231,16 @@ pub fn check(
         let findings = inventory(&input.files, &input.manifests, repository)?;
         let mut violations = findings.check(&baseline);
         violations.extend(split_pub_baseline::check(&findings, &input.files)?);
+        let query = package_roots(&input.manifests)
+            .into_iter()
+            .filter(|(package, _)| family_member(package, "worth-query"))
+            .collect::<Vec<_>>();
+        violations.extend(recovery_families::check(
+            &source_inventory(&input.files, &query),
+            &input.files,
+            repository,
+            previous_revision,
+        )?);
         if let Some(revision) = previous_revision
             && let Some(previous) = crate::inputs::read_at_revision(
                 repository,

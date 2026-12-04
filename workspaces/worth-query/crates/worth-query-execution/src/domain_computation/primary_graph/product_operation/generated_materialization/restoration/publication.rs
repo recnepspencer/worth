@@ -289,7 +289,7 @@ Err(PublicationDenial::Stopped(stop)) => Err(restoration_failure(
                     WorthQueryGeneratedOutputRestorationFailure::ProductUnpublished(
                         WorthQueryUnpublishedGeneratedOutputRestoration {
                             product,
-                            retry: recovery::RestorationRetry {
+                            retry: GeneratedOutputRestoration {
                                 publication,
                                 branch,
                                 correspondence,

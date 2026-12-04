@@ -105,9 +105,7 @@ pub(super) fn run(
         Err(failed) => failed,
         Ok(_) => panic!("cancelled continuation retains actual suspension recovery"),
     };
-    assert!(
-        matches!(failed.stage(),WorthQueryGeneratedOutputSuspensionRecoveryStage::ExecutionDenied(cause) if is_cancelled(&cause))
-    );
+    assert!(matches!(failed.stage(),RecoveryStage::ExecutionDenied(cause) if is_cancelled(&cause)));
     assert_eq!(
         request.retain_current_read().unwrap().selected_commit(),
         &before

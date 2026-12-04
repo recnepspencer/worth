@@ -3,15 +3,9 @@ use super::*;
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn release_branch_set_adoption_recovery(
         &self,
-        recovery: WorthQueryBranchSetAdoptionRecovery,
+        recovery: Recovery<BranchSetAdoption>,
         minimum_age_ticks: u64,
-    ) -> Result<
-        (
-            WorthQueryBranchSetAdoptionCancellation,
-            WorthQueryProductBranchOwnerCleanupReceipt,
-        ),
-        WorthQueryBranchSetAdoptionRecoveryReleaseFailure,
-    > {
+    ) -> Result<RecoveryRelease<BranchSetAdoption>, RecoveryReleaseFailure<BranchSetAdoption>> {
         let mut retirements = OwnerCleanupRetirements::default();
         let host = worth_execution::SerialRequest::from_memory(
             worth_execution::SerialMemoryBudget::new(None),
@@ -25,33 +19,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             recovery,
             minimum_age_ticks,
         ) {
-            Ok(receipt) => Ok((cancel_unstarted(adoption), receipt)),
-            Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::ObligationDischargePending {
-                cause,
-                cleanup,
-            }) => Err(
-                WorthQueryBranchSetAdoptionRecoveryReleaseFailure::ObligationDischargePending {
-                    cause,
-                    cancellation: cancel_unstarted(adoption),
-                    cleanup,
+            Ok(release) => Ok(RecoveryRelease::new((
+                cancel_unstarted(adoption),
+                release.into_custody(),
+            ))),
+            Err(failure) => Err(failure.map_scope(
+                (branch, adoption),
+                |(branch, adoption), recovery| {
+                    Recovery::<BranchSetAdoption>::retained(branch, adoption, recovery)
                 },
-            ),
-            Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::Recovery { denial, recovery }) => {
-                Err(
-                    WorthQueryBranchSetAdoptionRecoveryReleaseFailure::Recovery {
-                        denial,
-                        recovery: WorthQueryBranchSetAdoptionRecovery::retained(
-                            branch, adoption, recovery,
-                        ),
-                    },
-                )
-            }
-            Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::OwnerCleanup(failure)) => Err(
-                WorthQueryBranchSetAdoptionRecoveryReleaseFailure::OwnerCleanup {
-                    cancellation: cancel_unstarted(adoption),
-                    failure,
-                },
-            ),
+                |(_, adoption), ()| cancel_unstarted(adoption),
+            )),
         }
     }
 }

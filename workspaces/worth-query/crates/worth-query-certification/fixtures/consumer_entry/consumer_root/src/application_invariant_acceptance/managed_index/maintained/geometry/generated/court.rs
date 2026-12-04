@@ -15,6 +15,8 @@ mod interference;
 mod late_cancellation;
 mod pending;
 mod population;
+mod recovery_lifecycle;
+
 mod reconstruction;
 
 fn all(directory: &str) -> query::FindBoxes {

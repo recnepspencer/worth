@@ -244,12 +244,14 @@ pub(super) fn finish_suspension_outcome<Schema: ApplicationSchema>(
             let product = application.unpublished_materialization(effects, product);
             Err(
                 super::WorthQueryGeneratedOutputSuspensionFailure::ProductUnpublished(
-                    super::WorthQueryGeneratedOutputSuspensionRecovery::new(
+                    super::Recovery::from_unpublished_suspension(
                         product,
-                        completion,
-                        branch,
-                        correspondence,
-                        producer,
+                        super::GeneratedOutputSuspension {
+                            completion,
+                            branch,
+                            correspondence,
+                            producer,
+                        },
                     ),
                 ),
             )

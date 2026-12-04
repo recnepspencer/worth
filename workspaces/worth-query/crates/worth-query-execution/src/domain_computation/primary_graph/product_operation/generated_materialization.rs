@@ -17,11 +17,8 @@ pub use reconstruction::{
     WorthQueryRetainedGeneratedOutputEntity,
 };
 mod suspension;
-pub use suspension::{
-    WorthQueryGeneratedOutputSuspensionRecovery,
-    WorthQueryGeneratedOutputSuspensionRecoveryFailure,
-    WorthQueryGeneratedOutputSuspensionRecoveryStage,
-};
+use super::operation_recovery::{retry_identity_matches, Recovery};
+pub use suspension::GeneratedOutputSuspension;
 pub(in crate::domain_computation::primary_graph::product_operation) mod durable_publication;
 mod preparation_execution;
 pub(crate) mod restoration;
@@ -29,14 +26,11 @@ mod suspend;
 mod suspension_failure;
 pub(in crate::domain_computation::primary_graph) use restoration::admit_required_invariants;
 pub use restoration::{
-    WorthQueryGeneratedOutputInvariantAdmissionDenial,
+    GeneratedOutputRestoration, WorthQueryGeneratedOutputInvariantAdmissionDenial,
     WorthQueryGeneratedOutputPublicationNoEffect,
     WorthQueryGeneratedOutputPublicationNoEffectCause, WorthQueryGeneratedOutputRestorationFailure,
     WorthQueryGeneratedOutputRestorationFailureCause, WorthQueryGeneratedOutputRestorationReceipt,
-    WorthQueryGeneratedOutputRestorationRecovery,
-    WorthQueryGeneratedOutputRestorationRecoveryFailure,
-    WorthQueryGeneratedOutputRestorationRecoveryStage, WorthQueryRestoredGeneratedOutput,
-    WorthQueryUnpublishedGeneratedOutputRestoration,
+    WorthQueryRestoredGeneratedOutput, WorthQueryUnpublishedGeneratedOutputRestoration,
 };
 use suspend::suspended_output;
 
@@ -138,6 +132,21 @@ impl WorthQuerySuspendedGeneratedOutput {
         Schema: ApplicationSchema,
         Producer: WorthQueryApplicationProducerBinding<Schema>,
     {
+        self.producer
+            .matches_retained_lineage::<Schema, Producer>(runtime, &self.correspondence)
+    }
+}
+
+impl ProducerQualification {
+    fn matches_retained_lineage<Schema, Producer>(
+        &self,
+        runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        correspondence: &Arc<WorthQueryApplicationOutputCorrespondence>,
+    ) -> bool
+    where
+        Schema: ApplicationSchema,
+        Producer: WorthQueryApplicationProducerBinding<Schema>,
+    {
         runtime
             .inner
             .runtime
@@ -147,20 +156,29 @@ impl WorthQuerySuspendedGeneratedOutput {
             .lock()
             .expect("application output lineage lock is available")
             .qualified_output::<Producer::Operation>(
-                self.producer.runtime_authority,
-                &self.producer.schema,
-                self.producer.scope,
-                self.producer.output_occurrence,
-                self.producer.output_generation,
-                self.producer.runtime_source_identity,
-                self.producer.checkpoint_source_identity,
+                self.runtime_authority,
+                &self.schema,
+                self.scope,
+                self.output_occurrence,
+                self.output_generation,
+                self.runtime_source_identity,
+                self.checkpoint_source_identity,
             )
             .is_some_and(|exact| {
-                exact.source_identity == self.producer.recorded_source_identity
-                    && exact.runtime_authority == self.producer.runtime_authority
-                    && exact.schema == self.producer.schema
-                    && exact.scope == self.producer.scope
-                    && Arc::ptr_eq(&exact.correspondence, &self.correspondence)
+                retry_identity_matches(
+                    &(
+                        exact.source_identity,
+                        exact.runtime_authority,
+                        &exact.schema,
+                        exact.scope,
+                    ),
+                    &(
+                        self.recorded_source_identity,
+                        self.runtime_authority,
+                        &self.schema,
+                        self.scope,
+                    ),
+                ) && Arc::ptr_eq(&exact.correspondence, correspondence)
             })
     }
 }
@@ -200,7 +218,7 @@ pub enum WorthQueryGeneratedOutputSuspensionFailure {
     PublicationNoEffect,
     /// Some owners moved, but the product head did not. Continue the recovery
     /// this carries.
-    ProductUnpublished(WorthQueryGeneratedOutputSuspensionRecovery),
+    ProductUnpublished(Recovery<GeneratedOutputSuspension>),
 }
 
 impl std::fmt::Debug for WorthQueryGeneratedOutputSuspensionFailure {

@@ -15,7 +15,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     pub fn readmit_branch_adoption(
         &self,
         handle: &worth_runtime_world::facade::ProductUnpublishedRecoveryHandle,
-    ) -> Result<WorthQueryBranchAdoptionRecovery, WorthQueryBranchAdoptionReadmissionDenial> {
+    ) -> Result<Recovery<BranchAdoption>, WorthQueryBranchAdoptionReadmissionDenial> {
         use crate::domain_computation::primary_graph::query_obligations::QueryObligationDenial as Journal;
         use WorthQueryBranchAdoptionReadmissionDenial as Denial;
         let product = self
@@ -61,7 +61,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .map_err(|_|Denial::Obligation(Journal::MalformedFrame))
         }).transpose()?;
         drop(effects);
-        Ok(WorthQueryBranchAdoptionRecovery::new(
+        Ok(Recovery::<BranchAdoption>::from_unpublished_adoption(
             source,
             target,
             selected_entity_count,
