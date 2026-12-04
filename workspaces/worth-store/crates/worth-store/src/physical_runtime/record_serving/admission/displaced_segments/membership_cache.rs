@@ -3,8 +3,7 @@ use std::{collections::BTreeSet, mem::size_of};
 
 use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_format::{
-    DurablePhysicalRootManifest, PhysicalSegmentId, RecordSegmentPageManifestEntry,
-    SegmentManifestBlockReference,
+    DurablePhysicalRootManifest, PhysicalSegmentId, SegmentManifestBlockReference,
 };
 
 use super::super::super::access::{
@@ -26,7 +25,7 @@ struct Membership {
 
 enum GenerationSet<'a> {
     Small(&'a [u64]),
-    Wide(&'a [RecordSegmentPageManifestEntry]),
+    Wide(&'a BTreeSet<u64>),
 }
 
 /// Reuse small generation sets from the same authenticated membership tree.
@@ -67,9 +66,7 @@ impl SegmentMemberships {
             segment,
             |generations| match generations {
                 GenerationSet::Small(generations) => generations.contains(&generation),
-                GenerationSet::Wide(entries) => entries
-                    .iter()
-                    .any(|entry| entry.data_generation() == generation),
+                GenerationSet::Wide(generations) => generations.contains(&generation),
             },
         )
     }
@@ -89,12 +86,7 @@ impl SegmentMemberships {
             segment,
             |generations| match generations {
                 GenerationSet::Small(generations) => generations.iter().copied().for_each(visit),
-                GenerationSet::Wide(entries) => entries
-                    .iter()
-                    .map(|entry| entry.data_generation())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .for_each(visit),
+                GenerationSet::Wide(generations) => generations.iter().copied().for_each(visit),
             },
         )
     }
@@ -131,25 +123,31 @@ impl SegmentMemberships {
 
         let segment_id =
             PhysicalSegmentId::from_raw(segment).map_err(|_| current_root_damaged())?;
-        let entries = reader()
-            .segment_entries(
+        let mut generations = [0; GENERATIONS];
+        let mut count = 0;
+        let mut wide: Option<BTreeSet<u64>> = None;
+        reader()
+            .visit_segment_entries(
                 allocation,
                 segment_id,
                 &mut ManifestDiscoveryCounterSnapshot::default(),
+                |entry| {
+                    let generation = entry.data_generation();
+                    if let Some(wide) = &mut wide {
+                        wide.insert(generation);
+                    } else if !generations[..count].contains(&generation) {
+                        if let Some(slot) = generations.get_mut(count) {
+                            *slot = generation;
+                            count += 1;
+                        } else {
+                            wide = Some(generations.into_iter().chain([generation]).collect());
+                        }
+                    }
+                },
             )
             .map_err(membership_failure)?;
-        let mut generations = [0; GENERATIONS];
-        let mut count = 0;
-        for entry in &entries {
-            let generation = entry.data_generation();
-            if generations[..count].contains(&generation) {
-                continue;
-            }
-            let Some(slot) = generations.get_mut(count) else {
-                return Ok(use_generations(GenerationSet::Wide(&entries)));
-            };
-            *slot = generation;
-            count += 1;
+        if let Some(wide) = &wide {
+            return Ok(use_generations(GenerationSet::Wide(wide)));
         }
         generations[..count].sort_unstable();
         if let Some(index) = index {

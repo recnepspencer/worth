@@ -1,7 +1,8 @@
 use worth_store_buffer_pool::{PhysicalFrameLease, PhysicalResidencyDenial};
 use worth_store_physical_format::{
-    PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView, RootRoutingBlockDecodeLimits,
-    RootRoutingBlockPreflight, RootRoutingCoordinateKey, DURABLE_FRAME_HEADER_BYTES,
+    PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView, PhysicalSegmentMembershipBlock,
+    RootRoutingBlockDecodeLimits, RootRoutingBlockPreflight, RootRoutingCoordinateKey,
+    DURABLE_FRAME_HEADER_BYTES,
 };
 use worth_store_physical_integrity::{
     validate_root_routing_block, validate_root_routing_block_borrowed,
@@ -96,6 +97,7 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentRootRoutingBlock
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentSegmentMembershipBlock<'frame> {
     source: ResidentIntegrityRecordBinding<'frame>,
+    decoded: Option<PhysicalSegmentMembershipBlock>,
 }
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentRootRoutingView<'frame> {
@@ -107,6 +109,7 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentRootRoutingView<
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentSegmentMembershipView<'frame> {
     lease: &'frame PhysicalFrameLease,
     scope: PhysicalArtifactScope,
+    decoded: Option<PhysicalSegmentMembershipBlock>,
 }
 
 pub(in crate::physical_runtime) fn admit_resident_root_routing_block<'frame>(
@@ -139,7 +142,10 @@ pub(in crate::physical_runtime) fn admit_resident_segment_membership_block<'fram
 ) -> Result<IntegrityAdmittedResidentSegmentMembershipBlock<'frame>, ResidentIntegrityAdmissionDenial>
 {
     if let Some(source) = context.reuse(lease, scope)? {
-        return Ok(IntegrityAdmittedResidentSegmentMembershipBlock { source });
+        return Ok(IntegrityAdmittedResidentSegmentMembershipBlock {
+            source,
+            decoded: None,
+        });
     }
     let input = context.exact_input(lease, scope)?;
     context.observe_fresh_validation();
@@ -182,8 +188,12 @@ fn bind_segment_membership<'frame>(
         return context.deny(ResidentIntegrityAdmissionDenial::SourceIncarnationMismatch);
     }
     let scope = validated.scope();
-    let source = context.bind_validated(lease, scope, validated.into_validation_record())?;
-    Ok(IntegrityAdmittedResidentSegmentMembershipBlock { source })
+    let (record, decoded) = validated.into_parts();
+    let source = context.bind_validated(lease, scope, record)?;
+    Ok(IntegrityAdmittedResidentSegmentMembershipBlock {
+        source,
+        decoded: Some(decoded),
+    })
 }
 
 impl<'frame> IntegrityAdmittedResidentRootRoutingBlock<'frame> {
@@ -209,7 +219,11 @@ impl<'frame> IntegrityAdmittedResidentSegmentMembershipBlock<'frame> {
         decoder: impl for<'view> FnOnce(IntegrityAdmittedResidentSegmentMembershipView<'view>) -> T,
     ) -> Result<T, ResidentIntegrityAdmissionDenial> {
         context.with_owner_decoder(self.source, |lease, scope| {
-            decoder(IntegrityAdmittedResidentSegmentMembershipView { lease, scope })
+            decoder(IntegrityAdmittedResidentSegmentMembershipView {
+                lease,
+                scope,
+                decoded: self.decoded,
+            })
         })
     }
 }
@@ -256,7 +270,7 @@ impl IntegrityAdmittedResidentRootRoutingView<'_> {
 
 impl IntegrityAdmittedResidentSegmentMembershipView<'_> {
     pub(in crate::physical_runtime) fn project_block(
-        &self,
+        self,
         capacity: u16,
     ) -> Result<
         worth_store_physical_format::PhysicalSegmentMembershipBlock,
@@ -264,8 +278,18 @@ impl IntegrityAdmittedResidentSegmentMembershipView<'_> {
     > {
         use worth_store_physical_format::{
             PhysicalSegmentMembershipBlock, SegmentMembershipBlockDecodeLimits,
-            DURABLE_FRAME_HEADER_BYTES,
+            SegmentMembershipBlockDenial, DURABLE_FRAME_HEADER_BYTES,
         };
+        if let Some(decoded) = self.decoded {
+            let count = match &decoded {
+                PhysicalSegmentMembershipBlock::Leaf { entries, .. } => entries.len(),
+                PhysicalSegmentMembershipBlock::Branch { children, .. } => children.len(),
+            };
+            if count > usize::from(capacity) {
+                return Err(SegmentMembershipBlockDenial::IdentityOrCapacity.into());
+            }
+            return Ok(decoded);
+        }
         let identity = self
             .scope
             .segment_membership_block_identity()
