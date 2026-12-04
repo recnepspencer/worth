@@ -244,7 +244,7 @@ fn prepare(
                 .require_access(group.access_contract())
                 .map_err(DerivedRelationReadDenial::from)?;
             if let Some(plan) = plans.iter().find(|plan| plan.program == program) {
-                invocation.extend(plan.affected_scopes.iter().copied());
+                invocation.extend(plan.closure.scopes.keys().copied());
                 continue;
             }
             let (closure, work) = match DiscoveredSource::take(
@@ -284,17 +284,12 @@ fn prepare(
                     (closure, work)
                 }
             };
-            let affected_scopes = closure
-                .scopes
-                .keys()
-                .copied()
-                .collect::<std::collections::BTreeSet<_>>();
-            invocation.extend(affected_scopes.iter().copied());
+            invocation.extend(closure.scopes.keys().copied());
             plans.push(SourcePlan {
                 program,
                 group,
                 closure,
-                affected_scopes,
+                scheduled_scopes: Default::default(),
                 work,
             });
         }
@@ -302,9 +297,7 @@ fn prepare(
             .iter_mut()
             .filter(|plan| group.programs().contains(plan.program))
         {
-            for scope in &invocation {
-                plan.closure.scopes.entry(*scope).or_default();
-            }
+            plan.scheduled_scopes.extend(invocation.iter().copied());
         }
     }
     let mut programs = Vec::new();
@@ -312,7 +305,7 @@ fn prepare(
         program,
         group,
         closure,
-        affected_scopes,
+        scheduled_scopes,
         work,
     } in plans
     {
@@ -334,6 +327,7 @@ fn prepare(
             correspondence: correspondence.as_ref(),
             program,
             closure: &closure,
+            scheduled_scopes: &scheduled_scopes,
             views: logical,
             availability,
             home_target,
@@ -343,7 +337,6 @@ fn prepare(
         programs.push(PreparedSourceProgram {
             program: program.clone(),
             closure,
-            affected_scopes,
             roots,
             _work: work,
         });
@@ -362,7 +355,7 @@ struct SourcePlan<'a> {
     group: &'a SourcePreparationGroup,
     closure:
         mutation::validation::candidate_source::scope_closure::PreparedManagedIndexScopeClosure,
-    affected_scopes: std::collections::BTreeSet<contracts::identity::data::record_ids::EntityId>,
+    scheduled_scopes: std::collections::BTreeSet<contracts::identity::data::record_ids::EntityId>,
     work: CustomInvariantWorkMeter,
 }
 

@@ -286,7 +286,11 @@ pub(super) fn install_event_growth(
     provider: Arc<prefix_observation::Calls>,
     records: Arc<super::events::rule::Calls>,
 ) -> EventHost {
-    let policy = worth_foundational::ExecutionRequestPolicy::new(
+    install_events_with_policy(provider, records, EVENT_GROWTH_POLICY)
+}
+#[cfg(test)]
+const EVENT_GROWTH_POLICY: worth_foundational::ExecutionRequestPolicy =
+    worth_foundational::ExecutionRequestPolicy::new(
         worth_foundational::ExecutionPosture::Serial,
         worth_foundational::DeterminismContract::CanonicalBitwise,
         worth_foundational::ExecutionBudget::new(
@@ -295,8 +299,6 @@ pub(super) fn install_event_growth(
             Some(20_000_000_000),
         ),
     );
-    install_events_with_policy(provider, records, policy)
-}
 fn install_events_with_policy(
     provider: Arc<prefix_observation::Calls>,
     records: Arc<super::events::rule::Calls>,
@@ -344,40 +346,14 @@ pub(super) fn install_ordered_refusing(
         }).unwrap()
 }
 
-/// The event world seeded by explicit initialization with an ordered chain
-/// in one batch: A introduces x; E follows A and introduces e.
 #[cfg(test)]
-pub(super) fn install_events_seeded(records: Arc<super::events::rule::Calls>) -> EventHost {
-    use super::super::super::authentication;
-    use super::events::{composition, prefix::PrefixIndex, schema::*};
-    let declaration = Catalog::declaration().unwrap();
-    in_memory_program(ApplicationProgramAuthoring::<Catalog,composition::Program>::begin().with_schema(&declaration).validated_program().unwrap(), declaration,
-        (composition::Configuration { provider: Arc::new(prefix_observation::Calls::default()), records },),
-        ApplicationBuildIdentity::parse("19191919-1919-4919-8919-191919191930").unwrap(),
-        super::super::super::resources::application_limits(),
-        |phase,graph,installed| {
-            graph.initialize_managed_index::<PrefixIndex>(phase)?;
-            graph.bind_principal(&installed.principal_binding(CatalogPrincipal::reference()).unwrap(),WorthQueryApplicationPrincipalKey::new("seeded-event-reader").unwrap(),1u64,
-                authentication::external_identity(),worth_query_host::facade::declaration::authentication::WorthQueryPrincipalMappingStatus::Enabled)?;
-            for name in ["A", "E"] {
-                graph.bind_entity(WorthQueryApplicationEntitySeed::new(Directory::reference(),WorthQueryApplicationEntityKey::new(name).unwrap()).field(select_field::<_, _, _, String, _, _>(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity"),name.to_owned()))?;
-                catalog_authorization::seed_editor(graph, Directory::editor(), name, "seeded-event-reader")?;
-            }
-            for item in ["x", "e"] {
-                graph.bind_entity(WorthQueryApplicationEntitySeed::new(Item::reference(),WorthQueryApplicationEntityKey::new(item).unwrap())
-                    .field(select_item_identity(),item.to_owned())
-                    .field(select_item_name(),format!("match-{item}").into())
-                    .field(select_item_enabled(),true))?;
-            }
-            graph.bind_relation(WorthQueryApplicationRelationSeed::new(Contains::reference(),"A-x".to_owned(),WorthQueryApplicationEntityKey::new("A").unwrap(),WorthQueryApplicationEntityKey::new("x").unwrap()))?;
-            graph.bind_relation(WorthQueryApplicationRelationSeed::new(Contains::reference(),"E-e".to_owned(),WorthQueryApplicationEntityKey::new("E").unwrap(),WorthQueryApplicationEntityKey::new("e").unwrap()))?;
-            graph.bind_relation(WorthQueryApplicationRelationSeed::new(Previous::reference(),"E-previous".to_owned(),WorthQueryApplicationEntityKey::new("E").unwrap(),WorthQueryApplicationEntityKey::new("A").unwrap()))?;
-            Ok(())
-        }).unwrap()
-}
+mod event_seeds;
+#[cfg(test)]
+pub(super) use event_seeds::install_events_seeded;
 
 #[cfg(test)]
 pub(super) fn install_event_variants(
+    provider: Arc<prefix_observation::Calls>,
     records: Arc<super::event_variants::rule::Calls>,
 ) -> WorthQueryProgramApplicationRuntime<
     super::event_variants::schema::Catalog,
@@ -387,7 +363,7 @@ pub(super) fn install_event_variants(
     use super::event_variants::{composition, schema::*};
     let declaration = Catalog::declaration().unwrap();
     in_memory_program(ApplicationProgramAuthoring::<Catalog,composition::Program>::begin().with_schema(&declaration).validated_program().unwrap(), declaration,
-        (composition::Configuration { provider: Arc::new(prefix_observation::Calls::default()), records },),
+        (composition::Configuration { provider, records },),
         ApplicationBuildIdentity::parse("19191919-1919-4919-8919-191919191929").unwrap(),
         super::super::super::resources::application_limits(),
         |_,graph,installed| {

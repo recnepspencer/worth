@@ -4,6 +4,7 @@ use super::super::{
     ManagedIndexSourceRows,
 };
 use super::*;
+use super::inverse_membership::InverseMembershipReads;
 use crate::contracts::derived_relation::definition::DerivedRelationHandle;
 use crate::derived_relation::pinned::PinnedDerivedRelationRead;
 use crate::derived_relation::proof::{DerivedRelationReadIdentity, PreparedDerivedRelationRead};
@@ -24,6 +25,7 @@ pub(in crate::internal_port::validation::candidate_source) enum SourceProjection
         aspects: &'a StructuralAspectStateView<'a>,
         audience: AdmittedManagedIndexSourceAudience,
         interpretation: &'a super::super::NativeManagedSourceInterpretation,
+        inverse_membership: Option<&'a InverseMembershipReads>,
         before: bool,
     },
     Applied {
@@ -233,8 +235,21 @@ impl ManagedIndexSourceProjection<'_> {
                 )?,
                 affinity: Arc::clone(affinity),
             },
-            SourceProjectionBacking::Invariant { relations, .. } => {
-                PreparedBody::Invariant(relations.prepare_derived_source(path, root, shape)?)
+            SourceProjectionBacking::Invariant {
+                relations,
+                inverse_membership,
+                ..
+            } => {
+                let read = match inverse_membership {
+                    Some(reads)
+                        if *path == self.program.owner_field_0().path
+                            && shape == (DerivedRelationReadShape::Adjacency { reverse: true }) =>
+                    {
+                        reads.prepare(relations, path, root)?
+                    }
+                    _ => relations.prepare_derived_source(path, root, shape)?,
+                };
+                PreparedBody::Invariant(read)
             }
             SourceProjectionBacking::Selected {
                 projection,

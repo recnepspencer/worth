@@ -1,6 +1,7 @@
 //! Build a target closure from every real proposed scope, without relabelling
 //! the predecessor's definitions or treating its durable data as empty.
 use super::*;
+use crate::derived_relation::evaluation::evaluate_position;
 
 pub fn discover_home_target(
     registry: &RelationalSchemaRegistry,

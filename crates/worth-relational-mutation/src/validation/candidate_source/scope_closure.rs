@@ -13,7 +13,7 @@ use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::schema::data::RelationalSchemaRegistry;
 use crate::contracts::transactions::data::primitives::RecordRef;
 use crate::contracts::validation::data::structural_read::StructuralReadError;
-use crate::derived_relation::evaluation::{evaluate_position, SourceRead};
+use crate::derived_relation::evaluation::{evaluate_inverse_batch, SourceRead};
 use crate::derived_relation::structural::StructuralSource;
 use crate::validation::custom_rule::structural_views::StructuralRelationView;
 
@@ -25,6 +25,7 @@ pub use home_target::discover_home_target;
 /// Support includes negative inverse reads. Scope discovery does not depend
 /// on public sessions, retained provider roots, or positive query matches.
 pub struct PreparedManagedIndexScopeClosure {
+    /// Scopes routed by this program, including topology changes with no routed row.
     pub scopes: BTreeMap<EntityId, BTreeSet<EntityId>>,
     /// Sorted, deduplicated row-kind and projection-endpoint entity IDs whose
     /// own entity record changed, or `None` on a target-only rebuild.
@@ -138,44 +139,56 @@ pub fn discover(
     changed_occurrence_records.sort_unstable();
     changed_occurrence_records.dedup();
     closure.changed_occurrence_records = Some(changed_occurrence_records);
-    let position = program
-        .owner_field_0()
-        .path
-        .parts()
-        .nodes
-        .len()
-        .checked_sub(1)
-        .ok_or(Definition::InvalidExpression)?;
-    for row in rows {
-        let NativeMemberKey::Entity(row) = row else {
-            return Err(Definition::InvalidMemberDomain.into());
-        };
-        for source in [&mut old, &mut new] {
-            match source.entity_kind(row) {
-                Err(Denial::Definition(Definition::RecordUnavailable)) => continue,
-                Err(cause) => return Err(cause),
-                Ok(_) => {}
-            }
-            let data = evaluate_position(
-                registry,
-                &program.owner_field_0().path,
-                position,
-                true,
-                row.into(),
-                source,
-            )?;
-            for root in data.endpoints() {
-                let NativeMemberKey::Entity(scope) = root else {
-                    return Err(Definition::InvalidMemberDomain.into());
-                };
-                source.retain(size_of::<(EntityId, EntityId)>())?;
-                closure.scopes.entry(*scope).or_default().insert(row);
-            }
-            crate::derived_relation::support::push(source, &mut closure.support, data)?;
-        }
+    for source in [&mut old, &mut new] {
+        route_rows(registry, program, &rows, source, &mut closure)?;
     }
     new.checkpoint(0)?;
     Ok(closure)
+}
+
+fn route_rows(
+    registry: &RelationalSchemaRegistry,
+    program: &ManagedIndexSourceProgram,
+    rows: &BTreeSet<NativeMemberKey>,
+    source: &mut LifecycleSource<'_, '_>,
+    closure: &mut PreparedManagedIndexScopeClosure,
+) -> Result<(), Denial> {
+    let mut present = Vec::new();
+    for row in rows {
+        let NativeMemberKey::Entity(row) = *row else {
+            return Err(Definition::InvalidMemberDomain.into());
+        };
+        match source.entity_kind(row) {
+            Err(Denial::Definition(Definition::RecordUnavailable)) => continue,
+            Err(cause) => return Err(cause),
+            Ok(_) => {}
+        }
+        crate::derived_relation::source_buffer::reserve(source, &mut present, 1)?;
+        present.push(row.into());
+    }
+    if present.is_empty() {
+        return Ok(());
+    }
+    let support = evaluate_inverse_batch(
+        registry,
+        &program.owner_field_0().path,
+        present,
+        source,
+        |row, scopes, source| {
+            let NativeMemberKey::Entity(row) = row else {
+                return Err(Definition::InvalidMemberDomain.into());
+            };
+            for scope in scopes {
+                let NativeMemberKey::Entity(scope) = scope else {
+                    return Err(Definition::InvalidMemberDomain.into());
+                };
+                source.retain(size_of::<(EntityId, EntityId)>())?;
+                closure.scopes.entry(scope).or_default().insert(row);
+            }
+            Ok(())
+        },
+    )?;
+    crate::derived_relation::support::push(source, &mut closure.support, support)
 }
 
 /// Only lifecycle absence is data; audience, storage, budget and original

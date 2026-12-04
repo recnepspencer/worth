@@ -57,6 +57,7 @@ struct Evaluation<'a, Port> {
     relations: BTreeMap<RelationId, StructuralRelationRecord>,
     adjacency: BTreeSet<Adjacency>,
     retain_support: bool,
+    event_memos: ordered_events::InverseEventMemos,
 }
 
 /// The actual registry lookup is paid before any source acquisition.
@@ -102,43 +103,28 @@ pub(crate) fn evaluate_position(
     root: Member,
     read: &mut impl SourceRead,
 ) -> Result<Data, Denial> {
-    let (evaluation, endpoints) = evaluate(registry, handle, node, reverse, root, read, true)?;
-    let output_bytes = endpoints
-        .len()
-        .checked_mul(size_of::<Member>())
-        .and_then(|n| {
-            n.checked_add(
-                evaluation
-                    .entities
-                    .len()
-                    .checked_mul(size_of::<(EntityId, KindId)>())?,
-            )
-        })
-        .and_then(|n| {
-            n.checked_add(
-                evaluation
-                    .relations
-                    .len()
-                    .checked_mul(size_of::<StructuralRelationRecord>())?,
-            )
-        })
-        .and_then(|n| {
-            n.checked_add(
-                evaluation
-                    .adjacency
-                    .len()
-                    .checked_mul(size_of::<Adjacency>())?,
-            )
-        })
-        .ok_or(DefinitionDenial::WorkBudgetExceeded)?;
-    evaluation.read.retain(output_bytes)?;
-    Ok(crate::contracts::derived_relation::read::complete_data(
-        endpoints.into_iter().collect(),
-        evaluation.entities.into_iter().collect(),
-        evaluation.relations.into_values().collect(),
-        evaluation.adjacency.into_iter().collect(),
-        evaluation.read.reads(),
-    ))
+    let mut evaluation = Evaluation::new(registry, handle, read, true)?;
+    let endpoints = evaluation.endpoints(node, reverse, root)?;
+    evaluation.into_data(endpoints)
+}
+
+/// Pull back all roots on one immutable side. Ordered event leaves and chain
+/// validation are shared across roots; each exact root still emits its own
+/// endpoints. Complete positive and negative support is retained once.
+pub(crate) fn evaluate_inverse_batch<Port: SourceRead>(
+    registry: &RelationalSchemaRegistry,
+    handle: &Handle,
+    roots: impl IntoIterator<Item = Member>,
+    read: &mut Port,
+    mut route: impl FnMut(Member, BTreeSet<Member>, &mut Port) -> Result<(), Denial>,
+) -> Result<Data, Denial> {
+    let node = handle.parts().nodes.len() - 1;
+    let mut evaluation = Evaluation::new(registry, handle, read, true)?;
+    for root in roots {
+        let endpoints = evaluation.endpoints(node, true, root.clone())?;
+        route(root, endpoints, evaluation.read)?;
+    }
+    evaluation.into_data(BTreeSet::new())
 }
 
 /// Scalar adjacency observations still evaluate and deduplicate the complete
@@ -151,51 +137,91 @@ pub(super) fn count_position(
     root: Member,
     read: &mut impl SourceRead,
 ) -> Result<usize, Denial> {
-    let (_, endpoints) = evaluate(registry, handle, node, reverse, root, read, false)?;
-    Ok(endpoints.len())
+    Ok(Evaluation::new(registry, handle, read, false)?
+        .endpoints(node, reverse, root)?
+        .len())
 }
 
-fn evaluate<'a, Port: SourceRead>(
-    registry: &'a RelationalSchemaRegistry,
-    handle: &Handle,
-    node: usize,
-    reverse: bool,
-    root: Member,
-    read: &'a mut Port,
-    retain_support: bool,
-) -> Result<(Evaluation<'a, Port>, BTreeSet<Member>), Denial> {
-    read.admit_definition(registry, handle)?;
-    let key = Key::root(handle.clone(), node, root, reverse);
-    let mut evaluation = Evaluation {
-        registry,
-        root_definition: handle.clone(),
-        read,
-        pending: Vec::new(),
-        values: MemoValues::default(),
-        entities: BTreeMap::new(),
-        relations: BTreeMap::new(),
-        adjacency: BTreeSet::new(),
-        retain_support,
-    };
-    let endpoints = handle
-        .owner_entry()
-        .endpoints
-        .get(node)
-        .ok_or(DefinitionDenial::InvalidExpression)?;
-    evaluation.member(
-        &key.anchor,
-        if reverse { &endpoints.1 } else { &endpoints.0 },
-    )?;
-    evaluation.push(Frame::Enter(key.clone()))?;
-    while let Some(frame) = evaluation.pending.pop() {
-        evaluation.read.checkpoint(1)?;
-        evaluation.step(frame)?;
+impl<'a, Port: SourceRead> Evaluation<'a, Port> {
+    fn new(
+        registry: &'a RelationalSchemaRegistry,
+        handle: &Handle,
+        read: &'a mut Port,
+        retain_support: bool,
+    ) -> Result<Self, Denial> {
+        read.admit_definition(registry, handle)?;
+        Ok(Self {
+            registry,
+            root_definition: handle.clone(),
+            read,
+            pending: Vec::new(),
+            values: MemoValues::default(),
+            entities: BTreeMap::new(),
+            relations: BTreeMap::new(),
+            adjacency: BTreeSet::new(),
+            retain_support,
+            event_memos: Default::default(),
+        })
     }
-    let endpoints = evaluation
-        .values
-        .remove(&key, evaluation.read)?
-        .expect("complete root evaluation");
-    Ok((evaluation, endpoints))
+
+    fn endpoints(
+        &mut self,
+        node: usize,
+        reverse: bool,
+        root: Member,
+    ) -> Result<BTreeSet<Member>, Denial> {
+        let key = Key::root(self.root_definition.clone(), node, root, reverse);
+        let endpoints = key
+            .definition
+            .owner_entry()
+            .endpoints
+            .get(node)
+            .ok_or(DefinitionDenial::InvalidExpression)?;
+        self.member(
+            &key.anchor,
+            if reverse { &endpoints.1 } else { &endpoints.0 },
+        )?;
+        self.push(Frame::Enter(key.clone()))?;
+        while let Some(frame) = self.pending.pop() {
+            self.read.checkpoint(1)?;
+            self.step(frame)?;
+        }
+        Ok(self
+            .values
+            .remove(&key, self.read)?
+            .expect("complete root evaluation"))
+    }
+
+    fn into_data(mut self, endpoints: BTreeSet<Member>) -> Result<Data, Denial> {
+        self.collect_inverse_event_support()?;
+        let output_bytes = endpoints
+            .len()
+            .checked_mul(size_of::<Member>())
+            .and_then(|n| {
+                n.checked_add(
+                    self.entities
+                        .len()
+                        .checked_mul(size_of::<(EntityId, KindId)>())?,
+                )
+            })
+            .and_then(|n| {
+                n.checked_add(
+                    self.relations
+                        .len()
+                        .checked_mul(size_of::<StructuralRelationRecord>())?,
+                )
+            })
+            .and_then(|n| n.checked_add(self.adjacency.len().checked_mul(size_of::<Adjacency>())?))
+            .ok_or(DefinitionDenial::WorkBudgetExceeded)?;
+        self.read.retain(output_bytes)?;
+        Ok(crate::contracts::derived_relation::read::complete_data(
+            endpoints.into_iter().collect(),
+            self.entities.into_iter().collect(),
+            self.relations.into_values().collect(),
+            self.adjacency.into_iter().collect(),
+            self.read.reads(),
+        ))
+    }
 }
 
 /// Fixed-width physical keys retain their one-unit insertion cost. Semantic

@@ -136,6 +136,7 @@ impl ManagedIndexSourceRead<'_> {
                     },
                     audience: self.prepared.program.owner_field_0().issuer.admit(),
                     interpretation: &self.interpretation,
+                    inverse_membership: None,
                     before,
                 },
             },
@@ -159,11 +160,15 @@ pub fn prepare(
         .position(|source| source.program == *program)
         .ok_or(Denial::ForeignSource)?;
     let source = &prepared.programs[program_at];
+    let levels = u64::from(usize::BITS - source.roots.len().max(1).leading_zeros());
+    proposed
+        .read_budget()
+        .checkpoint(levels)
+        .map_err(DerivedRelationReadDenial::Structural)?;
     let root_at = source
         .roots
-        .iter()
-        .position(|root| root.scope == scope)
-        .ok_or(Denial::ForeignSource)?;
+        .binary_search_by_key(&scope, |root| root.scope)
+        .map_err(|_| Denial::ForeignSource)?;
     let root = &source.roots[root_at];
     proposed
         .read_budget()
@@ -203,7 +208,7 @@ pub fn scopes(
         else {
             continue;
         };
-        for scope in &source.affected_scopes {
+        for scope in source.closure.scopes.keys() {
             proposed
                 .read_budget()
                 .checkpoint(1)

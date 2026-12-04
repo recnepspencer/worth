@@ -56,13 +56,6 @@ fn source_graph_laws() -> ApplicationRelationGraphLaws {
     ApplicationRelationGraphLaws::unbounded()
 }
 
-/// An append beside an unchanged prefix row. The predecessor scope lends no
-/// row in any index. The born scope is built new beside its sibling Sources
-/// (#251), yet its ordered Source lends only its step relative to the
-/// predecessor's membership, never the inherited x; the same-scope Source,
-/// which has no predecessor, lends every member, its ordinary rows; the
-/// Source whose one relation both introduces and retires lends nothing, and
-/// its ordinary Source is empty, for retirement wins.
 /// Which Sources an invocation lends from.
 #[derive(Clone, Copy)]
 enum Lend {
@@ -72,7 +65,7 @@ enum Lend {
 }
 /// One fresh world: `x` in the catalog, then B2 appended after it with `y`.
 /// Returns the rule's records and the append's charged SDK work.
-fn append_world(lend: Lend) -> (Arc<rule::Calls>, Rows, u64) {
+fn append_world(lend: Lend, rename: Option<&str>) -> (Arc<rule::Calls>, Rows, u64, usize) {
     use std::sync::atomic::Ordering;
     let records = Arc::new(rule::Calls::default());
     records
@@ -81,7 +74,8 @@ fn append_world(lend: Lend) -> (Arc<rule::Calls>, Rows, u64) {
     records
         .only_ordered
         .store(matches!(lend, Lend::Ordered), Ordering::SeqCst);
-    let world = super::host::install_event_variants(Arc::clone(&records));
+    let provider = Arc::new(super::super::prefix_observation::Calls::default());
+    let world = super::host::install_event_variants(Arc::clone(&provider), Arc::clone(&records));
     let scope = authentication::request_scope();
     let principal = authentication::block_on(
         authentication::admit(world.installed_schema()).authenticate(
@@ -108,11 +102,12 @@ fn append_world(lend: Lend) -> (Arc<rule::Calls>, Rows, u64) {
         .unwrap();
     assert!(item.result().is_some(), "{item:?}");
     records.observed.lock().unwrap().clear();
+    let builds = provider.builds.load(Ordering::SeqCst);
     let (append, work) = super::court::prefix_growth::invoice(|| {
         request
             .advanced()
             .mutate(history::Edit::Append {
-                rename: None,
+                rename: rename.map(|name| ("x".into(), name.into())),
                 event: "B2".into(),
                 previous: "catalog".into(),
                 introduced: Some(("y".into(), "match-y".into())),
@@ -126,6 +121,7 @@ fn append_world(lend: Lend) -> (Arc<rule::Calls>, Rows, u64) {
             .unwrap()
     });
     assert!(append.result().is_some(), "{append:?}");
+    let builds = provider.builds.load(Ordering::SeqCst) - builds;
     let rows = |directory: &str| {
         let rows = request
             .query(query::ReadSource {
@@ -146,19 +142,15 @@ fn append_world(lend: Lend) -> (Arc<rule::Calls>, Rows, u64) {
         .execute()
         .unwrap();
     let overlap = overlap.rows().iter().map(|row| row.coordinate).collect();
-    (records, [catalog, born, overlap], work)
+    (records, [catalog, born, overlap], work, builds)
 }
 type Rows = [std::collections::BTreeSet<(u32, u64, u32)>; 3];
 
-/// An append beside an unchanged prefix row. The predecessor scope lends no
-/// row in any index. The born scope is built new beside its sibling Sources,
-/// so each of its live Sources lends every member, its ordinary rows; the
-/// Source whose one relation both introduces and retires lends nothing, and
-/// its ordinary Source is empty, for retirement wins.
 #[test]
 fn an_append_lends_no_unchanged_prefix_row_and_the_overlap_source_lends_nothing() {
     use std::collections::BTreeSet;
-    let (records, [catalog, born, overlap], _) = append_world(Lend::All);
+    let (records, [catalog, born, overlap], _, builds) = append_world(Lend::All, None);
+    assert_eq!(builds, 0, "the ordered Source inherits beside its siblings");
     assert_eq!(catalog.len(), 1, "the predecessor holds x");
     assert_eq!(born.len(), 2, "B2 holds x and y");
     assert!(overlap.is_empty(), "retirement wins in the overlap Source");
@@ -187,6 +179,15 @@ fn an_append_lends_no_unchanged_prefix_row_and_the_overlap_source_lends_nothing(
     assert_eq!(seen, BTreeSet::from(["ordered", "same-scope", "overlap"]));
 }
 
+#[test]
+fn sibling_sources_do_not_allow_birth_to_inherit_a_changed_predecessor() {
+    let (_, [catalog, born, _], _, builds) = append_world(Lend::All, Some("match-renamed"));
+    assert_eq!(builds, 1, "the ordered successor must rebuild");
+    assert_eq!(catalog.len(), 1);
+    assert!(catalog.is_subset(&born));
+    assert_eq!(born.len(), 2);
+}
+
 mod cost {
     use super::*;
     /// Each loan borrows its own prepared delta: lending from all three
@@ -194,9 +195,9 @@ mod cost {
     /// per-loan scan of every staged Source would cost.
     #[test]
     fn each_sources_loan_is_constant_work_whatever_the_number_of_sources() {
-        let (_, _, without) = append_world(Lend::None);
-        let (_, _, one) = append_world(Lend::Ordered);
-        let (_, _, all) = append_world(Lend::All);
+        let (_, _, without, _) = append_world(Lend::None, None);
+        let (_, _, one, _) = append_world(Lend::Ordered, None);
+        let (_, _, all, _) = append_world(Lend::All, None);
         let (one, all) = (one.saturating_sub(without), all.saturating_sub(without));
         eprintln!("append loans: {one} for one Source, {all} for three");
         assert!(
