@@ -2,18 +2,25 @@ use worth_store_physical_backend::ArtifactTreeFailure;
 use worth_store_physical_backend::QualifiedFilesystemMedia;
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest, ManifestBlockReference,
-    PersistedRecordIdentity, PhysicalRootRoutingBlock, PhysicalTreeIdentity, RecordArtifactFile,
-    RootRoutingBlockScopeIdentity,
+    PersistedRecordIdentity, PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView,
+    PhysicalTreeIdentity, RecordArtifactFile, RootRoutingBlockScopeIdentity,
+    RootRoutingCoordinateKey,
 };
 use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use crate::physical_runtime::record_serving::{
-    residency::{record_frame_reader::RecordFrameReader, PhysicalResidencyWorkPort},
+    residency::{
+        frame_loading::LoadedPhysicalFrame, record_frame_reader::RecordFrameReader,
+        PhysicalResidencyWorkPort,
+    },
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
 };
 
 use super::ManifestDiscoveryCounterSnapshot;
 mod selected_inline_route;
+use crate::physical_runtime::integrity::resident_admission::root_tree::{
+    admit_resident_root_routing_block, project_borrowed_root_route, BorrowedRouteDenial,
+};
 
 pub(in crate::physical_runtime::record_serving) struct ManifestReader<'media> {
     artifacts: RecordFrameReader<'media>,
@@ -136,6 +143,73 @@ impl<'media> ManifestReader<'media> {
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(PhysicalRootRoutingBlock, u64), ManifestLookupFailure> {
+        let (bytes, scope) = self.load_root_route(allocation, reference, counters)?;
+        let admitted =
+            admit_resident_root_routing_block(bytes.lease(), scope, self.admission.clone());
+        let decoded = admitted.and_then(|admitted| {
+            admitted.with_owner_decoder(self.admission.clone(), |view| {
+                view.project_block(self.root.node_capacity())
+            })
+        });
+        match decoded {
+            Ok(Ok(block)) => Ok((block, bytes.len() as u64)),
+            Ok(Err(_)) => {
+                bytes.reject_projection_failure();
+                Err(ManifestLookupFailure::Damaged)
+            }
+            Err(denial) => {
+                if !denial.preserves_resident_bytes() {
+                    bytes.reject_projection_failure();
+                }
+                Err(ManifestLookupFailure::ResidentAdmission(denial))
+            }
+        }
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn project_borrowed<T>(
+        &self,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        reference: ManifestBlockReference,
+        scratch: &mut Vec<RootRoutingCoordinateKey>,
+        project: impl for<'view> FnOnce(PhysicalRootRoutingBlockView<'view>) -> T,
+    ) -> Result<(T, u64), ManifestLookupFailure> {
+        let (bytes, scope) = self.load_root_route(
+            allocation,
+            reference,
+            &mut ManifestDiscoveryCounterSnapshot::default(),
+        )?;
+        let decoded = project_borrowed_root_route(
+            bytes.lease(),
+            scope,
+            self.admission.clone(),
+            self.root.node_capacity(),
+            scratch,
+            project,
+        );
+        match decoded {
+            Ok(result) => Ok((result, bytes.len() as u64)),
+            Err(BorrowedRouteDenial::Projection) => {
+                bytes.reject_projection_failure();
+                Err(ManifestLookupFailure::Damaged)
+            }
+            Err(BorrowedRouteDenial::Integrity(denial)) => {
+                if !denial.preserves_resident_bytes() {
+                    bytes.reject_projection_failure();
+                }
+                Err(ManifestLookupFailure::ResidentAdmission(denial))
+            }
+            Err(BorrowedRouteDenial::Residency(denial)) => {
+                Err(ManifestLookupFailure::Residency(denial))
+            }
+        }
+    }
+
+    fn load_root_route(
+        &self,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        reference: ManifestBlockReference,
+        counters: &mut ManifestDiscoveryCounterSnapshot,
+    ) -> Result<(LoadedPhysicalFrame, PhysicalArtifactScope), ManifestLookupFailure> {
         let limit = self
             .access
             .transfer_limit()
@@ -174,29 +248,7 @@ impl<'media> ManifestReader<'media> {
             RootRoutingBlockScopeIdentity::new(tree, reference),
             range,
         );
-        let admitted = crate::physical_runtime::integrity::resident_admission::root_tree::admit_resident_root_routing_block(
-            bytes.lease(),
-            scope,
-            self.admission.clone(),
-        );
-        let decoded = admitted.and_then(|admitted| {
-            admitted.with_owner_decoder(self.admission.clone(), |view| {
-                view.project_block(self.root.node_capacity())
-            })
-        });
-        match decoded {
-            Ok(Ok(block)) => Ok((block, bytes.len() as u64)),
-            Ok(Err(_)) => {
-                bytes.reject_projection_failure();
-                Err(ManifestLookupFailure::Damaged)
-            }
-            Err(denial) => {
-                if !denial.preserves_resident_bytes() {
-                    bytes.reject_projection_failure();
-                }
-                Err(ManifestLookupFailure::ResidentAdmission(denial))
-            }
-        }
+        Ok((bytes, scope))
     }
 
     pub(in crate::physical_runtime::record_serving) const fn format_declaration(

@@ -1,7 +1,11 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
-use worth_store_physical_format::PhysicalRootRoutingBlock;
+use worth_store_buffer_pool::{PhysicalFrameLease, PhysicalResidencyDenial};
+use worth_store_physical_format::{
+    PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView, RootRoutingBlockDecodeLimits,
+    RootRoutingBlockPreflight, RootRoutingCoordinateKey, DURABLE_FRAME_HEADER_BYTES,
+};
 use worth_store_physical_integrity::{
-    validate_root_routing_block, validate_segment_membership_block,
+    validate_root_routing_block, validate_root_routing_block_borrowed,
+    validate_segment_membership_block, BorrowedRootRoutingBlockIntegrityValidation,
     IntegrityValidatedRootRoutingBlock, IntegrityValidatedSegmentMembershipBlock,
     PhysicalArtifactScope, RootRoutingBlockIntegrityValidation,
     SegmentMembershipBlockIntegrityValidation, UntrustedPhysicalArtifact,
@@ -11,6 +15,79 @@ use super::{
     denial::ResidentIntegrityAdmissionDenial, load::ResidentAdmissionContext,
     record_binding::ResidentIntegrityRecordBinding,
 };
+
+pub(in crate::physical_runtime) enum BorrowedRouteDenial {
+    Integrity(ResidentIntegrityAdmissionDenial),
+    Residency(PhysicalResidencyDenial),
+    Projection,
+}
+
+impl From<ResidentIntegrityAdmissionDenial> for BorrowedRouteDenial {
+    fn from(denial: ResidentIntegrityAdmissionDenial) -> Self {
+        Self::Integrity(denial)
+    }
+}
+
+/// Exposes a checked byte view only to the active frame decoder. The caller
+/// brings the coordinate scratch funded by the enclosing traversal.
+pub(in crate::physical_runtime) fn project_borrowed_root_route<T>(
+    lease: &PhysicalFrameLease,
+    scope: PhysicalArtifactScope,
+    context: ResidentAdmissionContext<'_>,
+    capacity: u16,
+    scratch: &mut Vec<RootRoutingCoordinateKey>,
+    project: impl for<'view> FnOnce(PhysicalRootRoutingBlockView<'view>) -> T,
+) -> Result<T, BorrowedRouteDenial> {
+    if let Some(source) = context.reuse(lease, scope)? {
+        return context.with_owner_decoder(source, |lease, scope| {
+            let identity = scope
+                .root_routing_block_identity()
+                .expect("admitted root routing scope");
+            let preflight = RootRoutingBlockPreflight::inspect_payload(
+                &lease[DURABLE_FRAME_HEADER_BYTES..],
+                identity.reference().block(),
+                capacity,
+                RootRoutingBlockDecodeLimits {
+                    leaf_entries: u64::from(capacity),
+                    branch_children: u64::from(capacity),
+                },
+                lease[9],
+            )
+            .map_err(|_| BorrowedRouteDenial::Projection)?;
+            let block = preflight
+                .validate(scratch)
+                .map_err(|_| BorrowedRouteDenial::Projection)?;
+            Ok(project(block))
+        })?;
+    }
+
+    let input = context.exact_input(lease, scope)?;
+    context.observe_fresh_validation();
+    let (admitted, _) =
+        validate_root_routing_block_borrowed(input, scope, scratch).map_err(|_| {
+            BorrowedRouteDenial::Residency(PhysicalResidencyDenial::MetadataBudgetExceeded)
+        })?;
+    let validated = match admitted {
+        BorrowedRootRoutingBlockIntegrityValidation::Intact(block) => block,
+        BorrowedRootRoutingBlockIntegrityValidation::Rejected(rejection) => {
+            return context.validation_rejected(rejection).map_err(Into::into);
+        }
+    };
+    if !validated.matches_input(input) {
+        return context
+            .deny(ResidentIntegrityAdmissionDenial::SourceIncarnationMismatch)
+            .map_err(Into::into);
+    }
+    let scope = validated.scope();
+    let (record, block) = validated.into_parts();
+    let source = context.bind_validated(lease, scope, record)?;
+    context.with_owner_decoder(source, |_, _| {
+        if block.count() > usize::from(capacity) {
+            return Err(BorrowedRouteDenial::Projection);
+        }
+        Ok(project(block))
+    })?
+}
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentRootRoutingBlock<'frame> {
     source: ResidentIntegrityRecordBinding<'frame>,

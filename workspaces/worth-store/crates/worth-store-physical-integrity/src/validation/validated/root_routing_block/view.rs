@@ -77,8 +77,13 @@ impl<'media> IntegrityValidatedRootRoutingBlockView<'media> {
     {
         self.block.children()
     }
-    pub fn into_validation_record(self) -> PhysicalIntegrityValidationRecord {
-        self.validation_record
+    pub fn into_parts(
+        self,
+    ) -> (
+        PhysicalIntegrityValidationRecord,
+        PhysicalRootRoutingBlockView<'media>,
+    ) {
+        (self.validation_record, self.block)
     }
     pub fn matches_input(&self, input: UntrustedPhysicalArtifact<'media>) -> bool {
         self.inspected.same_incarnation(input)

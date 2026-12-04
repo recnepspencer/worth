@@ -2,13 +2,12 @@ use std::{mem::size_of, sync::Arc};
 
 use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_format::{
-    CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest, ManifestBlockReference,
-    PersistedRecordIdentity, PhysicalRootRoutingBlock,
+    maximum_current_root_entries, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
+    DurablePhysicalRootManifest, ManifestBlockReference, PersistedRecordIdentity,
+    PhysicalRootRoutingBlockView, RootRoutingCoordinateKey,
 };
 
-use super::super::access::manifest_routing::{
-    ManifestDiscoveryCounterSnapshot, ManifestLookupFailure, ManifestReader,
-};
+use super::super::access::manifest_routing::{ManifestLookupFailure, ManifestReader};
 
 /// Bootstrap-only cache of exact, authenticated routing blocks. Adjacent
 /// root transitions can share immutable children and see the same newly
@@ -16,13 +15,14 @@ use super::super::access::manifest_routing::{
 pub(super) struct TransitionRoutes {
     slots: Vec<Option<CachedRoute>>,
     reserved: u64,
+    coordinate_scratch: Vec<RootRoutingCoordinateKey>,
 }
 
 struct CachedRoute {
     tree: u64,
     capacity: u16,
     reference: ManifestBlockReference,
-    value: Arc<PhysicalRootRoutingBlock>,
+    value: Arc<TransitionRouteBlock>,
     bytes: u64,
 }
 
@@ -40,11 +40,11 @@ impl TransitionRoutes {
         // Admission excludes this space from the transient traversal grant.
         // Reserve only a fraction so a tight grant can still run uncached.
         const MAX_BLOCKS: u64 = 4096;
-        let slot_bytes = (size_of::<Option<CachedRoute>>() + size_of::<PhysicalRootRoutingBlock>())
+        let slot_bytes = (size_of::<Option<CachedRoute>>() + size_of::<TransitionRouteBlock>())
             as u64
             + u64::from(capacity)
-                * size_of::<CurrentPhysicalRecordPlacement>()
-                    .max(size_of::<ManifestBlockReference>()) as u64
+                * size_of::<DurableExtentRecordPlacement>().max(size_of::<ManifestBlockReference>())
+                    as u64
             + 2 * size_of::<usize>() as u64;
         let slots = MAX_BLOCKS.min(grant.bytes() / 8 / slot_bytes);
         let mut cache = Vec::new();
@@ -57,6 +57,7 @@ impl TransitionRoutes {
         Self {
             slots: cache,
             reserved,
+            coordinate_scratch: Vec::new(),
         }
     }
 
@@ -74,19 +75,19 @@ impl TransitionRoutes {
         mut reference: ManifestBlockReference,
         record: PersistedRecordIdentity,
         read: &RouteRead<'_, '_>,
-    ) -> Result<Option<CurrentPhysicalRecordPlacement>, ManifestLookupFailure> {
+    ) -> Result<Option<DurableExtentRecordPlacement>, ManifestLookupFailure> {
         if !reference.contains(record) {
             return Ok(None);
         }
         loop {
             let next = match self.block(reference, read)?.0.as_ref() {
-                PhysicalRootRoutingBlock::Leaf { entries, .. } => {
+                TransitionRouteBlock::Extents(entries) => {
                     return Ok(entries
                         .binary_search_by_key(&record, |entry| entry.record())
                         .ok()
                         .map(|index| entries[index]));
                 }
-                PhysicalRootRoutingBlock::Branch { children, .. } => child_at(children, record),
+                TransitionRouteBlock::Branch(children) => child_at(children, record),
             };
             let Some(child) = next else {
                 return Ok(None);
@@ -112,7 +113,7 @@ impl TransitionRoutes {
                 return Ok(false);
             }
             let (block, _) = self.block(candidate, read)?;
-            let PhysicalRootRoutingBlock::Branch { children, .. } = block.as_ref() else {
+            let TransitionRouteBlock::Branch(children) = block.as_ref() else {
                 return Ok(false);
             };
             let Some(child) = child_at(children, older.first()) else {
@@ -126,7 +127,7 @@ impl TransitionRoutes {
         &mut self,
         reference: ManifestBlockReference,
         read: &RouteRead<'_, '_>,
-    ) -> Result<(Arc<PhysicalRootRoutingBlock>, u64), ManifestLookupFailure> {
+    ) -> Result<(Arc<TransitionRouteBlock>, u64), ManifestLookupFailure> {
         let tree = read.root.tree_identity();
         let capacity = read.root.node_capacity();
         let index = reference.block().checked_rem(self.slots.len() as u64);
@@ -137,10 +138,23 @@ impl TransitionRoutes {
         {
             return Ok((Arc::clone(&cached.value), cached.bytes));
         }
-        let (value, bytes) = read.reader.read_block_with_len(
+        let required = usize::from(maximum_current_root_entries(
+            read.reader.format_declaration(),
+        ));
+        if self.coordinate_scratch.capacity() < required {
+            self.coordinate_scratch
+                .try_reserve_exact(required - self.coordinate_scratch.len())
+                .map_err(|_| {
+                    ManifestLookupFailure::Residency(
+                        worth_store_buffer_pool::PhysicalResidencyDenial::MetadataBudgetExceeded,
+                    )
+                })?;
+        }
+        let (value, bytes) = read.reader.project_borrowed(
             read.allocation,
             reference,
-            &mut ManifestDiscoveryCounterSnapshot::default(),
+            &mut self.coordinate_scratch,
+            TransitionRouteBlock::from_view,
         )?;
         let value = Arc::new(value);
         if let Some(index) = index {
@@ -153,6 +167,38 @@ impl TransitionRoutes {
             });
         }
         Ok((value, bytes))
+    }
+}
+
+/// Historical displacement needs placement only for extents. Inline records
+/// still pass the full grammar and integrity checks on the original frame.
+pub(super) enum TransitionRouteBlock {
+    Extents(Vec<DurableExtentRecordPlacement>),
+    Branch(Vec<ManifestBlockReference>),
+}
+
+impl TransitionRouteBlock {
+    fn from_view(view: PhysicalRootRoutingBlockView<'_>) -> Self {
+        if let Some(children) = view.children() {
+            return Self::Branch(children.collect());
+        }
+        let extents = || {
+            view.entries()
+                .expect("checked leaf")
+                .filter_map(|entry| match entry {
+                    CurrentPhysicalRecordPlacement::Extent(extent) => Some(extent),
+                    CurrentPhysicalRecordPlacement::Inline(_) => None,
+                })
+        };
+        let mut placements = Vec::with_capacity(extents().count());
+        placements.extend(extents());
+        Self::Extents(placements)
+    }
+    pub(super) fn children(&self) -> Option<&[ManifestBlockReference]> {
+        match self {
+            Self::Branch(children) => Some(children),
+            Self::Extents(_) => None,
+        }
     }
 }
 

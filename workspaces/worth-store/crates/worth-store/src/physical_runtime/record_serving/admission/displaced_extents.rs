@@ -3,7 +3,7 @@ use std::mem::size_of;
 
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement, DurablePhysicalRootManifest,
-    ExtentArenaRange, FreeSpaceBlockReference, ManifestBlockReference, PhysicalRootRoutingBlock,
+    ExtentArenaRange, FreeSpaceBlockReference, ManifestBlockReference,
     RecordFreeSpaceManifestEntry,
 };
 
@@ -12,7 +12,7 @@ use super::bootstrap::{BootstrapTransitionFailure, RecordBootstrapDenial};
 use super::displaced_segments::membership_failure;
 use crate::physical_runtime::durability::{DisplacedArtifact, RetiredArtifact};
 
-use super::transition_routes::{RouteRead, TransitionRoutes};
+use super::transition_routes::{RouteRead, TransitionRouteBlock, TransitionRoutes};
 
 pub(super) fn range_was_published_free(
     admission: &super::open::CurrentRootAdmission<'_>,
@@ -139,22 +139,20 @@ impl<'reader> RootTransition<'_, 'reader> {
                 .block(reference, &self.ancestry)
                 .map_err(membership_failure)?;
             match older.as_ref() {
-                PhysicalRootRoutingBlock::Leaf { entries, .. } => {
-                    for entry in entries {
-                        if let CurrentPhysicalRecordPlacement::Extent(source) = entry {
-                            self.charge_if_displaced(
-                                *source,
-                                prior,
-                                current,
-                                released,
-                                displaced,
-                                by_artifact,
-                                pending.capacity(),
-                            )?;
-                        }
+                TransitionRouteBlock::Extents(entries) => {
+                    for source in entries {
+                        self.charge_if_displaced(
+                            *source,
+                            prior,
+                            current,
+                            released,
+                            displaced,
+                            by_artifact,
+                            pending.capacity(),
+                        )?;
                     }
                 }
-                PhysicalRootRoutingBlock::Branch { children, .. } => {
+                TransitionRouteBlock::Branch(children) => {
                     let total = pending
                         .len()
                         .checked_add(children.len())
@@ -210,7 +208,7 @@ impl<'reader> RootTransition<'_, 'reader> {
                 .map_err(membership_failure)?,
             None => None,
         };
-        if let Some(CurrentPhysicalRecordPlacement::Extent(next)) = successor
+        if let Some(next) = successor
             && next.extent_cell() == source.extent_cell()
         {
             return if next == source {
