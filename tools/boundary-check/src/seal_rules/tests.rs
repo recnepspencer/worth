@@ -84,7 +84,10 @@ fn comments_and_literals_do_not_create_control_references() {
         ],
         "",
     );
-    assert!(check(&input).is_empty());
+    let errors = check(&input);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].subject, "crates/worth-signal/src/control.rs");
+    assert!(errors[0].message.contains("no references"));
 }
 #[test]
 fn cross_owner_composition_does_not_grant_ownership() {
@@ -93,7 +96,7 @@ fn cross_owner_composition_does_not_grant_ownership() {
             ("crates/worth-signal/src/control.rs", "fn arm_for_test() {}"),
             (
                 "crates/worth-runtime-bridge/src/lib.rs",
-                "fn bridge_for_test() { arm_for_test(); }",
+                "fn bridge_for_test() { arm_for_test(); } fn check() { bridge_for_test(); }",
             ),
         ],
         "",
@@ -105,7 +108,7 @@ fn field_initializers_and_renamed_imports_cannot_claim_a_foreign_door() {
     for reference in [
         "fn build() { Control { arm_for_test: () }; }",
         "use owner::Control as r#struct; fn build() { r#struct { arm_for_test: () }; }",
-        "use owner::arm_for_test as bridge_for_test;",
+        "use owner::arm_for_test as bridge_for_test; fn local() { bridge_for_test(); }",
         "use owner::arm_for_test as arm_for_test;",
         "use owner::ControlForTest; fn borrow(_: &'static ControlForTest) {}",
         "use owner::ControlForTest; fn borrow(_: *const ControlForTest) {}",
@@ -120,7 +123,7 @@ fn field_initializers_and_renamed_imports_cannot_claim_a_foreign_door() {
             &[
                 (
                     "owner/src/lib.rs",
-                    "pub struct Control { pub arm_for_test: () } pub struct ControlForTest;",
+                    "pub struct Control { pub arm_for_test: () } pub struct ControlForTest; fn keep() { let _ = (Control { arm_for_test: () }, ControlForTest); }",
                 ),
                 ("app/src/lib.rs", reference),
             ],
@@ -329,4 +332,50 @@ fn certification_factory_callers_are_class_and_file_exact() {
         );
         assert!(check(&input).is_empty());
     }
+}
+
+#[test]
+fn a_reference_outside_the_definition_keeps_a_test_door_live() {
+    let input = Inputs::fixture(
+        &[(
+            "owner/src/lib.rs",
+            "fn r#arm_for_test() {} fn test() { arm_for_test(); }",
+        )],
+        "",
+    );
+    assert!(check(&input).is_empty());
+}
+
+#[test]
+fn unused_test_doors_fail_even_if_named_in_other_definitions() {
+    let input = Inputs::fixture(
+        &[(
+            "owner/src/lib.rs",
+            "mod a { fn arm_for_test() { arm_for_test(); } }
+             mod b { pub fn arm_for_test() {} }",
+        )],
+        "",
+    );
+    let errors = check(&input);
+    assert!(!errors.is_empty());
+    assert!(errors
+        .iter()
+        .all(|error| error.message.contains("no references")));
+}
+
+#[test]
+fn a_test_trait_requires_a_reference_outside_its_own_body() {
+    let declaration = "trait DoorForTest { fn matches(&self, other: &dyn DoorForTest); }";
+    let live = format!(
+        "{declaration} impl DoorForTest for () {{ fn matches(&self, _: &dyn DoorForTest) {{}} }} const _: () = ();"
+    );
+    let unused = Inputs::fixture(&[("owner/src/lib.rs", declaration)], "");
+    let errors = check(&unused);
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0]
+        .message
+        .contains("`DoorForTest` has no references"));
+
+    let used = Inputs::fixture(&[("owner/src/lib.rs", &live)], "");
+    assert!(check(&used).is_empty());
 }

@@ -14,7 +14,6 @@ pub(crate) use {
     worth_signal::facade::branch::SignalBranchRetirementReason,
     worth_signal::facade::branch::SignalBranchSnapshotCaptureDenial,
     worth_signal::facade::branch::SignalOwnerCancellationSource,
-    worth_signal::facade::branch::SignalOwnerOperationBoundaryForTest as BoundaryForTest,
 };
 
 pub(crate) use {

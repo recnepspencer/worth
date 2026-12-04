@@ -248,15 +248,6 @@ impl RecordedOutputMutable {
 
 impl RecordedOutput {
     #[doc(hidden)]
-    pub fn correspondence_mut_for_test(
-        &mut self,
-    ) -> &mut Arc<WorthQueryApplicationOutputCorrespondence> {
-        &mut self.correspondence
-    }
-}
-
-impl RecordedOutput {
-    #[doc(hidden)]
     pub fn producing_implementation_mut_for_test(
         &mut self,
     ) -> &mut Option<worth_relational::facade::mvcc::RequiredOutputProducingImplementation> {

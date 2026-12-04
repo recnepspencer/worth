@@ -159,36 +159,6 @@ impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
 
 impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
     #[doc(hidden)]
-    pub fn digests_into_for_test(self) -> ItemDigests {
-        self.digests
-    }
-}
-
-impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
-    #[doc(hidden)]
-    pub fn item_keys_into_for_test(
-        self,
-    ) -> Arc<worth_execution::ExecutionOrderedMap<PartitionItemId, RetainedCall>> {
-        self.item_keys
-    }
-}
-
-impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
-    #[doc(hidden)]
-    pub fn items_into_for_test(self) -> Items<Item> {
-        self.items
-    }
-}
-
-impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
-    #[doc(hidden)]
-    pub fn routing_into_for_test(self) -> Arc<ComputationPartitionRouting> {
-        self.routing
-    }
-}
-
-impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
-    #[doc(hidden)]
     pub fn routing_mut_for_test(&mut self) -> &mut Arc<ComputationPartitionRouting> {
         &mut self.routing
     }
@@ -219,22 +189,6 @@ impl<Key> RetainedPartition<Key> {
     #[doc(hidden)]
     pub fn gather_for_test(&self) -> &ComputationCallCharge {
         &self.gather
-    }
-}
-
-impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
-    #[doc(hidden)]
-    pub fn membership_into_for_test(self) -> RetainedCall {
-        self.membership
-    }
-}
-
-impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
-    #[doc(hidden)]
-    pub fn partitions_into_for_test(
-        self,
-    ) -> super::super::partition_metadata::PartitionMetadata<Key> {
-        self.partitions
     }
 }
 

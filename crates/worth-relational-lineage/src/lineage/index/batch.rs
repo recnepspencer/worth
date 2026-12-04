@@ -133,12 +133,11 @@ use crate::contracts::lineage::data::artifacts::finalization_artifact::PreparedL
 pub trait PersistentNameCommittedBatchFixturePort: Sized {
     fn with_prepared_lineage_for_test(self, prepared: &PreparedLineageFinalization) -> Self;
     fn carriers_for_test(&self) -> &BTreeMap<PersistentNameKey, BTreeSet<PersistentNameIdentity>>;
-    fn carriers_mut_for_test(
-        &mut self,
-    ) -> &mut BTreeMap<PersistentNameKey, BTreeSet<PersistentNameIdentity>>;
     fn entity_holders_for_test(&self) -> &BTreeMap<LineageId, EntityId>;
     fn entity_holders_mut_for_test(&mut self) -> &mut BTreeMap<LineageId, EntityId>;
-    fn published_group_transitions_for_test(&self) -> impl Iterator<Item = &CommittedGroupTransition>;
+    fn published_group_transitions_for_test(
+        &self,
+    ) -> impl Iterator<Item = &CommittedGroupTransition>;
     fn group_events_for_test(&self) -> &BTreeSet<AggregateGroupLineageEvent>;
     fn lineage_events_for_test(&self) -> &Vec<LineageEventRecord>;
     fn lineage_events_mut_for_test(&mut self) -> &mut Vec<LineageEventRecord>;
@@ -164,12 +163,6 @@ impl PersistentNameCommittedBatchFixturePort for PersistentNameCommittedBatch {
         &self.carriers
     }
 
-    fn carriers_mut_for_test(
-        &mut self,
-    ) -> &mut BTreeMap<PersistentNameKey, BTreeSet<PersistentNameIdentity>> {
-        &mut self.carriers
-    }
-
     fn entity_holders_for_test(&self) -> &BTreeMap<LineageId, EntityId> {
         &self.entity_holders
     }
@@ -178,8 +171,12 @@ impl PersistentNameCommittedBatchFixturePort for PersistentNameCommittedBatch {
         &mut self.entity_holders
     }
 
-    fn published_group_transitions_for_test(&self) -> impl Iterator<Item = &CommittedGroupTransition> {
-        self.group_transitions.iter().flat_map(|transitions| transitions.iter())
+    fn published_group_transitions_for_test(
+        &self,
+    ) -> impl Iterator<Item = &CommittedGroupTransition> {
+        self.group_transitions
+            .iter()
+            .flat_map(|transitions| transitions.iter())
     }
 
     fn group_events_for_test(&self) -> &BTreeSet<AggregateGroupLineageEvent> {

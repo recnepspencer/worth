@@ -133,6 +133,4 @@ fn receipt_backing_bytes(receipt: &RelationalCommitReceipt) -> Option<u64> {
 #[path = "causal_fact_inline_type_budget.rs"]
 pub mod inline_type_budget;
 
-mod court_doors_for_test;
-
 use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;

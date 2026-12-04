@@ -84,49 +84,6 @@ pub fn record(runtime: u64, root: EntityId) {
 impl<Schema>
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>
 {
-    /// Canonical owner-issued coupled keys, for the one closed envelope court.
-    #[doc(hidden)]
-    pub fn coupled_producer_keys_on_this_thread_for_test(
-        &self,
-    ) -> Vec<(&'static str, EntityId, [u8; 32], Option<[u8; 32]>)> {
-        COUPLED_KEYS.with(|keys| {
-            keys.borrow()
-                .iter()
-                .filter(|((runtime, _, _), _)| {
-                    *runtime == self.runtime.authority_identity().as_u64()
-                })
-                .map(|(address @ (_, producer, root), key)| {
-                    let committed = LIVE_COMPLETIONS.with(|records| {
-                        records
-                            .borrow()
-                            .get(&(address.0, address.1.to_owned(), address.2))
-                            .map(|(key, _)| *key)
-                    });
-                    (*producer, *root, *key, committed)
-                })
-                .collect()
-        })
-    }
-    /// Actual Live origin observations: current, described-current, prior, and
-    /// exact descriptive equality with the root source's publication.
-    /// Only graph.rs reads this passive scalar view.
-    #[doc(hidden)]
-    pub fn coupled_producer_origins_on_this_thread_for_test(
-        &self,
-    ) -> Vec<(String, EntityId, [bool; 4])> {
-        LIVE_COMPLETIONS.with(|records| {
-            records
-                .borrow()
-                .iter()
-                .filter(|((runtime, _, _), _)| {
-                    *runtime == self.runtime.authority_identity().as_u64()
-                })
-                .filter_map(|((_, producer, root), (_, origins))| {
-                    origins.map(|origins| (producer.clone(), *root, origins))
-                })
-                .collect()
-        })
-    }
     #[doc(hidden)]
     pub fn producer_contacts_on_this_thread_for_test(&self) -> u64 {
         ENTRIES.with(|entries| {

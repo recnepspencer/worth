@@ -60,13 +60,6 @@ impl WorthQueryApplicationOutputLineage {
     }
 }
 
-impl WorthQueryApplicationOutputLineage {
-    #[doc(hidden)]
-    pub fn cancelled_slots_for_test(&self) -> &Option<Box<prepared_slot::CancelledLineageSlot>> {
-        &self.cancelled_slots
-    }
-}
-
 impl WorthQueryCurrentOutputFamilyResolution {
     #[doc(hidden)]
     pub fn candidates_for_test(&self) -> &Vec<WorthQueryCurrentOutputCandidate> {
@@ -94,15 +87,6 @@ impl ProductCoordinate {
     #[doc(hidden)]
     pub fn occurrence_for_test(&self) -> &worth_runtime_world::facade::ProductBranchIncarnation {
         &self.occurrence
-    }
-}
-
-impl WorthQueryApplicationOutputLineage {
-    #[doc(hidden)]
-    pub fn origins_for_test(
-        &self,
-    ) -> &BTreeMap<worth_runtime_world::facade::ProductBranchIncarnation, ProductCoordinate> {
-        &self.origins
     }
 }
 
@@ -298,20 +282,6 @@ impl WorthQueryPriorOutputBindingResolution {
         self,
     ) -> Option<Arc<WorthQueryApplicationOutputCorrespondence>> {
         self.correspondence
-    }
-}
-
-impl WorthQueryExactRecordedOutput {
-    #[doc(hidden)]
-    pub fn observed_source_facts_into_for_test(self) -> RetainedSourceFacts {
-        self.observed_source_facts
-    }
-}
-
-impl WorthQueryExactRecordedOutput {
-    #[doc(hidden)]
-    pub fn schema_into_for_test(self) -> ApplicationSchemaBindingIdentity {
-        self.schema
     }
 }
 

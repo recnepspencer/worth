@@ -98,14 +98,6 @@ mod domain_computation_primary_graph_application_runtime_operation_control_doors
             self.inner.world_history_snapshot_for_test()
         }
         #[doc(hidden)]
-        pub fn with_owner_cleanup_capacity_exhausted_for_test<Output>(
-            &self,
-            work: impl FnOnce() -> Output,
-        ) -> Output {
-            self.inner
-                .with_owner_cleanup_capacity_exhausted_for_test::<Output>(work)
-        }
-        #[doc(hidden)]
         pub fn indexed_product_branch_count_for_test(&self) -> usize {
             self.inner.indexed_product_branch_count_for_test()
         }
@@ -265,26 +257,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
     use worth_query_installation::facade::ApplicationSchema;
     use worth_relational::facade::indexes::DerivedIndexMaintenanceDenial;
     use worth_relational::facade::indexes::DerivedIndexMaintenanceOutcome;
-    impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        #[doc(hidden)]
-        pub fn release_correction_history_indexes_for_test(
-            &self,
-            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-        ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
-        {
-            self.inner
-                .release_correction_history_indexes_for_test(phase)
-        }
-        #[doc(hidden)]
-        pub fn rebuild_correction_history_indexes_for_test(
-            &self,
-            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-            branch: crate::basis::WorthQueryProductBranch,
-        ) -> Result<DerivedIndexMaintenanceOutcome, Box<DerivedIndexMaintenanceDenial>> {
-            self.inner
-                .rebuild_correction_history_indexes_for_test(phase, branch)
-        }
-    }
+    impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {}
 }
 
 #[allow(unused_imports, dead_code)]
@@ -329,16 +302,6 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         > {
             self.inner
                 .schedule_next_managed_cleanup_on_worker_for_test()
-        }
-        pub fn schedule_managed_cleanups_on_worker_for_test(
-            &self,
-            count: std::num::NonZeroUsize,
-        ) -> Result<
-            WorthQueryManagedCleanupScheduleForTest,
-            WorthQueryManagedCleanupRegistrationDenial,
-        > {
-            self.inner
-                .schedule_managed_cleanups_on_worker_for_test(count)
         }
     }
 }

@@ -45,19 +45,26 @@ impl Rule {
 }
 
 #[derive(Default)]
-pub(super) struct Findings(BTreeMap<Rule, Vec<String>>);
+pub(super) struct Findings {
+    by_rule: BTreeMap<Rule, Vec<String>>,
+    pub(super) split_pub: Vec<String>,
+}
 
 impl Findings {
     pub(super) fn add(&mut self, rule: Rule, detail: String) {
-        self.0.entry(rule).or_default().push(detail);
+        self.by_rule.entry(rule).or_default().push(detail);
     }
 
     pub(super) fn extend(&mut self, rule: Rule, details: impl IntoIterator<Item = String>) {
-        self.0.entry(rule).or_default().extend(details);
+        self.by_rule.entry(rule).or_default().extend(details);
     }
 
     pub(super) fn count(&self, rule: Rule) -> usize {
-        self.0.get(&rule).map_or(0, Vec::len)
+        self.details(rule).len()
+    }
+
+    pub(super) fn details(&self, rule: Rule) -> &[String] {
+        self.by_rule.get(&rule).map_or(&[], Vec::as_slice)
     }
 
     pub(super) fn counts(&self) -> String {
@@ -75,7 +82,7 @@ impl Findings {
             if count <= maximum {
                 continue;
             }
-            let examples = self.0[&rule]
+            let examples = self.by_rule[&rule]
                 .iter()
                 .take(if rule == Rule::Twins { count } else { 5 })
                 .cloned()

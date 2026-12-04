@@ -6,6 +6,7 @@ mod mechanisms;
 mod public_reach;
 mod ratchet;
 mod source_twins;
+mod split_pub_baseline;
 #[cfg(test)]
 mod tests;
 
@@ -14,7 +15,7 @@ use ratchet::{Baseline, Findings, Rule};
 use std::path::Path;
 
 use crate::{
-    config::{diagnostic, strings, Code, Diagnostic, Files, CONFIG},
+    config::{diagnostic, string, strings, table, Code, Diagnostic, Files, CONFIG},
     inputs::Inputs,
 };
 use source_twins::TwinPolicy;
@@ -117,6 +118,7 @@ fn inventory(
         return Err(format!("no packages matched {}", policy.crate_prefix));
     }
     let sources = source_inventory(files, &roots);
+    let consumer_sources = source_inventory(files, &consumer_roots(files, &packages)?);
     let all_roots = packages.iter().map(|(_, root)| *root).collect::<Vec<_>>();
 
     let mut findings = Findings::default();
@@ -150,8 +152,46 @@ fn inventory(
             );
         }
     }
-    item_rules::inspect_sources(&sources, files, &packages, facade, &registry, &mut findings)?;
+    item_rules::inspect_sources(
+        &sources,
+        &consumer_sources,
+        files,
+        &packages,
+        facade,
+        &registry,
+        &mut findings,
+    )?;
     Ok(findings)
+}
+
+fn consumer_roots<'a>(
+    files: &Files,
+    packages: &[(&'a str, &'a str)],
+) -> Result<Vec<(&'a str, &'a str)>, String> {
+    let policy: toml::Value = toml::from_str(read(files, "road1.toml")?)
+        .map_err(|error| format!("road1.toml: {error}"))?;
+    let audience_policy = policy
+        .get("rule_contracts")
+        .and_then(|contracts| contracts.get("query_audience"))
+        .ok_or("road1.toml lacks Query audience policy")?;
+    let audiences = table(audience_policy, "audiences");
+    let entry_facades: Vec<_> = audiences
+        .into_iter()
+        .filter(|audience| {
+            strings(audience, "allowed_bands")
+                .iter()
+                .any(|band| band == "entry")
+        })
+        .map(|audience| string(audience, "package"))
+        .collect();
+    if entry_facades.is_empty() {
+        return Err("road1.toml requires a Query entry audience".into());
+    }
+    Ok(packages
+        .iter()
+        .copied()
+        .filter(|(name, _)| entry_facades.contains(name))
+        .collect())
 }
 
 fn required_name<'a>(policy: &'a toml::Value, name: &str) -> Result<&'a str, String> {
@@ -166,6 +206,20 @@ pub(super) fn baseline_counts(input: &Inputs, repository: &Path) -> Result<Strin
     inventory(&input.files, &input.manifests, repository).map(|findings| findings.counts())
 }
 
+pub fn split_pub_baseline(
+    input: &Inputs,
+    repository: &Path,
+    initialize: bool,
+) -> Result<String, String> {
+    let findings = inventory(&input.files, &input.manifests, repository)?;
+    let current = split_pub_baseline::from_findings(&findings, &input.files);
+    let previous = input
+        .files
+        .get(split_pub_baseline::PATH)
+        .map(String::as_str);
+    split_pub_baseline::update(&current, previous, initialize)
+}
+
 pub fn check(
     input: &Inputs,
     repository: &Path,
@@ -173,8 +227,9 @@ pub fn check(
 ) -> Vec<Diagnostic> {
     let result: Result<Vec<Diagnostic>, String> = (|| {
         let baseline = Baseline::parse(read(&input.files, BASELINE)?)?;
-        let mut violations =
-            inventory(&input.files, &input.manifests, repository)?.check(&baseline);
+        let findings = inventory(&input.files, &input.manifests, repository)?;
+        let mut violations = findings.check(&baseline);
+        violations.extend(split_pub_baseline::check(&findings, &input.files)?);
         if let Some(revision) = previous_revision
             && let Some(previous) = crate::inputs::read_at_revision(
                 repository,
@@ -183,6 +238,12 @@ pub fn check(
             )?
         {
             violations.extend(baseline.regressions(&Baseline::parse(&previous)?));
+        }
+        if let Some(revision) = previous_revision
+            && let Some(previous) =
+                crate::inputs::read_at_revision(repository, revision, split_pub_baseline::PATH)?
+        {
+            violations.extend(split_pub_baseline::regressions(&input.files, &previous)?);
         }
         Ok(violations)
     })();

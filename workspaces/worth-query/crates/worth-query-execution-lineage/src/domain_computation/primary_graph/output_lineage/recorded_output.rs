@@ -246,7 +246,6 @@ impl RecordedOutput {
 #[cfg(test)]
 mod span_tests;
 
-pub mod adoption_basis_for_test;
 mod court_doors_for_test;
 
 impl RecordedOutput {

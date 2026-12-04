@@ -176,18 +176,3 @@ mod scope_tests {
         let _next = owner.arm_join_pause(root());
     }
 }
-
-pub fn take_joined_stable_roots_for_test() -> Vec<Root> {
-    JOINED.with(|rows| std::mem::take(&mut *rows.borrow_mut()))
-}
-
-pub fn take_retained_source_selections_for_test() -> Vec<(Root, Commit, Commit)> {
-    READS.with(|reads| std::mem::take(&mut *reads.borrow_mut()))
-}
-
-pub fn take_required_refresh_stops_for_test() -> Vec<(
-    Root,
-    crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind,
-)> {
-    REFRESH_STOPS.with(|stops| std::mem::take(&mut *stops.borrow_mut()))
-}

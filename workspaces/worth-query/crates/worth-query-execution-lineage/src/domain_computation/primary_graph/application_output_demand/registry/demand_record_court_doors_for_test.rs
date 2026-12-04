@@ -61,16 +61,6 @@ impl DemandRecord {
 
 impl DemandRecord {
     #[doc(hidden)]
-    pub fn source_scope_for_test(
-        &self,
-    ) -> &Option<worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding>
-    {
-        &self.source_scope
-    }
-}
-
-impl DemandRecord {
-    #[doc(hidden)]
     pub fn wake_for_test(&self) -> &Arc<DemandWake> {
         &self.wake
     }

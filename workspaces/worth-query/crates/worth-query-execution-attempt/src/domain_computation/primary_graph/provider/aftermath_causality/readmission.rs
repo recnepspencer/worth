@@ -83,30 +83,6 @@ impl JoinScope<'_> {
         }
     }
 }
-pub fn readmit_latest(
-    execution: &ExecutionRequest<'_, '_>,
-    native: &RelationalRuntime,
-    layout: &WorthQueryAftermathCausalityLayout,
-    originals: &WorldProgramActivationHistory,
-    selected: &CompositeCommitIdentity,
-    material: Option<&super::super::WorthQueryPrimaryGraphProvider>,
-    metadata_authority: Option<
-        &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
-    >,
-) -> Result<Option<RecordRef>, Denial> {
-    let empty_map = std::collections::BTreeMap::new();
-    let empty_set = std::collections::BTreeSet::new();
-    readmit_latest_with_unpublished(
-        execution,
-        native,
-        layout,
-        originals,
-        selected,
-        material,
-        (&empty_map, &empty_set),
-        metadata_authority,
-    )
-}
 pub fn readmit_latest_with_unpublished(
     execution: &ExecutionRequest<'_, '_>,
     native: &RelationalRuntime,

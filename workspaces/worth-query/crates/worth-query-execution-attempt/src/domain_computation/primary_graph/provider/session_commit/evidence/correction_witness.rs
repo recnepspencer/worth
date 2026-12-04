@@ -45,5 +45,3 @@ impl WorthQueryCompletedCommitEvidenceStore {
         })
     }
 }
-
-pub mod court_doors_for_test;

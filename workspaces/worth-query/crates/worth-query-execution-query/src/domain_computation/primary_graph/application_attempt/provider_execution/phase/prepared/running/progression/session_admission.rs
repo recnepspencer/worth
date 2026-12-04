@@ -283,14 +283,7 @@ mod court_doors_for_test {
         }
     }
 
-    impl<'run> WorthQueryRegisteredProviderSession<'run> {
-        #[doc(hidden)]
-        pub fn registered_for_test(
-            &self,
-        ) -> &super::super::WorthQueryRegisteredProviderAttempt<'run> {
-            &self.registered
-        }
-    }
+    impl<'run> WorthQueryRegisteredProviderSession<'run> {}
 
     impl WorthQueryProviderSessionRegistrationFailure {
         #[doc(hidden)]

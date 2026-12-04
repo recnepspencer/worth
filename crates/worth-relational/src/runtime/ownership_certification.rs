@@ -10,29 +10,6 @@ use worth_execution::ExecutionRequest;
 use worth_relational_contracts::internal_port::mvcc::transaction::staging::RelationalTransactionStagingDenialOwnerPort as _;
 
 impl RelationalRuntime {
-    /// Remove both current fact families from the real selected read image. The
-    /// independently retained warm position image must still refuse the loss.
-    #[doc(hidden)]
-    pub fn probe_coherent_ownership_loss_for_test(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        basis: &AdmittedRelationalBranchBasis,
-        owner: EntityId,
-    ) -> Result<(), TransactionCommitError> {
-        certification::probe_coherent_ownership_loss(execution, basis, owner)
-    }
-
-    /// A warm read image with independent presence but no publication row.
-    #[doc(hidden)]
-    pub fn probe_unmatched_ownership_presence_for_test(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        basis: &AdmittedRelationalBranchBasis,
-        owner: EntityId,
-    ) -> Result<(), TransactionCommitError> {
-        certification::probe_unmatched_ownership_presence(execution, basis, owner)
-    }
-
     /// Inspect the actual current aggregate memberships of this Query publication.
     /// Returned identifiers grant no mutation or publication standing.
     #[doc(hidden)]
@@ -114,34 +91,5 @@ impl RelationalRuntime {
             .map_err(|cause| TransactionCommitError::conflict(cause.into_conflict()))?;
         let _unpublished = self.prepare_branch_transaction(execution, transaction)?;
         Ok(())
-    }
-
-    /// Exercise both existing cold route doors using a real Query publication's
-    /// canonical route. Only descriptive identifiers enter this readonly probe.
-    #[doc(hidden)]
-    pub fn probe_current_history_contradiction_for_test(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        installed: &crate::mvcc::publication::application_publication::RelationalInstalledApplicationPublicationAuthority,
-        basis: &AdmittedRelationalBranchBasis,
-        publication: crate::history::data::CommitId,
-        source: EntityId,
-    ) -> Result<Vec<Result<(), TransactionCommitError>>, TransactionCommitError> {
-        let envelope = self
-            .history
-            .canonical_envelope(publication)
-            .ok_or_else(|| {
-                crate::transactions::data::outcomes::transaction_commit_error::origin_denial(
-                    "real Query publication history unavailable",
-                )
-            })?;
-        let meaning = certification::source_route_meaning(&envelope, source)?;
-        let absence = self
-            .readmit_required_output_route_absence(execution, installed, basis, &meaning)
-            .map(|_| ());
-        let retirement = self
-            .readmit_native_output_transition_successor(execution, installed, basis, &meaning)
-            .map(|_| ());
-        Ok(vec![absence, retirement])
     }
 }

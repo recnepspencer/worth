@@ -152,35 +152,6 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
 }
 
 impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
-    #[doc(hidden)]
-    pub fn probe_coherent_ownership_loss_for_test(
-        &self,
-        branch: WorthQueryProductBranch,
-        owner: EntityId,
-        request: &WorthQueryRequestScope,
-    ) -> Result<Result<(), TransactionCommitError>, WorthQueryAdvancementDenial> {
-        self.with_application_advancement(request, |phase| {
-            let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
-            let (_, product, _) = self
-                .on_branch(branch)
-                .select(&phase)
-                .expect("actual producer branch")
-                .into_parts();
-            let graph = self.runtime.primary_graph().expect("live Query graph");
-            Ok(graph
-                .integration_handle()
-                .with_runtime(&execution, |runtime| {
-                    runtime.probe_coherent_ownership_loss_for_test(
-                        &execution,
-                        product.relational_basis(),
-                        owner,
-                    )
-                }))
-        })?
-    }
-}
-
-impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
     /// Readonly, thread-scoped observation of this receiver's actual publications.
     /// The callback receives existing public views and grants no operational custody.
     #[doc(hidden)]

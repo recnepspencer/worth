@@ -3,60 +3,8 @@ use super::*;
 
 impl WorthQueryRecoveryHandleBinding {
     #[doc(hidden)]
-    pub fn application_binding_generation_for_test(&self) -> &u64 {
-        &self.application_binding_generation
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
     pub fn commit_for_test(&self) -> &RelationalCommitReceipt {
         &self.commit
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn committed_dispatch_outbox_for_test(
-        &self,
-    ) -> &Option<crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxBinding>
-    {
-        &self.committed_dispatch_outbox
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn expires_at_unix_ms_for_test(&self) -> &Option<u64> {
-        &self.expires_at_unix_ms
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn idempotency_for_test(&self) -> &WorthQueryApplicationIdempotencyBinding {
-        &self.idempotency
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn installed_aftermath_for_test(&self) -> &WorthQueryInstalledAftermathContract {
-        &self.installed_aftermath
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn installed_operation_for_test(&self) -> &[u8; 32] {
-        &self.installed_operation
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn principal_scope_for_test(&self) -> &WorthQueryOperationScopeBinding {
-        &self.principal_scope
     }
 }
 
@@ -70,20 +18,6 @@ impl WorthQueryRecoveryHandleBinding {
             } => retained_governed_input,
             RecoveryInputCustody::Recorded { .. } => &None,
         }
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn runtime_instance_id_for_test(&self) -> &u64 {
-        &self.runtime_instance_id
-    }
-}
-
-impl WorthQueryRecoveryHandleBinding {
-    #[doc(hidden)]
-    pub fn schema_identity_for_test(&self) -> &[u8; 32] {
-        &self.schema_identity
     }
 }
 
@@ -134,7 +68,6 @@ impl WorthQueryRecoveryHandleBinding {
         &mut self.installed_operation
     }
 }
-
 
 impl WorthQueryRecoveryHandleBinding {
     #[doc(hidden)]

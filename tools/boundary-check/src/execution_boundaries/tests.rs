@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const LOW: &str = "worth-query-execution-lower";
 const HIGH: &str = "worth-query-execution-higher";
@@ -8,6 +8,7 @@ const KERNEL: &str = "worth-query-execution-kernel";
 
 fn fixture(sources: &[(&str, &str, &str)], config: &[(&str, &str)]) -> Findings {
     let mut files: Files = [
+        ("road1.toml", include_str!("../../config/road1.toml")),
         (
             TWIN_POLICY,
             include_str!("../../config/execution-source-twins.toml"),
@@ -283,4 +284,116 @@ fn baselines_can_shrink_and_twin_debt_cannot_be_recorded() {
     assert!(empty.regressions(&split).is_empty());
     assert_eq!(split.regressions(&empty)[0].subject, "F1");
     assert!(Baseline::parse(&zero.replace("F2 = 0", "F2 = 1")).is_err());
+}
+
+#[test]
+fn split_pub_guard_reports_local_functions_and_modules() {
+    let empty = split_pub_baseline::update(&BTreeSet::new(), None, true).unwrap();
+    let files = Files::from([(split_pub_baseline::PATH.into(), empty)]);
+    let findings = fixture(
+        &[
+            (
+                LOW,
+                "src/lib.rs",
+                "
+                pub mod primary_graph {
+                    pub struct Receipt;
+                    impl Receipt { pub fn crate_local_member(&self) {} }
+                    pub fn crate_local() {}
+                    pub(crate) fn private() {}
+                    fn local(receipt: Receipt) { crate_local(); receipt.crate_local_member(); }
+                }
+                pub mod facade { pub use crate::primary_graph; }
+                pub mod unused {}
+            ",
+            ),
+            (
+                HIGH,
+                "src/lib.rs",
+                "
+                use worth_query_execution_lower::facade::primary_graph::Receipt;
+                fn inspect(_: Receipt) {}
+            ",
+            ),
+        ],
+        &[],
+    );
+    let diagnostics = split_pub_baseline::check(&findings, &files).unwrap();
+    let subjects: Vec<_> = diagnostics
+        .iter()
+        .map(|entry| entry.subject.as_str())
+        .collect();
+    assert_eq!(
+        subjects,
+        [
+            "worth_query_execution_lower::primary_graph::Receipt::crate_local_member",
+            "worth_query_execution_lower::primary_graph::crate_local",
+            "worth_query_execution_lower::unused",
+        ]
+    );
+    assert!(diagnostics
+        .iter()
+        .all(|entry| entry.message.contains("make it pub(crate) or delete it")));
+}
+
+#[test]
+fn closed_factory_callers_keep_the_registered_split_item_public() {
+    let empty = split_pub_baseline::update(&BTreeSet::new(), None, true).unwrap();
+    let policy = format!("{CONFIG}certification-construction-callers.txt");
+    let files = Files::from([
+        (split_pub_baseline::PATH.into(), empty),
+        (policy, "query-original-withdrawal app/src/lib.rs\n".into()),
+    ]);
+    let findings = fixture(
+        &[(
+            FACADE,
+            "src/lib.rs",
+            "pub fn withdraw_no_effect_original_operation_in_advancement() {}",
+        )],
+        &[],
+    );
+    assert_eq!(findings.count(Rule::Unreachable), 1);
+    assert!(split_pub_baseline::check(&findings, &files)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn public_module_reexports_serve_their_actual_audience() {
+    let lower = (
+        LOW,
+        "src/lib.rs",
+        "pub mod submod { pub struct Receipt; impl Receipt { pub fn member(&self) {} } }",
+    );
+    let composition = (
+        FACADE,
+        "src/lib.rs",
+        "pub use worth_query_execution_lower::submod;",
+    );
+    let restricted = (
+        FACADE,
+        "src/lib.rs",
+        "pub(crate) use worth_query_execution_lower::submod;",
+    );
+    assert_eq!(
+        fixture(&[lower, restricted], &[]).count(Rule::Unreachable),
+        2
+    );
+    let internal = fixture(&[lower, composition], &[]);
+    assert_eq!(internal.count(Rule::Unreachable), 1);
+    assert_eq!(internal.split_pub.len(), 2);
+
+    let host = "worth-query-host";
+    let facade = (
+        host,
+        "src/facade.rs",
+        "pub use worth_query_execution::submod;",
+    );
+    let public_host = (host, "src/lib.rs", "pub mod facade;");
+    let private_host = (host, "src/lib.rs", "mod facade;");
+    assert!(fixture(&[lower, composition, public_host, facade], &[])
+        .split_pub
+        .is_empty());
+    let private = fixture(&[lower, composition, private_host, facade], &[]);
+    assert_eq!(private.split_pub.len(), 2);
 }

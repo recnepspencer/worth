@@ -126,9 +126,6 @@ impl ReadmittedCanonicalCommit {
     pub(crate) fn positioned(&self) -> &PositionedCanonicalCommit {
         &self.positioned
     }
-    pub(crate) fn into_positioned(self) -> PositionedCanonicalCommit {
-        self.positioned
-    }
 
     fn readmitted_envelope_mut_for_test(
         &mut self,
@@ -141,8 +138,6 @@ impl ReadmittedCanonicalCommit {
 
 #[doc(hidden)]
 pub trait ReadmittedCanonicalCommitOwnerPort: Sized {
-    fn into_positioned_for_test(self) -> PositionedCanonicalCommit;
-
     fn exact_for_test(
         positioned: worth_relational_branch::internal_port::history::data::positioned_canonical_commit::PositionedCanonicalCommit,
     ) -> Self;
@@ -165,10 +160,6 @@ pub trait ReadmittedCanonicalCommitOwnerPort: Sized {
 }
 
 impl ReadmittedCanonicalCommitOwnerPort for ReadmittedCanonicalCommit {
-    fn into_positioned_for_test(self) -> PositionedCanonicalCommit {
-        self.into_positioned()
-    }
-
     fn exact_for_test(
         positioned: worth_relational_branch::internal_port::history::data::positioned_canonical_commit::PositionedCanonicalCommit,
     ) -> Self {

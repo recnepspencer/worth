@@ -51,16 +51,6 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
                 .current_owned_aggregate_memberships_for_test(branch, owner, request)
         }
         #[doc(hidden)]
-        pub fn probe_coherent_ownership_loss_for_test(
-            &self,
-            branch: WorthQueryProductBranch,
-            owner: EntityId,
-            request: &WorthQueryRequestScope,
-        ) -> Result<Result<(), TransactionCommitError>, WorthQueryAdvancementDenial> {
-            self.inner
-                .probe_coherent_ownership_loss_for_test(branch, owner, request)
-        }
-        #[doc(hidden)]
         #[must_use = "retain the readonly recording guard until settlement completes"]
         pub fn record_output_publications_for_test(
             &self,
@@ -141,15 +131,6 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
     use crate::domain_computation::primary_graph::provider::publication_fault_control::WorthQueryPublicationFaultRegistrationDenial;
     use worth_query_installation::facade::ApplicationSchema;
     impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
-        pub fn probe_next_discovery_support_retention_memory_for_test(
-            &self,
-        ) -> Result<
-            WorthQueryPublicationFaultGuardForTest,
-            WorthQueryPublicationFaultRegistrationDenial,
-        > {
-            self.inner
-                .probe_next_discovery_support_retention_memory_for_test()
-        }
         pub fn reject_next_commit_before_transaction_for_test(
             &self,
         ) -> Result<

@@ -80,26 +80,4 @@ impl WorthQueryExecutionObservation {
     pub fn advancement_is_active_for_test(&self) -> bool {
         self.0.advancement_is_active()
     }
-
-    /// The wave decisions recorded on this thread since the last call, in
-    /// order: each ranked batch, each prepare with its occurrence identity and
-    /// outcome, each break and each quiescent reclosure.
-    pub fn wave_events_for_test(&self) -> Vec<String> {
-        WAVE_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()))
-    }
-
-    /// The work units the wave charged on this thread since the last call.
-    pub fn wave_charged_units_for_test(&self) -> u64 {
-        WAVE_UNITS.with(|units| units.replace(0))
-    }
-
-    /// Retained candidate reads qualified use visited since the last call.
-    pub fn retained_reads_visited_for_test(&self) -> u64 {
-        WAVE_VISITED.with(|visited| visited.replace(0))
-    }
-
-    /// Completed rows quiescent outgoing reclosure ran again since the last call.
-    pub fn outgoing_rows_revisited_for_test(&self) -> u64 {
-        WAVE_RECLOSED.with(|rows| rows.replace(0))
-    }
 }

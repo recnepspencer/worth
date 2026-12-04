@@ -4,12 +4,7 @@
 mod domain_computation_primary_graph_provider_application_attempt_state_commit_preparation_relational_commit_evidence_seal_postcommit_currentness_coupled_deletions_walk_observation_doors {
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        #[doc(hidden)]
-        pub fn coupled_commit_patches_walked_on_this_thread_for_test(&self) -> u64 {
-            worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::coupled_deletions::walk_observation::walked()
-        }
-    }
+    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {}
 }
 
 #[allow(unused_imports, dead_code)]
@@ -18,19 +13,6 @@ mod domain_computation_primary_graph_application_contribution_producer_execution
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use worth_relational::facade::identity::EntityId;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        #[doc(hidden)]
-        pub fn coupled_producer_keys_on_this_thread_for_test(
-            &self,
-        ) -> Vec<(&'static str, EntityId, [u8; 32], Option<[u8; 32]>)> {
-            self.inner.coupled_producer_keys_on_this_thread_for_test()
-        }
-        #[doc(hidden)]
-        pub fn coupled_producer_origins_on_this_thread_for_test(
-            &self,
-        ) -> Vec<(String, EntityId, [bool; 4])> {
-            self.inner
-                .coupled_producer_origins_on_this_thread_for_test()
-        }
         #[doc(hidden)]
         pub fn producer_contacts_on_this_thread_for_test(&self) -> u64 {
             self.inner.producer_contacts_on_this_thread_for_test()

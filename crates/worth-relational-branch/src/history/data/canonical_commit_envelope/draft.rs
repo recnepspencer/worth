@@ -133,15 +133,3 @@ impl CanonicalCommitEnvelopeDraft {
         Ok(envelope)
     }
 }
-
-/// Receiver-scoped fixtures for the Relational unit courts.
-#[doc(hidden)]
-pub trait CanonicalCommitEnvelopeDraftFixturePort: Sized {
-    fn into_body_for_test(self) -> CanonicalCommitEnvelopeBody;
-}
-
-impl CanonicalCommitEnvelopeDraftFixturePort for CanonicalCommitEnvelopeDraft {
-    fn into_body_for_test(self) -> CanonicalCommitEnvelopeBody {
-        self.into_body()
-    }
-}

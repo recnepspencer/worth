@@ -17,18 +17,6 @@ pub use attempt_registration::WorthQueryBranchAdoptionStagePauseForTest;
 pub use attempt_registration::WorthQueryManagedSourceRevalidationPauseForTest;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    /// Passively observes the next durable prepared-correction pin transfer
-    /// (after Transfer is acknowledged in `query.corrections` and before Capture).
-    #[doc(hidden)]
-    pub fn observe_next_correction_pin_transfer_for_test(
-        &self,
-        observer: Box<dyn FnOnce() + Send>,
-    ) {
-        self.runtime
-            .primary_provider
-            .observe_next_correction_pin_transfer(observer);
-    }
-
     /// Parks one single-branch adoption at an exact durable owner-record boundary.
     #[doc(hidden)]
     pub fn pause_branch_adoption_stage_for_test(
@@ -216,39 +204,6 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
             .inspection_port()
             .history_snapshot()
             .expect("the installed World remains inspectable")
-    }
-
-    /// Runs one certification action while every Query owner-cleanup slot is reserved.
-    #[doc(hidden)]
-    pub fn with_owner_cleanup_capacity_exhausted_for_test<Output>(
-        &self,
-        work: impl FnOnce() -> Output,
-    ) -> Output {
-        let available = self
-            .runtime
-            .product_runtime
-            .owner_cleanup_ref()
-            .available_capacity_for_test()
-            .expect("exhaustion control requires an explicitly finite cleanup policy");
-        let mut held = Vec::with_capacity(available);
-        for _ in 0..available {
-            held.push(
-                self.runtime
-                    .product_runtime
-                    .reserve_owner_cleanup_for_application()
-                    .expect("reported cleanup capacity must remain reservable"),
-            );
-        }
-        assert!(
-            self.runtime
-                .product_runtime
-                .reserve_owner_cleanup_for_application()
-                .is_err(),
-            "the bounded cleanup owner must be exhausted before certification work"
-        );
-        let output = work();
-        drop(held);
-        output
     }
 
     /// Counts branches installed in Query's bounded activation index.

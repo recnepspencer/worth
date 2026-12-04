@@ -34,8 +34,25 @@ fn permitted(path: &str, owners: &BTreeSet<String>, callers: &BTreeSet<(&str, &s
         }
     }) || owners.iter().any(|o| callers.contains(&(o.as_str(), path)))
 }
-// Definition positions establish ownership; every reference is still searched.
-fn declarations<'a>(t: &[Token<'a>]) -> (Vec<&'a str>, Vec<&'a str>) {
+#[derive(Clone, Copy)]
+struct Definition {
+    name: usize,
+    end: usize,
+    module: bool,
+}
+
+impl Definition {
+    fn at(name: usize) -> Self {
+        Self {
+            name,
+            end: name,
+            module: false,
+        }
+    }
+}
+
+// Definition positions establish ownership but cannot establish use.
+fn declarations(t: &[Token<'_>]) -> (Vec<Definition>, Vec<Definition>) {
     let (mut names, mut aliases) = (Vec::new(), Vec::new());
     let mut generic_until = 0;
     for (i, w) in t.windows(2).enumerate() {
@@ -75,11 +92,19 @@ fn declarations<'a>(t: &[Token<'a>]) -> (Vec<&'a str>, Vec<&'a str>) {
         .contains(&w[0].text)
             || w[0].text == "!" && i > 0 && t[i - 1].text == "macro_rules"
         {
-            names.push(if w[0].text == "static" && w[1].text == "mut" {
-                t.get(i + 2).map_or("", |t| t.text)
+            let name = i + if w[0].text == "static" && w[1].text == "mut" {
+                2
             } else {
-                w[1].text
-            });
+                1
+            };
+            if t.get(name).is_some_and(|t| test_name(t.text)) {
+                let mut definition = Definition::at(name);
+                definition.module = w[0].text == "mod";
+                if !definition.module {
+                    definition.end = definition_end(t, name, w[0].text);
+                }
+                names.push(definition);
+            }
         }
         if ["struct", "enum", "union"].contains(&w[0].text) {
             let mut at = i + 2;
@@ -101,28 +126,51 @@ fn declarations<'a>(t: &[Token<'a>]) -> (Vec<&'a str>, Vec<&'a str>) {
                 .find(|j| t[*j].text == ";")
                 .unwrap_or(t.len());
             aliases.extend(
-                t[i..end]
-                    .windows(2)
-                    .filter(|w| w[0].text == "as")
-                    .map(|w| w[1].text),
+                (i..end.saturating_sub(1))
+                    .filter(|&j| t[j].text == "as" && test_name(t[j + 1].text))
+                    .map(|j| Definition::at(j + 1)),
             );
         }
     }
     names.extend(
         t.windows(5)
-            .filter(|w| {
+            .enumerate()
+            .filter(|(_, w)| {
                 w[0].text == "#"
                     && w[1].text == "["
                     && w[2].text == "proc_macro_derive"
                     && w[3].text == "("
+                    && test_name(w[4].text)
             })
-            .map(|w| w[4].text),
+            .map(|(i, _)| Definition::at(i + 4)),
     );
-    names.retain(|n| test_name(n));
-    aliases.retain(|n| test_name(n));
     (names, aliases)
 }
-fn members<'a>(t: &[Token<'a>], open: usize, variants: bool, names: &mut Vec<&'a str>) {
+
+fn definition_end(t: &[Token<'_>], name: usize, kind: &str) -> usize {
+    let mut at = name + 1;
+    let mut expression = false;
+    while at < t.len() {
+        match t[at].text {
+            ";" => return at,
+            "{" if matches!(
+                kind,
+                "fn" | "struct" | "enum" | "union" | "trait" | "macro" | "!"
+            ) =>
+            {
+                return close(t, at);
+            }
+            "(" | "[" if kind == "!" => return close(t, at),
+            "=" => expression = true,
+            "<" if !expression => at = generic_end(t, at),
+            _ => at = close(t, at),
+        }
+        at += 1;
+    }
+    name
+}
+
+fn members(t: &[Token<'_>], open: usize, variants: bool, names: &mut Vec<Definition>) {
     let (mut at, mut first) = (open + 1, true);
     while at < close(t, open) {
         if t[at].text == "<" {
@@ -134,16 +182,19 @@ fn members<'a>(t: &[Token<'a>], open: usize, variants: bool, names: &mut Vec<&'a
             continue;
         }
         if variants && first && t[at].text != "," {
-            names.push(t[at].text);
+            if test_name(t[at].text) {
+                names.push(Definition::at(at));
+            }
             if t.get(at + 1).is_some_and(|t| t.text == "{") {
                 members(t, at + 1, false, names);
             }
             first = false;
         } else if !variants
+            && test_name(t[at].text)
             && t.get(at + 1).is_some_and(|t| t.text == ":")
             && t.get(at + 2).is_none_or(|t| t.text != ":")
         {
-            names.push(t[at].text);
+            names.push(Definition::at(at));
         }
         if t[at].text == "," {
             first = true;
@@ -151,6 +202,31 @@ fn members<'a>(t: &[Token<'a>], open: usize, variants: bool, names: &mut Vec<&'a
         at = close(t, at) + 1;
     }
 }
+/// Factory caller policies use boundary classes rather than Rust identifiers.
+pub(crate) fn listed_public_factories(files: &Files) -> BTreeSet<(&'static str, &'static str)> {
+    let classes = |name: &str| {
+        files
+            .get(&format!("{CONFIG}{name}"))
+            .map_or_else(BTreeSet::new, |text| {
+                pairs(text).into_iter().map(|(class, _)| class).collect()
+            })
+    };
+    let factories = classes("certification-construction-callers.txt");
+    let interim = classes("interim-checkpoint-callers.txt");
+    FACTORIES
+        .iter()
+        .filter_map(|&name| {
+            let (class, owner) = factory_ownership::ownership(name);
+            let caller_classes = if name == "WorthQueryInterimCheckpointRestore" {
+                &interim
+            } else {
+                &factories
+            };
+            caller_classes.contains(class).then_some((owner, name))
+        })
+        .collect()
+}
+
 pub fn check(input: &Inputs) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let sources: Vec<_> = input
@@ -164,22 +240,28 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
         })
         .map(|(p, s)| (p, tokens(s)))
         .collect();
-    let mut doors: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut doors: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     let mut renamed = Vec::new();
-    for (path, t) in &sources {
-        if let Some(owner) = owner(input, path) {
-            let (names, aliases) = declarations(t);
-            for name in names {
-                doors.entry(name.into()).or_default().insert(owner.clone());
+    let declarations: Vec<_> = sources
+        .iter()
+        .map(|(path, t)| {
+            let (mut definitions, aliases) = declarations(t);
+            if let Some(owner) = owner(input, path) {
+                for definition in &definitions {
+                    doors
+                        .entry(t[definition.name].text)
+                        .or_default()
+                        .insert(owner.clone());
+                }
+                renamed.extend(aliases.iter().map(|d| (t[d.name].text, owner.clone())));
             }
-            renamed.extend(aliases.into_iter().map(|name| (name, owner.clone())));
-        }
-    }
+            definitions.extend(aliases);
+            definitions
+        })
+        .collect();
     // Re-exporting an existing name cannot adopt its original owner's door.
     for (name, owner) in renamed {
-        doors
-            .entry(name.into())
-            .or_insert_with(|| BTreeSet::from([owner]));
+        doors.entry(name).or_insert_with(|| BTreeSet::from([owner]));
     }
     let controls: BTreeSet<_> = pairs(input.text(&format!("{CONFIG}control-callers.txt")))
         .into_iter()
@@ -192,12 +274,25 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
         pairs(input.text(&format!("{CONFIG}interim-checkpoint-callers.txt")))
             .into_iter()
             .collect();
-    for (path, t) in &sources {
-        let names: BTreeSet<_> = t
-            .iter()
-            .map(|t| t.text)
-            .filter(|name| test_name(name) || FACTORIES.contains(name))
-            .collect();
+    let mut used = BTreeSet::new();
+    for ((path, t), definitions) in sources.iter().zip(&declarations) {
+        let mut names = BTreeSet::new();
+        for (index, token) in t.iter().enumerate() {
+            let name = token.text;
+            if !test_name(name) && !FACTORIES.contains(&name) {
+                continue;
+            }
+            names.insert(name);
+            if used.contains(name) || !doors.contains_key(name) {
+                continue;
+            }
+            if !definitions
+                .iter()
+                .any(|d| t[d.name].text == name && (d.name..=d.end).contains(&index))
+            {
+                used.insert(name);
+            }
+        }
         for name in &names {
             if let Some(owners) = doors.get(*name)
                 && !permitted(path, owners, &controls)
@@ -222,6 +317,22 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
                         format!("factory `{name}` requires its owner or an exact caller"),
                     ));
                 }
+            }
+        }
+    }
+    for ((path, t), definitions) in sources.iter().zip(&declarations) {
+        for definition in definitions {
+            let name = t[definition.name].text;
+            // Modules are mounted by their declarations and may use `super`
+            // without a named reference to the module itself.
+            if !definition.module && doors.contains_key(name) && !used.contains(name) {
+                out.push(diagnostic(
+                    Code::Control,
+                    path,
+                    format!(
+                        "test door `{name}` has no references outside its definition; delete it"
+                    ),
+                ));
             }
         }
     }

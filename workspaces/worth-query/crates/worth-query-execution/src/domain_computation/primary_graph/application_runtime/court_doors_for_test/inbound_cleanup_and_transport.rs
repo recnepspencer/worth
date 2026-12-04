@@ -100,63 +100,11 @@ mod domain_computation_primary_graph_application_runtime_operation_control_coupl
             self.inner.supply_private_membership_deletion_for_test()
         }
         #[doc(hidden)]
-        pub fn replay_next_coupled_continuation_for_test(
-            &self,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner.replay_next_coupled_continuation_for_test()
-        }
-        #[doc(hidden)]
-        pub fn destroy_another_writers_fresh_record_for_test(
-            &self,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner.destroy_another_writers_fresh_record_for_test()
-        }
-        #[doc(hidden)]
-        pub fn destroy_the_authored_prefixs_fresh_record_for_test(
-            &self,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner
-                .destroy_the_authored_prefixs_fresh_record_for_test()
-        }
-        #[doc(hidden)]
         pub fn continue_next_coupled_route_with_its_effect_for_test(
             &self,
         ) -> WorthQueryCoupledParticipantCorruptionForTest {
             self.inner
                 .continue_next_coupled_route_with_its_effect_for_test()
-        }
-        #[doc(hidden)]
-        pub fn continue_next_coupled_route_unchanged_for_test(
-            &self,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner.continue_next_coupled_route_unchanged_for_test()
-        }
-        #[doc(hidden)]
-        pub fn continue_next_coupled_route_with_a_changed_patch_for_test(
-            &self,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner
-                .continue_next_coupled_route_with_a_changed_patch_for_test()
-        }
-        #[doc(hidden)]
-        pub fn withhold_next_coupled_output_witness_for_test(
-            &self,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner.withhold_next_coupled_output_witness_for_test()
-        }
-        #[doc(hidden)]
-        pub fn break_next_coupled_assembly_without_a_subject_for_test(
-            &self,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner
-                .break_next_coupled_assembly_without_a_subject_for_test()
-        }
-        #[doc(hidden)]
-        pub fn corrupt_next_coupled_participant_for_test(
-            &self,
-            birth: bool,
-        ) -> WorthQueryCoupledParticipantCorruptionForTest {
-            self.inner.corrupt_next_coupled_participant_for_test(birth)
         }
     }
 }
@@ -227,45 +175,7 @@ mod domain_computation_primary_graph_provider_history_retirement_doors {
     use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
     use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
     use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
-    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        #[doc(hidden)]
-        pub fn history_retained_for_test(
-            &self,
-            request_execution: &worth_execution::ExecutionRequest<'_, '_>,
-        ) -> (usize, usize, usize, usize) {
-            let world = self
-                .inner
-                .runtime
-                .product_runtime_ref()
-                .owner_ref()
-                .inspection_port();
-            let history = world
-                .history_snapshot()
-                .expect("an installed product World is available");
-            let retention = world
-                .retention_snapshot()
-                .expect("an installed product World is available");
-            (
-                history.installed_commits(),
-                history.metadata().total_occupancy(),
-                retention.unique_pins(),
-                self.inner
-                    .runtime
-                    .primary_provider_ref()
-                    .graph_ref()
-                    .with_runtime(request_execution, |runtime| {
-                        runtime.retired_branch_root_count()
-                    }),
-            )
-        }
-        #[doc(hidden)]
-        pub fn completed_evidence_retained_for_test(&self) -> usize {
-            self.inner
-                .runtime
-                .primary_provider_ref()
-                .completed_evidence_retained()
-        }
-    }
+    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {}
 }
 
 #[allow(unused_imports, dead_code)]

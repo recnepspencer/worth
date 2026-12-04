@@ -298,12 +298,6 @@ impl WorthQueryRecoveredOutputs {
         self.obligation_basis_pins
             .pin_in_flight(commit, observation, history)
     }
-    pub fn prune_obligation_basis_pins(
-        &self,
-        still_active: impl FnMut(worth_foundational::facade::DurableCompositeCommitIdentity) -> bool,
-    ) {
-        self.obligation_basis_pins.prune(still_active);
-    }
     pub fn readmit_journal(
         &self,
         records: Vec<WorthQueryReadmittedAcceptedOutput>,

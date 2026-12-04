@@ -88,8 +88,6 @@ pub use read_observation::record_read_for_test as record_installed_source_read_f
 
 pub mod publication_denial;
 
-mod adoption_preparation;
-
 pub mod read_consult;
 pub mod read_lock_probe;
 pub use read_lock_probe::ReadLockProbeForTest;
