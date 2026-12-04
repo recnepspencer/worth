@@ -75,13 +75,13 @@ impl ArtifactTreeMedia<'_> {
                 ));
             }
         };
-        let Some(cache) = self.owner.append_handle() else {
+        let Some(cache) = self.owner.artifact_handles() else {
             return match self.open_appendable(artifact, key) {
                 Ok(mut open) => self.append_open(&mut open, artifact, range, bytes),
                 Err(failure) => ArtifactAppendOutcome::DeniedBeforeEffect(failure),
             };
         };
-        let (lease, cached) = cache.take(&key);
+        let (lease, cached) = cache.take_append(&key);
         let mut open = match cached {
             Some(cached) => cached,
             None => match self.open_appendable(artifact, key) {
@@ -91,7 +91,7 @@ impl ArtifactTreeMedia<'_> {
         };
         let outcome = self.append_open(&mut open, artifact, range, bytes);
         if matches!(outcome, ArtifactAppendOutcome::Completed(_)) {
-            cache.restore(lease, open);
+            cache.restore_append(lease, open);
         }
         outcome
     }

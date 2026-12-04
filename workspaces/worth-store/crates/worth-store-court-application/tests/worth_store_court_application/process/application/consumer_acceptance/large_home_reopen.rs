@@ -43,7 +43,7 @@ fn author(
     let runtime = home.home.relational().runtime();
     let main = BranchId("main".into());
     let mut automatic = 0;
-    let mut upkeep = |step: &str| match operation.automatic_checkpoint_maintenance() {
+    let mut upkeep = |step: &str| match operation.automatic_checkpoint_maintenance(execution) {
         Ok(Some(_)) => automatic += 1,
         Ok(None) => {}
         Err(cause) => panic!("automatic checkpoint after {step}: {}", describe(&cause)),

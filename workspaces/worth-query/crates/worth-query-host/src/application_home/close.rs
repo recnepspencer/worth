@@ -10,6 +10,7 @@ use worth_query_execution::facade::{
     primary_graph::{WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner},
 };
 use worth_store_application::*;
+mod custody;
 mod maintenance;
 mod memory;
 mod serving;
@@ -44,13 +45,17 @@ impl WorthQueryApplicationHomeClosePhase {
 }
 
 pub struct WorthQueryApplicationHomeCloseRefused<Schema, Program> {
-    custody: Box<CloseCustody<Schema, Program>>,
+    custody: Box<dyn custody::HomeCloseCustodyBacking<Schema, Program>>,
     branch_holder: Option<WorthQueryHomeRetirementOwner>,
     pub(super) funding: Option<Box<super::close_policy::HomeCloseFunding>>,
 }
 impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     #[inline(never)]
-    fn from_custody(custody: CloseCustody<Schema, Program>) -> Self {
+    fn from_custody(custody: CloseCustody<Schema, Program>) -> Self
+    where
+        Schema: 'static,
+        Program: 'static,
+    {
         let branch_holder = match &custody {
             CloseCustody::WorldAdmission { home, .. }
             | CloseCustody::QueryAdmission { home, .. }
@@ -74,7 +79,7 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     }
 
     pub fn phase(&self) -> WorthQueryApplicationHomeClosePhase {
-        match self.custody.as_ref() {
+        match self.custody.custody() {
             CloseCustody::WorldAdmission { .. } => {
                 WorthQueryApplicationHomeClosePhase::WorldAdmission
             }
@@ -140,7 +145,7 @@ impl<Schema, Program> std::fmt::Debug for WorthQueryApplicationHomeCloseRefused<
         if let CloseCustody::QueryReleased {
             posture: ApplicationHomeClosePosture::RecoveryRequired(custody),
             ..
-        } = self.custody.as_ref()
+        } = self.custody.custody()
         {
             output.field("checkpoint", custody.checkpoint_result());
         }
@@ -257,7 +262,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
 }
 impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     pub fn directory_denial(&self) -> Option<&ApplicationHomeCloseDenial> {
-        match self.custody.as_ref() {
+        match self.custody.custody() {
             CloseCustody::World { home, .. } => Some(home.reason()),
             CloseCustody::WorldAdmission { cause, .. }
             | CloseCustody::MemoryWorld { cause, .. }
@@ -268,7 +273,7 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     }
 
     pub fn query_denial(&self) -> Option<&WorthQueryHomeRetirementDenial> {
-        match self.custody.as_ref() {
+        match self.custody.custody() {
             CloseCustody::QueryAdmission { cause, .. }
             | CloseCustody::QueryRetirement { cause, .. } => Some(cause),
             _ => None,
@@ -277,7 +282,7 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
 
     pub(super) fn retirement_stop(&self) -> super::WorthQueryHomeRetirementStop {
         use super::{WorthQueryHomeRetirementDenialCause as Cause, WorthQueryHomeRetirementStop};
-        let cause = match self.custody.as_ref() {
+        let cause = match self.custody.custody() {
             CloseCustody::World { home, .. } => Cause::World(home.shared_reason()),
             CloseCustody::WorldAdmission { cause, .. }
             | CloseCustody::MemoryWorld { cause, .. }
@@ -304,21 +309,13 @@ impl<Schema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHomeCloseRefused<Schema, Program> {
     /// Pre-seal custody may restore the original Query service.
     pub fn resume(self) -> Result<WorthQueryApplicationHome<Schema, Program>, Self> {
-        let funding = self.funding;
-        let custody = match *self.custody {
-            CloseCustody::WorldAdmission { home, .. }
-            | CloseCustody::QueryAdmission { home, .. } => return Ok(home),
-            custody => custody,
-        };
-        Err(Self {
-            custody: Box::new(custody),
-            branch_holder: self.branch_holder,
-            funding,
-        })
+        self.custody
+            .resume()
+            .map_err(|custody| Self { custody, ..self })
     }
 }
 
-pub(super) fn classify_released_query<Schema, Program>(
+pub(super) fn classify_released_query<Schema: 'static, Program: 'static>(
     outcome: ApplicationHomeCloseOutcome,
     retired_query: Option<WorthQueryRetiredHomeQuery>,
 ) -> Result<WorthQueryApplicationHomeClosed, WorthQueryApplicationHomeCloseRefused<Schema, Program>>

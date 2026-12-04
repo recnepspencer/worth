@@ -57,7 +57,8 @@ impl ApplicationHomeCheckpointOperation {
     pub fn retire_checkpoint_maintenance(&self) -> Result<(), Denial> {
         self.owner.maintenance.retire_upkeep()
     }
-    /// Automatic upkeep never borrows the threshold-crossing caller's request.
+    /// Automatic upkeep uses the Home's allowance. Only a caller parked at
+    /// the WAL backpressure bound consults its own cancellation and deadline.
     /// When the retained exact inspection proves nothing is pending or due,
     /// no worker is woken and no journal is read: the result is `None`.
     ///
@@ -65,7 +66,10 @@ impl ApplicationHomeCheckpointOperation {
     /// thread and the result is `None`; this call waits only while uncovered
     /// WAL is at the hard backpressure bound. Otherwise the checkpoint runs
     /// before return and its summary is the result.
-    pub fn automatic_checkpoint_maintenance(&self) -> Result<Option<Summary>, Denial> {
+    pub fn automatic_checkpoint_maintenance(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<Option<Summary>, Denial> {
         let upkeep = self.owner.maintenance.upkeep();
         // Background upkeep also publishes the WAL-first committed backlog:
         // a backlog at the soft bound wakes it even when no checkpoint is due.
@@ -77,10 +81,14 @@ impl ApplicationHomeCheckpointOperation {
                 .owner
                 .advancement_is_not_due(&self.serving, &self.world, self.limits)
         {
+            self.owner.maintenance.health()?;
+            if let Some(upkeep) = upkeep {
+                upkeep.check_health()?;
+            }
             return Ok(None);
         }
         if let Some(upkeep) = upkeep {
-            upkeep.wake(|| self.owner.uncovered_wal_bytes(&self.serving))?;
+            upkeep.wake(request, || self.owner.uncovered_wal_bytes(&self.serving))?;
             return Ok(None);
         }
         self.owner.maintenance.advance(self, self.limits)

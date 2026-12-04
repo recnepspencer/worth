@@ -51,7 +51,7 @@ fn commits_continue_beside_background_checkpoints_without_refusal() {
         );
         // Below the hard bound the wake returns without running the checkpoint.
         assert!(matches!(
-            operation.automatic_checkpoint_maintenance(),
+            operation.automatic_checkpoint_maintenance(&execution),
             Ok(None)
         ));
     }
@@ -80,7 +80,7 @@ fn hard_wal_debt_refuses_after_two_cycles_that_publish_no_checkpoint() {
     operation.install_home_checkpoint_maintenance().unwrap();
     crate::tests::native_schema::commit(home.relational().runtime(), &execution, "unrelieved");
     assert!(matches!(
-        operation.automatic_checkpoint_maintenance(),
+        operation.automatic_checkpoint_maintenance(&execution),
         Err(Maintenance(Upkeep::BackpressureExceeded))
     ));
 }
@@ -96,7 +96,7 @@ fn dropping_a_home_mid_cycle_cancels_and_joins_its_upkeep_thread() {
     let probe = operation.hold_next_upkeep_cycle();
     crate::tests::native_schema::commit(home.relational().runtime(), &execution, "in-flight");
     assert!(matches!(
-        operation.automatic_checkpoint_maintenance(),
+        operation.automatic_checkpoint_maintenance(&execution),
         Ok(None)
     ));
     // The cycle now holds its own checkpoint-owner and serving references
@@ -131,7 +131,7 @@ fn hard_wal_debt_waits_for_a_relieving_background_checkpoint() {
         );
         // The result stays on the upkeep thread, yet return waits for it.
         assert!(matches!(
-            operation.automatic_checkpoint_maintenance(),
+            operation.automatic_checkpoint_maintenance(&execution),
             Ok(None)
         ));
     }
@@ -159,7 +159,7 @@ fn home_with_panicked_upkeep(
     operation.panic_next_upkeep_cycle();
     crate::tests::native_schema::commit(home.relational().runtime(), execution, "panics");
     assert!(matches!(
-        operation.automatic_checkpoint_maintenance(),
+        operation.automatic_checkpoint_maintenance(&execution),
         Err(Maintenance(Upkeep::WorkerPanicked))
     ));
     // The dead worker released the drain before its exit was observable.
@@ -184,7 +184,7 @@ fn retired_upkeep_keeps_refusing_after_its_panicked_cycle() {
     // back to a synchronous checkpoint, and close capture refuses with it.
     for refused in [
         operation.retire_checkpoint_maintenance().map(|()| None),
-        operation.automatic_checkpoint_maintenance(),
+        operation.automatic_checkpoint_maintenance(&execution),
         operation.checkpoint_for_close().map(Some),
     ] {
         assert!(matches!(refused, Err(Maintenance(Upkeep::WorkerPanicked))));

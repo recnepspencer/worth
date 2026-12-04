@@ -69,11 +69,15 @@ impl RecordPublicationDirector {
             if let Some(stop) = stopped() {
                 return Err(stop);
             }
-            if let Some(_serial) = self.root_owner.try_lock_committed_publication() {
+            if let Some(_serial) = self
+                .root_owner
+                .claim_committed_publication_within(PUBLICATION_POLL)
+            {
+                if let Some(stop) = stopped() {
+                    return Err(stop);
+                }
                 return Ok(self.publish_holding_serial());
             }
-            self.root_owner
-                .await_committed_publication(PUBLICATION_POLL);
         }
     }
 

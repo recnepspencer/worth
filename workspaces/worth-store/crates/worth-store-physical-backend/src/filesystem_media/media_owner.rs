@@ -45,7 +45,7 @@ pub struct FilesystemMediaOwner {
     next_operation_identity: AtomicU64,
     file_mutation_sequences: super::file_mutation_sequence::FileMutationSequences,
     artifact_mutations: Arc<super::artifact_mutation_coordinator::ArtifactMutationCoordinator>,
-    append_handle: super::artifact_tree::ArtifactHandleCaches,
+    artifact_handles: super::artifact_tree::ArtifactHandleCaches,
     store_root_publication_required: AtomicBool,
     root_parent_publication_required: AtomicBool,
     mutation_lease: MutationOwnershipLease,
@@ -72,7 +72,7 @@ impl FilesystemMediaOwner {
         &mut self,
         request: &super::FilesystemQualificationRequest,
     ) {
-        self.append_handle.invalidate();
+        self.artifact_handles.invalidate();
         self.boundary = super::fault_interposition::MediaFaultInterposer::new(
             request.fault_schedule.clone(),
             Arc::new(super::operation_counters::MediaCounterCells::default()),
@@ -102,12 +102,12 @@ impl FilesystemMediaOwner {
             .swap(false, Ordering::Relaxed)
     }
 
-    /// Admits one mutation without paths after closing the cached append handle.
+    /// Admits one mutation without paths after closing both handle caches.
     pub(super) fn begin_mutation(
         &self,
     ) -> Result<super::mutation_ownership::MutationAuthority<'_>, FilesystemMediaOwnerAdmissionDenial>
     {
-        self.append_handle.invalidate();
+        self.artifact_handles.invalidate();
         self.admit_mutation()
     }
 
@@ -128,11 +128,11 @@ impl FilesystemMediaOwner {
     }
 
     /// Atomically closes admission to new mutations after the backend observes
-    /// that ownership can no longer be trusted. Seals the append handle cache
-    /// after invalidating the lease so no in-flight append can repopulate it.
+    /// that ownership can no longer be trusted. Seals both handle caches
+    /// after invalidating the lease so no in-flight read or append can repopulate it.
     pub fn invalidate_mutation_authority(&self) {
         self.mutation_lease.invalidate();
-        self.append_handle.seal();
+        self.artifact_handles.seal();
     }
 
     pub fn close(self) -> super::OwnershipReleaseOutcome {
@@ -145,11 +145,11 @@ impl FilesystemMediaOwner {
             mutation_lease,
             file_mutation_sequences,
             artifact_mutations,
-            append_handle,
+            artifact_handles,
             ..
         } = self;
         drop((
-            append_handle,
+            artifact_handles,
             artifact_mutations,
             file_mutation_sequences,
             staging,
@@ -268,8 +268,8 @@ impl FilesystemMediaOwner {
         self.file_mutation_sequences.for_file(file)
     }
 
-    /// Admits one namespace mutation without paths after closing the cached
-    /// append handle.
+    /// Admits one namespace mutation without paths after closing both handle
+    /// caches.
     pub(super) fn begin_namespace_mutation(
         &self,
     ) -> Result<
@@ -277,7 +277,7 @@ impl FilesystemMediaOwner {
         FilesystemMediaOwnerAdmissionDenial,
     > {
         let namespace = self.lock_namespace_mutation()?;
-        self.append_handle.invalidate();
+        self.artifact_handles.invalidate();
         Ok(namespace)
     }
 
@@ -306,7 +306,8 @@ impl FilesystemMediaOwner {
     > {
         let ownership = self.admit_mutation()?;
         let coordinated = self.artifact_mutations.coordinate(ownership, paths);
-        self.append_handle.invalidate_related(coordinated.paths());
+        self.artifact_handles
+            .invalidate_related(coordinated.paths());
         Ok(coordinated)
     }
 
@@ -322,9 +323,9 @@ impl FilesystemMediaOwner {
         Ok(self.artifact_mutations.coordinate(ownership, vec![path]))
     }
 
-    /// The append handle slot; `None` under a fault schedule (open per operation).
-    pub(super) fn append_handle(&self) -> Option<&super::artifact_tree::ArtifactAppendHandleCache> {
-        (!self.boundary.schedules_faults()).then_some(&self.append_handle)
+    /// The coupled caches; `None` under a fault schedule (open per operation).
+    pub(super) fn artifact_handles(&self) -> Option<&super::artifact_tree::ArtifactHandleCaches> {
+        (!self.boundary.schedules_faults()).then_some(&self.artifact_handles)
     }
 
     /// `begin_artifact_mutation` under the namespace mutation lock.
@@ -339,7 +340,8 @@ impl FilesystemMediaOwner {
         let coordinated = self
             .artifact_mutations
             .coordinate_namespace(namespace, paths);
-        self.append_handle.invalidate_related(coordinated.paths());
+        self.artifact_handles
+            .invalidate_related(coordinated.paths());
         Ok(coordinated)
     }
 
@@ -369,9 +371,6 @@ impl FilesystemMediaOwner {
             NamespaceParent::Families => Some(self.families().handle()),
             NamespaceParent::Staging => Some(self.staging().handle()),
         }
-    }
-    pub(super) fn read_handles(&self) -> Option<&super::artifact_tree::ArtifactReadHandleCache> {
-        (!self.boundary.schedules_faults()).then_some(self.append_handle.read())
     }
 }
 

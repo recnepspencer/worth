@@ -13,6 +13,8 @@ pub(crate) mod batches;
 #[allow(dead_code, unused_imports)]
 #[path = "worth_store_court_application/support/branch_lifecycle/mod.rs"]
 pub(crate) mod branch_lifecycle;
+#[path = "worth_store_court_application/cost/mod.rs"]
+mod cost;
 #[allow(dead_code, unused_imports)]
 #[path = "worth_store_court_application/support/crash_oracle/mod.rs"]
 pub(crate) mod crash_oracle;

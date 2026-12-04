@@ -1,4 +1,5 @@
 //! The Home's single actual checkpoint attempt; returned observers own no work.
+mod attempt_backing;
 mod cadence_memo;
 mod discard_slot;
 mod selection_source;
@@ -22,7 +23,7 @@ use worth_store_relational::{
 pub(super) enum CheckpointSlot {
     #[default]
     Idle,
-    Checkpoint(Arc<HomeCheckpointAttempt>),
+    Checkpoint(Arc<dyn attempt_backing::CheckpointAttemptBacking>),
     Discarding,
     DiscardUnresolved {
         _custody: Arc<Mutex<AnchoredRecordPublicationFailureCustody>>,
@@ -128,9 +129,11 @@ impl HomeCheckpointOwner {
                 state.slot = CheckpointSlot::Discarding;
                 Ok(DiscardSlotGuard::new(self))
             }
-            CheckpointSlot::Checkpoint(attempt) => Err(
-                super::ApplicationHomeCheckpointDenial::RecoveryRequired(attempt.observation()),
-            ),
+            CheckpointSlot::Checkpoint(attempt) => {
+                Err(super::ApplicationHomeCheckpointDenial::RecoveryRequired(
+                    attempt.as_attempt().observation(),
+                ))
+            }
             CheckpointSlot::Discarding => {
                 Err(super::ApplicationHomeCheckpointDenial::DiscardInProgress)
             }
@@ -168,7 +171,7 @@ impl HomeCheckpointOwner {
     }
     pub(super) fn pending(&self) -> Option<Arc<HomeCheckpointAttempt>> {
         match &self.state.lock().unwrap_or_else(|e| e.into_inner()).slot {
-            CheckpointSlot::Checkpoint(attempt) => Some(attempt.clone()),
+            CheckpointSlot::Checkpoint(attempt) => Some(attempt.clone().into_attempt()),
             CheckpointSlot::Idle
             | CheckpointSlot::Discarding
             | CheckpointSlot::DiscardUnresolved { .. } => None,
@@ -198,7 +201,7 @@ impl HomeCheckpointOwner {
         match &state.slot {
             CheckpointSlot::Checkpoint(attempt) => {
                 return Err(super::ApplicationHomeCheckpointDenial::RecoveryRequired(
-                    attempt.observation(),
+                    attempt.as_attempt().observation(),
                 ));
             }
             CheckpointSlot::Discarding => {
@@ -234,7 +237,7 @@ impl HomeCheckpointOwner {
     pub(super) fn clear(&self, attempt: &Arc<HomeCheckpointAttempt>) {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         if let CheckpointSlot::Checkpoint(current) = &state.slot
-            && Arc::ptr_eq(current, attempt)
+            && std::ptr::eq(current.as_attempt(), attempt.as_ref())
         {
             state.slot = CheckpointSlot::Idle;
         }
@@ -384,7 +387,7 @@ impl Drop for HomeCheckpointOwner {
         if let CheckpointSlot::Checkpoint(attempt) =
             &self.state.get_mut().unwrap_or_else(|e| e.into_inner()).slot
         {
-            attempt.stop_advancement();
+            attempt.as_attempt().stop_advancement();
         }
     }
 }

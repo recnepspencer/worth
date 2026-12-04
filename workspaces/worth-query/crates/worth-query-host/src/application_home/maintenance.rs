@@ -43,11 +43,11 @@ impl WorthQueryHomeMaintenance for HomeMaintenance {
             worth_query_execution::facade::primary_graph::WorthQueryHomeRetirementDenial::Execution,
         )
     }
-    fn after_advancement(&self, _: &ExecutionRequest<'_, '_>) {
+    fn after_advancement(&self, request: &ExecutionRequest<'_, '_>) {
         // Query retains the exact business value. Actual work/refusal stays in
         // this SAME Store operation's attempt/coverage; there is no error ledger.
         if let Some(operation) = self.operation.as_ref() {
-            let _ = operation.automatic_checkpoint_maintenance();
+            let _ = operation.automatic_checkpoint_maintenance(request);
         }
     }
 }

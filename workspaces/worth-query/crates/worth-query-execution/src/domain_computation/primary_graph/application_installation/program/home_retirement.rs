@@ -8,9 +8,9 @@ use crate::domain_computation::primary_graph::{
 };
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_query_installation::facade::ApplicationSchema;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
     RuntimeWorldCloseDenial, RuntimeWorldCloseReport, RuntimeWorldServiceDenial,
 };
@@ -18,13 +18,13 @@ use worth_runtime_world::facade::{
 /// No Clone or live accessor can introduce an alias after original preflight.
 pub struct WorthQueryPreparedHomeQuery<Schema, Program> {
     query: WorthQueryProgramApplicationRuntime<Schema, Program>,
-    state: Box<HomeQueryRetirementState<Schema, Program>>,
+    state: Box<dyn HomeQueryRetirementBacking<Schema, Program>>,
     funding: Option<ExecutionMemoryReservation>,
 }
 
 /// Actual stopped owner; neither a refusal nor retry recreates Query service.
 pub struct WorthQueryRetiringHomeQuery<Schema, Program> {
-    state: Box<HomeQueryRetirementState<Schema, Program>>,
+    state: Box<dyn HomeQueryRetirementBacking<Schema, Program>>,
     _funding: Option<ExecutionMemoryReservation>,
 }
 
@@ -32,6 +32,24 @@ struct HomeQueryRetirementState<Schema, Program> {
     runtime: Option<RetiringPrimaryGraphRuntime<Schema>>,
     _backing: Option<Arc<WorthQueryProgramRuntimeBacking<Schema, Program>>>,
     retired_home_maintenance: Option<Arc<dyn std::any::Any + Send + Sync>>,
+}
+
+/// The prepared allocation carries its concrete owner into reclaim custody.
+trait HomeQueryRetirementBacking<Schema, Program>: Send + Sync {
+    fn state_mut(&mut self) -> &mut HomeQueryRetirementState<Schema, Program>;
+    fn into_retired(self: Box<Self>) -> Box<dyn Send + Sync>;
+}
+
+impl<Schema: 'static, Program: 'static> HomeQueryRetirementBacking<Schema, Program>
+    for HomeQueryRetirementState<Schema, Program>
+{
+    fn state_mut(&mut self) -> &mut HomeQueryRetirementState<Schema, Program> {
+        self
+    }
+
+    fn into_retired(self: Box<Self>) -> Box<dyn Send + Sync> {
+        self
+    }
 }
 
 pub enum WorthQueryHomeRetirementAdvance<Schema, Program> {
@@ -42,7 +60,7 @@ pub enum WorthQueryHomeRetirementAdvance<Schema, Program> {
 /// Retains the original inert payload after actual operational retirement.
 /// Its destruction belongs to explicit unbudgeted reclaim or abandonment.
 pub struct WorthQueryRetiredHomeQuery {
-    _payload: Box<dyn std::any::Any + Send + Sync>,
+    _payload: Box<dyn Send + Sync>,
     _funding: Option<ExecutionMemoryReservation>,
 }
 
@@ -87,7 +105,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Sch
             .preflight_memory_close(request)
             .expect("a Memory Home owns its World")
     }
+}
 
+impl<Schema: ApplicationSchema, Program: 'static>
+    WorthQueryProgramApplicationRuntime<Schema, Program>
+{
     #[doc(hidden)]
     pub fn prepare_memory_home_retirement(
         self,
@@ -183,7 +205,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryPreparedHomeQuery<Sc
                 Ok((
                     report,
                     WorthQueryRetiredHomeQuery {
-                        _payload: retiring.state,
+                        _payload: retiring.state.into_retired(),
                         _funding: retiring._funding.take(),
                     },
                 ))
@@ -198,7 +220,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryPreparedHomeQuery<Schema, Pro
     /// and restores any coupled-completion receipts detached during preflight.
     pub fn resume(mut self) -> WorthQueryProgramApplicationRuntime<Schema, Program> {
         if let Some(backing) = Arc::get_mut(&mut self.query.backing) {
-            backing.runtime_mut().restore_after_refused_home_retirement();
+            backing
+                .runtime_mut()
+                .restore_after_refused_home_retirement();
         }
         self.query
     }
@@ -211,8 +235,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryPreparedHomeQuery<Schema, Pro
             .runtime
             .take()
             .expect("only this consuming phase extracts the original runtime");
-        self.state.runtime = Some(runtime.into_home_retirement());
-        self.state._backing = Some(self.query.backing);
+        let state = self.state.state_mut();
+        state.runtime = Some(runtime.into_home_retirement());
+        state._backing = Some(self.query.backing);
         WorthQueryRetiringHomeQuery {
             state: self.state,
             _funding: self.funding,
@@ -227,8 +252,8 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryRetiringHomeQuery<Sc
         &mut self,
         retire: impl FnOnce(&mut dyn crate::domain_computation::execution_runtime::product_world::WorthQueryHomeMaintenance) -> Result<(), Cause>,
     ) -> Result<Result<(), Cause>, Denial> {
-        let Some(original) = self
-            .state
+        let state = self.state.state_mut();
+        let Some(original) = state
             .runtime
             .as_mut()
             .expect("sealed original runtime")
@@ -239,8 +264,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryRetiringHomeQuery<Sc
         let original = Arc::get_mut(original).ok_or(Denial::Busy(Owner::HomeMaintenance))?;
         let result = retire(original);
         if result.is_ok() {
-            self.state.retired_home_maintenance = self
-                .state
+            state.retired_home_maintenance = state
                 .runtime
                 .as_mut()
                 .expect("sealed original runtime")
@@ -261,6 +285,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryRetiringHomeQuery<Sc
         // fresh execution scope after the close checkpoint exhausts memory.
         let advanced = self
             .state
+            .state_mut()
             .runtime
             .as_mut()
             .expect("sealed original runtime")
@@ -269,7 +294,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryRetiringHomeQuery<Sc
             Ok(Progress::Advanced) => Ok(WorthQueryHomeRetirementAdvance::Advanced(self)),
             Ok(Progress::Complete) => Ok(WorthQueryHomeRetirementAdvance::Complete(
                 WorthQueryRetiredHomeQuery {
-                    _payload: self.state,
+                    _payload: self.state.into_retired(),
                     _funding: self._funding,
                 },
             )),
