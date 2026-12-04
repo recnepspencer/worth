@@ -9,8 +9,20 @@ more steps over the closure graph's edges. Each edge transition must keep
 - Toolchain: `leanprover/lean4:v4.36.0`, no dependencies, zero `sorry`,
   `admit` or `native_decide`, `allowed_axioms: []`.
 - Pins: `Insert.lean` and `Delete.lean` carry `proof-mirror:` SHA-256 pins
-  to the kernel's `apply_relation`, `insert_edge`, `delete_edge`,
+  to the kernel's `apply_relations`, `insert_edge`, `delete_edge`,
   `rederive_column`, `write_pair`, `remove_pair` and `ReachabilityEdges::set`.
+- Commit shape: `apply_relations` applies every closure-edge deletion of a
+  commit before any insertion, each over exactly the edge set the model
+  step names (a relation moved to new endpoints is one deletion, then one
+  insertion). The conformance trace records every one of these steps,
+  moves and multi-relation commits included.
+- Capacity is outside the model on purpose: it never changes what a step
+  computes, only whether the commit is kept. Depth is judged after the last
+  step over every pair written deeper than the limit; pairs are judged as
+  they are written, which is the same verdict because the deletion phase
+  never holds more pairs than the closure it started from and the insertion
+  phase only adds. A refused commit discards the whole prepared state, so an
+  accepted commit's closure is exactly the model's.
 
 ## Commands
 

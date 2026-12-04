@@ -119,22 +119,34 @@ fn try_relate(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     key: &str,
-    (source, target): (EntityId, EntityId),
+    pair: (EntityId, EntityId),
+) -> Result<(), TransactionCommitError> {
+    try_relate_all(execution, runtime, &[(key, pair)])
+}
+
+/// Stage every relation in one commit, in order (later relations get later
+/// ids), and return the commit's outcome.
+fn try_relate_all(
+    execution: &ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    relations: &[(&str, (EntityId, EntityId))],
 ) -> Result<(), TransactionCommitError> {
     let mut transaction = begin_main_transaction(runtime);
-    let batch = WorkerIntentBatch::new(key).push(MutationIntent::Create(
-        CreateIntent::RelationAspects(RelationAspectCreateIntent {
-            partition_id: PartitionId::main(),
-            kind_id: RELATION_KIND,
-            client_key: ClientKey::raw(key),
-            source: EntityReference::Existing(source),
-            target: EntityReference::Existing(target),
-            aspect_patch: PortableRecordAspectPatch::new([]),
-        }),
-    ));
-    transaction
-        .push_batch(batch, execution.allocation_policy())
-        .expect("the relation stages");
+    for (key, (source, target)) in relations {
+        let batch = WorkerIntentBatch::new(*key).push(MutationIntent::Create(
+            CreateIntent::RelationAspects(RelationAspectCreateIntent {
+                partition_id: PartitionId::main(),
+                kind_id: RELATION_KIND,
+                client_key: ClientKey::raw(*key),
+                source: EntityReference::Existing(*source),
+                target: EntityReference::Existing(*target),
+                aspect_patch: PortableRecordAspectPatch::new([]),
+            }),
+        ));
+        transaction
+            .push_batch(batch, execution.allocation_policy())
+            .expect("the relation stages");
+    }
     let committed = transaction.commit(execution, runtime)?;
     release_test_commit_snapshot(runtime, &committed);
     Ok(())
@@ -214,4 +226,32 @@ fn a_closure_past_its_declared_pairs_is_refused() {
     );
     assert!(allows(execution, &runtime, closure, (chain[0], chain[3])));
     assert!(!allows(execution, &runtime, closure, (chain[0], chain[4])));
+}
+
+/// The declared depth is judged on the graph a commit leaves: a chain one
+/// hop past the depth, committed together with the shortcut that brings it
+/// back within it (staged last), commits; the same chain alone is refused.
+#[test]
+fn a_commit_fits_its_declared_depth_by_the_graph_it_leaves_not_its_edit_order() {
+    let host = serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let runtime = memory_runtime();
+    let closure = install_closure(&runtime, 3, 1 << 16);
+    let chain = entities(execution, &runtime, "batch", 5);
+    let links: Vec<(String, (EntityId, EntityId))> = (0..4)
+        .map(|hop| (format!("link-{hop}"), (chain[hop], chain[hop + 1])))
+        .collect();
+    let mut staged: Vec<(&str, (EntityId, EntityId))> = links
+        .iter()
+        .map(|(key, pair)| (key.as_str(), *pair))
+        .collect();
+    assert_eq!(
+        capacity_refusal(try_relate_all(execution, &runtime, &staged)),
+        ReachabilityCapacityLimit::Depth { maximum: 3 }
+    );
+    staged.push(("shortcut", (chain[0], chain[2])));
+    try_relate_all(execution, &runtime, &staged)
+        .expect("the chain with its shortcut fits the declared depth");
+    assert!(allows(execution, &runtime, closure, (chain[0], chain[4])));
+    assert!(allows(execution, &runtime, closure, (chain[1], chain[4])));
 }

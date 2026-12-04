@@ -27,6 +27,7 @@ use worth_relational::facade::runtime::RelationalRuntime;
 use worth_testkit_relational::durable_publication::memory_runtime;
 use worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request;
 
+use super::deny_differential::assert_deny_paths_agree;
 use super::witness_model::model_witness;
 use super::{
     crowd, current_snapshot, delete_relation, entity, named, relation, relations, ENTITY_KIND,
@@ -102,7 +103,18 @@ fn case() -> impl Strategy<Value = Case> {
             prop::collection::vec(0..entities, 0..=2),
         )
             .prop_map(
-                |(entities, edges, steps, principal, scope, predicate, crowd, pin, indexed, retired)| Case {
+                |(
+                    entities,
+                    edges,
+                    steps,
+                    principal,
+                    scope,
+                    predicate,
+                    crowd,
+                    pin,
+                    indexed,
+                    retired,
+                )| Case {
                     retired: retired
                         .into_iter()
                         .filter(|node| *node != principal && *node != scope)
@@ -169,6 +181,19 @@ fn forward_grown_transitive_step_reaches_its_full_depth() {
             &[(0, 1), (1, 2), (2, 3)]
         )) < 30
     );
+}
+
+/// The principal sits on a two-cycle longer than the step's depth: the
+/// closure holds `(p, p)` at distance 2, which an inclusive deny read must
+/// not count as unread reach.
+#[test]
+fn an_inclusive_closure_deny_read_ignores_a_cycle_back_to_its_root() {
+    let mut case = forward_transitive_case(true, 1, &[(0, 1), (1, 0)]);
+    case.steps.truncate(1);
+    case.scope = 1;
+    case.crowd = None;
+    case.indexed = true;
+    check(&case);
 }
 
 proptest! {
@@ -282,6 +307,11 @@ fn check(case: &Case) -> usize {
         );
     }
 
+    if closure.is_some() {
+        let live_path = path_for(case, &entities, &names, None);
+        let at = &snapshot;
+        assert_deny_paths_agree(execution, &runtime, at, principal, &live_path, &path, case);
+    }
     let reach = runtime
         .observe_subject_reach(
             RelationalAuthorizationSubjectReachPlan::try_new(
@@ -353,7 +383,8 @@ fn install_closure(runtime: &RelationalRuntime) -> DerivedIndexId {
 }
 
 fn retire(execution: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime, entity: EntityId) {
-    let commit = worth_testkit_relational::ordinary_records::delete_entity(execution, runtime, entity);
+    let commit =
+        worth_testkit_relational::ordinary_records::delete_entity(execution, runtime, entity);
     worth_testkit_relational::aspect_storage::publications::release_test_commit_snapshot(
         runtime, &commit,
     );

@@ -5,6 +5,7 @@
 //! Every world here is a real memory runtime over the shared certification
 //! schema: entity kind 1 with a `name` field, relation kind 2.
 mod bounded_work;
+mod deny_differential;
 mod equivalence;
 mod freshness;
 mod witness_model;

@@ -18,11 +18,15 @@
 //!   counts are kept: a cycle supports itself, and counting would keep it
 //!   alive after its last outside path is gone.
 //!
+//! A commit applies every deletion before any insertion, so each step is one
+//! of the two above over exactly the edge set it states, and judges the
+//! declared capacity once, on the final closure.
+//!
 //! Cost: insertion `O(|anc(u)| * |desc(v)|)`; deletion
 //! `O(|anc(u)| * |desc(v)| * degree)` over the affected region only.
 use super::{ReachabilityRow, RelationReachabilityIndex};
 use crate::identity::data::{EntityId, RelationId};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The declared ceiling of one maintained closure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,10 +60,35 @@ pub struct ClosureWork {
 
 type Stop<E> = ReachabilityClosureStop<E>;
 
+/// One relation's new closure-graph coordinate (`None`: not a closure edge).
+pub type RelationMove = (RelationId, Option<(EntityId, EntityId)>);
+
+/// One kernel step, as the Lean model states it: the edge set it starts
+/// from and the closure edge it inserts or deletes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClosureStep {
+    Insert(EntityId, EntityId),
+    Delete(EntityId, EntityId),
+}
+
+/// Sees each step with the index before and after it (tests and the
+/// conformance trace); production passes `None` and copies nothing.
+pub type StepObserver<'a> =
+    Option<&'a mut dyn FnMut(ClosureStep, &RelationReachabilityIndex, &RelationReachabilityIndex)>;
+
+/// Capacity across one commit, judged on its final closure. Pairs are
+/// checked as they are written: the removal phase never holds more pairs
+/// than the closure it started from, and the insertion phase only adds, so
+/// a write past the limit means the final closure is past it too. Depth is
+/// checked at the end over every pair written deeper than the limit, since
+/// a later insertion in the same commit may shorten it.
+pub(super) struct Limits {
+    pub(super) capacity: ReachabilityCapacity,
+    pub(super) deep: Vec<(EntityId, EntityId)>,
+}
+
 impl RelationReachabilityIndex {
-    /// Move one relation to `coordinate` (`None` removes it from the closure
-    /// graph) and maintain the closure through each resulting edge
-    /// transition. Returns whether the stored closure changed.
+    /// Move one relation (see `apply_relations`).
     pub fn apply_relation<E>(
         &mut self,
         relation: RelationId,
@@ -67,65 +96,81 @@ impl RelationReachabilityIndex {
         capacity: ReachabilityCapacity,
         meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
     ) -> Result<bool, Stop<E>> {
+        self.apply_relations(&[(relation, coordinate)], capacity, meter, None)
+    }
+
+    /// Apply one commit's relation moves: every closure edge that leaves the
+    /// graph is deleted first (each over an edge set that no longer holds it),
+    /// then every new closure edge is inserted, then the capacity is judged on
+    /// the final closure. The outcome depends only on the final edge set, not
+    /// on the order or shape of the edits. Returns whether the index changed.
+    pub fn apply_relations<E>(
+        &mut self,
+        moves: &[RelationMove],
+        capacity: ReachabilityCapacity,
+        meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
+        mut observe: StepObserver<'_>,
+    ) -> Result<bool, Stop<E>> {
         use super::edges::EdgeTransition;
-        steps(meter, 1)?;
+        let mut limits = Limits {
+            capacity,
+            deep: Vec::new(),
+        };
         let mut changed = false;
-        for transition in self.edges.set(relation, coordinate).into_iter().flatten() {
+        for &(relation, coordinate) in moves {
+            steps(meter, 1)?;
+            let prior = self.edges.coordinate(relation);
+            if prior.is_none() || prior == coordinate {
+                continue;
+            }
             changed = true;
-            match transition {
-                EdgeTransition::Deleted(source, target) => {
-                    self.delete_edge(source, target, capacity, meter)?;
-                }
-                EdgeTransition::Inserted(source, target) => {
-                    self.insert_edge(source, target, capacity, meter)?;
-                }
+            let before = observe.is_some().then(|| self.clone());
+            if let [Some(EdgeTransition::Deleted(u, v)), _] = self.edges.set(relation, None) {
+                self.delete_edge(u, v, &mut limits, meter)?;
+                self.observed(&mut observe, before, ClosureStep::Delete(u, v));
             }
         }
+        for &(relation, coordinate) in moves {
+            steps(meter, 1)?;
+            let Some(coordinate) = coordinate else {
+                continue;
+            };
+            if self.edges.coordinate(relation) == Some(coordinate) {
+                continue;
+            }
+            changed = true;
+            let before = observe.is_some().then(|| self.clone());
+            if let [_, Some(EdgeTransition::Inserted(u, v))] =
+                self.edges.set(relation, Some(coordinate))
+            {
+                self.insert_edge(u, v, &mut limits, meter)?;
+                self.observed(&mut observe, before, ClosureStep::Insert(u, v));
+            }
+        }
+        self.settle(&limits, meter)?;
         Ok(changed)
     }
 
-    /// The closure of `edges`, built from scratch (the cold build).
-    pub fn from_edges<E>(
-        edges: super::ReachabilityEdges,
-        capacity: ReachabilityCapacity,
-        meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
-    ) -> Result<Self, Stop<E>> {
-        let mut index = Self {
-            edges,
-            ..Self::default()
-        };
-        index.rederive_all(capacity, meter)?;
-        Ok(index)
+    fn observed(&self, observe: &mut StepObserver<'_>, before: Option<Self>, step: ClosureStep) {
+        if let (Some(observe), Some(before)) = (observe.as_mut(), before) {
+            observe(step, &before, self);
+        }
     }
 
-    /// Recompute the whole closure from the edge set by a breadth-first walk
-    /// from every source. The cold build and reconstruction audits use it.
-    pub fn rederive_all<E>(
-        &mut self,
-        capacity: ReachabilityCapacity,
+    /// Refuse when a pair written past the depth limit is still past it.
+    pub(super) fn settle<E>(
+        &self,
+        limits: &Limits,
         meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
     ) -> Result<(), Stop<E>> {
-        self.descendants = im::OrdMap::new();
-        self.ancestors = im::OrdMap::new();
-        self.pairs = 0;
-        let sources: Vec<EntityId> = self.edges.sources().collect();
-        for source in sources {
-            let mut distance = BTreeMap::new();
-            let mut queue = VecDeque::from([(source, 0_u32)]);
-            while let Some((current, depth)) = queue.pop_front() {
-                let next = depth.saturating_add(1);
-                for successor in self.edges.successors(current) {
-                    steps(meter, 1)?;
-                    if distance.contains_key(&successor) {
-                        continue;
-                    }
-                    distance.insert(successor, next);
-                    queue.push_back((successor, next));
-                }
-            }
-            for (target, depth) in distance {
-                self.write_pair(source, target, depth, capacity, meter)?;
-            }
+        steps(meter, limits.deep.len() as u64)?;
+        let maximum_depth = limits.capacity.maximum_depth;
+        let exceeded = limits.deep.iter().any(|&(from, to)| {
+            self.distance(from, to)
+                .is_some_and(|depth| depth > maximum_depth)
+        });
+        if exceeded {
+            return Err(Stop::DepthExceeded { maximum_depth });
         }
         Ok(())
     }
@@ -134,7 +179,7 @@ impl RelationReachabilityIndex {
         &mut self,
         u: EntityId,
         v: EntityId,
-        capacity: ReachabilityCapacity,
+        limits: &mut Limits,
         meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
     ) -> Result<(), Stop<E>> {
         let sources = with_zero(u, self.ancestors.get(&u));
@@ -147,7 +192,7 @@ impl RelationReachabilityIndex {
                 if self.distance(x, y).is_some_and(|known| known <= candidate) {
                     continue;
                 }
-                self.write_pair(x, y, candidate, capacity, meter)?;
+                self.write_pair(x, y, candidate, limits, meter)?;
             }
         }
         Ok(())
@@ -157,7 +202,7 @@ impl RelationReachabilityIndex {
         &mut self,
         u: EntityId,
         v: EntityId,
-        capacity: ReachabilityCapacity,
+        limits: &mut Limits,
         meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
     ) -> Result<(), Stop<E>> {
         let sources: BTreeSet<EntityId> = with_zero(u, self.ancestors.get(&u))
@@ -176,7 +221,7 @@ impl RelationReachabilityIndex {
             }
         }
         for &y in &targets {
-            self.rederive_column(y, sources.clone(), capacity, meter)?;
+            self.rederive_column(y, sources.clone(), limits, meter)?;
         }
         Ok(())
     }
@@ -187,7 +232,7 @@ impl RelationReachabilityIndex {
         &mut self,
         y: EntityId,
         mut pending: BTreeSet<EntityId>,
-        capacity: ReachabilityCapacity,
+        limits: &mut Limits,
         meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
     ) -> Result<(), Stop<E>> {
         let mut tentative = BTreeMap::new();
@@ -216,7 +261,7 @@ impl RelationReachabilityIndex {
         while let Some((depth, x)) = queue.pop_first() {
             steps(meter, 1)?;
             pending.remove(&x);
-            self.write_pair(x, y, depth, capacity, meter)?;
+            self.write_pair(x, y, depth, limits, meter)?;
             let through = depth.saturating_add(1);
             let predecessors: Vec<EntityId> = self.edges.predecessors(x).collect();
             for w in predecessors {
@@ -236,24 +281,22 @@ impl RelationReachabilityIndex {
         Ok(())
     }
 
-    fn write_pair<E>(
+    pub(super) fn write_pair<E>(
         &mut self,
         from: EntityId,
         to: EntityId,
         depth: u32,
-        capacity: ReachabilityCapacity,
+        limits: &mut Limits,
         meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
     ) -> Result<(), Stop<E>> {
-        if depth > capacity.maximum_depth {
-            return Err(Stop::DepthExceeded {
-                maximum_depth: capacity.maximum_depth,
+        let fresh = self.distance(from, to).is_none();
+        if fresh && self.pairs >= limits.capacity.maximum_pairs {
+            return Err(Stop::PairsExceeded {
+                maximum_pairs: limits.capacity.maximum_pairs,
             });
         }
-        let fresh = self.distance(from, to).is_none();
-        if fresh && self.pairs >= capacity.maximum_pairs {
-            return Err(Stop::PairsExceeded {
-                maximum_pairs: capacity.maximum_pairs,
-            });
+        if depth > limits.capacity.maximum_depth {
+            limits.deep.push((from, to));
         }
         meter(ClosureWork {
             steps: 1,
@@ -312,7 +355,7 @@ fn remove_from(rows: &mut im::OrdMap<EntityId, ReachabilityRow>, near: EntityId,
     }
 }
 
-fn steps<E>(
+pub(super) fn steps<E>(
     meter: &mut impl FnMut(ClosureWork) -> Result<(), E>,
     count: u64,
 ) -> Result<(), Stop<E>> {

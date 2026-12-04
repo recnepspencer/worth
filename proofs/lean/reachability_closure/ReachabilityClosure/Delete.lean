@@ -1,10 +1,10 @@
 import ReachabilityClosure.Reach
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:60-85 sha256:16e16065ec8155b613edb197014e5e66c6a52aa5d078e667e4c652f0f435ccd5
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:156-182 sha256:76c99ab09c76b35579f13c0a7eafaa791b3a14b6f0a5ff2966540ef53a447227
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:184-237 sha256:7e590803a1cab05919a5702bc90bd8eec1a03574d87847181e17c447877f89ad
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:272-291 sha256:b30c4e6b8ec8e667ad8eed4fa4563af57de1b91ae463017e96e5d79c4b002e18
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:102-152 sha256:e286c462ae9b1b11a40269d1e80e6efd96e16f5241db4ecbcc2a43c310fdaef5
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:201-227 sha256:3c9cdd812ca6a64ddff784a7ee33575cb139f2a40fbc2f26767b35370b818859
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:229-282 sha256:d9befdb3ce0d564d0daaa5a5fbffec5c94233f826eb62c993cf6fe4c253def14
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:315-334 sha256:b30c4e6b8ec8e667ad8eed4fa4563af57de1b91ae463017e96e5d79c4b002e18
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/edges.rs:94-124 sha256:82aacb1f7306b530d8b78bdfc6bcffd58f6e13ea92d47bd4e2c8a31e59b34f66
 
 /-!

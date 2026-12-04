@@ -102,6 +102,11 @@ impl<'c> IndexedStep<'c> {
             reached.insert(root);
         }
         for (&entity, &depth) in self.closure.row(root, side).into_iter().flatten() {
+            // The root, when included, is already in the set: a cycle back to
+            // it beyond the depth reaches nothing new, as in the live walk.
+            if bounds.include_self && entity == root {
+                continue;
+            }
             if depth <= bounds.max_depth {
                 admission::ordered_insert::<A, EntityId>(state.admission, reached.len(), 1, 0)?;
                 reached.insert(entity);

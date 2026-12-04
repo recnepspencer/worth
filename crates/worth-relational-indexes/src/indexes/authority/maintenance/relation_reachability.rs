@@ -5,15 +5,19 @@
 //! entity kind reach this maintainer (installed routing). Each changed
 //! relation is re-read at the new root: it is a closure edge iff it is live
 //! and both endpoints are live entities of the declared kind. The closure
-//! kernel then applies each edge transition in turn (`RelationReachabilityIndex`).
+//! kernel then applies the commit as one edit, every deletion before any
+//! insertion, and judges the declared capacity on the final closure
+//! (`RelationReachabilityIndex::apply_relations`), so whether a commit fits
+//! depends only on the graph it leaves, not on the order of its edits.
 //! A refused capacity check refuses the publication, which discards every
 //! prepared generation with it.
 use super::{
     change_routing::ChangeRouting, record_metadata, root_view::IndexRootView, work::MaintenanceWork,
 };
 use crate::branch::indexes::data::relation_reachability::{
-    closure::ClosureWork, ReachabilityCapacity, ReachabilityClosureStop, ReachabilityDirection,
-    ReachabilityEdges, RelationReachabilityIndex,
+    closure::{ClosureWork, RelationMove},
+    ReachabilityCapacity, ReachabilityClosureStop, ReachabilityDirection, ReachabilityEdges,
+    RelationReachabilityIndex,
 };
 use crate::contracts::identity::data::{EntityId, KindId, RelationId};
 use crate::contracts::indexes::data::definition::{DerivedIndexId, DerivedIndexKind};
@@ -88,20 +92,14 @@ pub(super) fn refresh(
             }
         }
     }
-    let mut changed = false;
+    let mut moves = Vec::new();
     for relation in relations {
         let coordinate = closure_edge(execution, after, relation, contract, work)?;
         work.lookup(index.edges().relation_count(), 1)?;
-        changed |= apply(
-            index,
-            relation,
-            coordinate,
-            contract,
-            rows.as_deref_mut(),
-            work,
-        )?;
+        work.grow_vec(&mut moves)?;
+        moves.push((relation, coordinate));
     }
-    Ok(changed)
+    apply(index, &moves, contract, rows.as_deref_mut(), work)
 }
 
 /// Build the closure of every live relation in `relations` at `view`.
@@ -128,10 +126,11 @@ pub(super) fn rebuild(
         .map_err(|stop| refusal(contract, stop))
 }
 
+/// Apply the commit's moves as one closure edit: deletions, insertions,
+/// then the capacity judged on the final closure.
 fn apply(
     index: &mut RelationReachabilityIndex,
-    relation: RelationId,
-    coordinate: Option<(EntityId, EntityId)>,
+    moves: &[RelationMove],
     contract: Contract,
     mut rows: Option<&mut Vec<RelationalDescriptiveTouch>>,
     work: &mut MaintenanceWork,
@@ -154,7 +153,7 @@ fn apply(
         Ok(())
     };
     index
-        .apply_relation(relation, coordinate, contract.capacity, &mut meter)
+        .apply_relations(moves, contract.capacity, &mut meter, None)
         .map_err(|stop| refusal(contract, stop))
 }
 

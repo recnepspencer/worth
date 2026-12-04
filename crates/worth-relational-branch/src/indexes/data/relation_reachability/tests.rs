@@ -94,41 +94,46 @@ impl Trace {
     }
 }
 
+/// Commits of one to three relation moves (creates, removals, endpoint
+/// moves) each leave the closure equal to a rebuild of the final edge set.
+/// Every kernel step is traced as one model step.
 #[test]
 fn incremental_closure_equals_rebuild_after_every_relation_edit() {
+    use super::closure::ClosureStep;
     let mut trace = Trace::open();
+    let mut record = |step: ClosureStep,
+                      before: &RelationReachabilityIndex,
+                      after: &RelationReachabilityIndex| {
+        let (name, u, v) = match step {
+            ClosureStep::Insert(u, v) => ("insert", u, v),
+            ClosureStep::Delete(u, v) => ("delete", u, v),
+        };
+        trace.record(
+            before,
+            after,
+            (name, u.local_slot_value(), v.local_slot_value()),
+        );
+    };
     for seed in 1..=96_u64 {
         let mut random = Seeded(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let entities = 3 + random.below(5);
         let mut index = RelationReachabilityIndex::default();
         for step in 0..40 {
-            let slot = random.below(10);
-            let coordinate = (random.below(4) != 0).then(|| {
-                (
-                    entity(random.below(entities)),
-                    entity(random.below(entities)),
-                )
-            });
-            let before = index.clone();
-            let transitions = index.edges.clone().set(relation(slot), coordinate);
-            index
-                .apply_relation(relation(slot), coordinate, UNBOUNDED, &mut free)
-                .expect("an unbounded edit completes");
-            for transition in transitions.into_iter().flatten() {
-                let (name, (u, v)) = match transition {
-                    super::edges::EdgeTransition::Inserted(u, v) => ("insert", (u, v)),
-                    super::edges::EdgeTransition::Deleted(u, v) => ("delete", (u, v)),
-                };
-                // Moves emit two transitions; trace only single-transition
-                // edits so each line is exactly one model step.
-                if transitions.iter().flatten().count() == 1 {
-                    trace.record(
-                        &before,
-                        &index,
-                        (name, u.local_slot_value(), v.local_slot_value()),
-                    );
-                }
+            let mut moves = std::collections::BTreeMap::new();
+            for _ in 0..=random.below(3) {
+                let slot = random.below(10);
+                let coordinate = (random.below(4) != 0).then(|| {
+                    (
+                        entity(random.below(entities)),
+                        entity(random.below(entities)),
+                    )
+                });
+                moves.insert(relation(slot), coordinate);
             }
+            let moves: Vec<_> = moves.into_iter().collect();
+            index
+                .apply_relations(&moves, UNBOUNDED, &mut free, Some(&mut record))
+                .expect("an unbounded edit completes");
             assert_eq!(
                 index,
                 rebuilt(&index),
@@ -136,6 +141,46 @@ fn incremental_closure_equals_rebuild_after_every_relation_edit() {
             );
         }
     }
+}
+
+/// Whether a commit fits the declared depth depends on the graph it leaves,
+/// not on the order of its edits: a move whose removal alone would leave a
+/// long path, and a batch whose shortcut is applied last, both fit.
+#[test]
+fn capacity_is_judged_on_the_commit_final_closure() {
+    let capacity = ReachabilityCapacity {
+        maximum_depth: 2,
+        maximum_pairs: u64::MAX,
+    };
+    let (a, b, c, d) = (entity(1), entity(2), entity(3), entity(4));
+    let mut graph = RelationReachabilityIndex::default();
+    let edges = [(1, (a, b)), (2, (b, c)), (3, (c, d)), (4, (a, c))];
+    let created: Vec<_> = edges
+        .iter()
+        .map(|&(slot, coordinate)| (relation(slot), Some(coordinate)))
+        .collect();
+    graph
+        .apply_relations(&created, capacity, &mut free, None)
+        .expect("chain plus shortcut fits depth 2 whatever the relation order");
+    assert_eq!(graph.distance(a, d), Some(2));
+    let mut reversed = RelationReachabilityIndex::default();
+    let backwards: Vec<_> = created.iter().rev().copied().collect();
+    reversed
+        .apply_relations(&backwards, capacity, &mut free, None)
+        .expect("the same batch in the other order fits too");
+    assert_eq!(reversed, graph);
+    // Move the shortcut A -> C to B -> D: the final graph still fits.
+    graph
+        .apply_relation(relation(4), Some((b, d)), capacity, &mut free)
+        .expect("a move whose final graph fits is accepted");
+    assert_eq!(graph.distance(a, d), Some(2));
+    assert_eq!(graph, rebuilt(&graph));
+    // Removing the shortcut outright leaves A -> D at three hops: refused.
+    let refused = graph.apply_relation(relation(4), None, capacity, &mut free);
+    assert_eq!(
+        refused,
+        Err(ReachabilityClosureStop::DepthExceeded { maximum_depth: 2 })
+    );
 }
 
 /// A diamond keeps both sides reachable when one side is cut, and a cycle

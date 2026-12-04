@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod closure;
 pub mod edges;
+mod rebuild;
 #[cfg(test)]
 mod tests;
 
