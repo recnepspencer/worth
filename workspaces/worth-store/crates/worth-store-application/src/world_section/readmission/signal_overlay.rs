@@ -38,15 +38,16 @@ where
             .admit(branch.owner_identity().home_incarnation_fence()?)
             .ok()?;
         let revision = CanonicalDigestId::new(program.program_revision());
-        let binding = self.binding();
-        binding.program(revision)?;
+        self.binding().program(revision)?;
         let commitment = world_branch_program_source_commitment(branch, *revision.bytes()).ok()?;
         self.program_source_owner
             .authority()
             .admit(program, &commitment)
             .ok()?;
         let reference = branch.durable_product_reference().ok()??;
-        let schema = SchemaVersionDigest::from_program(binding.schema(), revision);
+        let root = branch.basis().relational_basis().root_read();
+        let native_schema = CanonicalDigestId::new(root.schema_authority().authority_digest());
+        let schema = SchemaVersionDigest::from_program(native_schema, revision);
         let basis =
             SignalOverlayBasis::new(reference.incarnation(), reference.selected_commit(), schema)?;
         Some(DirectorySignalOverlay {
