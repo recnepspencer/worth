@@ -44,7 +44,7 @@ impl CertificationPhysicalSubmissionPauseGate {
                 progress.arrivals < expected
             })
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        !(progress.arrivals < expected)
+        progress.arrivals >= expected
     }
 
     pub fn release(&self) {

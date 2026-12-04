@@ -133,7 +133,7 @@ impl PhysicalCheckpointPauseGate {
                 !progress.arrived
             })
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        !(!progress.arrived)
+        progress.arrived
     }
 
     pub fn release(&self) {
