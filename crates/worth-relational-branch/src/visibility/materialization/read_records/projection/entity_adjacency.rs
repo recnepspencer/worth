@@ -7,7 +7,6 @@
 //! exactly as the version-addressed read does: one unit per examined relation
 //! and one per admitted record.
 
-use crate::branch::sparse_need_latch::SparseNeedLatch;
 use crate::identity::data::{EntityId, KindId};
 use crate::internal_port::visibility::materialization::read_records::reader::truth_adjacency::AdjacencyTruthReadLimitExceededOwnerPort as _;
 use crate::internal_port::visibility::materialization::read_records::reader::truth_adjacency::BoundedAdjacencyTruthReadOwnerPort as _;
@@ -283,13 +282,11 @@ impl VisibilityProjectionView {
             self.basis.root_version() == Some(self.version_id()),
         );
         let mut ledger = AdjacencyLeaseLedger::default();
-        let sparse_need = SparseNeedLatch::default();
         let ids = if self.is_exact_basis() {
             let head = self
                 .admitted_adjacency_slot(
                     entity_id.partition_id,
                     RegionRecordLocus::entity(entity_id),
-                    &sparse_need,
                 )
                 .map_err(request)?;
             ledger.lease_current(
@@ -320,9 +317,7 @@ impl VisibilityProjectionView {
                     records.len(),
                 )?;
                 examined += 1;
-                let head = self
-                    .admitted_adjacency_relation(id, &sparse_need)
-                    .map_err(request)?;
+                let head = self.admitted_adjacency_relation(id).map_err(request)?;
                 let clone_bytes = self.quote_adjacency_relation(id, head).map_err(request)?;
                 super::super::read_work::record_memory::claim(memory, clone_bytes)
                     .map_err(request)?;

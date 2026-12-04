@@ -23,7 +23,9 @@ physical = true
 crate = "worth-relational-storage"
 layer = 1
 # +250 for #692 lazy cold reopen read-handle cache (`ArtifactHandleCaches`) and residency helpers.
-cap = 58250
+# +225 for REG11 sparse relation and endpoint publication: composable kind
+# commitments, historical incidence replacement, and sparse page custody.
+cap = 58475
 floor = 25400
 depends = ["contracts"]
 

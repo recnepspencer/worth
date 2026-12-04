@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use worth_relational_contracts::internal_port::execution::request_or::RequestOr;
 
-use crate::branch::sparse_need_latch::SparseNeedLatch;
 use crate::identity::data::{EntityId, KindId};
 use crate::storage::overlay::PartitionAccess;
 use crate::storage::partition::{AdjacencyDirection, AdjacencyKindBasis};
@@ -130,7 +129,6 @@ impl VisibilityProjectionView {
                     self.basis.root_version() == Some(self.version_id()),
                 );
                 let mut ledger = AdjacencyLeaseLedger::default();
-                let sparse_need = SparseNeedLatch::default();
                 let answer = (|| {
                     let mut records = Vec::new();
                     let mut lists = 0_usize;
@@ -147,7 +145,6 @@ impl VisibilityProjectionView {
                                 .admitted_adjacency_slot(
                                     entity_id.partition_id,
                                     RegionRecordLocus::entity(*entity_id),
-                                    &sparse_need,
                                 )
                                 .map_err(RequestOr::Request)?
                             {
@@ -215,7 +212,7 @@ impl VisibilityProjectionView {
                                 .map_err(RequestOr::from_kernel_stop)?;
                             examined += 1;
                             let head = self
-                                .admitted_adjacency_relation(relation_id, &sparse_need)
+                                .admitted_adjacency_relation(relation_id)
                                 .map_err(RequestOr::Request)?;
                             if !self.relation_matches_frontier(
                                 &root,

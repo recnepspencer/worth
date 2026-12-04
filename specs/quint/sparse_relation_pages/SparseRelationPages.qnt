@@ -2,7 +2,7 @@
 // proof-mirror: crates/worth-relational-durability/src/storage/residency/region_load/layered/page_edit.rs:98-105 sha256:25fa23aad448065848b0a7c2e994e3a9fa4a1c3c834d9fa50f158e3e3358611a
 // proof-mirror: crates/worth-relational-storage/src/storage/residency/region_image/history_incidence.rs:69-121 sha256:ce69906334930a22490fe5d399b8d9be95e58017a32ee638abd54ab51c555e15
 // proof-mirror: crates/worth-relational-durability/src/storage/residency/region_load/layered/chunk_recipe.rs:103-109 sha256:91fffa6743368eb2b8cab5cf6bc4d29d7b663bd9642f0efcd83a6f972cc6ff20
-// proof-mirror: crates/worth-relational-branch/src/visibility/materialization/read_records/projection/residency.rs:19-57 sha256:fcd0df4285e09452b7db7e1da85aeebe05b1d1ae2aa2c7ad342b0f87e262d482
+// proof-mirror: crates/worth-relational-branch/src/visibility/materialization/read_records/projection/residency.rs:19-55 sha256:1209b0eba458673a7dd70a81b6734d85ae36af115dab128c7d1e5bd2f92614a7
 
 module SparseRelationPages {
   const KEEP_OUTGOING_ON_DELETE: bool

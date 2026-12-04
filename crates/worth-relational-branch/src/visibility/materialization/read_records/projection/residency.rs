@@ -3,7 +3,7 @@ use super::VisibilityProjectionView;
 use crate::execution::denial_cause::RelationalExecutionDenialCause;
 use crate::identity::data::{PartitionId, RelationId};
 use crate::storage::residency::{
-    PartitionHeadProbe, RegionRecordLocus, RelationalRegionHeadView, SparseMissSink,
+    PartitionHeadProbe, RegionRecordLocus, RelationalRegionHeadView, SparseMissSink, SparseNeed,
 };
 impl VisibilityProjectionView {
     pub(in crate::internal_port::visibility::materialization::read_records) fn admitted_head_region(
@@ -16,12 +16,11 @@ impl VisibilityProjectionView {
         self.basis.root()?.accepted_head_region_view(id)
     }
     /// The exact row whose adjacency discovery already acquired custody.
-    pub(super) fn admitted_adjacency_slot<'s>(
-        &'s self,
+    pub(super) fn admitted_adjacency_slot(
+        &self,
         partition: PartitionId,
         locus: RegionRecordLocus,
-        sink: &'s dyn SparseMissSink,
-    ) -> Result<Option<RelationalRegionHeadView<'s>>, RelationalExecutionDenialCause> {
+    ) -> Result<Option<RelationalRegionHeadView<'_>>, RelationalExecutionDenialCause> {
         if let Some(full) = self.admitted_head_region(partition) {
             return Ok(Some(full));
         }
@@ -32,7 +31,7 @@ impl VisibilityProjectionView {
             PartitionHeadProbe::Absent => Ok(None),
             PartitionHeadProbe::Resident(head) => Ok(Some(head)),
             PartitionHeadProbe::Sparse(lease) if lease.holds_slot(locus.domain, locus.slot) => {
-                Ok(Some(lease.view(sink, false)))
+                Ok(Some(lease.view(&AdmittedAdjacencyRead, false)))
             }
             _ => Err(crate::storage::residency::RelationalResidencyDemandFailure::from(
                 crate::storage::data::RelationalStorageUnavailable {
@@ -43,13 +42,12 @@ impl VisibilityProjectionView {
         }
     }
 
-    pub(super) fn admitted_adjacency_relation<'s>(
-        &'s self,
+    pub(super) fn admitted_adjacency_relation(
+        &self,
         id: RelationId,
-        needs: &'s dyn SparseMissSink,
-    ) -> Result<Option<RelationalRegionHeadView<'s>>, RelationalExecutionDenialCause> {
+    ) -> Result<Option<RelationalRegionHeadView<'_>>, RelationalExecutionDenialCause> {
         if self.is_exact_basis() {
-            self.admitted_adjacency_slot(id.partition_id, RegionRecordLocus::relation(id), needs)
+            self.admitted_adjacency_slot(id.partition_id, RegionRecordLocus::relation(id))
         } else {
             Ok(None)
         }
@@ -181,4 +179,11 @@ impl VisibilityProjectionView {
         }
         Ok(())
     }
+}
+
+/// The projection reads only the checked slot, after sparse discovery.
+struct AdmittedAdjacencyRead;
+
+impl SparseMissSink for AdmittedAdjacencyRead {
+    fn sparse_miss(&self, _: PartitionId, _: bool, _: SparseNeed) {}
 }
