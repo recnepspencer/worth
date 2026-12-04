@@ -73,7 +73,7 @@ pub(super) fn partition_image(
     let wire: Wire = rmp_serde::from_slice(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK30\n")
+            .strip_prefix(b"WORTH-REL-CHK31\n")
             .unwrap(),
     )
     .unwrap();

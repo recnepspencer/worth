@@ -115,7 +115,8 @@ fn tail_replay_refuses_ownership_evidence_its_recorded_publication_does_not_deri
         ));
         body.install_record_allocations(allocations);
     };
-    let tampers = [(7, without_publication), (7, recorded_unowned)];
+    // Ownership completion rows plus one origin entry node and link per member.
+    let tampers = [(9, without_publication), (9, recorded_unowned)];
     for (remaining, tamper) in tampers.into_iter().chain([(1, extra_allocation)]) {
         let refusal = replay_owned_output(false, tamper).expect_err("unaccounted evidence refuses");
         let expected = format!("ReplayEvidenceRemaining {{ remaining: {remaining} }}");

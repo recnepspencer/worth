@@ -114,6 +114,7 @@ pub mod runtime {
     #[doc(hidden)]
     pub use crate::publication::ownership::{
         CurrentOwnershipContactsForTest, CurrentOwnershipLocalityForTest,
+        OriginEntryIntegrityForTest,
     };
     pub use crate::runtime::builder::{
         RelationalRuntimeApi, RelationalRuntimeBuilder, RelationalRuntimeDefinition,

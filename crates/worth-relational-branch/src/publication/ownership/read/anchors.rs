@@ -49,7 +49,7 @@ pub fn validate(
                         *source,
                         expected.meaning.source_partition,
                     ))
-                    .is_none_or(|p| p.publication != expected.publication)
+                    .is_none_or(|p| p.digest != expected.digest)
                 {
                     return Err(explain(
                         corrupt(expected.publication, RecordRef::Entity(*source)),

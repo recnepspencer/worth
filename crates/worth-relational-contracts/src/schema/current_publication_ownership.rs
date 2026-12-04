@@ -14,6 +14,7 @@ pub use validation::validate_binding;
 
 pub const CATALOG: &str = "worth-current-publication-catalog";
 pub const PUBLICATION: &str = "worth-current-publication";
+pub const ORIGIN_ENTRY: &str = "worth-current-publication-origin-entry";
 pub const EDGE: &str = "worth-current-publication-edge";
 pub const POSITION: &str = "worth-current-output-position";
 pub const LINK: &str = "worth-current-publication-link";
@@ -44,7 +45,9 @@ pub fn register_current_publication_storage(
         next = next.checked_add(1).ok_or_else(exhausted)?;
         Ok(KindId(next))
     };
-    let kinds: [KindId; 10] = [
+    let kinds: [KindId; 12] = [
+        kind()?,
+        kind()?,
         kind()?,
         kind()?,
         kind()?,
@@ -82,7 +85,9 @@ pub fn register_current_publication_storage(
         member_link: kinds[4],
         edge_link: kinds[5],
         // Composition readmits kinds in order; the designation validates them all.
-        scope_link: kinds[9],
+        scope_link: kinds[11],
+        origin_entry_kind: kinds[9],
+        origin_entry_link: kinds[10],
         input_link: kinds[8],
         position_kind: kinds[6],
         position_link: kinds[7],
@@ -91,6 +96,7 @@ pub fn register_current_publication_storage(
         edge_aspect: identity()?,
         position_aspect: identity()?,
         link_aspect: identity()?,
+        origin_entry_aspect: identity()?,
         entity_kinds: registry
             .entity_kinds
             .keys()
@@ -108,6 +114,11 @@ pub fn register_current_publication_storage(
         ),
         (storage.edge_kind, EDGE, storage.edge_aspect),
         (storage.position_kind, POSITION, storage.position_aspect),
+        (
+            storage.origin_entry_kind,
+            ORIGIN_ENTRY,
+            storage.origin_entry_aspect,
+        ),
     ] {
         registry = registry.register_entity_kind(EntityKindRegistration {
             kind_id,
@@ -118,6 +129,12 @@ pub fn register_current_publication_storage(
         })?;
     }
     for (kind_id, name, from, to) in [
+        (
+            storage.origin_entry_link,
+            "worth-current-publication-origin-entry-link",
+            vec![storage.origin_entry_kind],
+            vec![storage.publication_kind],
+        ),
         (
             storage.input_link,
             "worth-current-publication-input",

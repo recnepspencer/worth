@@ -26,12 +26,13 @@ pub fn validate_binding(
         storage.edge_aspect,
         storage.position_aspect,
         storage.link_aspect,
+        storage.origin_entry_aspect,
     ]
     .into_iter()
     .collect::<BTreeSet<_>>();
     if registry.current_publication_storage.is_some()
-        || private.len() != 10
-        || aspects.len() != 5
+        || private.len() != 12
+        || aspects.len() != 6
         || relation.kind_id != storage.scope_link
         || storage.entity_kinds.is_empty()
         || storage
@@ -55,6 +56,11 @@ pub fn validate_binding(
         ),
         (storage.edge_kind, EDGE, storage.edge_aspect),
         (storage.position_kind, POSITION, storage.position_aspect),
+        (
+            storage.origin_entry_kind,
+            ORIGIN_ENTRY,
+            storage.origin_entry_aspect,
+        ),
     ] {
         let actual = registry.entity_kinds.get(&kind).ok_or_else(invalid)?;
         let expected = crate::schema::aspect_plans::canonicalize_entity_registration(
@@ -71,6 +77,12 @@ pub fn validate_binding(
         }
     }
     for (kind, name, from, to) in [
+        (
+            storage.origin_entry_link,
+            "worth-current-publication-origin-entry-link",
+            vec![storage.origin_entry_kind],
+            vec![storage.publication_kind],
+        ),
         (
             storage.input_link,
             "worth-current-publication-input",
@@ -148,7 +160,7 @@ pub fn validate_binding(
     {
         if !private.contains(kind)
             && declarations.aspects.iter().any(|aspect| {
-                [CATALOG, PUBLICATION, EDGE, POSITION, LINK]
+                [CATALOG, PUBLICATION, EDGE, POSITION, LINK, ORIGIN_ENTRY]
                     .contains(&aspect.contract.key().as_str())
             })
         {

@@ -147,7 +147,7 @@ pub fn ordinary_plan(
 }
 enum PrivateKinds {
     Aggregate([KindId; 3]),
-    Publication([KindId; 10]),
+    Publication([KindId; 12]),
 }
 impl PrivateKinds {
     fn contains(&self, kind: KindId) -> bool {

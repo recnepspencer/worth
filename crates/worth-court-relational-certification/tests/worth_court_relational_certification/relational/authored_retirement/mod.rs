@@ -7,6 +7,7 @@ mod independent_source;
 mod legacy_history_open;
 mod live_members;
 mod owned_routes;
+mod persisted_origin_entries;
 mod refusals;
 mod registration;
 mod restoration;

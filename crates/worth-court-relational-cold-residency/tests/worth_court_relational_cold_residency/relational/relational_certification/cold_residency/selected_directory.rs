@@ -126,7 +126,7 @@ pub(super) fn read_manifest<T: serde::de::DeserializeOwned>(
     rmp_serde::from_slice::<Wire<T>>(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK30\n")
+            .strip_prefix(b"WORTH-REL-CHK31\n")
             .unwrap(),
     )
     .unwrap()

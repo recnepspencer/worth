@@ -10,6 +10,7 @@ use worth_relational_branch::internal_port::history::data::canonical_commit_enve
 };
 use worth_relational_contracts::internal_port as contracts;
 pub mod claims_delta;
+mod origin_entries;
 pub mod successors;
 use contracts::history::data::coordinates::CommitId;
 use contracts::schema::current_publication_ownership::CATALOG;
@@ -231,22 +232,29 @@ pub(crate) fn complete(
                 .iter()
                 .chain(&roster.codec_retired)
                 .find(|row| row.value.origin.meaning.same_route(&origin.meaning));
-            let custody = previous.map(|row| row.value.custody());
-            let payload = record::Publication {
-                origin: std::sync::Arc::clone(origin),
-                ordinal,
-                custody,
-            };
+            let custody = previous.map_or(publication, |row| row.value.custody());
+            let empty = record::origin_commitment::OriginCommitment::default();
+            let (prior, membership) = previous.map_or((None, &empty), |row| {
+                (Some(row.value.origin.as_ref()), &row.value.membership)
+            });
+            let membership = membership.advance(
+                execution,
+                writer.context(),
+                prior,
+                origin,
+                contracts::execution::phase_observation::HashPurpose::OwnershipOrigin,
+            )?;
+            let payload =
+                record::PublicationReference::new(origin, ordinal, custody, membership.roots());
             let bytes = writer.encode(&payload)?;
             use sha2::Digest;
+            contracts::execution::phase_observation::hash_bytes(
+                contracts::execution::phase_observation::HashPurpose::OwnershipOrigin,
+                bytes.len(),
+            );
             let digest = sha2::Sha256::digest(&bytes).into();
             let row = if let Some(previous) = previous {
-                writer.update_encoded_entity(
-                    previous.entity,
-                    PUBLICATION,
-                    payload.custody(),
-                    bytes,
-                )?;
+                writer.update_encoded_entity(previous.entity, PUBLICATION, custody, bytes)?;
                 claims_delta::advance(execution, basis, &mut writer, storage, previous, origin)?;
                 previous.entity
             } else {
@@ -258,6 +266,15 @@ pub(crate) fn complete(
                     Some((storage.publication_link, catalog, publication)),
                 )?
             };
+            origin_entries::write(
+                &mut writer,
+                storage,
+                row,
+                custody,
+                previous,
+                origin,
+                &membership,
+            )?;
             routes.push(record::Route {
                 meaning: origin.meaning.clone(),
                 publication,

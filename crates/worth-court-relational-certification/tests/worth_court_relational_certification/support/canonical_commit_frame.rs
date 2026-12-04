@@ -1,11 +1,11 @@
-//! Independently compose v14 fixture frames from the published token grammar.
+//! Independently compose v15 fixture frames from the published token grammar.
 use sha2::{Digest, Sha256};
 
 pub(crate) const TOKENS: usize = 66 + 40;
 
 pub(crate) fn reseal(frame: &mut Vec<u8>) {
     assert_eq!(&frame[..8], b"WRTHRCCA");
-    assert_eq!(u16::from_le_bytes(frame[8..10].try_into().unwrap()), 14);
+    assert_eq!(u16::from_le_bytes(frame[8..10].try_into().unwrap()), 15);
     let logical = frame.split_off(66);
     let mut digest = Sha256::new_with_prefix(b"worth.relational.canonical.v8\0");
     digest.update(&frame[10..26]);
@@ -148,8 +148,14 @@ fn ordinary_token<'a>(input: &'a [u8], at: &mut usize) -> &'a [u8] {
 fn byte_suffix(input: &[u8]) -> Option<(usize, usize)> {
     let (header, length) = match input[0] {
         0xc4 | 0xd9 => (2, usize::from(input[1])),
-        0xc5 | 0xda | 0xdc => (3, usize::from(u16::from_be_bytes(input[1..3].try_into().unwrap()))),
-        0xc6 | 0xdb | 0xdd => (5, u32::from_be_bytes(input[1..5].try_into().unwrap()) as usize),
+        0xc5 | 0xda | 0xdc => (
+            3,
+            usize::from(u16::from_be_bytes(input[1..3].try_into().unwrap())),
+        ),
+        0xc6 | 0xdb | 0xdd => (
+            5,
+            u32::from_be_bytes(input[1..5].try_into().unwrap()) as usize,
+        ),
         _ => return None,
     };
     let prefix = length % 4096;

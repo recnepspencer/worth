@@ -19,7 +19,7 @@ fn current_checkpoint_preserves_meaning_and_retired_or_unknown_versions_refuse()
     // Protocol versions are interoperability data, not a measured cost golden.
     let body = current
         .bytes()
-        .strip_prefix(b"WORTH-REL-CHK30\n")
+        .strip_prefix(b"WORTH-REL-CHK31\n")
         .expect("only the current combined checkpoint grammar is emitted");
     let now = RelationalNativeCheckpoint::inspect_bytes_with_source(
         &execution,
@@ -77,6 +77,7 @@ fn current_checkpoint_preserves_meaning_and_retired_or_unknown_versions_refuse()
         b"WORTH-REL-CHK26\n".as_slice(),
         b"WORTH-REL-CHK27\n".as_slice(),
         b"WORTH-REL-CHK29\n".as_slice(),
+        b"WORTH-REL-CHK30\n".as_slice(),
         b"WORTH-REL-CHK\n".as_slice(),
     ] {
         let mut bytes = prefix.to_vec();
@@ -114,7 +115,7 @@ fn assert_unsupported(stop: RelationalRecoveryStop) {
         RelationalRecoveryStop::Durability(failure) => assert!(
             matches!(
                 failure.class,
-                RecoveryFailureClass::UnsupportedCheckpointVersion { supported: 29, .. }
+                RecoveryFailureClass::UnsupportedCheckpointVersion { supported: 31, .. }
                     | RecoveryFailureClass::UnsupportedLegacySemantics
             ),
             "{failure:?}"

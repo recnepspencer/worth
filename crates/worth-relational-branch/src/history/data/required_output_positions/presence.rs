@@ -1,11 +1,11 @@
 //! Durable current route presence, written only by the required-output position owner.
-use worth_relational_contracts::internal_port::durability::artifact_payload_emission::digest::Sha256Sink;
 use crate::history::data::CanonicalRequiredOutputOrigin;
 use crate::history::data::CommitId;
 use crate::identity::data::EntityId;
 use crate::identity::data::VersionId;
 use crate::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaning;
 use serde::{Deserialize, Serialize};
+use worth_relational_contracts::internal_port::durability::artifact_payload_emission::digest::Sha256Sink;
 
 pub mod admission;
 pub mod history_fallback;
@@ -24,16 +24,20 @@ pub struct RoutePresence {
     pub publication: CommitId,
     pub generation: VersionId,
     pub posture: Posture,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custody: Option<CommitId>,
+    pub custody: CommitId,
     pub row_digest: [u8; 32],
     pub digest: [u8; 32],
+    #[serde(skip)]
+    pub retained: Option<(
+        std::sync::Arc<CanonicalRequiredOutputOrigin>,
+        crate::publication::ownership::record::origin_commitment::OriginCommitment,
+    )>,
 }
 pub type PresenceRow = (EntityId, RoutePresence);
 impl RoutePresence {
     pub fn published(
         origin: &CanonicalRequiredOutputOrigin,
-        custody: Option<CommitId>,
+        custody: CommitId,
         row_digest: [u8; 32],
     ) -> Self {
         let mut value = Self {
@@ -44,12 +48,13 @@ impl RoutePresence {
             row_digest,
             custody,
             digest: [0; 32],
+            retained: None,
         };
         value.seal();
         value
     }
     pub fn custody(&self) -> CommitId {
-        self.custody.unwrap_or(self.publication)
+        self.custody
     }
     pub fn seal(&mut self) {
         self.digest = self.content_digest();
@@ -60,14 +65,8 @@ impl RoutePresence {
     fn content_digest(&self) -> [u8; 32] {
         use sha2::Digest;
         let mut writer = Sha256Sink::default();
-        writer.0.update(if self.custody.is_some() {
-            b"worth.current-route.v2\0"
-        } else {
-            b"worth.current-route.v1\0"
-        });
-        if let Some(custody) = self.custody {
-            writer.0.update(custody.0.to_be_bytes());
-        }
+        writer.0.update(b"worth.current-route.v3\0");
+        writer.0.update(self.custody.0.to_be_bytes());
         serde_json::to_writer(
             &mut writer,
             &(
