@@ -4,13 +4,14 @@
 //! ordinal `i`. Discovery grows layers from both ends: forward from the
 //! principal and backward from the scope, one traversal at a time, until the
 //! two sides share a layer (the meet). Each growth step reads adjacency lists
-//! under an edge budget; the cheaper side wins, and the budget doubles when
-//! neither side fits. Liveness, predicates and field constraints are ignored
+//! under an edge budget that starts at one edge and doubles when neither side
+//! fits, so the cheaper side wins within a factor of two. Liveness, predicates and field constraints are ignored
 //! here, so every layer over-approximates the entities of the witnesses that
 //! end at the scope. Entity anchors are exact and narrow a layer directly.
 //!
-//! Backward steps record the edges they read, so the exact evaluation after
-//! the meet expands only along recorded edges. That bounds a point check by
+//! Both sides record the edges they read, so the exact evaluation expands
+//! only along recorded edges (a forward universal step reads its candidates'
+//! predecessors live). That bounds a point check by
 //! the cheaper end of the path, not by the principal's whole reach.
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 

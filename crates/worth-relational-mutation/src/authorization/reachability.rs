@@ -154,10 +154,10 @@ impl RelationalAuthorizationSubjectReach {
     }
 }
 
-/// Every allowed, undenied scope `plan.principal()` reaches. Each path is
-/// walked by the same admitted evaluator a point check uses, so every read and
-/// allocation is charged to `admission`, and a scope is reached here exactly
-/// when a point check on it would allow.
+/// Every allowed, undenied scope `plan.principal()` reaches, each path walked
+/// forward with every read and allocation charged to `admission`. A point
+/// check anchors on its scope but applies the same steps, so a scope is reached
+/// here exactly when a point check on it would allow (point_check courts).
 pub fn evaluate_subject_reach<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     aspect_plans: &AspectContractPlanCatalog,

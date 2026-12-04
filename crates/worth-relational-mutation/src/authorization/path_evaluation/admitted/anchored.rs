@@ -75,11 +75,26 @@ pub(in crate::internal_port::authorization) fn evaluate_path<
     // before any adjacency read.
     constraints::apply(execution, &context, path, 0, &mut frontier, &mut state)?;
     // A pinned resource segment ends every witness at that resource, so a
-    // point check on any other scope has no witness; this reads no record.
-    let pinned_elsewhere = path
+    // point check on any other scope has no witness; this reads no record. A
+    // path without traversals has no segment to pin.
+    let pinned = path
         .resource_path()
-        .is_some_and(|(_, resource)| resource != plan.scope());
-    let witness = if frontier.is_empty() || pinned_elsewhere {
+        .filter(|_| !path.traversals().is_empty());
+    let pinned_elsewhere = pinned.is_some_and(|(_, resource)| resource != plan.scope());
+    // A segment pinned from the principal itself reads the principal as a
+    // predecessor, which must be live, as the pinned forward walk judges it.
+    let principal_unavailable =
+        matches!(pinned, Some((0, _))) && !frontier.is_empty() && !pinned_elsewhere && {
+            state.entity(plan.principal())?;
+            !super::field::live(
+                execution,
+                &context,
+                plan.principal(),
+                plan.principal_kind(),
+                &mut state,
+            )?
+        };
+    let witness = if frontier.is_empty() || pinned_elsewhere || principal_unavailable {
         None
     } else {
         match candidates::discover(
