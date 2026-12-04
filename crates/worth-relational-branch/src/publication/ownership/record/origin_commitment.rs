@@ -29,6 +29,15 @@ pub struct OriginRoots {
     relations: CanonicalDigestId,
 }
 
+impl OriginRoots {
+    pub(crate) fn new(members: [u8; 32], relations: [u8; 32]) -> Self {
+        Self {
+            members: CanonicalDigestId::new(members),
+            relations: CanonicalDigestId::new(relations),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct OriginCommitment {
     members: DigestIndex,
@@ -44,10 +53,7 @@ struct OriginLeaf {
 
 impl OriginCommitment {
     pub fn roots(&self) -> OriginRoots {
-        OriginRoots {
-            members: CanonicalDigestId::new(self.members.digest()),
-            relations: CanonicalDigestId::new(self.relations.digest()),
-        }
+        OriginRoots::new(self.members.digest(), self.relations.digest())
     }
 
     pub fn count(&self) -> usize {

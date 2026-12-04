@@ -53,7 +53,7 @@ fn changed_membership_with_a_matching_catalog_refuses_at_independent_presence() 
         custody: CommitId(1),
         membership: Default::default(),
     };
-    let digest = seal_membership(&mut row);
+    let digest = seal_membership(&row);
     let presence = RoutePresence::published(&row.origin, row.custody(), digest);
     let mut route = record::Route {
         meaning: row.origin.meaning.clone(),
@@ -66,7 +66,7 @@ fn changed_membership_with_a_matching_catalog_refuses_at_independent_presence() 
     let substitute = EntityId::new(PartitionId::main(), 13, 1);
     origin.members[0].id = substitute;
     origin.outputs[0] = substitute;
-    let digest = seal_membership(&mut row);
+    let digest = seal_membership(&row);
     route.digest = digest;
     assert!(record::route_matches(&row, &digest, &route));
     assert!(presence.valid_digest());
@@ -88,20 +88,23 @@ fn changed_membership_with_a_matching_catalog_refuses_at_independent_presence() 
     );
 }
 
-fn seal_membership(row: &mut record::Publication) -> [u8; 32] {
-    let request = worth_harness::facade::execution_fixture::serial_request();
-    let execution = worth_execution::ExecutionRequest::serial(&request);
-    row.membership = execution.run_native_with_checkpoint(|context| {
-        record::origin_commitment::OriginCommitment::default().advance(
-            &execution, context, None, &row.origin,
-            worth_relational_contracts::internal_port::execution::phase_observation::HashPurpose::ReopenedOrigin,
-        )
-    }).unwrap().0.unwrap();
-    let reference = record::PublicationReference::new(
-        &row.origin,
-        row.ordinal,
-        row.custody,
-        row.membership.roots(),
-    );
+fn seal_membership(row: &record::Publication) -> [u8; 32] {
+    use record::origin_commitment::OriginRoots;
+    use record::origin_entries::{entries, EntryKey};
+    use worth_relational_storage::internal_port::storage::substrate::digest_index::DigestIndex;
+    let mut members = DigestIndex::default();
+    for entry in entries(&row.origin) {
+        let EntryKey::Member(key) = entry.key() else {
+            panic!("fixture has only entity members");
+        };
+        let mut preimage = format!("m{key:032x}").into_bytes();
+        serde_json::to_writer(&mut preimage, &entry).unwrap();
+        members
+            .set(key, Some(Sha256::digest(preimage).into()))
+            .unwrap();
+    }
+    let empty_relations = DigestIndex::default().digest();
+    let roots = OriginRoots::new(members.digest(), empty_relations);
+    let reference = record::PublicationReference::new(&row.origin, row.ordinal, row.custody, roots);
     Sha256::digest(serde_json::to_vec(&reference).unwrap()).into()
 }
