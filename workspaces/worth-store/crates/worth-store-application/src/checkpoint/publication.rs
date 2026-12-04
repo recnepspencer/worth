@@ -16,6 +16,7 @@ pub enum ApplicationHomeCheckpointDenial {
     HomePreparationIncomplete,
     ReadSourceBusy,
     Payload(worth_execution::ExecutionRequestArrayDenial),
+    PayloadMember(worth_store::physical_runtime::AnchoredRecordMemberReadFailure),
     WorldSectionRequired,
     Forks(Box<crate::HomeForkDenial>),
     SignalSectionRequired,

@@ -24,6 +24,7 @@ pub(super) fn start(
         payload,
         members,
         member_memory,
+        transport_memory,
         generation,
         identity,
     } = prepared;
@@ -33,7 +34,7 @@ pub(super) fn start(
         .input_memory
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = Some(Arc::new(
-        super::input_memory::CheckpointInputMemory::new(memory, member_memory),
+        super::input_memory::CheckpointInputMemory::new(memory, member_memory, transport_memory),
     ));
     let view = context
         .retain_interruption_view(lease)

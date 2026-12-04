@@ -17,18 +17,29 @@ pub(super) fn selected(
     }
     let selected = cut
         .selected
-        .as_ref()
+        .as_mut()
         .expect("retained actual verified read");
     records
         .validate_read_membership(&selected.membership)
         .map_err(anchor_denial)?;
     if crate::checkpoint::manifest::is_derived_discarded(selected.bytes.as_ref()) {
         if !selected.membership.membership().members().is_empty() {
-            return Err(Denial::Manifest(crate::checkpoint::HomeManifestDenial::Malformed));
+            return Err(Denial::Manifest(
+                crate::checkpoint::HomeManifestDenial::Malformed,
+            ));
         }
         return Ok(None);
     }
-    SelectedHomeManifest::from_verified_read(selected.bytes.clone(), selected.membership.clone())
+    if selected.expanded.is_none() {
+        selected.expanded = crate::checkpoint::manifest_transport::expand(
+            selected.bytes.as_ref(),
+            &records,
+            &selected.membership,
+            request,
+        )?;
+    }
+    let bytes = selected.expanded.as_ref().unwrap_or(&selected.bytes);
+    SelectedHomeManifest::from_verified_read(bytes.clone(), selected.membership.clone())
         .map(Some)
         .map_err(Denial::Manifest)
 }
@@ -88,7 +99,11 @@ fn retain_verified_read(
             return Err(Denial::ReadSourceBusy);
         }
     };
-    cut.selected = Some(VerifiedHomeRead { membership, bytes });
+    cut.selected = Some(VerifiedHomeRead {
+        membership,
+        bytes,
+        expanded: None,
+    });
     Ok(())
 }
 
