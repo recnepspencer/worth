@@ -1,6 +1,6 @@
 //! The shipped parameter invariant runs at its authorized application commit door.
 use std::{num::NonZeroUsize, time::Duration};
-use worth_query_execution::facade::primary_graph::CommitPlan;
+use worth_query_host::facade::primary_graph::CommitPlan;
 use worth_query_host::facade::{
     admission::authenticated_principal::{WorthQueryCancellationSource, WorthQueryRequestScope},
     application_contribution::{

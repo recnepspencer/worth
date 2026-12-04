@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_execution::facade::primary_graph::CommitPlan;
+use worth_query_host::facade::primary_graph::CommitPlan;
 
 pub(super) fn committed<O: ApplicationOperationMarkerIdentity<Fixture> + 'static>(
     world: &World,
