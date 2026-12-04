@@ -45,6 +45,19 @@ impl SchemaVersionDigest {
     }
 }
 
+/// Every dimension belongs to the identity used by the persisted lookup.
+///
+/// ```compile_fail,E0027
+/// use worth_signal::facade::durability::OverlayEntryKey;
+///
+/// fn ignore_disclosure_scope(key: OverlayEntryKey) {
+///     let OverlayEntryKey {
+///         node_id: _,
+///         input_dependency_digest: _,
+///         schema_version_digest: _,
+///     } = key;
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct OverlayEntryKey {
     pub node_id: NodeId,
@@ -54,6 +67,8 @@ pub struct OverlayEntryKey {
 }
 
 pub(super) const KEY_BYTES: usize = 104;
+pub(super) const SCOPE_BYTES: std::ops::Range<usize> = 40..72;
+pub(super) const SCHEMA_BYTES: std::ops::Range<usize> = 72..KEY_BYTES;
 
 impl OverlayEntryKey {
     // Keep this destructure exhaustive. Extending the key must break the
@@ -70,8 +85,8 @@ impl OverlayEntryKey {
         bytes[..4].copy_from_slice(&node_id.index().to_be_bytes());
         bytes[4..8].copy_from_slice(&node_id.generation().to_be_bytes());
         bytes[8..40].copy_from_slice(input_dependency_digest.bytes());
-        bytes[40..72].copy_from_slice(disclosure_scope_key.bytes());
-        bytes[72..104].copy_from_slice(schema_version_digest.bytes());
+        bytes[SCOPE_BYTES].copy_from_slice(disclosure_scope_key.bytes());
+        bytes[SCHEMA_BYTES].copy_from_slice(schema_version_digest.bytes());
         bytes
     }
 }

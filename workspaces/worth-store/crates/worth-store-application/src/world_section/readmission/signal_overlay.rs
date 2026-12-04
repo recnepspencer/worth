@@ -7,7 +7,7 @@ use worth_runtime_world::facade::{
     world_branch_program_source_commitment, ProductBranchObservation,
 };
 use worth_signal::facade::durability::{
-    OverlayEntryKey, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
+    DisclosureScopeKey, OverlayEntryKey, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
 };
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 
@@ -72,12 +72,13 @@ impl DirectorySignalOverlay<'_> {
         decode: impl FnOnce(&[u8]) -> Option<R>,
         recompute: impl FnOnce(&ProductBranchObservation) -> Result<R, E>,
     ) -> Result<R, E> {
-        if let Some(value) =
-            self.serving
-                .inspect_signal_overlay_page(self.basis, slot, request, |page| {
-                    decode(page.lookup(key)?)
-                })
-        {
+        if let Some(value) = self.serving.inspect_signal_overlay_page(
+            self.basis,
+            key.disclosure_scope_key,
+            slot,
+            request,
+            |page| decode(page.lookup(key)?),
+        ) {
             return Ok(value);
         }
         recompute(self.branch)
@@ -86,10 +87,11 @@ impl DirectorySignalOverlay<'_> {
     pub fn persist(
         &self,
         slot: u32,
+        scope: DisclosureScopeKey,
         request: &ExecutionRequest<'_, '_>,
         entries: &[(OverlayEntryKey, &[u8])],
     ) -> Option<()> {
-        let page = SignalOverlayPage::encode(self.basis, entries, request).ok()?;
+        let page = SignalOverlayPage::encode(self.basis, scope, entries, request).ok()?;
         self.serving
             .persist_signal_overlay_page(slot, request, &page)
     }

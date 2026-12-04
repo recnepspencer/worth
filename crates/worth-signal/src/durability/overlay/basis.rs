@@ -29,6 +29,10 @@ impl SignalOverlayBasis {
         self.branch_id
     }
 
+    pub const fn head_commit(self) -> DurableCompositeCommitIdentity {
+        self.branch_head_commit
+    }
+
     pub(super) fn encode(self) -> [u8; BASIS_BYTES] {
         let Self {
             branch_id,

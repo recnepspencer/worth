@@ -12,7 +12,7 @@ impl WorldHomeFixture {
         &self,
         execution: &ExecutionRequest<'_, '_>,
         value: u64,
-    ) -> DurableProductBranchReference {
+    ) -> (DurableProductBranchReference, OverlayEntryKey) {
         let branch = self
             .home
             .world()
@@ -21,14 +21,16 @@ impl WorldHomeFixture {
             .unwrap();
         let source = self.admit_initial_program_source(&branch);
         let overlay = self.home.signal_overlay(&branch, &source).unwrap();
+        let key = key(overlay.schema_version());
         overlay
             .persist(
                 0,
+                key.disclosure_scope_key,
                 execution,
-                &[(key(overlay.schema_version()), &value.to_be_bytes())],
+                &[(key, &value.to_be_bytes())],
             )
             .expect("publish the selected derived page");
-        branch.durable_product_reference().unwrap().unwrap()
+        (branch.durable_product_reference().unwrap().unwrap(), key)
     }
 
     pub fn read_derived_signal_overlay(

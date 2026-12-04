@@ -1,8 +1,9 @@
 //! A bounded, sorted page of reconstructible Signal output bytes.
 use super::{
-    basis::{SignalOverlayBasis, BASIS_BYTES},
-    header_match::matching_bytes,
-    key::{OverlayEntryKey, KEY_BYTES},
+    basis::SignalOverlayBasis,
+    header_match::matching_payload,
+    key::{DisclosureScopeKey, OverlayEntryKey, KEY_BYTES, SCHEMA_BYTES, SCOPE_BYTES},
+    page_lookup,
 };
 use worth_execution::{
     decode_framed_envelope, encode_framed_array, ExecutionImmutableBytes, ExecutionRequest,
@@ -23,12 +24,17 @@ const SPEC: FramedEnvelopeSpec = FramedEnvelopeSpec {
 /// A page emitted by the current codec under a single admitted cache basis.
 pub struct EncodedSignalOverlayPage {
     basis: SignalOverlayBasis,
+    scope: DisclosureScopeKey,
     bytes: ExecutionImmutableBytes,
 }
 
 impl EncodedSignalOverlayPage {
     pub const fn basis(&self) -> SignalOverlayBasis {
         self.basis
+    }
+
+    pub const fn scope(&self) -> DisclosureScopeKey {
+        self.scope
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -38,6 +44,7 @@ impl EncodedSignalOverlayPage {
 
 pub struct SignalOverlayPage<'a> {
     basis: SignalOverlayBasis,
+    scope: DisclosureScopeKey,
     rows: &'a [u8],
 }
 
@@ -61,6 +68,7 @@ impl<'a> SignalOverlayPage<'a> {
     /// Encode a canonical page. Callers supply entries in ascending key order.
     pub fn encode(
         basis: SignalOverlayBasis,
+        scope: DisclosureScopeKey,
         entries: &[(OverlayEntryKey, &[u8])],
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<EncodedSignalOverlayPage, SignalOverlayPageDenial> {
@@ -74,9 +82,12 @@ impl<'a> SignalOverlayPage<'a> {
             request,
             |sink| {
                 sink(&basis.encode())?;
+                sink(scope.0.bytes())?;
                 let mut previous = None;
                 for (key, value) in entries {
-                    if key.schema_version_digest != basis.schema_version() {
+                    if key.schema_version_digest != basis.schema_version()
+                        || key.disclosure_scope_key != scope
+                    {
                         return Err(Denial::BasisMismatch);
                     }
                     let key = key.encode();
@@ -95,6 +106,7 @@ impl<'a> SignalOverlayPage<'a> {
         )
         .map(|array| EncodedSignalOverlayPage {
             basis,
+            scope,
             bytes: array.into_immutable_bytes(),
         })
     }
@@ -103,59 +115,46 @@ impl<'a> SignalOverlayPage<'a> {
     /// before inspecting row data or offering bytes to a derived-output decoder.
     pub fn readmit(
         basis: SignalOverlayBasis,
+        scope: DisclosureScopeKey,
         bytes: &'a [u8],
         request: &ExecutionRequest<'_, '_>,
     ) -> Option<Self> {
         let (_, payload) = decode_framed_envelope(SPEC, bytes, request).ok()?;
-        let (recorded, rows) = payload.split_at_checked(BASIS_BYTES)?;
-        if !matching_bytes(recorded, &basis.encode()) {
-            return None;
-        }
-        validate_rows(rows, basis)?;
-        Some(Self { basis, rows })
+        let scoped = matching_payload(payload, &basis.encode())?;
+        let rows = matching_payload(scoped, scope.0.bytes())?;
+        validate_rows(rows, basis, scope)?;
+        Some(Self { basis, scope, rows })
     }
 
     pub fn lookup(&self, key: OverlayEntryKey) -> Option<&'a [u8]> {
-        if key.schema_version_digest != self.basis.schema_version() {
+        if key.schema_version_digest != self.basis.schema_version()
+            || key.disclosure_scope_key != self.scope
+        {
             return None;
         }
-        let key = key.encode();
-        let mut rows = self.rows;
-        while !rows.is_empty() {
-            let (recorded, value, rest) = take_row(rows)?;
-            if matching_bytes(recorded, &key) {
-                return Some(value);
-            }
-            rows = rest;
-        }
-        None
+        page_lookup::lookup(self.rows, &key.encode())
     }
 }
 
-fn validate_rows(mut rows: &[u8], basis: SignalOverlayBasis) -> Option<()> {
+fn validate_rows(rows: &[u8], basis: SignalOverlayBasis, scope: DisclosureScopeKey) -> Option<()> {
     let mut previous = None;
+    let mut start = 0;
     for _ in 0..MAX_ROWS {
-        if rows.is_empty() {
+        if start == rows.len() {
             return Some(());
         }
-        let (key, _, rest) = take_row(rows)?;
-        if key.get(72..104)? != basis.schema_version().0.bytes()
+        let (_, next) = page_lookup::next_row(rows, start, KEY_BYTES)?;
+        let key = &rows[start..start + KEY_BYTES];
+        if key.get(SCHEMA_BYTES)? != basis.schema_version().0.bytes()
+            || key.get(SCOPE_BYTES)? != scope.0.bytes()
             || previous.is_some_and(|previous| previous >= key)
         {
             return None;
         }
         previous = Some(key);
-        rows = rest;
+        start = next;
     }
-    rows.is_empty().then_some(())
-}
-
-fn take_row(rows: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
-    let (key, rows) = rows.split_at_checked(KEY_BYTES)?;
-    let (size, rows) = rows.split_at_checked(4)?;
-    let size = u32::from_be_bytes(size.try_into().ok()?);
-    let (value, rows) = rows.split_at_checked(usize::try_from(size).ok()?)?;
-    Some((key, value, rows))
+    (start == rows.len()).then_some(())
 }
 
 impl worth_foundational::facade::DurableArtifactRetention for EncodedSignalOverlayPage {

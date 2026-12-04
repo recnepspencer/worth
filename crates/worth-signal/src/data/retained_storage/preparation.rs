@@ -75,15 +75,15 @@ impl<'observer> RetainedStoragePreparation<'observer> {
         &mut self,
         count: usize,
     ) -> Result<(), RetainedStoragePreparationDenial> {
-        let visits = self
-            .visits
-            .checked_add(count)
-            .ok_or(RetainedStoragePreparationDenial::ChargeOverflow)?;
-        if let Some(maximum_visits) = self.maximum_visits
-            && visits > maximum_visits
-        {
-            return Err(RetainedStoragePreparationDenial::WorkExhausted { maximum_visits });
-        }
+        let visits = match visit_budget::advance(self.visits, count, self.maximum_visits) {
+            visit_budget::VisitAdmission::Next(visits) => visits,
+            visit_budget::VisitAdmission::Overflow => {
+                return Err(RetainedStoragePreparationDenial::ChargeOverflow);
+            }
+            visit_budget::VisitAdmission::Exhausted(maximum_visits) => {
+                return Err(RetainedStoragePreparationDenial::WorkExhausted { maximum_visits });
+            }
+        };
         self.checkpoint_request_only(count)?;
         self.visits = visits;
         Ok(())
@@ -105,6 +105,7 @@ impl<'observer> RetainedStoragePreparation<'observer> {
     }
 }
 mod limit;
+mod visit_budget;
 pub(crate) use limit::{RetainedStoragePreparationCheckpoint, RetainedStoragePreparationLimit};
 
 mod request_charge_observation;

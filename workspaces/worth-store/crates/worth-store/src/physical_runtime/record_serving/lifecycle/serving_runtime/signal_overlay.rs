@@ -2,12 +2,19 @@
 use super::ServingPhysicalRuntime;
 use worth_execution::ExecutionRequest;
 use worth_signal::facade::durability::{
-    EncodedSignalOverlayPage, SignalOverlayBasis, SignalOverlayPage,
+    DisclosureScopeKey, EncodedSignalOverlayPage, SignalOverlayBasis, SignalOverlayPage,
     SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
 };
 use worth_store_physical_backend::{
     ArtifactTreeDirectory, ArtifactTreeFailureKind, ArtifactTreeMedia,
 };
+
+struct SignalOverlayTree<'a> {
+    media: ArtifactTreeMedia<'a>,
+    family: ArtifactTreeDirectory,
+    branch: ArtifactTreeDirectory,
+    head: ArtifactTreeDirectory,
+}
 
 impl ServingPhysicalRuntime {
     /// Inspect a bounded, checksum-bound page. Bad or unavailable bytes are a
@@ -15,12 +22,13 @@ impl ServingPhysicalRuntime {
     pub fn inspect_signal_overlay_page<R>(
         &self,
         basis: SignalOverlayBasis,
+        scope: DisclosureScopeKey,
         slot: u32,
         request: &ExecutionRequest<'_, '_>,
         inspect: impl FnOnce(SignalOverlayPage<'_>) -> Option<R>,
     ) -> Option<R> {
-        let (_memory, bytes) = self.read_signal_overlay_page(basis, slot, request)?;
-        inspect(SignalOverlayPage::readmit(basis, &bytes, request)?)
+        let (_memory, bytes) = self.read_signal_overlay_page(basis, scope, slot, request)?;
+        inspect(SignalOverlayPage::readmit(basis, scope, &bytes, request)?)
     }
 
     /// Replace a single leaf. Interrupted publication can drop the cache;
@@ -33,55 +41,57 @@ impl ServingPhysicalRuntime {
     ) -> Option<()> {
         request.consult().ok()?;
         let _publication = self.signal_overlay_publication.try_lock().ok()?;
-        let (tree, family, branch) = self.signal_overlay_directory(encoded.basis())?;
-        let page = branch.file(format!("{slot:08x}.page")).ok()?;
-        prepare_directory(&tree, &ArtifactTreeDirectory::families(), &family)?;
-        prepare_directory(&tree, &family, &branch)?;
+        let SignalOverlayTree {
+            media,
+            family,
+            branch,
+            head,
+        } = self.signal_overlay_tree(encoded.basis())?;
+        let scope = encoded.scope().0.render_hex();
+        let page = head.file(format!("{scope}-{slot:08x}.page")).ok()?;
+        prepare_directory(&media, &ArtifactTreeDirectory::families(), &family)?;
+        prepare_directory(&media, &family, &branch)?;
+        prepare_directory(&media, &branch, &head)?;
 
-        let temporary = branch.file(format!("{slot:08x}.pending")).ok()?;
+        let temporary = head.file(format!("{scope}-{slot:08x}.pending")).ok()?;
         // Reuse the same confined staging name. A completed replacement and
         // a torn staging write both leave an independently valid leaf or miss.
-        if tree.file_exists(&temporary).ok()? {
-            tree.remove_file_durably(&temporary).ok()?;
+        if media.file_exists(&temporary).ok()? {
+            media.remove_file_durably(&temporary).ok()?;
         }
-        tree.write_new(&temporary, encoded.bytes()).ok()?;
-        tree.synchronize_file(&temporary).ok()?;
+        media.write_new(&temporary, encoded.bytes()).ok()?;
+        media.synchronize_file(&temporary).ok()?;
         request.consult().ok()?;
-        tree.replace(&temporary, &page).ok()?;
-        tree.synchronize_directory(&branch).ok()
+        media.replace(&temporary, &page).ok()?;
+        media.synchronize_directory(&head).ok()
     }
 
     fn read_signal_overlay_page(
         &self,
         basis: SignalOverlayBasis,
+        scope: DisclosureScopeKey,
         slot: u32,
         request: &ExecutionRequest<'_, '_>,
     ) -> Option<(Option<worth_execution::ExecutionMemoryReservation>, Vec<u8>)> {
-        let (tree, _, branch) = self.signal_overlay_directory(basis)?;
-        let page = branch.file(format!("{slot:08x}.page")).ok()?;
+        let SignalOverlayTree { media, head, .. } = self.signal_overlay_tree(basis)?;
+        let scope = scope.0.render_hex();
+        let page = head.file(format!("{scope}-{slot:08x}.page")).ok()?;
         request.consult().ok()?;
-        let length = tree.file_length(&page).ok()?;
+        let length = media.file_length(&page).ok()?;
         if length > SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES as u64 {
             return None;
         }
         let memory = request.reserve_retained_memory(length).ok()?;
-        let bytes = tree.read_bounded(&page, length).ok()?;
+        let bytes = media.read_bounded(&page, length).ok()?;
         Some((memory, bytes))
     }
 
-    fn signal_overlay_directory(
-        &self,
-        basis: SignalOverlayBasis,
-    ) -> Option<(
-        ArtifactTreeMedia<'_>,
-        ArtifactTreeDirectory,
-        ArtifactTreeDirectory,
-    )> {
+    fn signal_overlay_tree(&self, basis: SignalOverlayBasis) -> Option<SignalOverlayTree<'_>> {
         let branch = basis.branch();
         if branch.owner().home().bytes() != self.store_identity().bytes() {
             return None;
         }
-        let tree = self
+        let media = self
             .parts
             .work_runtime
             .executor
@@ -90,14 +100,28 @@ impl ServingPhysicalRuntime {
         let family = ArtifactTreeDirectory::families()
             .child("signal-overlays")
             .ok()?;
-        let directory = family
+        let branch = family
             .child(&format!(
                 "{:016x}-{:016x}",
                 branch.owner().slot().get(),
                 branch.ordinal()
             ))
             .ok()?;
-        Some((tree, family, directory))
+        // A fork can still read its captured predecessor after the base head
+        // moves. Other versions of the same slot have different roots.
+        let head = branch
+            .child(&format!(
+                "{:016x}-{}",
+                basis.head_commit().ordinal(),
+                basis.schema_version().0.render_hex(),
+            ))
+            .ok()?;
+        Some(SignalOverlayTree {
+            media,
+            family,
+            branch,
+            head,
+        })
     }
 }
 

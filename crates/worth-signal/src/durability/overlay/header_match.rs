@@ -2,7 +2,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, slice::slice_subrange};
 
 #[cfg(verus_keep_ghost)]
 macro_rules! compare_header {
@@ -51,3 +51,37 @@ compare_header!(recorded, expected, index, {
     }
     index += 1;
 });
+
+macro_rules! header_payload {
+    ($frame:ident, $basis:ident) => {
+        if $frame.len() >= $basis.len()
+            && matching_bytes(slice_subrange($frame, 0, $basis.len()), $basis)
+        {
+            Some(slice_subrange($frame, $basis.len(), $frame.len()))
+        } else {
+            None
+        }
+    };
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn slice_subrange(bytes: &[u8], start: usize, end: usize) -> &[u8] {
+    &bytes[start..end]
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub(super) fn matching_payload<'a>(frame: &'a [u8], basis: &[u8]) -> Option<&'a [u8]> {
+    header_payload!(frame, basis)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub fn matching_payload<'a>(frame: &'a [u8], basis: &[u8]) -> (payload: Option<&'a [u8]>)
+        ensures
+            payload.is_some() <==>
+                frame@.len() >= basis@.len() && frame@.take(basis@.len() as int) =~= basis@,
+            payload.is_some() ==> payload.unwrap()@ =~= frame@.skip(basis@.len() as int),
+    {
+        header_payload!(frame, basis)
+    }
+}

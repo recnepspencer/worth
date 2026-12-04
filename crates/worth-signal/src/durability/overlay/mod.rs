@@ -3,6 +3,8 @@ mod basis;
 mod header_match;
 mod key;
 mod page;
+mod page_lookup;
+mod row_extent;
 
 pub use basis::SignalOverlayBasis;
 pub use key::{

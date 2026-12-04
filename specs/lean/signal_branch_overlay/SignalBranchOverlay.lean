@@ -1,9 +1,13 @@
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:17-62 sha256:c5be903362da976f04d56152666f0b06d07aa3df706bffe35cd87b2ae8ba2bbf
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page.rs:25-65 sha256:6123d45b93e518459e5b43d9bc76ad7390f31b267325491cfb7e0de7f3489273
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page_position.rs:7-21 sha256:f674c196d4078f9cdfb8c52e1af7cfbf08aa92a17c99f5e16d7a9cf9412f25ee
--- proof-mirror: crates/worth-signal/src/durability/overlay/basis.rs:32-46 sha256:308610d19246498f73817805b70cbc411ac9af6af0b8d2f85efc4c99e66f625d
--- proof-mirror: crates/worth-signal/src/durability/overlay/key.rs:58-76 sha256:186180ebd9341a35417b938d60345dc4abf0a86a97f64e97749e4576bd18af2e
--- proof-mirror: crates/worth-signal/src/durability/overlay/page.rs:104-134 sha256:a93339d85b7312aecb3f5aaa54cf98131534543304ac158111cd76dd3df0f529
+-- proof-mirror: crates/worth-signal/src/durability/overlay/basis.rs:36-50 sha256:308610d19246498f73817805b70cbc411ac9af6af0b8d2f85efc4c99e66f625d
+-- proof-mirror: crates/worth-signal/src/durability/overlay/key.rs:73-92 sha256:803fc84db4ee1d8b4257c12bec34a7922b864d80f0ae75a6cf939faad32f4343
+-- proof-mirror: crates/worth-signal/src/durability/overlay/page.rs:116-158 sha256:b1634f94aae7ad46500a423be9821d70b6fbe27c3447cab1f73f2ac4893229ad
+-- proof-mirror: crates/worth-signal/src/durability/overlay/page_lookup.rs:16-70 sha256:3698ea860e2492a48530897dd48cdaa5d195b75da54219f58150dae671c92434
+-- proof-mirror: crates/worth-signal/src/durability/overlay/header_match.rs:48-75 sha256:fa392ea96c6b22b46679ded4a1740c4165d881e3dd6ae4ed84603ca6834d91e0
+-- proof-mirror: crates/worth-signal/src/durability/overlay/row_extent.rs:7-19 sha256:95d35337393c1213298a644ed6f73e9d52ec645744e76c3a0b1d2c01cef4e5ce
+-- proof-mirror: crates/worth-signal/src/data/retained_storage/preparation/visit_budget.rs:29-44 sha256:537bfd9c5a37b9774d35a7b363d599701b7d063005552f8ec34dc2dec1fe95b3
 -- proof-mirror: crates/worth-execution/src/framing.rs:85-97 sha256:4c1b703eedb8888ce4872dc76d415657acea99b623aef4b624dae7772347fa96
 -- proof-mirror: crates/worth-execution/src/framing.rs:137-154 sha256:3dd527dbbff7e4e05c9554cda7f6d3d536171cbb159d9dd6e2b7ec50b35d210a
 -- proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:148-160 sha256:e05dce45e1109317e752ad4126fd5ca1d4de8df7e5e68a78e25cfe12b59b76ad
@@ -143,6 +147,7 @@ structure SidecarBasis where
   branch : Nat
   commit : Nat
   schema : Nat
+  scope : Nat
   deriving DecidableEq
 
 structure Sidecar (α : Type) where
@@ -162,7 +167,8 @@ theorem corrupted_or_mismatched_sidecar_fails_closed (expected : SidecarBasis)
       page.checksum ≠ digest page.basis page.body ∨
       page.basis.branch ≠ expected.branch ∨
       page.basis.commit ≠ expected.commit ∨
-      page.basis.schema ≠ expected.schema := by
+      page.basis.schema ≠ expected.schema ∨
+      page.basis.scope ≠ expected.scope := by
   cases page with
   | mk basis checksum body =>
     cases basis
