@@ -312,11 +312,11 @@ fn promotion_waits_for_original_steps_and_reopens_with_successor_overlay_pages()
         .runtime()
         .history()
         .historical_latest_commit();
-    overlays.persist_successor(&fixture, directory.path(), &execution);
+    overlays.move_predecessor_page_to_successor_root(&fixture, directory.path(), &execution);
     drop((source, current, grant, receipt));
     super::super::close(fixture.home, &execution);
     let reopened = overlays::reopen_successor(directory.path(), &execution);
-    overlays.verify_after_reopen(&reopened, &execution);
+    overlays.replace_stale_page_after_reopen(&reopened, &execution);
     assert_eq!(reopened.home.binding(), &installed_binding);
     installation::reopened(&reopened.home, installation);
     assert_eq!(
@@ -387,6 +387,9 @@ fn promotion_waits_for_original_steps_and_reopens_with_successor_overlay_pages()
         })
         .into_no_pending_home();
     super::super::close(home, &execution);
+    let reopened = overlays::reopen_successor(directory.path(), &execution);
+    overlays.verify_after_reopen(&reopened, &execution);
+    super::super::close(reopened.home, &execution);
     // Prepared contract meaning itself carries no live Home/Native Source port.
     drop(contracts);
 }

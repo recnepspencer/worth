@@ -4,15 +4,14 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::DurableProductBranchReference;
-use worth_signal::facade::durability::OverlayEntryKey;
+use worth_foundational::facade::{CanonicalDigestId, DurableProductBranchReference};
 use worth_store_application::facade::PhysicalReclaimBudget;
 use worth_store_testkit_application_oracle::{home_opening, world_home};
 
 pub(super) struct UpgradeOverlays {
     expected: u64,
     predecessor_page: PathBuf,
-    predecessor_key: OverlayEntryKey,
+    predecessor_schema: CanonicalDigestId,
 }
 
 pub(super) fn open_transition(
@@ -32,7 +31,13 @@ pub(super) fn open_transition(
     let calls = AtomicUsize::new(0);
     assert_eq!(a.read_derived_signal_overlay(execution, &calls), expected);
     let (reference, predecessor_key) = a.persist_derived_signal_overlay(execution, expected);
-    let predecessor_page = path(directory, reference, predecessor_key);
+    let predecessor_schema = predecessor_key.schema_version_digest.0;
+    let predecessor_page = path(
+        directory,
+        reference,
+        predecessor_schema,
+        predecessor_key.disclosure_scope_key.0,
+    );
     super::super::super::close(a.home, execution);
     let b = world_home::open_with_derived_signal(
         super::super::super::transition_opening::successor_request(directory),
@@ -44,7 +49,7 @@ pub(super) fn open_transition(
         UpgradeOverlays {
             expected,
             predecessor_page,
-            predecessor_key,
+            predecessor_schema,
         },
     )
 }
@@ -64,7 +69,7 @@ pub(super) fn reopen_successor(
 }
 
 impl UpgradeOverlays {
-    pub(super) fn persist_successor(
+    pub(super) fn move_predecessor_page_to_successor_root(
         &self,
         fixture: &world_home::WorldHomeFixture,
         directory: &Path,
@@ -77,18 +82,36 @@ impl UpgradeOverlays {
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         let (reference, key) = fixture.persist_derived_signal_overlay(execution, self.expected);
-        assert_ne!(
-            key.schema_version_digest,
-            self.predecessor_key.schema_version_digest
-        );
+        assert_ne!(key.schema_version_digest.0, self.predecessor_schema);
         // Even if a predecessor page appears at the successor location, the
         // physical path never grants admission to those bytes.
-        std::fs::copy(&self.predecessor_page, path(directory, reference, key)).unwrap();
+        std::fs::copy(
+            &self.predecessor_page,
+            path(
+                directory,
+                reference,
+                key.schema_version_digest.0,
+                key.disclosure_scope_key.0,
+            ),
+        )
+        .unwrap();
+    }
+
+    pub(super) fn replace_stale_page_after_reopen(
+        &self,
+        fixture: &world_home::WorldHomeFixture,
+        execution: &ExecutionRequest<'_, '_>,
+    ) {
+        let calls = AtomicUsize::new(0);
         assert_eq!(
             fixture.read_derived_signal_overlay(execution, &calls),
             self.expected
         );
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "the stale page requires the cold evaluator"
+        );
         fixture.persist_derived_signal_overlay(execution, self.expected);
     }
 
@@ -138,7 +161,8 @@ impl UpgradeOverlays {
 fn path(
     directory: &Path,
     reference: DurableProductBranchReference,
-    key: OverlayEntryKey,
+    schema: CanonicalDigestId,
+    scope: CanonicalDigestId,
 ) -> PathBuf {
     let incarnation = reference.incarnation();
     directory.join(format!(
@@ -146,7 +170,7 @@ fn path(
         incarnation.owner().slot().get(),
         incarnation.ordinal(),
         reference.selected_commit().ordinal(),
-        key.schema_version_digest.0.render_hex(),
-        key.disclosure_scope_key.0.render_hex(),
+        schema.render_hex(),
+        scope.render_hex(),
     ))
 }
