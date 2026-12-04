@@ -1,6 +1,8 @@
 //! Ordinary callers cannot destroy another producer's canonical records.
 use super::{realization::*, *};
+use crate::producer_succession::realizes_edge_recording;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+
 #[derive(Clone, serde::Serialize)]
 pub struct ExternalWrite {
     pub key: String,
@@ -25,14 +27,6 @@ worth_query_mutation_binding!(pub Binding for ExternalWrite, schema Schema,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope Key, field super::schema::storage_model::select_key(), value scope,
 );
-use std::cell::Cell;
-thread_local! {
-    static LAST_REALIZES_EDGE: Cell<Option<worth_relational::facade::identity::RelationId>> =
-        const { Cell::new(None) };
-}
-pub fn take_last_realizes_edge() -> Option<worth_relational::facade::identity::RelationId> {
-    LAST_REALIZES_EDGE.with(Cell::take)
-}
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
     fn declared_durable_capabilities() -> Option<
@@ -55,7 +49,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .relations_to(Realizes::reference(), &node)
                 .map_err(HandlerExecutionDenial::new)?;
             let edge = edges.first().expect("settled real producer realization");
-            LAST_REALIZES_EDGE.with(|slot| slot.set(Some(edge.relation_id())));
+            realizes_edge_recording::observe(edge.relation_id());
             let output = edge.from();
             reader.entity(output, Realization::reference())?;
             if input.action == 3 {

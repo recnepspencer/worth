@@ -1,5 +1,8 @@
 //! External writes preserve the canonical producer records.
-use super::{settlement::*, write_fence::ExternalWrite, *};
+use super::{
+    realizes_edge_recording::record_realizes_edge_during, settlement::*,
+    write_fence::ExternalWrite, *,
+};
 fn refused(action: u8) {
     let app = world::install_two_levels();
     let (scope, principal) = world::authenticate(&app);
@@ -21,21 +24,21 @@ fn refused(action: u8) {
         .rows()[0]
         .native_id;
     let publication = receipt.commit_reference().commit_id;
-    let _ = write_fence::take_last_realizes_edge();
-    let outcome = request
-        .advanced()
-        .mutate(ExternalWrite {
-            key: "root".into(),
-            action,
-        })
-        .idempotency(&44)
-        .execute_in_program::<Program>(
-            &app,
-            worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .unwrap();
-    let edge = write_fence::take_last_realizes_edge()
-        .expect("realizes relation read by write_fence handler");
+    let (outcome, edge) = record_realizes_edge_during(|| {
+        request
+            .advanced()
+            .mutate(ExternalWrite {
+                key: "root".into(),
+                action,
+            })
+            .idempotency(&44)
+            .execute_in_program::<Program>(
+                &app,
+                worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+            )
+    });
+    let outcome = outcome.unwrap();
+    let edge = edge.expect("realizes relation read by write_fence handler");
     let WorthQueryApplicationMutationOutcome::Commit(WorthQueryApplicationUncommitted::Denied(
         denial,
     )) = outcome
