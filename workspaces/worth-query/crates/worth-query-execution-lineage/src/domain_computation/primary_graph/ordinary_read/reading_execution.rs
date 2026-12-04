@@ -11,7 +11,7 @@ use super::super::invariant_projection::{
     WorthQueryOperationProjectionDenialKind,
 };
 use super::projection::WorthQueryApplicationProjectionAuthority;
-use super::reading::WorthQueryReading;
+use super::reading::{WorthQueryReading, WorthQuerySessionReading};
 use super::reading_key::{ReadingMemoAddress, ReadingMemoKey};
 use super::reading_memo::InstalledReadingMemo;
 use super::reading_table::InstalledReading;
@@ -23,6 +23,7 @@ use serde::Serialize;
 use std::any::Any;
 use std::sync::Arc;
 use worth_execution::WorkLedgerEvent;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationValueEncodeDenial,
 };
@@ -31,6 +32,7 @@ use worth_query_execution_runtime::facade::ports::{
 };
 use {
     crate::domain_computation::primary_graph::{
+        WorthQueryApplicationEntityIdentity, WorthQueryEntityResolutionDenial,
         WorthQueryManagedComputationDenial, WorthQueryOperationProjectionDenial,
     },
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -86,6 +88,25 @@ pub struct AdmittedReading<'a, A, Parameters> {
 }
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
+    /// Resolve the installed reading's root in the unpublished edit image.
+    pub fn resolve_applied_reading_root<R: WorthQuerySessionReading<Schema>>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        image: AppliedReadingImage<'_>,
+        root: <R::Root as RecordSelection>::Value,
+    ) -> Result<
+        WorthQueryApplicationEntityIdentity<Schema, R::Scope>,
+        WorthQueryEntityResolutionDenial,
+    > {
+        self.entity_resolution.resolve_applied_field(
+            execution,
+            image.before,
+            image.current,
+            R::root(),
+            root,
+        )
+    }
+
     /// The answer of reading `R` at the admitted basis.
     ///
     /// A hit checks the memo's addresses regardless of intervening history.

@@ -33,11 +33,17 @@ impl<S: ApplicationSchema> AuthoredEditStageContext<'_, '_, '_, S> {
         std::collections::BTreeSet<worth_relational::facade::identity::EntityId>,
     )> {
         use worth_query_declaration::facade::application_schema::fragment::{Entity, Relation};
-        use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+        use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+        use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
         use worth_relational::facade::{
             history::RelationalDescriptiveTouch as Touch, transactions::RecordRef,
         };
-        let layout = self.application().runtime.primary_graph()?.layout_ref();
+        let layout = self
+            .application()
+            .runtime
+            .primary_provider
+            .graph_ref()
+            .layout_ref();
         let feature = layout.entity_kind(F::Feature::NAME)?;
         let dependency = layout.relation(F::DependsOn::NAME)?.kind;
         let touches = image.authored_touches?.exact_touches()?;
