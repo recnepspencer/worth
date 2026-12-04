@@ -65,7 +65,7 @@ impl<'runtime, Schema: ApplicationSchema>
                 .validate_principal_binding(installed_binding)
                 .map_err(|denial| principal_binding_resolution_denial(denial.kind(), binding))?;
         }
-        let (graph, layout) = principal_graph_binding_admitted(runtime, binding)?;
+        let (graph, layout) = principal_graph_binding(runtime, binding)?;
         if graph.binding_identity() != installed_binding.binding_identity()
             || external.binding_identity() != installed_binding.binding_identity()
         {

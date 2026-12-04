@@ -1,19 +1,70 @@
 //! Immutable index handles and the resident basis used to verify their rows.
-use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 use crate::branch::history::retention::selected_snapshot::VisibilitySnapshotBasis;
 use crate::branch::indexes::data::SharedDerivedIndexGeneration;
+use crate::branch::indexes::retained_definition::RetainedDerivedIndexDefinition;
 use crate::branch::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation;
 use crate::branch::snapshots::data::SnapshotHandle;
 use crate::branch::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
 use crate::branch::visibility::snapshot_states::resident_basis::ResidentVisibilitySnapshotBasis;
-use std::collections::BTreeMap;
+use smallvec::SmallVec;
+use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 use worth_relational_contracts::internal_port::identity::data::primitives::VersionId;
 use worth_relational_contracts::internal_port::indexes::data::definition::DerivedIndexId;
 
 #[derive(Clone, Debug)]
 pub struct PinnedIndex {
-    pub definition: crate::branch::indexes::retained_definition::RetainedDerivedIndexDefinition,
+    pub definition: RetainedDerivedIndexDefinition,
     pub generation: Option<SharedDerivedIndexGeneration>,
+}
+
+/// An ordered selection of immutable index handles. A scalar lookup carries
+/// its one handle inline; larger selections retain logarithmic lookup.
+#[derive(Clone, Debug, Default)]
+pub struct PinnedIndexes(SmallVec<[(DerivedIndexId, PinnedIndex); 1]>);
+
+impl PinnedIndexes {
+    pub fn pin(
+        definitions: impl IntoIterator<Item = (DerivedIndexId, RetainedDerivedIndexDefinition)>,
+        mut generation: impl FnMut(
+            DerivedIndexId,
+            &RetainedDerivedIndexDefinition,
+        ) -> Option<SharedDerivedIndexGeneration>,
+    ) -> Self {
+        let mut selection: SmallVec<[_; 1]> = definitions.into_iter().collect();
+        selection.sort_by_key(|(index, _)| *index);
+        selection.dedup_by(|later, earlier| {
+            if later.0 == earlier.0 {
+                // Keep the last validated definition of a repeated id.
+                std::mem::swap(later, earlier);
+                true
+            } else {
+                false
+            }
+        });
+        Self(
+            selection
+                .into_iter()
+                .map(|(index, definition)| {
+                    let generation = generation(index, &definition);
+                    (
+                        index,
+                        PinnedIndex {
+                            definition,
+                            generation,
+                        },
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    pub fn get(&self, index: &DerivedIndexId) -> Option<&PinnedIndex> {
+        let position = self
+            .0
+            .binary_search_by_key(index, |(index, _)| *index)
+            .ok()?;
+        Some(&self.0[position].1)
+    }
 }
 
 pub struct PinnedIndexLookup<'pin> {
@@ -22,7 +73,7 @@ pub struct PinnedIndexLookup<'pin> {
     pub runtime_identity: u64,
     pub current_version: VersionId,
     pub instrumentation: &'pin RuntimeInstrumentation,
-    pub indexes: &'pin BTreeMap<DerivedIndexId, PinnedIndex>,
+    pub indexes: &'pin PinnedIndexes,
 }
 
 impl PinnedIndexLookup<'_> {

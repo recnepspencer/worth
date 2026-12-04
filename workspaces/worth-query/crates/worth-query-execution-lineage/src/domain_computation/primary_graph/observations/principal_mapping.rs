@@ -26,12 +26,15 @@ pub(super) fn observe_mapping_on_view(
             binding,
         )
     })?;
-    let identity_revision = view
-        .entity_field_revision(execution, mapping_id, layout.reads().identity_revision())
-        .map_err(|cause| super::super::resolution_denial::relational_read_denial(cause, binding))?
-        .ok_or_else(|| stale_proof_denial(binding))?;
-    let status_revision = view
-        .entity_field_revision(execution, mapping_id, layout.reads().status_revision())
+    let [identity_revision, status_revision] = view
+        .entity_field_revisions(
+            execution,
+            mapping_id,
+            [
+                layout.reads().identity_revision(),
+                layout.reads().status_revision(),
+            ],
+        )
         .map_err(|cause| super::super::resolution_denial::relational_read_denial(cause, binding))?
         .ok_or_else(|| stale_proof_denial(binding))?;
     let scope = layout.reads().mapping_scope().clone();

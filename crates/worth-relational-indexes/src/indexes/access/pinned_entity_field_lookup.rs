@@ -1,6 +1,6 @@
 //! Field selection captures definitions and generations only from pinned custody.
 use super::prepared_entity_field_lookup::denied;
-use super::selected_index::PinnedIndex;
+use super::selected_index::PinnedIndexes;
 use crate::branch::indexes::data::bounded_entity_field_lookup::{
     BoundedEntityFieldLookupDenial, BoundedEntityFieldLookupDenialKind as Denial,
 };
@@ -14,7 +14,7 @@ pub fn prepare(
     runtime_identity: u64,
     resident: &ResidentVisibilitySnapshotBasis,
     instrumentation: &RuntimeInstrumentation,
-    indexes: &std::collections::BTreeMap<DerivedIndexId, PinnedIndex>,
+    indexes: &PinnedIndexes,
     index: DerivedIndexId,
     kind: KindId,
     locator: &AspectFieldLocator,

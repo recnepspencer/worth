@@ -4,7 +4,6 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 use worth_query_execution_runtime::facade::ports::SelectedProgramInspectionInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
-use worth_relational::facade::runtime::{ProjectionAspectRequirement, ProjectionAspectScope};
 use worth_relational::facade::storage::RecordLifecycleState;
 
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
@@ -34,40 +33,35 @@ pub fn inspect_selected_program<Schema: ApplicationSchema>(
     let locator = &layout.program_revision_locator;
     // The activation record is read on the selected branch's own root: a
     // version alone would also see a sibling's later adoption.
-    let rendering =
-        graph
-            .with_runtime(execution, |runtime| {
-                let field = locator
-                    .field_path()
-                    .fields()
-                    .first()
-                    .ok_or(WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable)?
-                    .clone();
-                let aspect = locator.aspect().aspect_key();
-                let scope = ProjectionAspectScope::from_requirements([
-                    ProjectionAspectRequirement::fields(aspect.clone(), [field.clone()]),
-                ]);
-                runtime
-                    .read_truth()
-                    .project_observation(&basis.observation())
-                    .map_err(|_| {
-                        WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable
-                    })?
-                    .entity_record_with_projection_scope(execution, activation, scope, |record| {
-                        if record.kind_id() != layout.entity_kind
-                            || record.lifecycle() != RecordLifecycleState::Live
-                        {
-                            return None;
-                        }
-                        record.aspect_field_value(aspect, &field).cloned()
-                    })
-                    .map_err(|cause| {
-                        WorthQuerySelectedProgramInspectionDenial::ReadExecution(
-                            crate::facade::primary_graph::relational_execution_kind(cause, None),
-                        )
-                    })
-            })?
-            .ok_or(WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable)?;
+    let rendering = graph
+        .with_runtime(execution, |runtime| {
+            let field =
+                locator.field_path().fields().first().ok_or(
+                    WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable,
+                )?;
+            let aspect = locator.aspect().aspect_key();
+            let scope = layout.program_revision_scope().clone();
+            runtime
+                .read_truth()
+                .project_observation(&basis.observation())
+                .map_err(|_| {
+                    WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable
+                })?
+                .entity_record_with_projection_scope(execution, activation, scope, |record| {
+                    if record.kind_id() != layout.entity_kind
+                        || record.lifecycle() != RecordLifecycleState::Live
+                    {
+                        return None;
+                    }
+                    record.aspect_field_value(aspect, field).cloned()
+                })
+                .map_err(|cause| {
+                    WorthQuerySelectedProgramInspectionDenial::ReadExecution(
+                        crate::facade::primary_graph::relational_execution_kind(cause, None),
+                    )
+                })
+        })?
+        .ok_or(WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable)?;
     let entry = support
         .rostered_for_rendering(&rendering)
         .ok_or(WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnrostered)?;

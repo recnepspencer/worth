@@ -24,23 +24,50 @@ impl VisibilityProjectionView {
         Option<RelationalFieldRevision>,
         crate::execution::denial_cause::RelationalExecutionDenialCause,
     > {
-        worth_relational_contracts::internal_port::query::data::collection_read_observation::record(
-            |work| {
-                if work.projected_revisions != 0 {
-                    work.detached_revisions_after_projection += 1;
-                }
-            },
-        );
+        self.entity_field_revisions(execution, entity, [locator])
+            .map(|revisions| revisions.map(|[revision]| revision))
+    }
+
+    /// Read a fixed set of fields on one exact entity in one request stage.
+    /// Each probe admits its work before reading. The first unavailable
+    /// revision ends the read without inspecting the remaining locators.
+    pub fn entity_field_revisions<const N: usize>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        entity: EntityId,
+        locators: [&AspectFieldLocator; N],
+    ) -> Result<
+        Option<[RelationalFieldRevision; N]>,
+        crate::execution::denial_cause::RelationalExecutionDenialCause,
+    > {
         super::super::read_work::metered(
             execution,
             |context| {
-                self.entity_field_revision_admitted(execution, entity, locator, |units| {
-                    context.checkpoint(units)
-                })
+                let mut revisions = [None; N];
+                for (revision, locator) in revisions.iter_mut().zip(locators) {
+                    worth_relational_contracts::internal_port::query::data::collection_read_observation::record(
+                        |work| {
+                            if work.projected_revisions != 0 {
+                                work.detached_revisions_after_projection += 1;
+                            }
+                        },
+                    );
+                    let value = self
+                        .entity_field_revision_admitted(execution, entity, locator, |units| {
+                            context.checkpoint(units)
+                        })?
+                        .map_err(crate::execution::denial::kernel_stop)?;
+                    let Some(value) = value else {
+                        return Ok(None);
+                    };
+                    *revision = Some(value);
+                }
+                Ok(Some(revisions.map(|revision| {
+                    revision.expect("each field revision was observed")
+                })))
             },
             |_| 0,
-        )??
-        .map_err(crate::execution::denial::kernel_stop)
+        )?
     }
 
     pub fn relation_field_revision(

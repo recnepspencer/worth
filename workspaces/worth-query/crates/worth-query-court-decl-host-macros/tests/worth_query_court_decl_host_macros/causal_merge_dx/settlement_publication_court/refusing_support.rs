@@ -1,7 +1,10 @@
 //! A declined discovery read at the same qualification boundary as real support.
 use std::ops::ControlFlow;
 use worth_execution::ExecutionRequest;
-use worth_query_execution::facade::primary_graph::WorthQueryInvariantExecutionFailure;
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
+    WorthQueryInvariantExecutionFailure,
+};
 use worth_query_execution_attempt::facade::ports::CandidateReadSupportPort;
 use worth_query_execution_attempt::facade::primary_graph::{
     provider::{
@@ -9,7 +12,6 @@ use worth_query_execution_attempt::facade::primary_graph::{
         CoupledProducerAssembly, WorthQueryCoupledRoot, WorthQueryPrimaryGraphProvider,
         WorthQuerySettlementCoupledRoot,
     },
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
 };
 use worth_relational::facade::{

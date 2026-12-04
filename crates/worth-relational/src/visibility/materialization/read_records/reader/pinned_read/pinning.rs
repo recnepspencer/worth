@@ -172,15 +172,9 @@ impl VisibilityReadContext<'_> {
         request: &worth_execution::ExecutionRequest<'_, '_>,
         validate: impl Fn(&crate::indexes::data::DerivedIndexDefinition) -> Result<(), E>,
         denied: impl Fn(RelationalPinnedReadAdmissionDenial) -> E,
-    ) -> Result<
-        (
-            ResidentVisibilitySnapshotBasis,
-            BTreeMap<DerivedIndexId, PinnedIndex>,
-        ),
-        E,
-    > {
+    ) -> Result<(ResidentVisibilitySnapshotBasis, PinnedIndexes), E> {
         use RelationalPinnedReadAdmissionDenial as Denial;
-        let mut definitions = BTreeMap::new();
+        let mut definitions = smallvec::SmallVec::<[_; 1]>::new();
         for &index in selected_indexes {
             let definition = self
                 .runtime
@@ -188,7 +182,7 @@ impl VisibilityReadContext<'_> {
                 .definition(index)
                 .ok_or_else(|| denied(Denial::IndexNotInstalled(index)))?;
             validate(&definition)?;
-            definitions.insert(index, definition);
+            definitions.push((index, definition));
         }
         let basis =
             ResidentVisibilitySnapshotBasis::admit(basis, request, &self.runtime.services.symbols)
@@ -200,22 +194,17 @@ impl VisibilityReadContext<'_> {
                 .demand_checkpoint_image(request)
                 .map_err(|failure| denied(Denial::Request(failure.into())))?;
         }
-        let mut indexes = BTreeMap::new();
-        for (index, definition) in definitions {
-            let generation = self.runtime.indexes.exact_generation(
-                index,
-                definition.branch_scoped.then_some(basis.branch_id()),
-                basis.version_id(),
-                schema,
-            );
-            indexes.insert(
-                index,
-                PinnedIndex {
-                    definition,
-                    generation: generation.map(Into::into),
-                },
-            );
-        }
+        let indexes = PinnedIndexes::pin(definitions, |index, definition| {
+            self.runtime
+                .indexes
+                .exact_generation(
+                    index,
+                    definition.branch_scoped.then_some(basis.branch_id()),
+                    basis.version_id(),
+                    schema,
+                )
+                .map(Into::into)
+        });
         Ok((basis, indexes))
     }
 }

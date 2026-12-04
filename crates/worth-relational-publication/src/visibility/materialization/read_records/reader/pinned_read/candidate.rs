@@ -301,7 +301,7 @@ impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
             snapshot: identity,
             basis: resident,
             context,
-            indexes: BTreeMap::new(),
+            indexes: Default::default(),
         })
     }
 }
