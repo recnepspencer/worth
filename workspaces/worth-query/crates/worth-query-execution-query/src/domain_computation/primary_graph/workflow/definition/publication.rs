@@ -4,7 +4,8 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledWorkflowDefinitionContract,
@@ -41,7 +42,7 @@ impl WorthQueryWorkflowDefinitionPublicationAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match phase.execution_request_for(&selected.application().runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &selected.application().runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowDefinitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
@@ -70,7 +71,7 @@ impl WorthQueryWorkflowDefinitionPublicationAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
             Ok(request) => request,
             Err(cause) => {
                 return WorkflowDefinitionPublicationOutcome::Application(

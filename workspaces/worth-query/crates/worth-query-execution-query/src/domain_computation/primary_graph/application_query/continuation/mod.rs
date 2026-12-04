@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::WorthQueryApplicationContinuationDenial;
 use worth_query_execution_runtime::facade::WorthQueryApplicationContinuationDenialKind;
 
@@ -84,7 +85,7 @@ where
     where
         QueryResult: WorthQueryApplicationProjection<Schema, Query>,
     {
-        let request = match phase.execution_request_for(&self.runtime.product_runtime) {
+        let request = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(WorthQueryApplicationContinuationDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };

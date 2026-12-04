@@ -90,7 +90,12 @@ where
         .runtime
         .primary_graph()
         .ok_or(ResourceAdmissionDenial::MissingGraph)?;
-    let basis = selected.application_basis().identity().clone();
+    let basis = selected
+        .inner()
+        .request_basis()
+        .application_basis()
+        .identity()
+        .clone();
     let product = selected.product().read_lease();
     let access = WorthQueryApplicationQueryAccessContext::new(principal.principal(), scope.scope());
     let mut session = WorthQueryManagedGraphWorkSession::start_resource(
@@ -114,7 +119,12 @@ where
                 execution,
                 session.identity(),
                 relational,
-                selected.application_basis().snapshot_handle().clone(),
+                selected
+                    .inner()
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle()
+                    .clone(),
                 resource,
                 purpose.action(),
                 &access,

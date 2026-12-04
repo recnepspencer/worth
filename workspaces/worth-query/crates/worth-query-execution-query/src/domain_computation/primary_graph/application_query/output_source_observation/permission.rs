@@ -71,7 +71,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                 limits.maximum_results().min(query_maximum),
                 self.request,
             )
-            .with_selection_origin(self.shared.selected().selection_origin())
+            .with_selection_origin(self.shared.selected().request_basis().origin())
             .with_original_settled_producer(
                 self.shared.selected().original_settled_producer().cloned(),
             );
@@ -86,21 +86,20 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             return consume(plan, native);
         }
         let controls = WorthQueryApplicationQueryControls::selected_read_one_shot(
-                product,
-                basis,
-                limits.maximum_results().min(query_maximum),
-                self.request,
-            )
-            .map_err(|stop| {
-                self.record_control_refusal(Stop::Read(WorthQueryAdmittedOneShotStop::Admission(
-                    stop,
-                )))
-            })?
-        .with_selection_origin(self.shared.selected().selection_origin())
+            product,
+            basis,
+            limits.maximum_results().min(query_maximum),
+            self.request,
+        )
+        .map_err(|stop| {
+            self.record_control_refusal(Stop::Read(WorthQueryAdmittedOneShotStop::Admission(stop)))
+        })?
+        .with_selection_origin(self.shared.selected().request_basis().origin())
         .with_original_settled_producer(
             self.shared.selected().original_settled_producer().cloned(),
         );
-        let prepared = application.prepare_source_query_admission(query, &access, parameters, controls);
+        let prepared =
+            application.prepare_source_query_admission(query, &access, parameters, controls);
         let (parameters, controls) = prepared.map_err(|cause| {
             self.record_control_refusal(Stop::Preparation {
                 phase: SourceQueryPreparationPhase::Parameters,
@@ -108,25 +107,25 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             })
         })?;
         let permission = application
-                .prepare_application_query_permission_with_parameters(
-                    execution,
-                    query,
-                    access,
-                    query.identity(),
-                    parameters,
-                    controls,
-                    selected,
-                    self.request,
-                    principal,
-                    scope,
-                    native,
-                )
-        .map_err(|cause| {
-            self.record_control_refusal(Stop::Preparation {
-                phase: SourceQueryPreparationPhase::Permission,
-                cause,
-            })
-        })?;
+            .prepare_application_query_permission_with_parameters(
+                execution,
+                query,
+                access,
+                query.identity(),
+                parameters,
+                controls,
+                selected,
+                self.request,
+                principal,
+                scope,
+                native,
+            )
+            .map_err(|cause| {
+                self.record_control_refusal(Stop::Preparation {
+                    phase: SourceQueryPreparationPhase::Permission,
+                    cause,
+                })
+            })?;
         if let Some(control) = self.read_control() {
             permission
                 .require_current_principal(control)

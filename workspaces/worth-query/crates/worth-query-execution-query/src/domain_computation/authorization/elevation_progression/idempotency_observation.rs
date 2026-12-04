@@ -1,5 +1,6 @@
 //! Fresh lifecycle disclosure may observe a key without minting a stage owner.
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
 use super::operation_role::installed_lifecycle_owner;
 use crate::domain_computation::authorization::operation_progression::{progress_capability_operation, WorthQueryCapabilityOperationProgression};
@@ -41,9 +42,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 operation.operation(),
             ))
         };
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 Denial::from_authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
                     operation.operation(),
                     cause,

@@ -2,7 +2,8 @@
 
 use std::num::NonZeroUsize;
 use worth_query_execution_contracts::facade::WorthQueryInboundIndexRepairDenial;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use super::reconstruct::pair_world_history;
@@ -285,8 +286,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         maximum_changed_records_per_commit: NonZeroUsize,
         maximum_ancestry_commits_per_completion: NonZeroUsize,
     ) -> Result<bool, WorthQueryInboundIndexRepairDenial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|_| WorthQueryInboundIndexRepairDenial::ForeignPhase)?;
         let installed = self
             .installed_inbound_verifier(handle)

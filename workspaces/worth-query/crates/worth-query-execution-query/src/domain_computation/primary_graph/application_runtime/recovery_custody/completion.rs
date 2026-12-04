@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOpera
 use worth_query_execution_attempt::facade::ports::RecoveryHandleBindingInternalPort as _;
 use worth_query_execution_attempt::facade::ports::RecoveryHandleInternalPort as _;
 use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation as Observation;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// A recorded completion grants terminal claim settlement only. It grants
@@ -19,8 +19,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
     ) -> Result<WorthQueryRecoveryHandleBinding, WorthQueryRecoveryTransitionDenial> {
         let check = (|| {
-            let execution = phase
-                .execution_request_for(&self.runtime.product_runtime)
+            let execution = execution_request_for(phase, &self.runtime.product_runtime)
                 .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
             self.admit_recovery_effect_authority(&handle, admission)?;
             if !self.runtime.dispatch_journal.is_durable() {

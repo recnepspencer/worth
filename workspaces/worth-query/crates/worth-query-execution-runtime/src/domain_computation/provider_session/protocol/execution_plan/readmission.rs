@@ -4,13 +4,13 @@ use super::*;
 impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
     pub fn readmit_physical(
         mut self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'run>,
         admission: WorthQueryProviderSessionTokenAdmission,
     ) -> Result<
         super::super::WorthQueryPreparedProviderSession<'run>,
         WorthQueryProviderSessionFailure,
     > {
-        self.require_current_home(phase.world_owner())?;
+        self.require_current_home(crate::advancement_phase::world_owner(phase))?;
         let request = self.request_for_session(phase)?;
         let expected_generation = admission.reserved_generation();
         self.counters.called_provider();
@@ -64,7 +64,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
     }
     pub fn request_for_session(
         &self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'run>,
     ) -> Result<worth_execution::ExecutionRequest<'run, 'run>, WorthQueryProviderSessionFailure>
     {
         let (source_instance, owner_identity) = match &self.run {
@@ -83,11 +83,14 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
         };
         match &self.product {
             WorthQueryProviderProductAffinity::Standalone => match owner_identity {
-                Some(owner) => phase.request_for_owner(owner),
-                None => phase.request_for_source(source_instance),
+                Some(owner) => crate::advancement_phase::request_for_owner(phase, owner),
+                None => crate::advancement_phase::request_for_source(phase, source_instance),
             },
             WorthQueryProviderProductAffinity::Application(product) => {
-                phase.request_for_owner(product.observation().branch_identity().owner_identity())
+                crate::advancement_phase::request_for_owner(
+                    phase,
+                    product.observation().branch_identity().owner_identity(),
+                )
             }
         }
         .map_err(|cause| {

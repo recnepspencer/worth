@@ -1,5 +1,6 @@
 //! Exact selected conventional authority for one required producer execution.
 
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_declaration::facade::application_operation::ApplicationMutationInputScope;
 use worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding;
@@ -12,7 +13,7 @@ use super::*;
 mod applied;
 use crate::domain_computation::authorization::authorize_public_mutation_on_selected;
 use crate::domain_computation::authorization::SelectedConventionalAdmissionStop;
-use crate::domain_computation::primary_graph::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial;
 use crate::domain_computation::primary_graph::WorthQueryIssuedSelectedPrincipal;
 pub use applied::prepare_applied_public_mutation;
@@ -73,7 +74,9 @@ pub fn prepare_selected_public_mutation<'selected, 'runtime, Schema, Binding>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     installed: &TypedInstalledProducer<Schema, Binding>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    shared: &'selected SharedSelectedProductOperation<'runtime, Schema>,
+    shared: &'selected SharedSelectedProductOperation<
+        WorthQuerySelectedProductOperation<'runtime, Schema>,
+    >,
     external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &WorthQueryRequestScope,
     input: &MutationInput<Schema, Binding>,
@@ -95,7 +98,9 @@ pub fn prepare_recovery_public_mutation<'selected, 'runtime, Schema, Binding>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     installed: &TypedInstalledProducer<Schema, Binding>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    shared: &'selected SharedSelectedProductOperation<'runtime, Schema>,
+    shared: &'selected SharedSelectedProductOperation<
+        WorthQuerySelectedProductOperation<'runtime, Schema>,
+    >,
     external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &WorthQueryRequestScope,
     input: &MutationInput<Schema, Binding>,
@@ -126,7 +131,9 @@ fn prepare_public_mutation<'selected, 'runtime, Schema, Binding>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     installed: &TypedInstalledProducer<Schema, Binding>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    shared: &'selected SharedSelectedProductOperation<'runtime, Schema>,
+    shared: &'selected SharedSelectedProductOperation<
+        WorthQuerySelectedProductOperation<'runtime, Schema>,
+    >,
     external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &WorthQueryRequestScope,
     input: &MutationInput<Schema, Binding>,
@@ -240,7 +247,7 @@ where
 
 fn require_selected_head<S, B>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    shared: &SharedSelectedProductOperation<'_, S>,
+    shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, S>>,
     recovery: Option<&super::unpublished::ContinuationState>,
 ) -> Result<(), SelectedPublicPreparationStop>
 where

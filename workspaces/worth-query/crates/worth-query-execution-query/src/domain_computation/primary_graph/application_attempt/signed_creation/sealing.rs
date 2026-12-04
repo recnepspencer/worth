@@ -21,7 +21,10 @@ use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::{
+    execution_for, execution_request_for,
+};
+
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 use worth_relational::facade::identity::EntityId;
@@ -48,8 +51,7 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
     if state.sealed.is_some() {
         return Err(Denial::CandidateMismatch);
     }
-    let execution = phase
-        .execution_for(&application.runtime.product_runtime)
+    let execution = execution_for(phase, &application.runtime.product_runtime)
         .map_err(|cause| Denial::Execution(cause.into()))?;
     let candidate = super::super::signing_lifecycle::capture_signing(execution, candidate)?;
     let (mut candidate, dependencies_memory) = super::dependencies::capture(execution, candidate)?;
@@ -57,8 +59,7 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
         .read_set()
         .signed_creation()
         .ok_or(Denial::CandidateMismatch)?;
-    let request = phase
-        .execution_request_for(&application.runtime.product_runtime)
+    let request = execution_request_for(phase, &application.runtime.product_runtime)
         .map_err(|_| Denial::CandidateMismatch)?;
     candidate
         .read_set()

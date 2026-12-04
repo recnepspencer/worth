@@ -1,6 +1,7 @@
 //! Prepare a producer once and retain owner completion until canonical apply.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome;
 use worth_execution::WorkLedgerEvent;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
@@ -8,17 +9,17 @@ use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternal
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::{
+    execution_for, execution_request_for,
+};
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_authorized<'owner, Schema, Binding>(
     phase: &'owner WorthQueryAdvancementPhase<'owner>,
     runtime: &'owner WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    shared: &'owner crate::domain_computation::primary_graph::SharedSelectedProductOperation<
-        '_,
-        Schema,
-    >,
+    shared: &'owner crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     external_principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request_scope: &WorthQueryRequestScope,
     principal: &crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal<
@@ -286,7 +287,7 @@ where
             let completed = completed_handler::<_, _, DeclaredDenial<Schema, Binding>>(
                 Binding::IDENTITY,
                 completion
-                    .finish(runtime, &identities, slots, phase.execution_for(&runtime.runtime.product_runtime)
+                    .finish(runtime, &identities, slots, execution_for(phase, &runtime.runtime.product_runtime)
                         .map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer completion phase"))?)
                     .into_outcome()
                     .map_err(|error| execution_failed(Binding::IDENTITY, error))?,
@@ -305,7 +306,7 @@ where
                 WorthQueryProducerCommitAuthority::ProgramOutput => runtime.compare_and_commit(
                     program,
                     CommitPlan::ordinary(idempotency)
-                        .within_request(phase, &phase.execution_request_for(&runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?)
+                        .within_request(phase, &execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?)
                         .for_output_producer(None)
                         .retain_output_observation(),
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -314,7 +315,7 @@ where
                     runtime.compare_and_commit(
                         program,
                         CommitPlan::ordinary(idempotency)
-                            .within_request(phase, &phase.execution_request_for(&runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?)
+                            .within_request(phase, &execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "producer commit phase"))?)
                             .for_output_producer(Some((identity, revision)))
                             .retain_output_observation(),
                         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -322,7 +323,7 @@ where
                 }
             };
             if let crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome::RecoveredCommitted(receipt) = outcome {
-                let execution = phase.execution_request_for(&runtime.runtime.product_runtime)
+                let execution = execution_request_for(phase, &runtime.runtime.product_runtime)
                     .map_err(|cause| denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "original producer publication"))?;
                 // Refresh only the same actual branch occurrence for output-owner
                 // selection. The handler's original source/dependency binding stays intact.

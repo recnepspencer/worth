@@ -34,7 +34,7 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         &self,
     ) -> &super::super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease
     {
-        Self::application_basis(self)
+        self.request_basis().application_basis()
     }
 }
 

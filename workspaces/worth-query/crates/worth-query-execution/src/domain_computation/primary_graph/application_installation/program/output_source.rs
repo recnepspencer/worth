@@ -8,7 +8,8 @@ use worth_query_declaration::facade::application_program::{
     ApplicationProgramOutputsShape,
 };
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
@@ -57,14 +58,14 @@ where
             WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind as Kind,
         };
         let receipt = source.into();
-        let execution = phase
-            .execution_request_for(self.runtime().inner.runtime.product_runtime_ref())
-            .map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(
-                    Kind::ExecutionRequest(cause.into()),
-                    "source completion",
-                )
-            })?;
+        let execution =
+            execution_request_for(phase, self.runtime().inner.runtime.product_runtime_ref())
+                .map_err(|cause| {
+                    WorthQueryOutputDemandDenial::new(
+                        Kind::ExecutionRequest(cause.into()),
+                        "source completion",
+                    )
+                })?;
         if let Some(owner) = receipt.source_commit().owner_identity().durable() {
             let commit = worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
                 owner,

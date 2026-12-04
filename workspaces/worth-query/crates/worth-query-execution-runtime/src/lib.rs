@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
-mod advancement_phase_internal_port;
+mod advancement_phase;
 mod basis;
 mod domain_computation;
 mod managed_run_custody_port;

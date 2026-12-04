@@ -7,9 +7,10 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
-    ProductObservationLeaseInternalPort as _, ProductRuntimeBranchLifecycleInternalPort as _,
+    ProductBranchLeaseInternalPort as _, ProductObservationLeaseInternalPort as _,
+    ProductRuntimeBranchLifecycleInternalPort as _,
 };
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition;
 use worth_runtime_world::facade::ProductBranchReferenceGeneration;
 
@@ -78,7 +79,7 @@ where
             return WorthQueryApplicationWholeResultLiveOutcome::Closed;
         };
         let runtime = &*loan;
-        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => {
                 return WorthQueryApplicationWholeResultLiveOutcome::AuthorizationDenied(Box::new(

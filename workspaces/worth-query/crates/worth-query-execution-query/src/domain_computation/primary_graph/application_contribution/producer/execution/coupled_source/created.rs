@@ -89,7 +89,7 @@ where
     let limits = runtime.resolve_application_query_limits(installed.source_query.limits());
     let controls = crate::domain_computation::primary_graph::WorthQueryApplicationQueryControls::selected_read_one_shot(product, basis, limits.maximum_results(), request)
         .map_err(|stop| source_readmission::ready_resource_denial(B::IDENTITY, stop))?
-        .with_selection_origin(current.selection_origin());
+        .with_selection_origin(current.request_basis().origin());
     let access =
         crate::domain_computation::primary_graph::WorthQueryApplicationQueryAccessContext::new(
             principal.principal(),

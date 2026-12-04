@@ -5,7 +5,6 @@ pub mod basis {
 }
 
 pub mod ports {
-    pub use crate::advancement_phase_internal_port::AdvancementPhaseInternalPort;
     pub use crate::basis::product_branch::ProductBranchCreationRecoveryInternalPort;
     pub use crate::basis::product_branch::observation::internal_port::{
         ProductBranchLeaseInternalPort, ProductObservationLeaseInternalPort,
@@ -84,6 +83,16 @@ pub mod provider_session {
 }
 
 pub mod request_execution {
+    pub mod phase_custody {
+        pub use crate::advancement_phase::{
+            execution_for, execution_request_for, request_for_owner, request_for_source,
+            settle_admitted_at, with_request_scope, world_owner,
+        };
+    }
+
+    pub use crate::advancement_phase::{
+        WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
+    };
     pub use crate::domain_computation::primary_graph::application_contribution::execution_denial;
     pub use crate::domain_computation::primary_graph::application_contribution::request_execution::*;
 }

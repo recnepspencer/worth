@@ -1,6 +1,7 @@
 use worth_query_execution_attempt::facade::ports::RecoveryHandleBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_attempt::facade::ports::RecoveryHandleInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
@@ -61,9 +62,8 @@ where
             Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(WorthQueryExternalRedispatchDenial::FreshAuthority(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation)),
             Err(worth_proof::HomeIncarnationDenial::ForeignHome) | Ok(()) => {}
         }
-        let request = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let request =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 WorthQueryExternalRedispatchDenial::CompletionExecutionRequest(cause.into())
             })?;
         let execution = &request;

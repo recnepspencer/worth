@@ -123,7 +123,11 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
             .observe(
                 execution,
                 native,
-                current.application_basis().snapshot_handle().clone(),
+                current
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle()
+                    .clone(),
                 installed.installed_view(),
             )
             .map_err(Denial::Authorization)?;
@@ -152,7 +156,11 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
             .observe(
                 execution,
                 native,
-                current.application_basis().snapshot_handle().clone(),
+                current
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle()
+                    .clone(),
                 installed_view,
             )
             .map_err(Denial::Authorization)?;

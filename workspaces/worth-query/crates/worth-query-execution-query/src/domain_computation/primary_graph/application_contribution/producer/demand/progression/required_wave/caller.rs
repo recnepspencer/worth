@@ -92,7 +92,12 @@ where
         // the outputs it consumed. Those stay required while it is open: one
         // that changed refreshes on this wave first, whether or not anything
         // else demands it.
-        let snapshot = wave.shared.selected().application_basis().snapshot_handle();
+        let snapshot = wave
+            .shared
+            .selected()
+            .request_basis()
+            .application_basis()
+            .snapshot_handle();
         let graph = &runtime.runtime.primary_provider.graph_ref();
         let pending = graph.with_runtime(execution, |relational| {
             candidate.pending_consumed_output(

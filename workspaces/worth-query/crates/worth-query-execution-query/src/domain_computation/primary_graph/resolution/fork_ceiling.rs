@@ -156,7 +156,7 @@ impl<Schema: ApplicationSchema>
         let Some(confinement) = external.confinement() else {
             return Ok(());
         };
-        let snapshot = self.application_basis().snapshot_handle();
+        let snapshot = self.request_basis().application_basis().snapshot_handle();
         let environment = self
             .application()
             .runtime
@@ -197,7 +197,7 @@ impl<Schema: ApplicationSchema>
             )
         };
         let application = self.application();
-        let snapshot = self.application_basis().snapshot_handle();
+        let snapshot = self.request_basis().application_basis().snapshot_handle();
         let Some(ceiling) = application
             .fork_ceiling(relational, snapshot, binding)
             .map_err(|_| refused())?

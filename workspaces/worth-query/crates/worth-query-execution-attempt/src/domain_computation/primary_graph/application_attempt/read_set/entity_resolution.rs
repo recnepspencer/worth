@@ -1,6 +1,6 @@
 //! Entity resolution within the admitted read attempt.
 use super::*;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 
 impl<Schema, Operation, Input, Scope, Phase>
     WorthQueryApplicationReadAttempt<'_, '_, Schema, Operation, Input, Scope, Phase>
@@ -21,14 +21,14 @@ impl<Schema, Operation, Input, Scope, Phase>
             Value = Value,
         >,
     {
-        let phase_request = phase
-            .request_for_source(self.lease.handle().relational_runtime_instance_id())
-            .map_err(|_| {
-                denial(
-                    WorthQueryApplicationAttemptDenialKind::ForeignPhase,
-                    "read-attempt-phase",
-                )
-            })?;
+        let phase_request =
+            request_for_source(phase, self.lease.handle().relational_runtime_instance_id())
+                .map_err(|_| {
+                    denial(
+                        WorthQueryApplicationAttemptDenialKind::ForeignPhase,
+                        "read-attempt-phase",
+                    )
+                })?;
         self.resolve_entity_with_request(&phase_request, field, value)
     }
 

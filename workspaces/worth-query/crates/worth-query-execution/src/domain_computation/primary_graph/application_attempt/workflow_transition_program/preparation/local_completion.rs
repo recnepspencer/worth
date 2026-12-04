@@ -12,7 +12,8 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_attempt::facade::ports::WorkflowOperationInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 #[path = "local_completion/replay.rs"]
 mod replay;
 use worth_query_declaration::facade::{
@@ -74,9 +75,9 @@ impl WorthQueryWorkflowAdvanceAdapter {
         )
         .map_err(D::Attempt)?;
         let receipt_identity = performed.identity();
-        let execution = phase
-            .execution_request_for(runtime.inner.runtime.product_runtime_ref())
-            .map_err(|_| D::Attempt(local_mismatch("foreign local completion phase")))?;
+        let execution =
+            execution_request_for(phase, runtime.inner.runtime.product_runtime_ref())
+                .map_err(|_| D::Attempt(local_mismatch("foreign local completion phase")))?;
         let binding = idempotency.bind_local_workflow_settlement(
             required.transition_identity_bytes(),
             &receipt_identity,

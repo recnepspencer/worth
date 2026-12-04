@@ -17,7 +17,8 @@ mod selected_read;
 pub struct WorthQueryApplicationQueryControls<'a, Schema> {
     producer: Option<Arc<OriginalSettledProducerObservation>>,
     basis: WorthQueryApplicationQueryBasis,
-    selection_origin: super::super::product_operation::SelectedQueryOrigin,
+    selection_origin:
+        worth_query_execution_lineage::facade::primary_graph::request_context::SelectedQueryOrigin,
     security_product: crate::basis::WorthQueryProductObservationLease,
     publication_product: Option<crate::basis::WorthQueryProductBranchLease>,
     lane: WorthQueryApplicationQueryLane,
@@ -72,7 +73,7 @@ impl<'a, Schema> WorthQueryApplicationQueryControls<'a, Schema> {
 
     pub fn with_selection_origin(
         mut self,
-        origin: super::super::product_operation::SelectedQueryOrigin,
+        origin: worth_query_execution_lineage::facade::primary_graph::request_context::SelectedQueryOrigin,
     ) -> Self {
         self.selection_origin = origin;
         self

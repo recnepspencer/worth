@@ -2,7 +2,8 @@
 
 use std::sync::atomic::Ordering;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
@@ -124,7 +125,7 @@ impl<Schema: ApplicationSchema> WorthQueryCertificationCostRuntimeExt<Schema>
         &self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<RelationalRetainedStorageObservation, WorthQueryCertificationCostDenial> {
-        let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
         self.runtime
             .primary_provider
             .graph_ref()
@@ -143,7 +144,7 @@ impl<Schema: ApplicationSchema> WorthQueryCertificationCostRuntimeExt<Schema>
             .integration_admit_product_branch(branch)?;
         let relational_identity = lease.relational_basis().identity().clone();
         drop(lease);
-        let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
         let relational = self
             .runtime
             .primary_provider
@@ -171,7 +172,7 @@ impl<Schema: ApplicationSchema> WorthQueryCertificationCostRuntimeExt<Schema>
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         scope: &WorthQueryCertificationCostScope,
     ) -> Result<WorthQueryCertificationCostObservation, WorthQueryCertificationCostDenial> {
-        let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
         let relational = self
             .runtime
             .primary_provider

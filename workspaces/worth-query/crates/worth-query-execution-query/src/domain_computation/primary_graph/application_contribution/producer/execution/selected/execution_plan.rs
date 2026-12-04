@@ -1,7 +1,9 @@
 //! Lower the selected producer execution into its owner-held plan.
 use super::*;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::InstalledProducerEditionExt;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 pub fn prepare_selected_execution<'owner, Schema, Binding>(
     this: &TypedInstalledProducer<Schema, Binding>,
@@ -9,10 +11,7 @@ pub fn prepare_selected_execution<'owner, Schema, Binding>(
     runtime: &'owner WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request_scope: &WorthQueryRequestScope,
-    shared: &'owner crate::domain_computation::primary_graph::SharedSelectedProductOperation<
-        '_,
-        Schema,
-    >,
+    shared: &'owner crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     matched_predecessors: Option<MatchedRequiredPredecessors<'_>>,
     required_output: RequiredOutputExecution,
     input: ValidatedProducerInput<'_>,
@@ -32,9 +31,8 @@ where
             > + 'static,
     SourceQuery<Schema, Binding>: 'static,
 {
-    let execution = phase
-        .execution_request_for(&runtime.runtime.product_runtime)
-        .map_err(|cause| {
+    let execution =
+        execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
             denial(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                 "producer phase",

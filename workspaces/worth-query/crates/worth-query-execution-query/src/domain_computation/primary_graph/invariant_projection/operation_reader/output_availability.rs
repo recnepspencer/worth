@@ -111,7 +111,12 @@ where
             .committed_runtime()
             .ok_or(Cause::ContextUnavailable)?
             .read_truth()
-            .positioned_snapshot(selected.application_basis().snapshot_handle())
+            .positioned_snapshot(
+                selected
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle(),
+            )
             .map_err(|_| Cause::SourceMismatch)?;
         if original.runtime_instance_id() != borrowed.runtime_instance_id()
             || original.branch_id() != borrowed.branch_id()

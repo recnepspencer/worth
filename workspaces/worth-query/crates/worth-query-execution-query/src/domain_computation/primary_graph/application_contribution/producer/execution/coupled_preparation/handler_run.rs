@@ -1,5 +1,6 @@
 //! Isolated coupled producer handler execution keeping `prepare` frames bounded.
 use super::*;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -11,7 +12,7 @@ pub(super) fn run_coupled_producer_handler<Schema, Binding>(
     external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &WorthQueryRequestScope,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    shared: &crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation<'_, Schema>,
+    shared: &crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     before_pin: &RelationalPinnedRead,
     candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     own_outputs: Option<&worth_relational::facade::runtime::RelationalPinnedRead<

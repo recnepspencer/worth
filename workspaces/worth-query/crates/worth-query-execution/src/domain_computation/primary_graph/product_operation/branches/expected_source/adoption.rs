@@ -3,7 +3,8 @@ use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
@@ -167,9 +168,9 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
         use WorthQueryExpectedProductBranchAdoptionDenial as Denial;
         let application = self.application;
-        let execution = phase
-            .execution_request_for(application.inner.runtime.product_runtime_ref())
-            .map_err(|_foreign| Denial::ForeignPhase)?;
+        let execution =
+            execution_request_for(phase, application.inner.runtime.product_runtime_ref())
+                .map_err(|_foreign| Denial::ForeignPhase)?;
         execution.check_live().map_err(adoption_stopped)?;
         let selected = match &target {
             AdoptionTarget::ApplicationHead(head) => **head,

@@ -1,7 +1,8 @@
 use crate::domain_computation::primary_graph::PrimaryGraphHandleWorkflowExt;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 // Certification-only faults/backstops: only the sealed *_for_test doors arm
 // these controls. The boundary guard closes ordinary callers; their intentional
@@ -215,7 +216,7 @@ where
         Result<(), worth_relational::facade::transactions::TransactionCommitError>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
         let selected = self
             .on_branch(definition.branch())
             .select(phase)
@@ -276,7 +277,7 @@ where
         Result<(), worth_relational::facade::transactions::TransactionCommitError>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
         let selected = self
             .on_branch(definition.branch())
             .select(phase)

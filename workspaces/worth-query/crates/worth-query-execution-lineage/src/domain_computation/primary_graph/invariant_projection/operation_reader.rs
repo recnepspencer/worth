@@ -1,6 +1,9 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::{
+    request_for_owner, world_owner,
+};
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 use worth_query_declaration::facade::application_schema::ApplicationEntityMarkerIdentity;
@@ -247,7 +250,7 @@ where
         WorthQueryCompletedOperationInvariantProjection<Schema, Operation, Output>,
         WorthQueryOperationProjectionDenial,
     > {
-        if let Some(owner) = phase.world_owner() {
+        if let Some(owner) = world_owner(phase) {
             admission.refuse_stale_home_authority(owner)?;
         }
         admission.validate_projection_authority(
@@ -260,7 +263,7 @@ where
             .expect("admitted operation retains its selected mutation lease")
             .observation()
             .owner_identity();
-        let phase_request = phase.request_for_owner(owner).map_err(|_| {
+        let phase_request = request_for_owner(phase, owner).map_err(|_| {
             WorthQueryOperationProjectionDenial::from_invariant(
                 super::WorthQueryInvariantProjectionDenial::from_kind(
                     crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::ForeignPhase,

@@ -7,8 +7,8 @@ use super::{
     WorthQueryManagedRunDenial, WorthQueryManagedRunDenialKind, WorthQueryManagedRunTerminalKind,
     WorthQueryManagedSafePointFailure, WorthQueryManagedSafePointObservation,
 };
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase;
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 use crate::domain_computation::{
     WorthQueryExecutionBoundOperationAuthority, WorthQueryExecutionResourceAttemptEvidence,
 };

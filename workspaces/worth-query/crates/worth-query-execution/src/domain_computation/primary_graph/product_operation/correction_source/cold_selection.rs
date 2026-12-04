@@ -9,7 +9,8 @@ use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
 use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_runtime_world::facade::WorldProgramActivationHistory;
@@ -38,9 +39,9 @@ impl<'runtime, S: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime
     {
         use WorthQueryCorrectionSelectionDenial as D;
         let application = self.application();
-        let execution = phase
-            .execution_request_for(application.inner.runtime.product_runtime_ref())
-            .map_err(|_| D::ForeignPhase)?;
+        let execution =
+            execution_request_for(phase, application.inner.runtime.product_runtime_ref())
+                .map_err(|_| D::ForeignPhase)?;
         let owner = &application.inner.runtime.product_runtime_ref().owner_ref();
         if owner
             .owner_identity()
@@ -161,10 +162,9 @@ impl<'runtime, S: ApplicationSchema> ApplicationCorrectionVisitor<S>
     }
     fn declared<C: ApplicationCorrectionBinding<S>>(self) -> Self::Output {
         let application = self.target.application();
-        let execution = self
-            .phase
-            .execution_request_for(application.inner.runtime.product_runtime_ref())
-            .map_err(|_| WorthQueryCorrectionSelectionDenial::ForeignPhase)?;
+        let execution =
+            execution_request_for(self.phase, application.inner.runtime.product_runtime_ref())
+                .map_err(|_| WorthQueryCorrectionSelectionDenial::ForeignPhase)?;
         let original = self
             .originals
             .original_state(self.material.capture.original)

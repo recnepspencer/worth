@@ -128,7 +128,13 @@ where
     let selected_publication = graph.with_runtime(&execution, |native| {
         native
             .read_truth()
-            .positioned_snapshot(shared.selected().application_basis().snapshot_handle())
+            .positioned_snapshot(
+                shared
+                    .selected()
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle(),
+            )
             .map_err(|_| foreign())
     })?;
     runtime

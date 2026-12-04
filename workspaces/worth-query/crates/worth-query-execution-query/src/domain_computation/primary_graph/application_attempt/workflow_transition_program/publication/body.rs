@@ -1,5 +1,6 @@
 //! One native approval and its declared attestation share one authenticated candidate.
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::transition_replay::PreparedWorkflowAdvanceTransitionReplayExt as _;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEffectProgram;
 use super::*;
@@ -124,9 +125,8 @@ where
     {
         self.validate_approval_descriptor()
             .map_err(WorkflowApprovalBodyDenial::Authentication)?;
-        let request = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
-            .map_err(|cause| {
+        let request =
+            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
                 WorkflowApprovalBodyDenial::Handler(
                     MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
                 )

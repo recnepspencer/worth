@@ -113,7 +113,7 @@ impl WorthQueryRunningWorkflow {
 
     pub fn begin_stage_graph_execution(
         self,
-        execution: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        execution: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
 
         stage_identity: &str,
         graph_authority: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,

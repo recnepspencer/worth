@@ -40,7 +40,10 @@ where
             prior.observe_changes(
                 &handle.source_owner_ref().invalidation_owner,
                 relational,
-                selected.application_basis().snapshot_handle(),
+                selected
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle(),
             )
         })
         .map_err(cutoff_admission_denial)?;

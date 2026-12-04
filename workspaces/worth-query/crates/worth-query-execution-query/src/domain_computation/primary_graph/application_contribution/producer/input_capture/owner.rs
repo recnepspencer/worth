@@ -3,6 +3,9 @@ use super::*;
 use crate::domain_computation::primary_graph::application_contribution::{
     QueryRequestExecution, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
 };
+use crate::domain_computation::primary_graph::{
+    handler::input_capture::CapturedMutationInput, handler::InstalledMutationHandlerRegistry,
+};
 use crate::equality_type_id::EqualityTypeId;
 use worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding;
 use {
@@ -29,14 +32,8 @@ type Capture<S, P> =
         &'call QueryRequestExecution<'call>,
         &'call [std::any::TypeId],
         InputCaptureAffinity,
-    ) -> HandlerResult<ErasedCapturedInputs, Denial<S, P>>;
-type Prepare<S, P> = fn(
-    &dyn OperationHandler<S, Operation<S, P>>,
-    &Input<S, P>,
-    Box<dyn Any>,
-    DecisionReader<'_, '_, '_, S, Operation<S, P>>,
-) -> WorthQueryDecisionPlan<Decision<S, P>, Denial<S, P>>;
-
+    )
+        -> HandlerResult<ErasedCapturedInputs<S, P>, Denial<S, P>>;
 pub struct InputCaptureOwner<S, P>
 where
     S: ApplicationSchema,
@@ -44,7 +41,6 @@ where
 {
     pub definition: EqualityTypeId,
     pub capture: Capture<S, P>,
-    pub prepare: Prepare<S, P>,
     pub admit: super::super::execution::CaptureAdmission<S, P>,
 }
 impl<S, P> Copy for InputCaptureOwner<S, P>
@@ -63,24 +59,32 @@ where
     }
 }
 
-pub struct ErasedCapturedInputs {
+pub struct ErasedCapturedInputs<S, P>
+where
+    S: ApplicationSchema,
+    P: WorthQueryApplicationProducerBinding<S>,
+{
     pub affinity: InputCaptureAffinity,
-    value: Box<dyn CapturedInputsPayload>,
+    value: Box<dyn CapturedInputsPayload<S, P>>,
     memory: Option<super::super::super::request_execution::QueryMemoryReservation>,
     context_use: crate::domain_computation::primary_graph::handler::DecisionContextUse,
 }
-impl ErasedCapturedInputs {
+impl<S, P> ErasedCapturedInputs<S, P>
+where
+    S: ApplicationSchema,
+    P: WorthQueryApplicationProducerBinding<S>,
+{
     pub fn parents(&self) -> &[CapturedParent] {
         self.value.parents()
     }
-    pub fn into_parts(
+    pub(crate) fn into_parts(
         self,
     ) -> (
-        Box<dyn Any>,
+        Box<dyn CapturedMutationInput<S, Operation<S, P>>>,
         Option<super::super::super::request_execution::QueryMemoryReservation>,
         crate::domain_computation::primary_graph::handler::DecisionContextUse,
     ) {
-        (self.value.into_payload(), self.memory, self.context_use)
+        (self.value, self.memory, self.context_use)
     }
 }
 
@@ -99,7 +103,6 @@ where
         Self {
             definition: EqualityTypeId::of::<C>(),
             capture: capture::<S, P, C, H>,
-            prepare: prepare::<S, P, C, H>,
             admit: super::super::execution::capture_producer_inputs::<S, P>,
         }
     }
@@ -125,7 +128,7 @@ fn capture<'call, 'reader, 'runtime, S, P, C, H>(
     execution: &'call QueryRequestExecution<'call>,
     ports: &'call [std::any::TypeId],
     affinity: InputCaptureAffinity,
-) -> HandlerResult<ErasedCapturedInputs, Denial<S, P>>
+) -> HandlerResult<ErasedCapturedInputs<S, P>, Denial<S, P>>
 where
     S: ApplicationSchema,
     P: WorthQueryApplicationProducerBinding<S>,
@@ -148,7 +151,10 @@ where
             let memory = captured._data_memory.take();
             HandlerResult::Completed(ErasedCapturedInputs {
                 affinity: captured.affinity,
-                value: Box::new(captured),
+                value: Box::new(CapturedInputs::<S, P, C, H> {
+                    captured,
+                    producer: PhantomData,
+                }),
                 memory,
                 context_use,
             })
@@ -160,42 +166,53 @@ where
     }
 }
 
-trait CapturedInputsPayload {
-    fn parents(&self) -> &[CapturedParent];
-    fn into_payload(self: Box<Self>) -> Box<dyn Any>;
-}
-impl<S: 'static, C: 'static, Data: 'static> CapturedInputsPayload
-    for WorthQueryCapturedProducerInputs<S, C, Data>
+trait CapturedInputsPayload<S, P>: CapturedMutationInput<S, Operation<S, P>>
+where
+    S: ApplicationSchema,
+    P: WorthQueryApplicationProducerBinding<S>,
 {
-    fn parents(&self) -> &[CapturedParent] {
-        &self.parents
-    }
-
-    fn into_payload(self: Box<Self>) -> Box<dyn Any> {
-        self
-    }
+    fn parents(&self) -> &[CapturedParent];
 }
 
-fn prepare<S, P, C, H>(
-    handler: &dyn OperationHandler<S, Operation<S, P>>,
-    input: &Input<S, P>,
-    captured: Box<dyn Any>,
-    reader: DecisionReader<'_, '_, '_, S, Operation<S, P>>,
-) -> WorthQueryDecisionPlan<Decision<S, P>, Denial<S, P>>
+struct CapturedInputs<S, P, C, H>
 where
     S: ApplicationSchema,
     P: WorthQueryApplicationProducerBinding<S>,
     C: WorthQueryProducerInputCaptureDefinition<S, OutputFamily = P::OutputFamily>,
     H: WorthQueryProducerInputCaptureHandler<S, P, C>,
 {
-    let original: &dyn Any = handler;
-    match (
-        original.downcast_ref::<H>(),
-        captured.downcast::<WorthQueryCapturedProducerInputs<S, C, H::Captured>>(),
-    ) {
-        (Some(handler), Ok(inputs)) => {
-            handler.prepare_captured_decision_owned(input, *inputs, reader)
-        }
-        _ => WorthQueryDecisionPlan::immediate(HandlerResult::ExecutionDenied(foreign())),
+    captured: WorthQueryCapturedProducerInputs<S, C, H::Captured>,
+    producer: PhantomData<fn() -> P>,
+}
+
+impl<S, P, C, H> CapturedInputsPayload<S, P> for CapturedInputs<S, P, C, H>
+where
+    S: ApplicationSchema,
+    P: WorthQueryApplicationProducerBinding<S>,
+    C: WorthQueryProducerInputCaptureDefinition<S, OutputFamily = P::OutputFamily>,
+    H: WorthQueryProducerInputCaptureHandler<S, P, C>,
+{
+    fn parents(&self) -> &[CapturedParent] {
+        &self.captured.parents
+    }
+}
+
+impl<S, P, C, H> CapturedMutationInput<S, Operation<S, P>> for CapturedInputs<S, P, C, H>
+where
+    S: ApplicationSchema,
+    P: WorthQueryApplicationProducerBinding<S>,
+    C: WorthQueryProducerInputCaptureDefinition<S, OutputFamily = P::OutputFamily>,
+    H: WorthQueryProducerInputCaptureHandler<S, P, C>,
+{
+    fn prepare(
+        self: Box<Self>,
+        handlers: &InstalledMutationHandlerRegistry<S>,
+        input: &Input<S, P>,
+        reader: DecisionReader<'_, '_, '_, S, Operation<S, P>>,
+    ) -> WorthQueryDecisionPlan<Decision<S, P>, Denial<S, P>> {
+        let Some(handler) = handlers.original_handler::<Operation<S, P>, H>() else {
+            return WorthQueryDecisionPlan::immediate(HandlerResult::ExecutionDenied(foreign()));
+        };
+        handler.prepare_captured_decision_owned(input, self.captured, reader)
     }
 }

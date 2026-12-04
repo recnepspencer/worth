@@ -6,8 +6,8 @@ use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRef
 use worth_query_execution_query::facade::ports::AdmittedQueryPlanInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_query::facade::ports::BatchAdmissionInternalPort as _;
-use worth_query_execution_query::facade::ports::ProductQueryControlsInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 
@@ -67,7 +67,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         >,
         WorthQueryRetainedBatchQueryAdmissionDenial,
     > {
-        let request = match phase.execution_request_for(self.application().inner.runtime.product_runtime_ref()) {
+        let request = match execution_request_for(phase, self.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(WorthQueryRetainedBatchQueryAdmissionDenial::Admission(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name()))),
         };
@@ -99,8 +99,8 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             )
             .map_err(Resource)?;
         let application_basis = retained
-            .application_basis_mut()
-            .retain_in_batch()
+            .inner_mut()
+            .retain_query_basis_in_batch()
             .map_err(|_| Admission(unavailable()))?;
         let product = retained.product().retained_clone();
         let mut plan = application
@@ -116,7 +116,9 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
                     controls.maximum_results(),
                     controls.request(),
                 )
-                .with_original_settled_producer(retained.original_settled_producer().cloned()),
+                .with_original_settled_producer(
+                    retained.inner().original_settled_producer().cloned(),
+                ),
             )
             .map_err(Admission)?;
         plan.carry_planned_batch_item(planned_item);

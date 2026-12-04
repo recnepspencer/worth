@@ -1,7 +1,8 @@
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryProgramAdoptionRequirements};
 
 use super::super::{
@@ -127,11 +128,10 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryPreparedBranchAdoption, WorthQueryBranchAdoptionPreparationDenial> {
         let application = self.application();
-        let _phase_request = phase
-            .execution_request_for(application.inner.runtime.product_runtime_ref())
-            .map_err(|cause| {
-                WorthQueryBranchAdoptionPreparationDenial::ExecutionDenied(cause.into())
-            })?;
+        let _phase_request =
+            execution_request_for(phase, application.inner.runtime.product_runtime_ref()).map_err(
+                |cause| WorthQueryBranchAdoptionPreparationDenial::ExecutionDenied(cause.into()),
+            )?;
         use super::super::authorization::{AdoptionEffect, AdoptionEffectOutcome};
         match self.with_program_adoption(
             phase,

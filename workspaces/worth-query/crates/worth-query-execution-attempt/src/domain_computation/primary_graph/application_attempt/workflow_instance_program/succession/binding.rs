@@ -4,7 +4,8 @@ use super::super::super::{
     WorthQueryApplicationRealizedEffect,
 };
 use super::{mismatch, WorkflowSuccessionAuthority};
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use {
@@ -47,14 +48,14 @@ impl<Schema, Operation, Input, Scope>
         mut authority: WorkflowSuccessionAuthority,
         allocation: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<Self, WorthQueryApplicationAttemptDenial> {
-        let execution = phase
-            .request_for_source(
-                self.read_set
-                    .lease
-                    .handle()
-                    .relational_runtime_instance_id(),
-            )
-            .map_err(|_| mismatch("foreign succession phase"))?;
+        let execution = request_for_source(
+            phase,
+            self.read_set
+                .lease
+                .handle()
+                .relational_runtime_instance_id(),
+        )
+        .map_err(|_| mismatch("foreign succession phase"))?;
         let admission = &self.read_set.admission;
         let body = admission
             .allowed_graph_contract()

@@ -1,5 +1,6 @@
 //! Exact D scope presence extends the same C conventional authorization owner.
 use super::*;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQuerySelectedProductOperation,
 };
@@ -40,12 +41,11 @@ impl<S: ApplicationSchema, E> SelectedMutationScope<'_, '_, '_, S, E> {
             }
         }
     }
-
 }
 pub fn authorize_applied_control_mutation_on_selected<S, B, E>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    current_product: &SharedSelectedProductOperation<'_, S>,
+    current_product: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, S>>,
     current: &WorthQueryCurrentRetainedMutationBinding<'_, S, B>,
     prepared: &WorthQueryPreparedApplicationOperationGraphWork,
     principal: &WorthQueryIssuedSelectedPrincipal<'_, '_, S, B::Principal, B::PrincipalIdentity>,

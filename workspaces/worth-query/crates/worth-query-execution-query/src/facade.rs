@@ -26,8 +26,6 @@ pub mod ports {
     pub use crate::domain_computation::primary_graph::causal_inspection::application_observation::declared_query::ApplicationQueryObservationInternalPort;
     pub use crate::domain_computation::primary_graph::conditional_operation::installation::clock_handle::ConditionalClockHandleInternalPort;
     pub use crate::domain_computation::primary_graph::conditional_operation::installation::denial::ConditionalRuntimeInstallationDenialInternalPort;
-    pub use crate::domain_computation::primary_graph::product_operation::entry_internal_port::ProductEntryInternalPort;
-    pub use crate::domain_computation::primary_graph::product_operation::query_controls::ProductQueryControlsInternalPort;
     pub use crate::ports::*;
 }
 

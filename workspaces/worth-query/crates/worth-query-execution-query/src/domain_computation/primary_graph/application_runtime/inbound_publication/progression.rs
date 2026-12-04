@@ -9,7 +9,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Preparation;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
@@ -158,11 +159,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
     ) -> CompletionProgress<'_> {
         use CompletionProgress as Progress;
-        let publication_execution = match phase.execution_request_for(&self.runtime.product_runtime)
-        {
-            Ok(execution) => execution,
-            Err(cause) => return Progress::Denied(Denial::ExecutionDenied(cause.into())),
-        };
+        let publication_execution =
+            match execution_request_for(phase, &self.runtime.product_runtime) {
+                Ok(execution) => execution,
+                Err(cause) => return Progress::Denied(Denial::ExecutionDenied(cause.into())),
+            };
         let provider = &self.runtime.primary_provider;
         let correlation = *evidence.original().record().correlation();
         let lane = provider.application_branch_commit_lane_for_occurrence(incarnation);

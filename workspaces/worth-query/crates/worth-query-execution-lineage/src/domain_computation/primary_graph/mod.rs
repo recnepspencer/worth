@@ -57,7 +57,7 @@ pub mod operation_body;
 pub mod ordinary_read;
 pub mod output_lineage;
 pub mod output_reuse;
-pub mod product_operation;
+pub mod request_context;
 pub mod program_occurrence {
     //! Pure program activation cell and revision rendering.
     pub mod activation_cell;

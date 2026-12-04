@@ -1,7 +1,7 @@
 //! Cleanup borrows the original request's bounded native checkpoint before effects.
 use super::*;
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::application_contribution::execution_denial;
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 use worth_execution::ExecutionWorkCeiling;
 
 impl WorthQueryProductBranchOwnerCleanup {

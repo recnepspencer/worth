@@ -89,6 +89,7 @@ pub mod provider;
 pub mod query_obligations;
 pub mod resolution;
 pub mod selected_read_indexes;
+pub mod shared_request_basis;
 pub mod source_disclosure;
 pub mod workflow;
 
@@ -96,7 +97,7 @@ pub use original_operation::{
     WorthQueryOriginalOperationDenial, WorthQueryOriginalOperationOwner,
 };
 pub use product_activation::WorthQuerySelectedProgramInspection;
-pub use product_operation::{WorthQueryAdmittedApplicationConditionalDefinition, WorthQueryCorrectionIntent, WorthQueryProductQueryControls};
+pub use product_operation::{WorthQueryAdmittedApplicationConditionalDefinition, WorthQueryCorrectionIntent};
 pub use conditional_operation::installation::{
     WorthQueryConditionalClockHandle, WorthQueryConditionalRuntimeInstallationDenial,
     WorthQueryConditionalRuntimeInstallationDenialKind,
@@ -194,11 +195,9 @@ pub use application_contribution::TestHostRequest;
 pub use application_contribution::WorthQueryBootstrapAdvancementPhase;
 pub use application_contribution::{ComputationPrior, SealedComputationRetention};
 pub use application_entry::mutation::{
-    CandidateWriter, DecisionReader, HandlerInterruption, MutationHandlerExecutionDenial,
-    NamingScope, OperationHandler, WorthQueryCompletedMutationCandidate, WorthQueryDecisionPlan,
+    MutationHandlerExecutionDenial, WorthQueryCompletedMutationCandidate,
     WorthQueryMutationHandlerExecutionReport, WorthQueryMutationHandlerProjectionWork,
-    WorthQueryMutationHandlerWork, WorthQueryOperationDurableCapability,
-    WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
+    WorthQueryMutationHandlerWork,
 };
 pub use application_output_demand::WorthQueryOutputDiscoveryRecipe;
 pub use application_output_demand::{
@@ -250,6 +249,9 @@ pub use granular_invalidation::{
     WorthQueryGranularInvalidationObservation, WorthQueryGranularSourceReadBasis,
 };
 pub use handler::{
+    CandidateWriter, DecisionReader, HandlerInterruption, NamingScope, OperationHandler,
+};
+pub use handler::{
     DecisionContextUse, ErasedCandidateFragmentWriter, ErasedDecisionFragmentReader,
 };
 pub use invariant_installation::{
@@ -294,15 +296,16 @@ pub use ordinary_read::{
     WorthQueryOrdinaryReadVersion,
 };
 pub use principal_currentness_capture::capture_principal_currentness_admitted;
-pub use product_operation::{
-    SharedSelectedProductOperation, WorthQueryProductEntry, WorthQuerySelectedProductOperation,
-};
+pub use product_operation::{WorthQueryProductEntry, WorthQuerySelectedProductOperation};
 pub use provider::publication_fault_control::{
     WorthQueryPublicationFaultGuardForTest, WorthQueryPublicationFaultRegistrationDenial,
 };
 pub use provider::{
     WorthQueryManagedCleanupScheduleForTest, WorthQueryRecoveredProgramSourceDeliveryDenialForTest,
     WorthQueryRecoveredProgramSourceDeliveryForTest,
+};
+pub use worth_query_execution_contracts::facade::{
+    WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
 };
 pub use worth_query_execution_lineage::facade::ports::ErasedProducerFragmentReader;
 mod provider_exports;
