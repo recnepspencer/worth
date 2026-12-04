@@ -12,6 +12,8 @@ mod posting_tree;
 pub mod probes;
 
 #[cfg(test)]
+mod allocation_tests;
+#[cfg(test)]
 mod itf_trace_tests;
 #[cfg(test)]
 mod search_oracle;
