@@ -53,16 +53,16 @@ fn revision(
     authoritative: &AspectFieldLocator,
 ) -> ObservationResult<RelationalFieldRevision> {
     view.entity_field_revision(execution, entity, authoritative)
-        .map_err(|cause| {
-            AdmittedPrincipalObservationStop::Semantic(
-                super::super::resolution_denial::relational_read_denial(
-                    cause,
-                    "principal revision",
-                )
-                .kind(),
-            )
-        })?
+        .map_err(revision_denial)?
         .ok_or_else(stale)
+}
+
+fn revision_denial(
+    cause: worth_relational::facade::transactions::RelationalExecutionDenialCause,
+) -> AdmittedPrincipalObservationStop {
+    AdmittedPrincipalObservationStop::Semantic(
+        super::super::resolution_denial::relational_read_denial(cause, "principal revision").kind(),
+    )
 }
 
 fn selected_value(
@@ -133,8 +133,17 @@ pub fn observe_mapping(
     let mapping = candidate.mapping();
     let layout = candidate.resolution().layout;
     let expected_identity = candidate.resolution().expected_identity;
-    let identity_revision = revision(execution, view, mapping, layout.reads().identity_revision())?;
-    let status_revision = revision(execution, view, mapping, layout.reads().status_revision())?;
+    let [identity_revision, status_revision] = view
+        .entity_field_revisions(
+            execution,
+            mapping,
+            [
+                layout.reads().identity_revision(),
+                layout.reads().status_revision(),
+            ],
+        )
+        .map_err(revision_denial)?
+        .ok_or_else(stale)?;
     // The immediately preceding Native indexed lookup compared the actual
     // identity at this same issued view. Re-read live kind and status, while
     // carrying that checked value into freshness without a second identity get.

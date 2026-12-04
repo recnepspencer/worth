@@ -83,11 +83,11 @@ impl RelationalBranchRetentionLease {
 
     pub(crate) fn owner_relationship(
         &self,
-        binding: &super::RelationalBranchRetentionBinding,
+        owner: &super::RelationalBranchRetentionOwner,
     ) -> super::RelationalRetentionOwnerRelationship {
         self.obligation
             .as_ref()
-            .map(|obligation| obligation.owner_relationship(binding))
+            .map(|obligation| obligation.owner_relationship(owner))
             .unwrap_or(super::RelationalRetentionOwnerRelationship::OwnerUnavailable)
     }
 

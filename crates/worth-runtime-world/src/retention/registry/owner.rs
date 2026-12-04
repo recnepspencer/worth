@@ -147,8 +147,29 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
-    state: Arc<Mutex<RegistryState<D, I, T>>>,
+    pins: Arc<ComponentPinRegistry<D, I, T>>,
     observations: Arc<super::super::observation_capacity::ObservationCapacity>,
+}
+
+/// The original registry allocation is also the control carried by pin claims.
+struct ComponentPinRegistry<D, I, T>
+where
+    D: Copy + Ord + fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
+    state: Mutex<RegistryState<D, I, T>>,
+}
+
+impl<D, I, T> ComponentPinRegistry<D, I, T>
+where
+    D: Copy + Ord + fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
+    fn lock(&self) -> std::sync::MutexGuard<'_, RegistryState<D, I, T>> {
+        self.state.lock().unwrap_or_else(|error| error.into_inner())
+    }
 }
 
 impl<D, I, T> Clone for RuntimeWorldRetentionOwner<D, I, T>
@@ -159,7 +180,7 @@ where
 {
     fn clone(&self) -> Self {
         Self {
-            state: Arc::clone(&self.state),
+            pins: Arc::clone(&self.pins),
             observations: Arc::clone(&self.observations),
         }
     }
@@ -209,7 +230,9 @@ where
             costs: RetentionTestCounters::default(),
         };
         Self {
-            state: Arc::new(Mutex::new(state)),
+            pins: Arc::new(ComponentPinRegistry {
+                state: Mutex::new(state),
+            }),
             observations: super::super::observation_capacity::ObservationCapacity::new(
                 owner_identity,
                 observation_limit,
@@ -218,7 +241,7 @@ where
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, RegistryState<D, I, T>> {
-        self.state.lock().unwrap_or_else(|error| error.into_inner())
+        self.pins.lock()
     }
 
     pub(crate) fn issue_observation(

@@ -152,6 +152,10 @@ impl RelationalBranchObservation {
 pub trait RelationalBranchObservationOwnerPort: Sized {
     fn admitted_basis(&self) -> AdmittedRelationalBranchBasis;
     fn selected_root(&self) -> &Arc<RelationalBranchRoot>;
+    fn readable_root(
+        &self,
+        runtime_identity: u64,
+    ) -> Result<&RelationalBranchRoot, crate::branch::basis_denial::RelationalBranchBasisDenial>;
 }
 
 impl RelationalBranchObservationOwnerPort for RelationalBranchObservation {
@@ -161,5 +165,25 @@ impl RelationalBranchObservationOwnerPort for RelationalBranchObservation {
 
     fn selected_root(&self) -> &Arc<RelationalBranchRoot> {
         &self.inner.root
+    }
+
+    fn readable_root(
+        &self,
+        runtime_identity: u64,
+    ) -> Result<&RelationalBranchRoot, crate::branch::basis_denial::RelationalBranchBasisDenial>
+    {
+        use crate::branch::basis_denial::RelationalBranchBasisDenial;
+        let actual = self.identity().runtime_instance_id();
+        if actual != runtime_identity {
+            return Err(RelationalBranchBasisDenial::ForeignRuntime {
+                expected_runtime_instance_id: runtime_identity,
+                actual_runtime_instance_id: actual,
+            });
+        }
+        let root = self.selected_root();
+        if root.has_materialization_unavailable() {
+            return Err(RelationalBranchBasisDenial::MaterializationUnavailable);
+        }
+        Ok(root)
     }
 }
