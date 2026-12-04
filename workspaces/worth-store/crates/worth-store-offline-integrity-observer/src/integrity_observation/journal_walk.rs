@@ -11,7 +11,10 @@ use worth_foundational::{
     PhysicalArtifactFamily as Family, PhysicalArtifactGeneration, PhysicalArtifactIdentity,
     PhysicalByteRange,
 };
-use worth_store_physical_format::integrity_declarations::families::PHYSICAL_WORK_OBLIGATION_V6_RECORD_BYTES;
+use worth_store_physical_format::integrity_declarations::{
+    families::PHYSICAL_WORK_OBLIGATION_V6_RECORD_BYTES,
+    wal_payloads::PhysicalRecordFormatDeclaration,
+};
 
 mod checkpoint_evidence;
 use super::families::root_manifest::OfflineRootManifestFacts;
@@ -30,9 +33,8 @@ pub(crate) fn observe_journals(
     selected_root: Option<&OfflineRootManifestFacts>,
 ) -> ObservedJournals {
     let mut observations = Vec::new();
-    let format = selected_root.and_then(|root| {
-        worth_store_physical_format::PhysicalRecordFormatDeclaration::decode(root.format).ok()
-    });
+    let format =
+        selected_root.and_then(|root| PhysicalRecordFormatDeclaration::decode(root.format).ok());
     if walk.exhausted_reason().is_some() {
         return ObservedJournals {
             artifacts: observations,

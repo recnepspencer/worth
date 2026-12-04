@@ -1,5 +1,5 @@
 use super::super::copy_evidence::{observed_range, ObservedRedoMember};
-use worth_store_physical_format::PhysicalRewriteRedo;
+use worth_store_physical_format::integrity_declarations::wal_payloads::PhysicalRewriteRedo;
 
 #[derive(Clone)]
 pub(super) struct RewriteFact {
