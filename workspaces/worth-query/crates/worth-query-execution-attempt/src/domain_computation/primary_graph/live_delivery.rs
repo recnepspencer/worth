@@ -1,4 +1,5 @@
 pub mod cause_queue;
+mod commit_causality;
 pub mod predicate_queue;
 pub use predicate_queue::{WorthQueryLivePredicatePoll, WorthQueryLivePredicateQueue};
 pub mod source;

@@ -9,7 +9,7 @@ pub mod application_commit_authorization;
 pub use home_incarnation::refuse_stale_home_authority;
 pub use worth_query_execution_lineage::facade::domain_computation::authorization::{
     admitted_request, bridge_binding, capability_binding_lowering, capability_lowering,
-    capability_registry, home_incarnation, lowering, operation_scope_binding, subject_reach_cache,
+    capability_registry, home_incarnation, lowering, subject_reach_cache,
 };
 pub mod authorization_revalidation;
 pub mod bridge_observation;
@@ -32,7 +32,6 @@ pub mod operation_progression {
     pub mod request_resolution;
     pub use request_resolution::*;
 }
-pub use operation_scope_binding::WorthQueryDecisionScopeWitness;
 pub mod retained_capability_request;
 pub use retained_capability_request::WorkflowApprovalRequestDecodingDenial;
 pub use retained_capability_request::WorkflowApprovalRequestEncodingDenial;
@@ -68,7 +67,6 @@ pub use decision_facts::WorthQueryProviderAuthorizationDecisionFacts;
 pub use decision_facts::WorthQueryProviderDecisionFactBinding;
 pub use decision_facts::WorthQueryRetainedAuthorizationDecisionFacts;
 pub use installed_policy::WorthQueryInstalledAuthorizationRegistry;
-pub use operation_scope_binding::WorthQueryOperationScopeBinding;
 pub use retained_capability_support::WorthQueryCapabilitySupportCommitBasis;
 pub use retained_capability_support::WorthQueryCapabilitySupportRole;
 pub use retained_capability_support::WorthQueryRetainedCapabilitySupport;

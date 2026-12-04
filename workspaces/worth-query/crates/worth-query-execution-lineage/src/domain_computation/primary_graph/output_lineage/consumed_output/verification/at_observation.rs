@@ -13,7 +13,7 @@ use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 /// Whether a reader at `selected` reads at or after the position `observed`
 /// was read at, on the same branch of the same runtime.
-pub fn reads_at_or_after(
+pub(crate) fn reads_at_or_after(
     selected: &PositionedRelationalSnapshot,
     observed: &PositionedRelationalSnapshot,
 ) -> bool {
@@ -26,7 +26,7 @@ pub fn reads_at_or_after(
 impl ConsumedOutputEvidence {
     /// Compare one settlement's source facts and its output witness at
     /// `snapshot`. `None` when all of them are unchanged there.
-    pub fn compare_own(
+    pub(crate) fn compare_own(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         evidence: EvidenceView<'_>,
         direct: bool,
@@ -47,7 +47,7 @@ impl ConsumedOutputEvidence {
         )
     }
 
-    pub fn compare_facts(
+    pub(crate) fn compare_facts(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         source_facts: &crate::domain_computation::primary_graph::output_lineage::ComparableSourceFacts,
         output_facts: Option<&[WorthQueryApplicationObservedFact]>,
@@ -75,10 +75,9 @@ impl ConsumedOutputEvidence {
             let witness = witness
                 .get()
                 .ok_or(ConsumedOutputVerificationStop::Unavailable)?;
-            if !witness
-                .unchanged_in(runtime, snapshot, execution)
-                .map_err(map_admission_stop)?
-            {
+            if !witness.unchanged_in(runtime, snapshot, execution).map_err(
+                worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from,
+            )? {
                 return Ok(Some(ConsumedOutputVerification::ChangedOutput));
             }
         }
@@ -89,7 +88,7 @@ impl ConsumedOutputEvidence {
     /// following its old pending edges. Consumed native content remains the
     /// child's evidence; only a disjoint changed fact can reject those edges.
     /// This comparison grants no currentness.
-    pub fn own_evidence_is_current(
+    pub(crate) fn own_evidence_is_current(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         facts: &(impl FactSequence + ?Sized),
         consumed: &[ConsumedOutputEvidence],
@@ -106,10 +105,9 @@ impl ConsumedOutputEvidence {
                     .as_ref()
                     .and_then(|cell| cell.get())
                     .ok_or(ConsumedOutputVerificationStop::Unavailable)?;
-                if witness
-                    .covers_content_fact(fact)
-                    .map_err(map_admission_stop)?
-                {
+                if witness.covers_content_fact(fact).map_err(
+                    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from,
+                )? {
                     child_content = true;
                     break;
                 }
@@ -120,7 +118,7 @@ impl ConsumedOutputEvidence {
         }
         witness
             .unchanged_in(runtime, snapshot, execution)
-            .map_err(map_admission_stop)
+            .map_err(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from)
     }
 
     /// Verify the settlement a reader at a retained observation selected, at
@@ -155,7 +153,7 @@ impl ConsumedOutputEvidence {
         .and_then(super::driving)
     }
 
-    pub fn observe_at_observation(
+    pub(crate) fn observe_at_observation(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         identity: &Arc<RecordedSettlementIdentity>,
         source_facts: &crate::domain_computation::primary_graph::output_lineage::ComparableSourceFacts,
@@ -200,7 +198,7 @@ impl ConsumedOutputEvidence {
         )
     }
 
-    pub fn compare_in_full<'a>(
+    pub(crate) fn compare_in_full<'a>(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         root: EvidenceView<'a>,
         runtime: &RelationalRuntime,

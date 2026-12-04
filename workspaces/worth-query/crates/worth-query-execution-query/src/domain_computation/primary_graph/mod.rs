@@ -258,7 +258,7 @@ pub use invariant_installation::{
 };
 pub use invariant_projection::{
     BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation,
-    VerificationCapacityStop, WorthQueryApplicationInvariantProjectionAuthority,
+    WorthQueryApplicationInvariantProjectionAuthority,
     WorthQueryApplicationInvariantProjectionReader,
     WorthQueryApplicationInvariantProjectionSnapshot,
     WorthQueryApplicationOperationInvariantProjectionReader,
@@ -342,8 +342,10 @@ pub use application_query::{
     query_read_kernel_entries_on_this_thread_for_test,
 };
 pub use query_exports::*;
+pub use worth_query_execution_contracts::facade::VerificationCapacityStop;
 
-pub use crate::domain_computation::authorization::{WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation, WorthQueryElevationApprovalAuthorizationDenial, WorthQueryElevationCloseAuthorizationDenial, WorthQueryMandatoryReviewAuthorizationDenial, WorthQueryOperationScopeBinding};
+pub use crate::domain_computation::authorization::{WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation, WorthQueryElevationApprovalAuthorizationDenial, WorthQueryElevationCloseAuthorizationDenial, WorthQueryMandatoryReviewAuthorizationDenial};
+pub use worth_query_execution_lineage::facade::primary_graph::WorthQueryOperationScopeBinding;
 pub use application_output_demand::settlement::{
     OriginalSettledProducerObservationExt, OutputDemandSettlementCurrentExt,
     OutputDemandSettlementReusedExt, OutputDemandSettlementRuntimeExt,

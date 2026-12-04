@@ -59,7 +59,7 @@ pub fn collect(census: &mut crate::inline_type_sizes::Census) {
         owner.field::<Option<std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::CompletedFactProjection>>>("application_projection");
         owner.field::<Option<std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::CompletedOriginalRead>>>("original_read");
         owner.field::<Vec<
-            crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence,
+            worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence,
         >>("consumed_outputs");
         owner.field::<Vec<WorthQueryApplicationRealizedEffect>>("effects");
         owner.field::<worth_relational::facade::content::RelationalContentAttachments>(

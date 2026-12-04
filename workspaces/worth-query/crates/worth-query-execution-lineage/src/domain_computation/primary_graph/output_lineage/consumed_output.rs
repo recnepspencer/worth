@@ -9,19 +9,16 @@ use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 use worth_query_execution_contracts::facade::FullVerificationReason;
 use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
-pub mod equivalence;
+pub(crate) mod equivalence;
 pub mod pending_dependency;
-pub mod publication_recovery;
-pub mod rebound;
-pub mod requested_read;
-pub mod test_support;
+pub(crate) mod publication_recovery;
+pub(crate) mod rebound;
+pub(crate) mod requested_read;
+pub(crate) mod test_support;
 pub mod verification;
 
-pub use verification::map_admission_stop;
-pub use verification::map_verification_stop;
-pub use verification::reserve_pending;
+pub(crate) use verification::reserve_pending;
 pub use verification::EvidenceView;
-pub use verification::VerificationCapacityStop;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 /// One output actually selected by a projected read. The lineage owner minted
@@ -34,11 +31,15 @@ pub use applied::AppliedConsumedOutput;
 /// Only the sole final publication may fill the appended prerequisite's cell.
 #[derive(Clone, Debug)]
 pub enum ConsumedOutputEvidence {
+    #[expect(
+        private_interfaces,
+        reason = "Recorded custody is created and inspected by the output owner"
+    )]
     Recorded(RecordedConsumedOutput),
     Appended(AppliedConsumedOutput),
 }
 #[derive(Clone, Debug)]
-pub struct RecordedConsumedOutput {
+pub(crate) struct RecordedConsumedOutput {
     source: crate::domain_computation::primary_graph::output_lineage::ComputationSourceEvidence,
     identity: Arc<RecordedSettlementIdentity>,
     source_facts:
@@ -181,7 +182,7 @@ impl ConsumedOutputEvidence {
     /// A consumed restored output gets its mark row at the basis this reader
     /// compared it in full; any other output answers for its own row. Returns
     /// whether a consumer may register over this output.
-    pub fn establish_restored(
+    pub(crate) fn establish_restored(
         &self,
         owner: &SourceInvalidationOwner,
     ) -> Result<bool, SettlementRegistrationStop> {
@@ -211,7 +212,7 @@ impl ConsumedOutputEvidence {
     /// Only the recovered root actually verified by a native reader may be
     /// retained without an executable source row. This is static settlement
     /// custody, never permission to reconstruct or refresh a source query.
-    pub fn claim_verified_checkpoint_root(
+    pub(crate) fn claim_verified_checkpoint_root(
         &self,
         owner: &SourceInvalidationOwner,
     ) -> Result<bool, SettlementRegistrationStop> {
@@ -254,7 +255,13 @@ impl ConsumedOutputEvidence {
             .mint_mark_cell_at_head(execution, self.recorded().selected_native_root.branch_id())
         {
             Ok(()) => {}
-            Err(HeadCellRegistrationStop::Admission(stop)) => return Err(map_admission_stop(stop)),
+            Err(HeadCellRegistrationStop::Admission(stop)) => {
+                return Err(
+                    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(
+                        stop,
+                    ),
+                )
+            }
             Err(HeadCellRegistrationStop::Native(stop)) => {
                 use worth_relational::facade::mvcc::PublicationCompanionRegistrationStop;
                 return match stop {
@@ -275,7 +282,9 @@ impl ConsumedOutputEvidence {
         }
         let established = self.establish_restored(&source_owner.invalidation_owner);
         match established {
-            Err(SettlementRegistrationStop::Admission(stop)) => Err(map_admission_stop(stop)),
+            Err(SettlementRegistrationStop::Admission(stop)) => Err(
+                worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop),
+            ),
             Ok(_)
             | Err(
                 SettlementRegistrationStop::Alignment(_)

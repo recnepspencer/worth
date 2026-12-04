@@ -291,7 +291,7 @@ impl WorthQueryApplicationCommitReceipt {
 
     pub const fn principal_scope(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding {
+    ) -> &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding{
         self.authority_binding.principal_scope()
     }
 

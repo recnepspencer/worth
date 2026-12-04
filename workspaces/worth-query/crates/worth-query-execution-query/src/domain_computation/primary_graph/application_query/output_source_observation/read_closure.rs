@@ -7,7 +7,7 @@ use super::*;
 use crate::domain_computation::authorization::{
     SourceReadSupport, WorthQueryRetainedAuthorizationDecisionFacts,
 };
-use {crate::domain_computation::primary_graph::{application_attempt::{Movement, WorthQueryApplicationObservedFact as Fact, WorthQuerySourceCurrentnessFailure as CurrentnessStop}, application_checkpoint::facts::FactPayload, application_runtime::WorthQueryApplicationAttemptOperationControl, invariant_projection::consumed_output::map_admission_stop, source_facts::{map_source_authorization_currentness, SourceFactsAllocation}}, worth_query_execution_contracts::facade::ConsumedOutputVerificationStop};
+use {crate::domain_computation::primary_graph::{application_attempt::{Movement, WorthQueryApplicationObservedFact as Fact, WorthQuerySourceCurrentnessFailure as CurrentnessStop}, application_checkpoint::facts::FactPayload, application_runtime::WorthQueryApplicationAttemptOperationControl, source_facts::{map_source_authorization_currentness, SourceFactsAllocation}}, worth_query_execution_contracts::facade::ConsumedOutputVerificationStop};
 use worth_relational::facade::{runtime::RelationalRuntime, snapshots::SnapshotHandle};
 
 use std::sync::Arc;
@@ -101,7 +101,7 @@ impl SourceQueryReadClosure {
             self.control.before_source_fact_comparison();
             let movement = fact
                 .source_currentness_in(runtime, execution, snapshot)
-                .map_err(|stop| CurrentnessStop::OutputObservation(map_admission_stop(stop)))??;
+                .map_err(|stop| CurrentnessStop::OutputObservation(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop)))??;
             if movement.movement() != Movement::Unmoved {
                 return Ok(false);
             }

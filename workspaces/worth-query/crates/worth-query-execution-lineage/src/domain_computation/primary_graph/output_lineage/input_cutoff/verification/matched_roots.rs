@@ -8,7 +8,7 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use super::super::super::RecordedSettlementIdentity;
 use super::InputCutoffVerificationStop;
 use crate::domain_computation::primary_graph::application_contribution::MatchedRequiredPredecessors;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 
 /// Whether every matched old identity is one of this record's own consumed
 /// roots, joined on this invocation's certified wave.

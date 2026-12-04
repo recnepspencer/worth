@@ -32,7 +32,7 @@ impl WorthQueryApplicationCommitDenial {
     /// it grants no retry, capacity increase or cleanup authority.
     pub fn output_verification_capacity_stop(
         &self,
-    ) -> Option<crate::domain_computation::primary_graph::VerificationCapacityStop> {
+    ) -> Option<worth_query_execution_contracts::facade::VerificationCapacityStop> {
         match self.cause.as_deref() {
             Some(DenialCause::ProviderSession(failure)) => {
                 failure.output_verification_capacity_stop()

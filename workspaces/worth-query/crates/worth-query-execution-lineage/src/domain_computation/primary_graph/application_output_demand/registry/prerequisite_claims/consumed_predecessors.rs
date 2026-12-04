@@ -4,7 +4,7 @@ use super::super::WorthQueryOutputDemandKey;
 use super::coverage_denial;
 use super::prerequisite_denials;
 use super::CheckpointPrerequisiteClaims;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandRecoveryPosture;

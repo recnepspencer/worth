@@ -6,7 +6,7 @@ impl ConsumedOutputEvidence {
     /// fact ordinals are dirty, or whether retained evidence must be verified.
     /// Every actor lookup and fact comparison is paid from the caller's meter.
     /// The iterative worklist visits each exact settlement at most once.
-    pub fn observe_candidate_at(
+    pub(crate) fn observe_candidate_at(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         identity: &Arc<RecordedSettlementIdentity>,
         source_facts: &crate::domain_computation::primary_graph::output_lineage::ComparableSourceFacts,
@@ -36,7 +36,7 @@ impl ConsumedOutputEvidence {
         )
     }
 
-    pub fn verify_candidate_with_admission(
+    pub(crate) fn verify_candidate_with_admission(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         identity: &Arc<RecordedSettlementIdentity>,
         source_facts: &crate::domain_computation::primary_graph::output_lineage::ComparableSourceFacts,

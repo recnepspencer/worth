@@ -123,7 +123,7 @@ impl<'a> OutputPublicationView<'a> {
     }
     pub fn principal_scope(
         self,
-    ) -> &'a crate::domain_computation::authorization::WorthQueryOperationScopeBinding {
+    ) -> &'a crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding{
         self.authority_binding().principal_scope()
     }
     pub fn idempotency_binding(self) -> WorthQueryApplicationIdempotencyBinding {

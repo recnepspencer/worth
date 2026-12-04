@@ -23,7 +23,7 @@ enum EquivalenceComparison {
     },
 }
 
-pub fn check<'evidence>(
+pub(crate) fn check<'evidence>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     roots: impl ExactSizeIterator<Item = EvidenceView<'evidence>>,
     image: Result<FullVerificationImage<'_>, FullVerificationStop>,
@@ -80,7 +80,7 @@ fn compare(
         Err(FullVerificationStop::SourceRead(crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure::ManagedIndex(cause))) => return EquivalenceComparison::Inconclusive(ConsumedOutputVerificationStop::ManagedIndex(cause)),
         Err(FullVerificationStop::SourceRead(crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure::OutputObservation(stop))) => return EquivalenceComparison::Inconclusive(stop),
         Err(FullVerificationStop::Admission(stop)) => {
-            return EquivalenceComparison::Inconclusive(super::verification::map_admission_stop(stop));
+            return EquivalenceComparison::Inconclusive(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop));
         }
         Err(FullVerificationStop::SourceRead(crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure::Execution(cause))) => return EquivalenceComparison::Inconclusive(ConsumedOutputVerificationStop::Execution(cause)),
         Err(FullVerificationStop::SourceRead(
@@ -99,8 +99,8 @@ fn compare(
 
 #[cfg(test)]
 mod tests {
-    use super::super::VerificationCapacityStop;
     use super::*;
+    use worth_query_execution_contracts::facade::VerificationCapacityStop;
     use worth_relational::facade::mvcc::CompanionPreflightStop;
 
     #[test]

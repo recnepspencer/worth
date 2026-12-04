@@ -19,7 +19,8 @@ pub(super) fn prepare(
     crate::domain_computation::WorthQueryProviderSessionCommitStop,
 > {
     let stop = consumed_output::verification_stop;
-    let map_admission = crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop;
+    let map_admission =
+        worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from;
     let count = attempt.facts().len();
 
     let mut observations = attempt

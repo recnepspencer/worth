@@ -11,7 +11,7 @@ pub fn retain<Schema: worth_query_installation::facade::ApplicationSchema>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     completion: &ReadyCompletion,
-    pending: &crate::domain_computation::primary_graph::invariant_projection::SelectedPendingConsumedOutput<'_>,
+    pending: &worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::SelectedPendingConsumedOutput<'_>,
     product: &WorthQueryProductObservationLease,
     snapshot: &SnapshotHandle,
     positioned: &PositionedRelationalSnapshot,

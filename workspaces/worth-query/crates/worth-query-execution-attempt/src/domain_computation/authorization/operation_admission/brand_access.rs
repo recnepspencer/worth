@@ -1,5 +1,6 @@
 //! Inline brand forwarders for an admission's accessors and revalidation.
 
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use std::sync::Arc;
 
 use worth_query_installation::facade::{
@@ -11,8 +12,7 @@ use worth_relational::facade::authorization::RelationalAuthorizationObservationC
 use super::access::WorthQueryWorkflowApprovalAuthority;
 use super::{WorthQueryAdmittedApplicationOperation, WorthQueryOperationAdmissionIdentity};
 use crate::domain_computation::authorization::{
-    WorkflowApprovalRequestEncodingDenial, WorthQueryOperationScopeBinding,
-    WorthQueryRetainedAuthorizationDecisionFacts,
+    WorkflowApprovalRequestEncodingDenial, WorthQueryRetainedAuthorizationDecisionFacts,
 };
 use crate::domain_computation::primary_graph::workflow::actor::encoding::FundedActorText;
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;

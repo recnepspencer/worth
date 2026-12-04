@@ -152,7 +152,7 @@ impl<Schema, Operation, Input, Scope>
 {
     pub fn with_consumed_output_for_test(
         mut self,
-        evidence: crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence,
+        evidence: worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence,
     ) -> Self {
         self.read_set.core.consumed_outputs.push(evidence);
         self

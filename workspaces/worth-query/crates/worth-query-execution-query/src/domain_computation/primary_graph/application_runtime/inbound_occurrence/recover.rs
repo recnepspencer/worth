@@ -5,8 +5,8 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
 use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
-use crate::domain_computation::execution_runtime::product_world::ProductPublicationBindingPrimaryExt;
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
+use worth_query_execution_lineage::facade::domain_computation::product_publication::settled_adoption::prepare_settled_adoption;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
@@ -262,7 +262,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             drop(binding);
             return self.finish_inbound_stale(&publication_execution, recovery, retirements);
         }
-        let prepared = match binding.prepare_settled_relational_adoption(&unpublished, request) {
+        let prepared = match prepare_settled_adoption(&unpublished, &binding, request) {
             Ok(prepared) => prepared,
             Err(PublicationDenial::ClockMismatch) => {
                 return RecoveryStep::Retain(

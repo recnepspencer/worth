@@ -342,7 +342,7 @@ pub(crate) fn publication_admission_stop(stop: CompanionPreflightStop) -> Stop {
     match stop {
         CompanionPreflightStop::Execution(cause) => Stop::Execution(cause),
         other => Stop::OutputObservation(
-            crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop(other),
+            worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(other),
         ),
     }
 }

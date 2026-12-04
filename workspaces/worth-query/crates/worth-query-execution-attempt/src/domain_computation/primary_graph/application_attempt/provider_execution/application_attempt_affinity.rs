@@ -38,7 +38,7 @@ pub struct WorthQueryApplicationAttemptCore {
     pub request: worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     pub admitted_request:
         crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness,
-    pub operation_scope: crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+    pub operation_scope: worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
     pub admitted_at: Result<
         worth_foundational::facade::CanonicalTimestamp,
         crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial,
@@ -346,7 +346,7 @@ impl WorthQueryApplicationAttemptAffinity {
 
     pub fn operation_scope(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding {
+    ) -> &worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding{
         &self.basis.operation_scope
     }
 

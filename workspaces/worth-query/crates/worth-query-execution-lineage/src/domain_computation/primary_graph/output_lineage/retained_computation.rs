@@ -57,7 +57,7 @@ impl WorthQueryApplicationOutputLineage {
     /// charged to `admission` before it reads.
     pub fn computation_prior_at_address<Binding: 'static>(
         &self,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         observation: &ProductBranchObservation,
         source_partition_identity: [u8; 32],
         edition: InstalledProducerEdition,

@@ -17,7 +17,7 @@ use crate::domain_computation::application_aftermath::WorthQueryRetainedPreImage
 use crate::domain_computation::application_aftermath::{
     WorthQueryDispatchOutboxRecord, WorthQueryExternalDispatchPosture,
 };
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
     WorthQueryPrimaryMutationWorkEvidence, WorthQueryRetainedGovernedInput,

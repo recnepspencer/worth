@@ -116,7 +116,7 @@ pub struct WorthQueryApplicationReadAttempt<
         BTreeMap<WorthQueryApplicationFactKey, InstalledScopePosition>,
     facts: BTreeMap<WorthQueryApplicationFactKey, WorthQueryApplicationObservedFact>,
     source_facts: SourceFacts,
-    consumed_outputs: Vec<super::super::invariant_projection::ConsumedOutputEvidence>,
+    consumed_outputs: Vec<worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     native_completion: Option<computation_routing::NativeReadRefresh>,
     _phase: PhantomData<fn() -> Phase>,
 }

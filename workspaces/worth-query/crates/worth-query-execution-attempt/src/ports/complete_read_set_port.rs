@@ -21,10 +21,10 @@ use crate::domain_computation::primary_graph::application_attempt::{
     CompletedFactRoutes, FactContent, WorthQueryApplicationSnapshotLease,
 };
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::operation_body::emission::BodyExternalEffectSelection;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry;
 use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
+use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// Unpacked internal fields of `WorthQueryCompleteApplicationReadSet` for upper

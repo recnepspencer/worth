@@ -3,9 +3,9 @@ pub mod consumed_output {
     pub mod verification {
         pub use worth_query_execution_contracts::facade::ConsumedOutputVerification;
         pub use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
-        pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::verification::EvidenceView;
+        pub use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::verification::EvidenceView;
     }
-    pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
+    pub use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 }
 pub mod operation_reader {
     pub mod computation_calls {

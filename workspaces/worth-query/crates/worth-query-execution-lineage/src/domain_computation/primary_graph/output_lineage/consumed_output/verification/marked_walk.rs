@@ -4,7 +4,7 @@ use super::*;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 impl ConsumedOutputEvidence {
-    pub fn verify_marked_views<'a>(
+    pub(crate) fn verify_marked_views<'a>(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         roots: impl ExactSizeIterator<Item = EvidenceView<'a>>,
         owner: &SourceInvalidationOwner,
@@ -33,7 +33,9 @@ impl ConsumedOutputEvidence {
             }
             let currentness = owner
                 .consumed_output_currentness(selected, evidence.identity)
-                .map_err(map_admission_stop)?;
+                .map_err(
+                    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from,
+                )?;
             let currentness = match currentness {
                 ConsumedOutputCurrentness::Direct(currentness) => currentness,
                 ConsumedOutputCurrentness::CanonicallyEqualClean(successor) => {
@@ -92,7 +94,7 @@ impl ConsumedOutputEvidence {
                         selected,
                         evidence.identity,
                     );
-                    match reverified.map_err(map_verification_stop)? {
+                    match reverified.map_err(ConsumedOutputVerificationStop::from)? {
                         DirtyReverification::ChangedComputation => {
                             return Ok(ConsumedOutputVerification::ChangedUpstream);
                         }
@@ -105,7 +107,7 @@ impl ConsumedOutputEvidence {
                         }
                         DirtyReverification::Verified(token) => {
                             let cleared = owner.clear_verified_dirty(token);
-                            cleared.map_err(map_verification_stop)?;
+                            cleared.map_err(ConsumedOutputVerificationStop::from)?;
                             reserve_pending(marked, 1)?;
                             marked.push(Arc::clone(evidence.identity));
                         }

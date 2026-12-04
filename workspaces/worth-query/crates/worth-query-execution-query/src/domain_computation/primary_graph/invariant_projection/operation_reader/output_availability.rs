@@ -1,5 +1,6 @@
 //! Non-driving observation of an installed required output, in this reader.
 
+use worth_query_execution_lineage::facade::primary_graph::output_lineage::output_availability_candidate::ObservedOutputCandidate;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_lineage::facade::ports::InvariantProjectionReaderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::OperationInvariantProjectionReaderInternalPort as _;
@@ -7,7 +8,7 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::{SourcePublicationRead, WorthQueryApplicationFactKey};
 use crate::domain_computation::primary_graph::application_contribution::{WorthQueryApplicationOutputDemand, WorthQueryProducerOutputFamily};
 use crate::domain_computation::primary_graph::application_query::{ApplicationQueryNativeAccess, SourceQueryObservationStop, SourceQueryReaderAccess};
-use crate::domain_computation::primary_graph::invariant_projection::{ObservedOutputCandidate, WorthQueryObservedOutputAvailability, WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState};
+use crate::domain_computation::primary_graph::invariant_projection::{ WorthQueryObservedOutputAvailability, WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState};
 use worth_query_execution_contracts::facade::ObservedOutputPosture;
 use worth_query_declaration::facade::{
     application_query::{

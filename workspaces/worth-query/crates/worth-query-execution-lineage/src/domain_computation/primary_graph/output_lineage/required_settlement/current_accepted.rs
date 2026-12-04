@@ -6,8 +6,8 @@ use worth_relational::facade::snapshots::SnapshotHandle;
 
 use crate::basis::WorthQueryProductObservationLease;
 use crate::domain_computation::primary_graph::application_output_demand::ReadyCompletion;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::invariant_projection::SelectedPendingConsumedOutput;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::SelectedPendingConsumedOutput;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;

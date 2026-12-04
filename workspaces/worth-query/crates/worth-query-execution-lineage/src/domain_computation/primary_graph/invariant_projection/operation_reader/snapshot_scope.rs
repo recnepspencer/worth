@@ -33,7 +33,7 @@ where
         crate::domain_computation::primary_graph::invariant_projection::WorthQueryRealizedProjectionScope,
         DecisionReads,
         Option<crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::RetainedSourceFacts>,
-        Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+        Vec<crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     ){
         let (lease, scope, dependent_source_facts, consumed_outputs) =
             self.snapshot.into_lease_and_realized_scope(self.product);

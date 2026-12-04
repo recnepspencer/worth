@@ -10,7 +10,8 @@ pub(super) fn validate(
     observations: &[Arc<ObservedSourcePublication>],
 ) -> Result<(), crate::domain_computation::WorthQueryProviderSessionCommitStop> {
     let stop = consumed_output::verification_stop;
-    let map_admission=crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop;
+    let map_admission =
+        worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from;
     provider.graph.with_runtime(execution, |runtime| {
         for observed in observations {
             let fact = Fact::SourcePublication {
@@ -60,11 +61,24 @@ fn image(execution:&worth_execution::ExecutionRequest<'_, '_>,provider:&WorthQue
  before:&worth_relational::facade::snapshots::SnapshotHandle,observations:&[Arc<ObservedSourcePublication>],
 )->Result<crate::domain_computation::primary_graph::application_runtime::WorthQuerySourcePublicationImageForTest,crate::domain_computation::WorthQueryProviderSessionCommitStop>{
     let stop = consumed_output::verification_stop;
-    provider.graph.with_runtime(execution,|runtime|{
- let selected=runtime.read_truth().positioned_snapshot(before).map_err(|_|stop(VerificationStop::Unavailable))?;
- source_publication_validation_image_for_test(&provider.graph.source_owner_ref().invalidation_owner, observations, &selected)
- .map_err(|cause|stop(crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop(cause)))
- })
+    provider.graph.with_runtime(execution, |runtime| {
+        let selected = runtime
+            .read_truth()
+            .positioned_snapshot(before)
+            .map_err(|_| stop(VerificationStop::Unavailable))?;
+        source_publication_validation_image_for_test(
+            &provider.graph.source_owner_ref().invalidation_owner,
+            observations,
+            &selected,
+        )
+        .map_err(|cause| {
+            stop(
+                worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(
+                    cause,
+                ),
+            )
+        })
+    })
 }
 
 fn source_publication_validation_image_for_test(

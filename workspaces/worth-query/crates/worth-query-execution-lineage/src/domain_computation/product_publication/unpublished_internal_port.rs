@@ -33,15 +33,6 @@ pub trait ProductUnpublishedApplicationInternalPort: Sized {
     fn retains_conditional_definition(&self) -> bool;
 
     fn recovery_handle(&self) -> ProductUnpublishedRecoveryHandle;
-
-    fn prepare_settled_relational_adoption(
-        &self,
-        cancellation: &worth_runtime_world::facade::RuntimeWorldCancellationToken,
-        deadline: Option<worth_runtime_world::facade::RuntimeWorldInstant>,
-    ) -> Result<
-        worth_runtime_world::facade::PreparedCompositePublicationWithoutSignal,
-        worth_runtime_world::facade::RuntimeWorldSettledRelationalAdoptionDenial,
-    >;
 }
 
 impl ProductUnpublishedApplicationInternalPort for WorthQueryProductUnpublishedApplication {
@@ -79,16 +70,5 @@ impl ProductUnpublishedApplicationInternalPort for WorthQueryProductUnpublishedA
 
     fn recovery_handle(&self) -> ProductUnpublishedRecoveryHandle {
         Self::recovery_handle(self)
-    }
-
-    fn prepare_settled_relational_adoption(
-        &self,
-        cancellation: &worth_runtime_world::facade::RuntimeWorldCancellationToken,
-        deadline: Option<worth_runtime_world::facade::RuntimeWorldInstant>,
-    ) -> Result<
-        worth_runtime_world::facade::PreparedCompositePublicationWithoutSignal,
-        worth_runtime_world::facade::RuntimeWorldSettledRelationalAdoptionDenial,
-    > {
-        Self::prepare_settled_relational_adoption(self, cancellation, deadline)
     }
 }

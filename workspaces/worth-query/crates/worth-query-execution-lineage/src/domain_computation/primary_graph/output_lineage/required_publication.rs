@@ -1,6 +1,6 @@
 //! Installed family head selection for native producer succession, never currentness.
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 
 pub mod head;
 use head::SelectedRequiredPublicationHead;

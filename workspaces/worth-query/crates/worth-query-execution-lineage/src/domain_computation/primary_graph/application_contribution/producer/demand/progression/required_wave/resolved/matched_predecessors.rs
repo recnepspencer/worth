@@ -1,7 +1,9 @@
 //! Exact consumer custody and the successors matched to its consumed roots.
+
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::{
-    invariant_projection::ConsumedOutputEvidence, output_lineage::RecordedSettlementIdentity,
-    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
+    output_lineage::RecordedSettlementIdentity, WorthQueryOutputDemandDenial,
+    WorthQueryOutputDemandDenialKind,
 };
 use std::sync::Arc;
 use worth_relational::facade::mvcc::CompanionPreflightStop;

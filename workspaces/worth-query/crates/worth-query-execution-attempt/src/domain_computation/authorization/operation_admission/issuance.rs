@@ -7,7 +7,7 @@ use worth_query_admission::facade::authenticated_principal::{
     WorthQueryRequestInterruption, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::application_operation::ApplicationSharedInput;
-use worth_query_execution_lineage::facade::ports::OperationScopeBindingInternalPort as _;
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::describe_admitted_scope;
 use worth_query_installation::facade::{
     WorthQueryCanonicalWorkEvidence, WorthQueryCanonicalWorkPhases,
     WorthQueryCompiledApplicationOperationContracts, WorthQueryInstalledApplicationOperation,
@@ -20,9 +20,7 @@ use super::{
     WorthQueryAdmittedOperation, WorthQueryAdmittedOperationData,
     WorthQueryOperationAdmissionIdentity, RESOURCE_LABEL,
 };
-use crate::domain_computation::authorization::{
-    WorthQueryOperationScopeBinding, WorthQueryRetainedAuthorizationDecisionFacts as Facts,
-};
+use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts as Facts;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryApplicationSnapshotLease,
     WorthQueryBoundMutationPreconditions,
@@ -244,7 +242,7 @@ impl<Schema: 'static, Operation, Input, Scope>
             WorthQueryCanonicalWorkEvidence::zero(),
             WorthQueryCanonicalWorkEvidence::zero(),
         );
-        let operation_scope_binding = WorthQueryOperationScopeBinding::mint(
+        let operation_scope_binding = describe_admitted_scope(
             runtime_authority,
             installed.binding_identity(),
             installed.authority_identity(),

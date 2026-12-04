@@ -9,7 +9,7 @@ impl WorthQueryApplicationOutputLineage {
     pub fn resolve_binding_succession<Preserve: 'static, Create: 'static>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
         partition: [u8; 32],
@@ -50,7 +50,7 @@ impl WorthQueryApplicationOutputLineage {
     fn binding_publication(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         mut coordinate: ProductCoordinate,
         partition: [u8; 32],
         binding: TypeId,

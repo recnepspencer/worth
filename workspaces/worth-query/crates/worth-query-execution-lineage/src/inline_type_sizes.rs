@@ -44,7 +44,7 @@ fn lineage_owned_carriers_stay_within_declared_inline_ceilings() {
         &mut census,
     );
     authorization_denial::collect(&mut census);
-    crate::domain_computation::authorization::operation_scope_binding::inline_type_budget::collect(
+    crate::domain_computation::primary_graph::request_context::operation_scope_binding::inline_type_budget::collect(
         &mut census,
     );
     crate::domain_computation::product_publication::unpublished::inline_type_budget::collect(

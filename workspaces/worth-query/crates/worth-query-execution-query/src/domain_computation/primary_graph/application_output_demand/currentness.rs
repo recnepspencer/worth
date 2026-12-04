@@ -166,7 +166,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             if matches!(current, SourceSettlementCurrentness::Clean) {
                 owner.carry_read_basis(relational, snapshot, &selected, std::slice::from_ref(&read.identity))
                     .map_err(|stop| crate::domain_computation::primary_graph::output_reuse::verification_denial(
-                        crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_verification_stop(stop),
+                        worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop),
                         "settled output basis carriage",
                     ))?;
                 currentness_live(execution)?;

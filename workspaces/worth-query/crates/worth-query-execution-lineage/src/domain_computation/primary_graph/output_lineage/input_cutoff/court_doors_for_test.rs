@@ -35,7 +35,7 @@ impl WorthQueryApplicationOutputLineage {
     #[doc(hidden)]
     pub fn prior_input_cutoff_candidate_for_test<Binding: 'static>(
         &self,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         observation: &ProductBranchObservation,
         source_partition_identity: [u8; 32],
         execution: &worth_execution::ExecutionRequest<'_, '_>,

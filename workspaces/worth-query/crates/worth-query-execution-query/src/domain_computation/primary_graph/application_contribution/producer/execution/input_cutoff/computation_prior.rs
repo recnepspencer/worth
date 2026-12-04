@@ -11,7 +11,7 @@ pub fn prepare_computation_prior<Schema, Binding>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     selected: &WorthQuerySelectedProductOperation<'_, Schema>,
-    scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+    scope: &worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
     partition: [u8; 32],
     edition: InstalledProducerEdition,
 ) -> Result<Option<ComputationPrior>, WorthQueryOutputDemandDenial>

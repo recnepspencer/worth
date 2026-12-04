@@ -31,13 +31,16 @@
       "domain_computation::primary_graph::home_branch_catalog",
       "domain_computation::primary_graph::home_environments",
       "domain_computation::primary_graph::home_world_management",
-      "domain_computation::primary_graph::typed_bootstrap"
+      "domain_computation::primary_graph::typed_bootstrap",
+      "domain_computation::primary_graph::application_attempt::runtime_forwarding",
+      "domain_computation::primary_graph::query_exports"
     ],
     "product": [
       "domain_computation::primary_graph::product_operation",
       "domain_computation::primary_graph::product_activation",
       "domain_computation::primary_graph::product_activation_types",
-      "domain_computation::product_publication"
+      "domain_computation::product_publication",
+      "domain_computation::primary_graph::provider::product_retirement"
     ],
     "governance": [
       "domain_computation::primary_graph::application_attempt::capability_revocation_program",
@@ -92,7 +95,8 @@
       "domain_computation::primary_graph::provider::inbound_completion",
       "domain_computation::primary_graph::provider::aftermath_causality",
       "domain_computation::primary_graph::provider::correction_material",
-      "domain_computation::primary_graph::provider::unpublished_idempotency"
+      "domain_computation::primary_graph::provider::unpublished_idempotency",
+      "domain_computation::primary_graph::provider::commit_causality"
     ],
     "outputs": [
       "domain_computation::primary_graph::application_checkpoint",
@@ -101,7 +105,10 @@
       "domain_computation::primary_graph::output_lineage",
       "domain_computation::primary_graph::output_reuse",
       "domain_computation::primary_graph::granular_invalidation",
-      "domain_computation::primary_graph::query_obligations"
+      "domain_computation::primary_graph::query_obligations",
+      "domain_computation::primary_graph::application_attempt::dependency_identity::output_postcondition",
+      "domain_computation::primary_graph::invariant_projection::consumed_output",
+      "domain_computation::primary_graph::invariant_projection::output_availability_candidate"
     ],
     "read": [
       "domain_computation::primary_graph::application_query",
@@ -117,7 +124,8 @@
       "domain_computation::primary_graph::fragment_view",
       "domain_computation::primary_graph::source_facts",
       "domain_computation::primary_graph::structural_walk",
-      "ordered_index"
+      "ordered_index",
+      "domain_computation::primary_graph::component_selection"
     ],
     "authorization": [
       "domain_computation::authorization",
@@ -133,12 +141,14 @@
       "domain_computation::primary_graph::application_contribution::computation::worker_custody",
       "domain_computation::primary_graph::application_contribution::computation::unplaced",
       "domain_computation::primary_graph::application_contribution::request_execution",
-      "domain_computation::primary_graph::application_contribution::execution_denial"
+      "domain_computation::primary_graph::application_contribution::execution_denial",
+      "domain_computation::primary_graph::request_context",
+      "domain_computation::provider_session",
+      "domain_computation::authorization::operation_scope_binding"
     ],
     "substrate": [
       "domain_computation::managed_run",
       "domain_computation::execution_runtime",
-      "domain_computation::provider_session",
       "domain_computation::execution_observation",
       "basis"
     ]

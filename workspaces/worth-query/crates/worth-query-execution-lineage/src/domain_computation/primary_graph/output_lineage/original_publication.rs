@@ -1,6 +1,6 @@
 //! Original receipt data selects existing owner custody; it creates no output.
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationIdempotencyBinding, WorthQueryRecoveredApplicationCommitReceipt,
 };

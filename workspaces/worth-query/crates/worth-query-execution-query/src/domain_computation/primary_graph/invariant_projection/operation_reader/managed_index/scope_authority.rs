@@ -4,7 +4,7 @@
 //! shares with the operation's scope. Every other scope or principal is
 //! refused as `ForeignAssociation` before any Parent or provider work.
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding as ScopeEntity;
 use worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::SharedOwnerRelation;

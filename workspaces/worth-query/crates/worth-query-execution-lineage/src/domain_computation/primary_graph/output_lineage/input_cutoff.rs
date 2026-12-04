@@ -33,7 +33,7 @@ use super::RecordedSettlementIdentity;
 use super::SealedNativeOutputWitness;
 use super::SemanticSource;
 use super::WorthQueryApplicationOutputLineage;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use worth_query_execution_contracts::facade::FullVerificationReason;
 
 /// Pins the exact owner-selected record, including its retained capacity and
@@ -157,7 +157,7 @@ impl WorthQueryApplicationOutputLineage {
     /// existing admission before the read, including on a later denial.
     pub fn prior_input_cutoff_candidate<Binding: 'static>(
         &self,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         observation: &ProductBranchObservation,
         source_partition_identity: [u8; 32],
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -174,7 +174,7 @@ impl WorthQueryApplicationOutputLineage {
     pub fn prior_input_cutoff_candidate_for_binding(
         &self,
         binding: TypeId,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         observation: &ProductBranchObservation,
         source_partition_identity: [u8; 32],
         execution: &worth_execution::ExecutionRequest<'_, '_>,

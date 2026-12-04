@@ -1,6 +1,6 @@
 //! Sealed authority for creating a subject and enrolling it in one publication.
 use super::super::WorthQueryApplicationObservedFact;
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::workflow::{
     definition::CompiledWorkflowDefinition, instance::WorkflowLineageCarry,

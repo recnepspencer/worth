@@ -1,6 +1,6 @@
 use super::super::super::demand::ProducerPublicationStale;
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::VerificationCapacityStop;
+use worth_query_execution_contracts::facade::VerificationCapacityStop;
 
 pub fn ready_resource_denial(
     subject: &'static str,

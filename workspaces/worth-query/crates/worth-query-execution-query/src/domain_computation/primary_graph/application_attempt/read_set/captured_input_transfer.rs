@@ -54,10 +54,15 @@ impl<S, O, I, E> ReadSetCapturedInputTransferExt
         }
         let captured_parts = captured.into_parts();
         let permission = super::super::SourceReadAuthorization::consume_operation(
-            execution, *captured_parts.admission, registry,
-        ).map_err(|stop| WorthQueryApplicationAttemptDenial::output_observation(
-            crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop(stop),
-        ))?;
+            execution,
+            *captured_parts.admission,
+            registry,
+        )
+        .map_err(|stop| {
+            WorthQueryApplicationAttemptDenial::output_observation(
+                worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop),
+            )
+        })?;
         let (joined, routes, boundary, count) = join_capture_facts(
             self.admission().reentry_parts().0,
             self.facts(),

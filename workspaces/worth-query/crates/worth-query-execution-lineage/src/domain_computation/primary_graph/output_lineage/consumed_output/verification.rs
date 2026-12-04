@@ -11,15 +11,12 @@ use worth_relational::facade::snapshots::SnapshotHandle;
 
 use super::ConsumedOutputEvidence;
 
-pub mod at_observation;
-pub mod candidate;
-pub mod capacity_stop {
-    pub use worth_query_execution_contracts::facade::VerificationCapacityStop;
-}
-pub mod equality_recovery;
-pub mod marked_walk;
-pub mod restored_root;
-pub mod work_budget;
+pub(crate) mod at_observation;
+pub(crate) mod candidate;
+pub(crate) mod equality_recovery;
+pub(crate) mod marked_walk;
+pub(crate) mod restored_root;
+mod work_budget;
 use crate::domain_computation::primary_graph::application_attempt::Movement;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
@@ -30,12 +27,10 @@ use crate::domain_computation::primary_graph::output_lineage::invalidation::Sour
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
-pub use capacity_stop::VerificationCapacityStop;
 use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::VerificationCapacityStop;
 
-pub use work_budget::map_admission_stop;
-pub use work_budget::map_verification_stop;
-pub use work_budget::reserve_pending;
+pub(crate) use work_budget::reserve_pending;
 
 #[derive(Clone, Copy)]
 pub struct EvidenceView<'a> {
@@ -62,7 +57,7 @@ impl<'a> EvidenceView<'a> {
     pub fn upstream(self) -> &'a [ConsumedOutputEvidence] {
         self.upstream
     }
-    pub fn selected_native_root(self) -> &'a PositionedRelationalSnapshot {
+    pub(crate) fn selected_native_root(self) -> &'a PositionedRelationalSnapshot {
         self.selected_native_root
     }
     pub fn native_output_witness(self) -> Option<&'a SealedNativeOutputWitness> {

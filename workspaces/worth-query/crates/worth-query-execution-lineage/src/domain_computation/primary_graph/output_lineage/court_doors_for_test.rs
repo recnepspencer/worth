@@ -174,7 +174,7 @@ impl WorthQueryCurrentOutputCandidate {
     #[doc(hidden)]
     pub fn consumed_outputs_for_test(
         &self,
-    ) -> &Arc<[super::super::invariant_projection::ConsumedOutputEvidence]> {
+    ) -> &Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>{
         &self.consumed_outputs
     }
 }
@@ -321,7 +321,7 @@ impl WorthQueryApplicationOutputLineage {
     pub fn resolve_original_publication_for_test<Binding: 'static>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         binding: crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyBinding,
         receipt: &crate::domain_computation::primary_graph::WorthQueryRecoveredApplicationCommitReceipt,

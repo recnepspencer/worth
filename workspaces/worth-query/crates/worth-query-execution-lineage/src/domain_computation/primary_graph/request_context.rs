@@ -19,6 +19,8 @@ impl SelectedQueryOrigin {
     }
 }
 
+pub mod operation_scope_binding;
+
 mod query_controls;
 pub use query_controls::WorthQueryProductQueryControls;
 

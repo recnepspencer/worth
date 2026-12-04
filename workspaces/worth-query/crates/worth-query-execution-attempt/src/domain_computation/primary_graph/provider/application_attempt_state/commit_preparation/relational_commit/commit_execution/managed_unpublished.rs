@@ -60,7 +60,7 @@ impl ManagedUnpublishedAttempt {
     pub fn matches_fresh_binding(
         &self,
         idempotency: crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         product: &worth_runtime_world::facade::ProductBranchObservation,
     ) -> bool {
         self.attempt.idempotency() == idempotency

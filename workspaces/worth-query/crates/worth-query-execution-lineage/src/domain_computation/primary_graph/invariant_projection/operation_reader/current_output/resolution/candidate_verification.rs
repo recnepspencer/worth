@@ -8,7 +8,7 @@ use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::{
     full_verification::{FullVerificationDecision, FullVerificationStop},
     output_availability::observation::publication_admission_stop,
@@ -167,7 +167,7 @@ impl WorthQueryCurrentOutputCandidate {
             return Ok(None);
         };
         let evidence =
-            crate::domain_computation::primary_graph::invariant_projection::EvidenceView {
+            crate::domain_computation::primary_graph::output_lineage::consumed_output::EvidenceView {
                 identity: &self.settlement_identity,
                 source_facts: Some(&facts),
                 upstream: &self.consumed_outputs,

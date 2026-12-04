@@ -47,7 +47,7 @@ impl WorthQueryOutputDemandRegistry {
     /// fails with the stop recorded there when that row cannot refresh.
     pub fn pending_exact_ready_readmission(
         &self,
-        pending: &crate::domain_computation::primary_graph::invariant_projection::SelectedPendingConsumedOutput<'_>,
+        pending: &crate::domain_computation::primary_graph::output_lineage::consumed_output::SelectedPendingConsumedOutput<'_>,
         selected: &worth_relational::facade::runtime::PositionedRelationalSnapshot,
     ) -> Result<PendingUpstream, WorthQueryOutputDemandDenial> {
         if pending.selected_root() != selected {

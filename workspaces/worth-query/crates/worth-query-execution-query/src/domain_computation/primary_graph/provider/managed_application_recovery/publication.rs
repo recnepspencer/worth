@@ -1,5 +1,5 @@
-use crate::domain_computation::execution_runtime::product_world::ProductPublicationBindingPrimaryExt;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_lineage::facade::domain_computation::product_publication::settled_adoption::prepare_settled_adoption;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -46,9 +46,8 @@ pub fn publish<Schema: ApplicationSchema>(
     let world_recovery = binding.recovery();
     let disposition = provider.unpublished_idempotency_disposition();
     if guard.attempt_mut().ordinary_adoption_supported() {
-        let prepared = binding
-            .prepare_settled_relational_adoption(&unpublished, request)
-            .map_err(adoption_denial)?;
+        let prepared =
+            prepare_settled_adoption(&unpublished, binding, request).map_err(adoption_denial)?;
         reserve_delivery(
             guard,
             provider,

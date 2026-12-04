@@ -30,7 +30,7 @@ pub fn select(
 pub struct ExecutedAdoptionSelection {
     binding: crate::equality_type_id::EqualityTypeId,
     partition: [u8; 32],
-    scope: crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+    scope: crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
     product: crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding,
 }
 impl ExecutedAdoptionSelection {

@@ -2,66 +2,7 @@
 
 use super::*;
 
-pub fn map_admission_stop(stop: CompanionPreflightStop) -> ConsumedOutputVerificationStop {
-    match stop {
-        CompanionPreflightStop::Execution(cause) => {
-            ConsumedOutputVerificationStop::Execution(cause)
-        }
-        CompanionPreflightStop::WorkCounterOverflow => {
-            ConsumedOutputVerificationStop::WorkExhausted
-        }
-        // Readers wait for the branch cells, but a carried writer meter can
-        // still meet a concurrent preflight; the caller retries rather than
-        // treating momentary contention as missing evidence.
-        CompanionPreflightStop::TopologyPending => {
-            ConsumedOutputVerificationStop::RetryCurrentness(
-                worth_relational::facade::mvcc::CompanionCellEditStop::PreflightPending,
-            )
-        }
-        CompanionPreflightStop::SelectedSourceMismatch
-        | CompanionPreflightStop::SelectedPositionUnavailable { .. }
-        | CompanionPreflightStop::ForeignCell
-        | CompanionPreflightStop::ManagedSourceNotPrepared
-        | CompanionPreflightStop::ManagedSourceChanged
-        | CompanionPreflightStop::RegistrationChanged => {
-            ConsumedOutputVerificationStop::Unavailable
-        }
-        stop @ CompanionPreflightStop::PreparationMemoryCounterOverflow => {
-            ConsumedOutputVerificationStop::CapacityExhausted(VerificationCapacityStop::Meter(stop))
-        }
-        CompanionPreflightStop::Interrupted(event) => {
-            ConsumedOutputVerificationStop::Interrupted(event)
-        }
-    }
-}
-
-pub fn map_verification_stop(stop: SettlementVerificationStop) -> ConsumedOutputVerificationStop {
-    match stop {
-        SettlementVerificationStop::SourceRead(
-            WorthQuerySourceCurrentnessFailure::ManagedIndex(cause),
-        ) => ConsumedOutputVerificationStop::ManagedIndex(cause),
-        SettlementVerificationStop::SourceRead(
-            WorthQuerySourceCurrentnessFailure::OutputObservation(stop),
-        ) => stop,
-        SettlementVerificationStop::SourceRead(WorthQuerySourceCurrentnessFailure::Execution(
-            cause,
-        )) => ConsumedOutputVerificationStop::Execution(cause),
-        SettlementVerificationStop::Admission(stop) => map_admission_stop(stop),
-        SettlementVerificationStop::SourceRead(
-            WorthQuerySourceCurrentnessFailure::WorkBudgetExceeded,
-        ) => ConsumedOutputVerificationStop::WorkExhausted,
-        SettlementVerificationStop::SourceRead(WorthQuerySourceCurrentnessFailure::Unavailable)
-        | SettlementVerificationStop::Alignment => ConsumedOutputVerificationStop::Unavailable,
-        SettlementVerificationStop::PendingUpstream => {
-            ConsumedOutputVerificationStop::PendingUpstream
-        }
-        SettlementVerificationStop::Edit(stop) => {
-            ConsumedOutputVerificationStop::RetryCurrentness(stop)
-        }
-    }
-}
-
-pub fn reserve_pending<T>(
+pub(crate) fn reserve_pending<T>(
     pending: &mut Vec<T>,
     additional: usize,
 ) -> Result<(), ConsumedOutputVerificationStop> {
@@ -93,7 +34,7 @@ pub fn reserve_pending<T>(
         })
 }
 
-pub fn fact_is_current(
+pub(crate) fn fact_is_current(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     fact: &WorthQueryApplicationObservedFact,
     runtime: &RelationalRuntime,
@@ -101,7 +42,7 @@ pub fn fact_is_current(
 ) -> Result<bool, ConsumedOutputVerificationStop> {
     match fact
         .source_currentness_in(runtime, execution, snapshot)
-        .map_err(map_admission_stop)?
+        .map_err(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from)?
     {
         Err(WorthQuerySourceCurrentnessFailure::OutputObservation(stop)) => Err(stop),
         Err(WorthQuerySourceCurrentnessFailure::ManagedIndex(cause)) => {
@@ -136,9 +77,12 @@ mod tests {
         let kept = ConsumedOutputVerificationStop::CapacityExhausted(
             VerificationCapacityStop::Meter(stop),
         );
-        assert_eq!(map_admission_stop(stop), kept);
         assert_eq!(
-            map_verification_stop(SettlementVerificationStop::Admission(stop)),
+            worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop),
+            kept
+        );
+        assert_eq!(
+            ConsumedOutputVerificationStop::from(SettlementVerificationStop::Admission(stop)),
             kept
         );
     }
@@ -172,11 +116,15 @@ mod tests {
             .expect("a cancelled control is interrupted");
         let interrupted = CompanionPreflightStop::Interrupted(event);
         assert_eq!(
-            map_admission_stop(interrupted),
+            worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(
+                interrupted
+            ),
             ConsumedOutputVerificationStop::Interrupted(event)
         );
         assert_eq!(
-            map_verification_stop(SettlementVerificationStop::Admission(interrupted)),
+            ConsumedOutputVerificationStop::from(SettlementVerificationStop::Admission(
+                interrupted
+            )),
             ConsumedOutputVerificationStop::Interrupted(event)
         );
     }

@@ -10,7 +10,7 @@ enum RecoveryStep {
 }
 
 impl ConsumedOutputEvidence {
-    pub fn compare_equal_chain(
+    pub(crate) fn compare_equal_chain(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         evidence: EvidenceView<'_>,
         owner: &SourceInvalidationOwner,
@@ -21,7 +21,7 @@ impl ConsumedOutputEvidence {
     ) -> Result<ConsumedOutputVerification, ConsumedOutputVerificationStop> {
         let image = owner
             .equality_recovery_image(selected)
-            .map_err(map_verification_stop)?;
+            .map_err(ConsumedOutputVerificationStop::from)?;
         let mut pending = Vec::new();
         let mut visited = OrdSet::new();
         reserve_pending(&mut pending, 1)?;
@@ -37,7 +37,7 @@ impl ConsumedOutputEvidence {
             };
             let row = image
                 .terminal_row(&identity)
-                .map_err(map_verification_stop)?;
+                .map_err(ConsumedOutputVerificationStop::from)?;
 
             if visited.contains(&row.identity) {
                 continue;
@@ -66,7 +66,9 @@ impl ConsumedOutputEvidence {
                 snapshot,
             )?;
             if let Some(changed) = changed {
-                image.fence().map_err(map_verification_stop)?;
+                image
+                    .fence()
+                    .map_err(ConsumedOutputVerificationStop::from)?;
                 return Ok(changed);
             }
 
@@ -79,7 +81,9 @@ impl ConsumedOutputEvidence {
                     .map(|upstream| RecoveryStep::Visit(Arc::clone(upstream), false)),
             );
         }
-        image.fence().map_err(map_verification_stop)?;
+        image
+            .fence()
+            .map_err(ConsumedOutputVerificationStop::from)?;
         Ok(ConsumedOutputVerification::Current)
     }
 }

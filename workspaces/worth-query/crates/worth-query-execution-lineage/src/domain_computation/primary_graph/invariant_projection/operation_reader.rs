@@ -121,7 +121,7 @@ pub struct WorthQueryApplicationOperationInvariantProjectionReader<
     pub(crate) query_context:
         Option<&'reader super::super::application_query::ObservedQueryExpressionContext>,
     pub(crate) operation_scope:
-        Option<crate::domain_computation::authorization::WorthQueryOperationScopeBinding>,
+        Option<crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding>,
     pub(crate) decision_facts: &'reader mut DecisionReads,
     _operation: PhantomData<fn() -> Operation>,
     request_local: RequestLocal,

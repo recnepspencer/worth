@@ -23,7 +23,6 @@ worth-signal = { path = "../../../../crates/worth-signal" }
 worth-query-admission = { path = "../worth-query-admission" }
 worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-execution-contracts = { path = "../worth-query-execution-contracts" }
-worth-query-execution-diagnostics = { path = "../worth-query-execution-diagnostics" }
 worth-query-execution-foundation = { path = "../worth-query-execution-foundation" }
 worth-query-execution-naming = { path = "../worth-query-execution-naming" }
 worth-query-execution-layout = { path = "../worth-query-execution-layout" }

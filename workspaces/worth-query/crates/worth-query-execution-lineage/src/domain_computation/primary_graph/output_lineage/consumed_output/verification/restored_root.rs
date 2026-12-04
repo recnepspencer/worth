@@ -14,7 +14,7 @@ impl ConsumedOutputEvidence {
     /// The witness of a restored output whose facts and output are unchanged
     /// at `snapshot`. `None` when the facts do not cover the output or either
     /// has changed.
-    pub fn verify_restored_root_at(
+    pub(crate) fn verify_restored_root_at(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         correspondence: &WorthQueryApplicationOutputCorrespondence,
         source_facts: &crate::domain_computation::primary_graph::output_lineage::ComparableSourceFacts,
@@ -24,7 +24,7 @@ impl ConsumedOutputEvidence {
     ) -> Result<Option<Arc<OnceLock<SealedNativeOutputWitness>>>, ConsumedOutputVerificationStop>
     {
         SealedNativeOutputWitness::from_checkpoint_facts(correspondence, layout, source_facts)
-            .map_err(map_admission_stop)
+            .map_err(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from)
             .and_then(|witness| {
                 let Some(witness) = witness else {
                     return Ok(None);
@@ -33,7 +33,7 @@ impl ConsumedOutputEvidence {
                     .get()
                     .expect("checkpoint constructor sealed its witness")
                     .checkpoint_facts_current_in(execution, runtime, snapshot, source_facts)
-                    .map_err(map_verification_stop)?;
+                    .map_err(ConsumedOutputVerificationStop::from)?;
                 Ok(current.then_some(witness))
             })
     }

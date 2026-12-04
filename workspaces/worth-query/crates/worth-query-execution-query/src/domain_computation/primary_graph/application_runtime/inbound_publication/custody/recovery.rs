@@ -3,8 +3,8 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationDenial as PublicationDenial,
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
-use crate::domain_computation::execution_runtime::product_world::ProductPublicationBindingPrimaryExt;
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
+use worth_query_execution_lineage::facade::domain_computation::product_publication::settled_adoption::prepare_settled_adoption;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
@@ -134,7 +134,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 Err(failed) => RecoveryProgress::StalePending(failed),
             };
         }
-        let prepared = match publication.prepare_settled_relational_adoption(&unpublished, request)
+        let prepared = match prepare_settled_adoption(&unpublished, &publication, request)
         {
             Ok(prepared) => prepared,
             Err(PublicationDenial::ClockMismatch) => {

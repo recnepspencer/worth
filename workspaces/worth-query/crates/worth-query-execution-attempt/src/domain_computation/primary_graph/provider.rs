@@ -27,7 +27,6 @@ pub use application_attempt_state::{
 pub mod application_attempt_work;
 pub mod application_decision_fact;
 pub mod application_touch_admission;
-pub mod commit_causality;
 pub mod committed_dispatch_outbox;
 pub mod completed_observation;
 pub use original_attempt_completion::{
