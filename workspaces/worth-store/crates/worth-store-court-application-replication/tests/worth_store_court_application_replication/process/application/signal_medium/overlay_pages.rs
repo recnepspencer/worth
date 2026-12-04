@@ -1,4 +1,6 @@
 //! The optional page crosses real Store media and keeps all key dimensions.
+mod admission_trace;
+
 use super::{medium_fixture, physical_open};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
@@ -77,7 +79,8 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
         .unwrap();
     let sibling = DurableProductBranchIncarnation::from_recorded(owner, 4);
     let sibling_basis = SignalOverlayBasis::new(sibling, first_commit, schema).unwrap();
-    assert!(SignalOverlayPage::readmit(sibling_basis, scope, page.bytes(), &execution).is_none());
+    let foreign = SignalOverlayPage::readmit(sibling_basis, scope, page.bytes(), &execution);
+    assert!(foreign.is_none());
     for slot in 1..=4 {
         serving
             .persist_signal_overlay_page(slot, &execution, &page)
@@ -175,13 +178,19 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
         assert_eq!(lookup(old_basis, 1, mismatch), None);
     }
     assert_eq!(lookup(old_basis, 0, key), None, "missing page");
-    assert_eq!(lookup(next_basis, 2, key), None, "head mismatch");
-    assert_eq!(
-        lookup(upgraded_basis, 3, replacement_key),
-        None,
-        "program mismatch"
+    let mismatched_head = lookup(next_basis, 2, key);
+    let mismatched_version = lookup(upgraded_basis, 3, replacement_key);
+    let corrupted = lookup(old_basis, 4, key);
+    assert_eq!(mismatched_head, None, "head mismatch");
+    assert_eq!(mismatched_version, None, "program mismatch");
+    assert_eq!(corrupted, None, "corrupt payload");
+    admission_trace::write(
+        lookup(old_basis, 1, key).is_some(),
+        foreign.is_some(),
+        mismatched_head.is_some(),
+        mismatched_version.is_some(),
+        corrupted.is_some(),
     );
-    assert_eq!(lookup(old_basis, 4, key), None, "corrupt payload");
     serving
         .persist_signal_overlay_page(1, &execution, &replacement)
         .expect("build a new version of the same slot");

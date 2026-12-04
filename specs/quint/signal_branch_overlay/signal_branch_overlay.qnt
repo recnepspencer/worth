@@ -229,3 +229,17 @@ module signal_branch_overlay {
 module SignalBranchOverlay {
   import signal_branch_overlay(MUTANT = 0).*
 }
+
+// Project the real Directory court's distinct coordinates to 0 and 1.
+// The replay is evaluated against the same rule used by OverlayMatchesFullRecompute.
+module SignalOverlayPageAdmissionTrace {
+  import signal_branch_overlay(MUTANT = 0).*
+  type State = { branch: int, commit: int, schema: int, checksum: int, hit: bool }
+  var admitted: bool
+  action start = admitted' = false
+  action replay(step: State): bool = admitted' = admissible(
+    { branch: 0, commit: 0, schema: 0, stored: 0, checksum: step.checksum },
+    step.branch, step.commit, step.schema
+  )
+  def matches(step: State): bool = admitted == step.hit
+}
