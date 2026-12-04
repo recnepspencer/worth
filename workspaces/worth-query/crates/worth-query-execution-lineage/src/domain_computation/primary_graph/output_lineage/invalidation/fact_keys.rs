@@ -141,6 +141,13 @@ where
             for entity in observation.answer.entities() {
                 projection.key(|| Key::EntityLifecycle(*entity))?;
             }
+            if observation.has_excluded_candidates() {
+                // A negative candidate can regain currentness through its own
+                // transitive evidence. Verify that exclusion before reuse.
+                return Err(FactKeyProjectionStop::FullVerificationRequired(
+                    FullVerificationReason::UnsupportedFact,
+                ));
+            }
         }
         Fact::SourceEntity { entity_id } => {
             projection.key(|| Key::EntityLifecycle(*entity_id))?;

@@ -67,6 +67,7 @@ pub(crate) struct SelectedFamilyFrontier {
     selected: PositionedRelationalSnapshot,
     publications: Vec<(SemanticSource, Option<Arc<SelectionPublication>>)>,
     candidates: Frontier,
+    excluded: Vec<usize>,
     owner: Weak<dyn SourcePublicationReader>,
     lineage: WeakOutputLineage,
 }
@@ -77,6 +78,7 @@ impl SelectedFamilyFrontier {
         replaced: &[Replacement],
         selected: PositionedRelationalSnapshot,
         resolution: &WorthQueryCurrentOutputFamilyResolution,
+        excluded: Vec<usize>,
         image: Option<&super::invalidation::mark_state::MarkState>,
         owner: &Arc<SourceInvalidationOwner>,
         lineage: &SharedOutputLineage,
@@ -103,6 +105,7 @@ impl SelectedFamilyFrontier {
             selected,
             publications,
             candidates,
+            excluded,
             owner: bind_owner(owner),
             lineage: lineage.downgrade(),
         })
@@ -141,6 +144,14 @@ impl SelectedFamilyFrontier {
             return Ok(false);
         }
         let lineage = self.lineage.upgrade().ok_or(Stop::Unavailable)?;
+        // Only the original Native position certifies the original Product
+        // ceiling. At a later position, include all published family heads on
+        // this occurrence even when their settlement registrations stopped.
+        let generation = if state.is_some() && selected.position() == self.selected.position() {
+            self.coordinate.generation
+        } else {
+            u64::MAX
+        };
         let resolved = lineage
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -151,11 +162,11 @@ impl SelectedFamilyFrontier {
                 address.scope,
                 address.family,
                 self.coordinate.occurrence,
-                self.coordinate.generation,
+                generation,
                 &self.replaced,
             )
             .map_err(publication_admission_stop)?;
-        Ok(resolved.family_installed
+        let same_frontier = resolved.family_installed
             && !resolved.ambiguous_publication
             && resolved
                 .candidates
@@ -169,7 +180,16 @@ impl SelectedFamilyFrontier {
                 .eq(self
                     .candidates
                     .iter()
-                    .map(|(identity, role)| (identity, role.as_str()))))
+                    .map(|(identity, role)| (identity, role.as_str())));
+        if !same_frontier {
+            return Ok(false);
+        }
+        for &ordinal in &self.excluded {
+            if !resolved.candidates[ordinal].still_excluded_at(execution, image, &selected)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -182,6 +202,12 @@ pub struct ObservedCurrentOutput {
 }
 
 impl ObservedCurrentOutput {
+    pub(crate) fn has_excluded_candidates(&self) -> bool {
+        self.frontier
+            .as_ref()
+            .is_some_and(|frontier| !frontier.excluded.is_empty())
+    }
+
     pub(crate) fn producer(&self) -> EntityId {
         self.producer
     }
@@ -254,7 +280,9 @@ impl PartialEq for ObservedCurrentOutput {
             && match (&self.frontier, &other.frontier) {
                 (None, None) => true,
                 (Some(a), Some(b)) => {
-                    a.candidates == b.candidates && a.publications == b.publications
+                    a.candidates == b.candidates
+                        && a.excluded == b.excluded
+                        && a.publications == b.publications
                 }
                 _ => false,
             }

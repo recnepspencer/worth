@@ -101,3 +101,65 @@ pub(crate) fn mark_late_observations(
         }
     }
 }
+
+impl SourceInvalidationOwner {
+    /// A performed output can become visible even if we cannot post its own
+    /// settlement. Publish the selection cue separately. If that native edit
+    /// cannot be installed, detach the derived branch image so consumers use
+    /// full verification until registration rebuilds it.
+    pub fn retain_output_selection_visibility(
+        &self,
+        branch: &worth_relational::facade::history::BranchId,
+        identity: &Arc<RecordedSettlementIdentity>,
+    ) {
+        let slot = self
+            .branches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .cells
+            .get(branch)
+            .cloned();
+        let Some(slot) = slot else {
+            return;
+        };
+        let Some(cell) = slot.admitted() else {
+            return;
+        };
+        let image = cell.read_image();
+        let mut state = (*image.payload().current).clone();
+        let installed = (|| {
+            let affected = record(&mut state, identity).ok()?;
+            let cues =
+                super::derived::completion_cues::PreparedCompletionCues::prepare(&state, &affected)
+                    .ok()?;
+            let mut root = (**image.payload()).clone();
+            root.current = Arc::new(state);
+            let mut prepared = self
+                .prepare_root_replacement(cell, image, Arc::new(root))
+                .ok()?;
+            prepared.retain_completion_cues(Some(cues));
+            prepared.install().ok()
+        })();
+        if installed.is_none() {
+            let detached = {
+                let mut branches = self
+                    .branches
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if branches
+                    .cells
+                    .get(branch)
+                    .is_some_and(|current| current.same_registration(&slot))
+                {
+                    branches.cells.remove(branch)
+                } else {
+                    None
+                }
+            };
+            drop(detached);
+        }
+        drop(installed);
+    }
+}
+
+mod court_doors_for_test;

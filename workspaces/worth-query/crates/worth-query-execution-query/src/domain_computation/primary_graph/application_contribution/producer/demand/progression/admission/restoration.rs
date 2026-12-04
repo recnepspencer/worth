@@ -244,7 +244,27 @@ where
                 "checkpoint output lineage slot",
             )
         })?;
-        self.establish_readmitted_marks(execution, readmitted, &recorded.identity, &recorded.facts)
+        let result = self.establish_readmitted_marks(
+            execution,
+            readmitted,
+            &recorded.identity,
+            &recorded.facts,
+        );
+        if result.is_err() {
+            let branch = restored
+                .observation
+                .basis()
+                .relational_basis()
+                .identity()
+                .branch_id();
+            self.runtime
+                .primary_provider
+                .graph_ref()
+                .source_owner_ref()
+                .invalidation_owner
+                .retain_output_selection_visibility(branch, &recorded.identity);
+        }
+        result
     }
 
     /// A readmission of a row lineage already holds (a join of the adopted

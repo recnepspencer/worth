@@ -101,41 +101,28 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             ));
         }
 
-        let frontier = SelectedFamilyFrontier::observe(
-            ProductCoordinate {
-                occurrence,
-                generation,
-            },
-            replaced,
-            selected_native_root.clone(),
-            &resolution,
-            publication_image.as_deref(),
-            &self.reader.invalidation_owner,
-            &self.reader.output_lineage,
-        );
         let mut current = Vec::new();
         let mut retained_selected_native_root = None;
         let mut stale = false;
         let mut requested_output = None;
         let mut obsolete = false;
-        for candidate in resolution.candidates {
+        let mut excluded = Vec::new();
+        for (ordinal, candidate) in resolution.candidates.iter().enumerate() {
             self.charge_current_output_work(1, Family::IDENTITY)?;
             let Some(verification) = self.verify_current_candidate(
                 execution,
-                &candidate,
+                candidate,
                 native,
                 &selected_native_root,
                 Family::IDENTITY,
             )?
             else {
+                excluded.push(ordinal);
                 stale = true;
                 continue;
             };
             match verification {
-                candidate_verification::VerifiedCandidate::Current {
-                    facts,
-                    witness,
-                } => {
+                candidate_verification::VerifiedCandidate::Current { facts, witness } => {
                     let computation = facts.computation();
                     let evidence = ConsumedOutputEvidence::new(
                         computation,
@@ -154,24 +141,27 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                         .or_insert(evidence);
                     current.push(CertifiedOutputCorrespondence::new(
                         computation,
-                        candidate.correspondence,
-                        candidate.output_role,
+                        candidate.correspondence.clone(),
+                        candidate.output_role.clone(),
                     ));
                 }
                 candidate_verification::VerifiedCandidate::Changed(
-                    ConsumedOutputVerification::ChangedDirectFact(ordinal),
+                    ConsumedOutputVerification::ChangedDirectFact(fact_ordinal),
                 ) => {
-                    if candidate.observed_source_facts.for_comparison().is_some_and(|facts| matches!(facts.get(ordinal), Some(WorthQueryApplicationObservedFact::SourceEntity { entity_id }) if *entity_id == producer.entity_id()))
+                    excluded.push(ordinal);
+                    if candidate.observed_source_facts.for_comparison().is_some_and(|facts| matches!(facts.get(fact_ordinal), Some(WorthQueryApplicationObservedFact::SourceEntity { entity_id }) if *entity_id == producer.entity_id()))
                     {
                         obsolete = true;
                     } else {
                         stale = true;
-                        requested_output = Some(self.retain_requested_output(&candidate, &selected_native_root)?);
+                        requested_output = Some(self.retain_requested_output(candidate, &selected_native_root)?);
                     }
                 }
                 candidate_verification::VerifiedCandidate::Changed(_) => {
+                    excluded.push(ordinal);
                     stale = true;
-                    requested_output = Some(self.retain_requested_output(&candidate, &selected_native_root)?);
+                    requested_output =
+                        Some(self.retain_requested_output(candidate, &selected_native_root)?);
                 }
             }
         }
@@ -189,6 +179,19 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             denial.requested_output = requested_output;
             return Err(denial);
         }
+        let frontier = SelectedFamilyFrontier::observe(
+            ProductCoordinate {
+                occurrence,
+                generation,
+            },
+            replaced,
+            selected_native_root.clone(),
+            &resolution,
+            excluded,
+            publication_image.as_deref(),
+            &self.reader.invalidation_owner,
+            &self.reader.output_lineage,
+        );
         let selected = CertifiedFamilySelection {
             correspondences: current,
             frontier,

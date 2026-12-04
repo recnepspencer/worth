@@ -136,3 +136,51 @@ where
         ))
     }
 }
+
+impl WorthQueryCurrentOutputCandidate {
+    /// Full verification independently tests the negative side of the
+    /// original selection. It never clears marks or drives publication.
+    pub(crate) fn still_excluded_at(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        image: &crate::domain_computation::primary_graph::application_attempt::fact::image::FactReadImage<'_>,
+        selected: &PositionedRelationalSnapshot,
+    ) -> Result<bool, crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure>{
+        use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Stop;
+        let Some(facts) = self.observed_source_facts.for_comparison() else {
+            return Ok(true);
+        };
+        let Some(witness) = self
+            .native_output_witness
+            .as_ref()
+            .filter(|witness| witness.get().is_some())
+        else {
+            // Restored support can become available without republishing the
+            // slot. An unsealed witness cannot certify continued exclusion.
+            return Ok(false);
+        };
+        let evidence =
+            crate::domain_computation::primary_graph::invariant_projection::EvidenceView {
+                identity: &self.settlement_identity,
+                source_facts: Some(&facts),
+                upstream: &self.consumed_outputs,
+                verification_requirement: self.verification_requirement,
+                native_output_witness: Some(witness),
+                selected_native_root: selected,
+            };
+        let verdict = ConsumedOutputEvidence::compare_in_full(
+            execution,
+            evidence,
+            image.runtime,
+            image.before,
+            selected,
+        )
+        .map_err(Stop::OutputObservation)?;
+        Ok(matches!(
+            verdict,
+            ConsumedOutputVerification::ChangedDirectFact(_)
+                | ConsumedOutputVerification::ChangedOutput
+                | ConsumedOutputVerification::ChangedUpstream
+        ))
+    }
+}

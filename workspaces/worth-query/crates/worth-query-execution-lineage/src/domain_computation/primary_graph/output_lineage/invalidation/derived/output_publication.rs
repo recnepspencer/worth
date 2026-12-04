@@ -24,7 +24,7 @@ impl SourceInvalidationOwner {
 }
 
 impl SourceInvalidationOwner {
-    pub(in super::super) fn register_readmitted_root(
+    pub(in super::super) fn register_readmitted_settlement(
         &self,
         registration: SettlementRegistration,
     ) -> Result<(), SettlementRegistrationStop> {
