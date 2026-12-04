@@ -76,7 +76,7 @@ impl ServingPhysicalRuntime {
         use crate::physical_runtime::{
             PhysicalReclaimPassEnd as End, PhysicalRetirementDenial as Denial,
         };
-        let (pending, discovery_failure) = if budget.max_bytes() > 0 {
+        let (discovered, pending, discovery_failure) = if budget.max_bytes() > 0 {
             self.parts
                 .publication
                 .charge_superseded_inline_generations(
@@ -84,8 +84,9 @@ impl ServingPhysicalRuntime {
                     &mut admit,
                 )?
         } else {
-            (false, None)
+            (0, false, None)
         };
+        pass.discovered_superseded = discovered;
         self.parts
             .publication
             .reclaim_pass_checked(&self.checkpoints(), budget, pass, admit)?;
@@ -137,6 +138,7 @@ fn empty_reclaim_pass() -> crate::physical_runtime::PhysicalReclaimPass {
     crate::physical_runtime::PhysicalReclaimPass {
         retired_artifacts: 0,
         retired_bytes: 0,
+        discovered_superseded: 0,
         end: crate::physical_runtime::PhysicalReclaimPassEnd::Drained,
     }
 }

@@ -39,6 +39,7 @@ impl ServingPhysicalRuntime {
         let mut pass = PhysicalReclaimPass {
             retired_artifacts: 0,
             retired_bytes: 0,
+            discovered_superseded: 0,
             end: End::Drained,
         };
         let result = request.run_native_with_checkpoint(|work| {

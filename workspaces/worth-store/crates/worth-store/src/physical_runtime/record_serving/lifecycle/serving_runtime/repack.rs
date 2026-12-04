@@ -13,8 +13,14 @@ use super::evacuation::{mutation_key, mutation_request};
 use super::ServingPhysicalRuntime;
 use crate::physical_runtime::{
     AdmittedRecordPlacementPolicy, PhysicalMutationOutcome, PhysicalMutationPreparationSuccess,
+    SealedGeneration,
 };
 use worth_proof::TransitionOutcome;
+
+/// Tail generation ceiling captured at the start of one repack round so sliced
+/// passes skip fresh sparse generations created by the same round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhysicalSealedRepackCeiling(SealedGeneration);
 
 /// How one repack pass ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +42,15 @@ pub struct PhysicalSealedPageRepackPass {
 }
 
 impl ServingPhysicalRuntime {
+    /// Captures the current inline tail generation as a round ceiling for
+    /// [`Self::repack_sealed_pages_within_request_below`].
+    pub fn sealed_repack_ceiling(&self) -> Option<PhysicalSealedRepackCeiling> {
+        self.parts
+            .publication
+            .current_tail_generation()
+            .map(PhysicalSealedRepackCeiling)
+    }
+
     /// Repacks at most `max_generations` sparse sealed generations, each step
     /// funded through `request`. An interruption reports progress so far.
     pub fn repack_sealed_pages_within_request(
@@ -50,11 +65,36 @@ impl ServingPhysicalRuntime {
             worth_execution::WorkCeilingDenial,
         ),
     > {
+        self.repack_sealed_pages_within_request_below(
+            request,
+            placement,
+            max_generations,
+            self.sealed_repack_ceiling(),
+        )
+    }
+
+    /// Repacks at most `max_generations` sparse sealed generations older than
+    /// or equal to `ceiling`, preserving one round's ceiling across sliced
+    /// writer holds so a round never chases fresh sparse outputs it created.
+    pub fn repack_sealed_pages_within_request_below(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        placement: AdmittedRecordPlacementPolicy,
+        max_generations: u64,
+        ceiling: Option<PhysicalSealedRepackCeiling>,
+    ) -> Result<
+        PhysicalSealedPageRepackPass,
+        (
+            PhysicalSealedPageRepackPass,
+            worth_execution::WorkCeilingDenial,
+        ),
+    > {
         use worth_execution::WorkCeilingDenial;
         let mut pass = PhysicalSealedPageRepackPass {
             repacked_generations: 0,
             end: PhysicalSealedPageRepackPassEnd::Idle,
         };
+        let ceiling = ceiling.map(|limit| limit.0);
         let stepped = super::request_lease::with_request_lease(request, |lease| {
             request.run_native_with_checkpoint(|context| {
                 let interruption = context
@@ -72,6 +112,7 @@ impl ServingPhysicalRuntime {
                 self.repack_checked(
                     placement,
                     max_generations,
+                    ceiling,
                     &mut pass,
                     &mut admit,
                     interruption.as_ref(),
@@ -88,6 +129,7 @@ impl ServingPhysicalRuntime {
         &self,
         placement: AdmittedRecordPlacementPolicy,
         max_generations: u64,
+        ceiling: Option<SealedGeneration>,
         pass: &mut PhysicalSealedPageRepackPass,
         admit: &mut impl FnMut() -> Result<(), Stop>,
         interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
@@ -95,7 +137,6 @@ impl ServingPhysicalRuntime {
         use crate::physical_runtime::record_serving::publication::SealedRepackSelection;
         let director = &self.parts.publication;
         let submission = self.record_submission();
-        let ceiling = director.current_tail_generation();
         loop {
             if pass.repacked_generations >= max_generations {
                 pass.end = PhysicalSealedPageRepackPassEnd::BudgetExhausted;
