@@ -81,7 +81,7 @@ macro_rules! __worth_query_complete_feature {
         }; $($rest:tt)*
     ) => {
         $crate::__worth_query_complete_feature!(@members $head
-            [$($actions)* ($Binding, $Delivery, [declare $operation])]
+            [$($actions)* ($Binding, $Delivery, [declare_body $operation])]
             $handlers [$($bodies)* ($Binding)] $roles $queries $indexes $invariants
             [$($aliases)* $(($Alias, [$($($AliasGen),*)?], $Binding, $Delivery))?]
             [$($spec)* action($Binding, $Delivery) { $($clauses)* };]; $($rest)*

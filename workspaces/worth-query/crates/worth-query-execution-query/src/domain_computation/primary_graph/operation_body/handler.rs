@@ -30,6 +30,7 @@ type Scope<Schema, Binding> = <<Binding as ApplicationMutationBinding<Schema>>::
 
 pub struct OperationBodyHandler<Schema, Binding> {
     pub body: ApplicationOperationBodyProgram,
+    pub(super) scope_deletion: Option<worth_query_declaration::facade::application_schema::ApplicationOperationProgramTarget>,
     pub values: Vec<super::value::InstalledBodyValue>,
     pub external_emission: Option<std::sync::Arc<worth_query_declaration::facade::application_schema::ApplicationOperationBodyExternalEffectRecipe>>,
     pub effect_emission: Option<std::sync::Arc<worth_query_declaration::facade::application_schema::ApplicationOperationBodyEffectRecipe>>,

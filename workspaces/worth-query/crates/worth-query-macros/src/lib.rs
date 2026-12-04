@@ -58,6 +58,7 @@ mod feature;
 mod feature_dependency;
 mod finite_case;
 mod grammar;
+mod home_program;
 mod hygiene;
 mod identifier_token;
 mod identity_member;
@@ -248,6 +249,18 @@ pub fn derive_component_set(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthQueryFeature, attributes(worth_query))]
 pub fn derive_feature(input: TokenStream) -> TokenStream {
     expand(input, feature::expand)
+}
+
+/// Declares a single-feature program and its schema for `worth_query_host::Home`.
+///
+/// Supply `owner`, a stable program `identity`, contribution `members`,
+/// commit `rules`, and the named `feature` with its declarations. The
+/// contribution and feature identities are the program identity suffixed
+/// with `.contribution` and `.feature`. The feature runtime defaults when
+/// its declared components do. See `HomeConfig::desktop_default`.
+#[proc_macro]
+pub fn worth_query_home_program(input: TokenStream) -> TokenStream {
+    home_program::expand(syn::parse_macro_input!(input as home_program::HomeProgram)).into()
 }
 
 /// Expands the corresponding typed declaration contract.

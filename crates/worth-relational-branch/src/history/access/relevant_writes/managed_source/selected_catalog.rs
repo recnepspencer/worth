@@ -1,5 +1,5 @@
 use super::super::{
-    self as history, RelationalAuthoredManagedSourceSelector,
+    admit_work, run, RelationalAuthoredManagedSourceSelector,
     RelationalAuthoredWriteDenial as Denial,
 };
 use crate::identity::data::EntityId;
@@ -20,8 +20,8 @@ impl ManagedSourceHistoryReads<'_> {
         program: &ManagedIndexSourceProgram,
         scope: EntityId,
     ) -> Result<RelationalAuthoredManagedSourceSelector, Denial> {
-        history::run(execution, |context| {
-            history::admit_work(context, self.catalog.len() as u64)?;
+        run(execution, |context| {
+            admit_work(context, self.catalog.len() as u64)?;
             self.catalog.selector(program, scope)
         })
     }

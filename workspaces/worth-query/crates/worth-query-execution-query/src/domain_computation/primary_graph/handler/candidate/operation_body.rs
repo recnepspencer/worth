@@ -26,6 +26,14 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         self.candidate.body_effect_emission(recipe, input)
     }
+    pub(crate) fn body_delete_scope<Entity>(
+        &mut self,
+        delete: &worth_query_declaration::facade::application_schema::ApplicationOperationProgramTarget,
+        scope: &WorthQueryApplicationEffectEntity<Schema, Entity>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.candidate.delete_at_target(delete, scope)
+    }
+
     pub(crate) fn body_retire_owned_selection(
         &mut self,
         owner: &super::WorthQueryInvariantMutationTarget<Schema, ()>,
