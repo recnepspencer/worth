@@ -45,3 +45,7 @@ module RepeatedSignalTransitionEffect {
 module WorldSelectsBeforeSignal {
   import mixed_signal_transition(MUTANT = 2).* from "./signal_branch_overlay"
 }
+
+module IncompatibleDefinitionPermitsProgramEffects {
+  import preserved_signal_home(MUTANT = 1).* from "./signal_branch_overlay"
+}

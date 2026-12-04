@@ -1,3 +1,8 @@
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-212 sha256:f4373496bc05e34d6aad765aec713625c48b2b1637cfbf3c2c5270349e9c2520
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
+-- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/authored_provenance.rs:86-114 sha256:2c1b028e50d79c2759ec80ad270e68531f20d8a6d7d4e6b0770b31a661a602fd
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/readmission/transition/intent.rs:61-76 sha256:8c3d55c94e7070b00ce8c3cb480e711f391c3508364b25c6a7a5a5830f360266
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs:85-108 sha256:ca3583afdfd5cb331be9048384cade4276cf8c2f4264d094b59a80bbd4ea81a2
 -- proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
 -- proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:99-135 sha256:5170f17e9c5221d8eae25bab255efd18fb6855954519b42be7e9af43ca19f9c4
 -- proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
@@ -193,6 +198,20 @@ theorem retained_predecessor_page_is_a_miss
   apply (corrupted_or_mismatched_sidecar_fails_closed _ _ _).2
   exact Or.inr (Or.inr (Or.inr (Or.inl changed)))
 
+-- Bounded reclaim removes leaves only from the exact superseded root.
+def reclaimSidecarRoot (superseded : SidecarBasis)
+    (pages : SidecarBasis → Option α) : SidecarBasis → Option α :=
+  fun expected => if expected = superseded then none else pages expected
+
+theorem reclaim_superseded_root_preserves_successor_page
+    (predecessor successor : SidecarBasis) (pages : SidecarBasis → Option α)
+    (differentSchema : successor.schema ≠ predecessor.schema) :
+    reclaimSidecarRoot predecessor pages successor = pages successor := by
+  have differentBasis : successor ≠ predecessor := by
+    intro same
+    exact differentSchema (congrArg SidecarBasis.schema same)
+  simp [reclaimSidecarRoot, differentBasis]
+
 structure OverlayGraph (size : Nat) where
   isVolatile : Fin size → Bool
   upstream : Fin size → List (Fin size)
@@ -342,6 +361,43 @@ theorem stable_cone_permits_page_write (graph : OverlayGraph size) (slot : Nat)
       (some slot, fun index => if index = slot then some candidate else pages index) := by
   simp [persist, (overlay_nodes_are_persistable_iff _ _).mpr clear]
 
+
+structure PreservedSignalHome where
+  world : Nat
+  signal : Nat
+  definitions : List Nat
+  deriving DecidableEq
+
+-- The declaration, dependency and provider checks yield one verdict per
+-- installed runtime-authored definition. The unchanged graph keeps the
+-- selected Signal basis and original definition occurrences.
+def preparePreservedSignalHome (admitted : Nat → Bool)
+    (home : PreservedSignalHome) : Option PreservedSignalHome :=
+  if home.definitions.all admitted then some home else none
+
+def finishPreservedSignalHome (admitted : Nat → Bool)
+    (home : PreservedSignalHome) : PreservedSignalHome :=
+  match preparePreservedSignalHome admitted home with
+  | none => home
+  | some preserved => { preserved with world := preserved.world + 1 }
+
+theorem incompatible_definition_refuses_before_effects (admitted : Nat → Bool)
+    (home : PreservedSignalHome) (rejected : Nat) (persisted : rejected ∈ home.definitions)
+    (incompatible : admitted rejected = false) :
+    preparePreservedSignalHome admitted home = none ∧
+      finishPreservedSignalHome admitted home = home := by
+  have denied : home.definitions.all admitted = false := by
+    cases verdict : home.definitions.all admitted with
+    | false => rfl
+    | true =>
+      have accepted := (List.all_eq_true.mp verdict) rejected persisted
+      simp [incompatible] at accepted
+  simp [preparePreservedSignalHome, finishPreservedSignalHome, denied]
+
+theorem compatible_program_keeps_original_signal_definitions (admitted : Nat → Bool)
+    (home : PreservedSignalHome) (accepted : home.definitions.all admitted = true) :
+    finishPreservedSignalHome admitted home = { home with world := home.world + 1 } := by
+  simp [finishPreservedSignalHome, preparePreservedSignalHome, accepted]
 
 inductive RecoveredMixedSignalLeg
   | noOwnerEffect

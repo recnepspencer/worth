@@ -196,7 +196,6 @@ worth_query_execution::domain_computation::primary_graph::application_contributi
 worth_query_execution::domain_computation::primary_graph::application_contribution::feature::definition::WorthQueryFeatureDefinition
 worth_query_execution::domain_computation::primary_graph::application_contribution::setup::WorthQueryApplicationContributionSetup
 worth_query_execution::domain_computation::primary_graph::application_contribution::setup::managed_index::WorthQueryManagedIndexProviderRegistration
-worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::PreparedHomeApplication
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::PreparedHomeNativeMeaning
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::ReadmittedHomeNativeMeaning
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::existing::QueryExistingHomeNativeReadmissionRefused
@@ -210,8 +209,6 @@ worth_query_execution::domain_computation::primary_graph::application_installati
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::source::authored_bindings::QueryHomeAuthoredBindings
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::source::program_handoff::PreparedHomeSignalProgram
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::source::program_preparation_custody::QueryHomeSignalProgramPreparationRefused
-worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::transition::QueryHomeTransitionPreparationRefused
-worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::transition::promotion::QueryHomeTransitionPromotionRefused
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::transition::target_sources::HomeProgramTransitionSourceAttachment
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::world::QueryHomeWorldAttachmentRefused
 worth_query_execution::domain_computation::primary_graph::application_installation::home_preparation::world::ReadmittedHomeQueryService
@@ -3985,8 +3982,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::query_obligati
 worth_query_execution_lineage::domain_computation::primary_graph::query_obligations::history::retirement::WorthQueryProgramSupportRetirementAttempt
 worth_query_execution_lineage::domain_computation::primary_graph::query_obligations::history::staged_publication
 worth_query_execution_lineage::domain_computation::primary_graph::resolution_denial::relational_read_denial
-worth_query_execution_lineage::domain_computation::primary_graph::root::application_publication
-worth_query_execution_lineage::domain_computation::primary_graph::root::application_publication::ApplicationPublication
 worth_query_execution_lineage::domain_computation::primary_graph::root::home_retirement::PrimaryGraphSourceCustody::retain_live
 worth_query_execution_lineage::domain_computation::primary_graph::root::index_installation::primary_index_inventory
 worth_query_execution_lineage::domain_computation::primary_graph::root::runtime_access

@@ -14,6 +14,21 @@ struct ReadmittedHomeProgramTransition {
     _entry: OrderedJournalEntry,
 }
 impl ReadmittedHomeProgramTransitions {
+    pub(super) fn acknowledged_signal_overlays(
+        &self,
+        binding: &ApplicationHomeBinding,
+        just_settled: bool,
+    ) -> Result<
+        impl Iterator<Item = worth_signal::facade::durability::SignalOverlayBasis> + '_,
+        Denial,
+    > {
+        let pending = !just_settled && self.pending(binding)?.is_some();
+        let count = self.intents.elements().len() - usize::from(pending);
+        Ok(self.intents.elements()[..count]
+            .iter()
+            .filter_map(|row| row.intent.predecessor_signal_overlay()))
+    }
+
     pub(crate) fn acknowledged_target(
         &self,
         binding: &ApplicationHomeBinding,

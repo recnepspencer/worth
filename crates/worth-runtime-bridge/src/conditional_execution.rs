@@ -122,10 +122,11 @@ pub use lowering_authority::{
 };
 pub use managed_time::{
     BridgeManagedClockAcceptedObservation, BridgeManagedClockBinding, BridgeManagedClockClosure,
-    BridgeManagedClockInstallationParts, BridgeManagedClockObservationOutcome, BridgeManagedClockWake,
-    BridgeManagedClockObservationParts, BridgeManagedDueWake, BridgeManagedDueWakeBatch,
-    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
-    BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter, BridgeManagedTemporalDenial,
+    BridgeManagedClockInstallationParts, BridgeManagedClockObservationOutcome,
+    BridgeManagedClockObservationParts, BridgeManagedClockWake, BridgeManagedDueWake,
+    BridgeManagedDueWakeBatch, BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter,
+    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial,
+    BridgeManagedSignalSubscriptionOptions, BridgeManagedTemporalDenial,
     BridgeManagedTemporalDenialKind, BridgeManagedTemporalIntentIdentity,
     BridgeManagedTemporalIntentLifecycle, BridgeManagedTemporalIntentReconciliation,
     BridgeManagedTemporalIntentReconciliationParts, BridgeTemporalCondition,
@@ -168,7 +169,10 @@ pub use retained_decision::{
     BridgeConditionalDecisionReentryRequest, BridgeRetainedConditionalDecisionSeed,
 };
 pub use retention::BridgeConditionalRetentionObservation;
-pub use runtime_builder::BridgeAuthoredProgrammeHandoffDenial;
+pub use runtime_builder::BridgeAuthoredPreservationDenial;
+pub use runtime_builder::{
+    BridgeAuthoredProgrammeHandoffDenial, BridgePreparedAuthoredProgrammeHandoff,
+};
 pub use runtime_builder::{BridgeConditionalRuntimeBuilder, BridgeFreshAuthoredBindings};
 pub use runtime_builder::{
     BridgeInitialSourceDenial, BridgeInitialSourcePreparationRefusal,

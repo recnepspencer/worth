@@ -6,7 +6,7 @@ use super::super::super::{
 use super::*;
 pub(super) mod assembly;
 mod authored_bindings;
-mod program_installation;
+pub(super) mod program_installation;
 mod program_preparation_custody;
 mod program_preparation_denial;
 pub use program_preparation_denial::QueryHomeSignalProgramPreparationDenial;

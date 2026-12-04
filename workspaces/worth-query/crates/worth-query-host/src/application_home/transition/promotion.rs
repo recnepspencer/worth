@@ -20,33 +20,33 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     ) -> Result<BoundHomeProgramTransition<B, BP>, Refused<A, AP, B, BP>> {
         let Self {
-            mut owners,
+            owners,
             binding,
-            bridge,
             plan,
             origin,
+            signal_handoff,
             resources,
         } = self;
+        let ReadmittedHomeProgramTransition {
+            before,
+            target,
+            mut home,
+            source,
+        } = *owners;
         let request = phase.execution_request();
         let steps = HomeProgramTransitionSteps::new(plan);
         let performed = (|| {
             // B's managed Sources are prepared through A's companion while
             // the positioned steps commit under B's contracts.
-            let sources = owners
-                .target
-                .attach_home_transition_sources(&owners.before)
+            let sources = target
+                .attach_home_transition_sources(&before)
                 .map_err(Denial::Author)?;
             // Resumed original roots stay pinned until the binding has finished.
             let _catalogs = match origin {
                 Origin::Fresh(reserved) => {
-                    publish_intent(&mut owners.home, reserved, binding, &request)?;
+                    publish_intent(&mut home, reserved, binding, &request)?;
                     super::publication::publish(
-                        &mut owners.home,
-                        &owners.target,
-                        &owners.before,
-                        steps,
-                        resources,
-                        &request,
+                        &mut home, &target, &before, steps, resources, &request,
                     )?;
                     None
                 }
@@ -56,9 +56,9 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                 } => {
                     drop(binding);
                     super::resumption::resume(
-                        &mut owners.home,
-                        &owners.target,
-                        &owners.before,
+                        &mut home,
+                        &target,
+                        &before,
                         steps,
                         &recomputed,
                         resources,
@@ -68,22 +68,15 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                 }
             };
             drop(sources);
-            let final_source = owners
-                .home
+            let final_source = home
                 .world()
                 .observation_port()
                 .observe_root_product_branch()
                 .map_err(Denial::Observation)?;
-            let receipt = owners
-                .home
-                .finish_home_program_transition(
-                    &final_source,
-                    owners.target.native_contracts(),
-                    &request,
-                )
+            let receipt = home
+                .finish_home_program_transition(&final_source, target.native_contracts(), &request)
                 .map_err(Denial::Binding)?;
-            let installation = owners
-                .home
+            let installation = home
                 .home_program_transition_installation_binding()
                 .map_err(Denial::Intent)?
                 .ok_or(Denial::InvalidPlan)?;
@@ -91,14 +84,8 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         })();
         let (receipt, installation) = match performed {
             Ok(parts) => parts,
-            Err(cause) => return Err(owners.refused(cause)),
+            Err(cause) => return Err(Refused::staged_transition(before, target, home, cause)),
         };
-        let ReadmittedHomeProgramTransition {
-            before,
-            target,
-            home,
-            source,
-        } = *owners;
         let after = match target.finish_home_program_transition(
             home.relational().runtime(),
             receipt,
@@ -111,7 +98,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         Ok(BoundHomeProgramTransition {
             after,
             home,
-            bridge,
+            signal_handoff,
         })
     }
 }

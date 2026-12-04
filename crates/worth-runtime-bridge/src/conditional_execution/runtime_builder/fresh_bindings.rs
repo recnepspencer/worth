@@ -94,6 +94,47 @@ impl BridgeFreshAuthoredBindings {
         }
         selected.cloned().ok_or(D::FreshBindingUnavailable)
     }
+    pub(super) fn preserve_runtime_authored_definition(
+        &self,
+        installed: &BridgeInstalledConditionalLowering,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), D> {
+        let mut declared = self.lowerings.iter().filter(|candidate| {
+            candidate.contract() == installed.contract()
+                && candidate.location() == installed.location()
+        });
+        let successor = declared.next().ok_or(D::FreshBindingUnavailable)?;
+        if declared.next().is_some() {
+            return Err(D::FreshBindingUnavailable);
+        }
+        for dependency in installed.semantic_dependencies() {
+            let description = BridgeAuthoredDependencyDescription::capture(execution, dependency)?;
+            let mut matching = successor.semantic_dependencies().filter(|candidate| {
+                candidate.dependency_ordinal() == dependency.dependency_ordinal()
+            });
+            let candidate = matching.next().ok_or(D::FreshBindingUnavailable)?;
+            if matching.next().is_some()
+                || !description.admits_fresh_candidate(execution, candidate)?
+            {
+                return Err(D::FreshBindingUnavailable);
+            }
+        }
+        let previous = installed
+            .providers
+            .authored_descriptions()
+            .map_err(D::Provider)?;
+        let rebound = self.providers(
+            installed.contract(),
+            installed.location(),
+            &previous,
+            execution,
+        )?;
+        if rebound.authored_descriptions().map_err(D::Provider)? != previous {
+            return Err(D::ConditionalDefinitionMismatch);
+        }
+        Ok(())
+    }
+
     pub fn providers(
         &self,
         contract: &BridgeConditionalContract,

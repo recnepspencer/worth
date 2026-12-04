@@ -1,11 +1,12 @@
-//! Reclaim optional pages for exact branch incarnations retired by World.
+//! Reclaim optional pages for retired branches and superseded program heads.
 use worth_execution::{ExecutionRequest, MapKernelContext, WorkCeilingDenial};
 use worth_foundational::facade::DurableProductBranchIncarnation;
+use worth_signal::facade::durability::SignalOverlayBasis;
 use worth_store_physical_backend::{ArtifactTreeDirectory, ArtifactTreeFile, ArtifactTreeMedia};
 use worth_store_physical_format::store_namespace::NamespaceEntryType;
 
 use super::{
-    signal_overlay::{signal_overlay_branch, signal_overlay_family},
+    signal_overlay::{signal_overlay_branch, signal_overlay_family, signal_overlay_head},
     ServingPhysicalRuntime,
 };
 use crate::physical_runtime::{
@@ -27,14 +28,15 @@ impl ServingPhysicalRuntime {
         }
     }
 
-    /// The World retirement owner supplies exact discarded incarnations.
+    /// World and the Home installation supply exact discarded page roots.
     /// This pass removes at most one confined artifact at a time and leaves
     /// earlier durable removals in place if the request stops.
-    pub fn reclaim_retired_signal_overlays(
+    pub fn reclaim_discarded_signal_overlays(
         &self,
         request: &ExecutionRequest<'_, '_>,
         budget: PhysicalReclaimBudget,
         retired: impl Iterator<Item = DurableProductBranchIncarnation>,
+        superseded: impl Iterator<Item = SignalOverlayBasis>,
     ) -> Result<PhysicalReclaimPass, (PhysicalReclaimPass, WorkCeilingDenial)> {
         let mut pass = PhysicalReclaimPass {
             retired_artifacts: 0,
@@ -42,17 +44,18 @@ impl ServingPhysicalRuntime {
             end: End::Drained,
         };
         let result = request.run_native_with_checkpoint(|work| {
-            self.reclaim_overlay_branches(budget, retired, &mut pass, work)
+            self.reclaim_overlay_roots(budget, retired, superseded, &mut pass, work)
         });
         let (outcome, _) = result.map_err(|cause| (pass, cause))?;
         pass.end = outcome.map_err(|cause| (pass, cause))?;
         Ok(pass)
     }
 
-    fn reclaim_overlay_branches(
+    fn reclaim_overlay_roots(
         &self,
         budget: PhysicalReclaimBudget,
         retired: impl Iterator<Item = DurableProductBranchIncarnation>,
+        superseded: impl Iterator<Item = SignalOverlayBasis>,
         pass: &mut PhysicalReclaimPass,
         work: &mut MapKernelContext<'_, '_>,
     ) -> Result<End, WorkCeilingDenial> {
@@ -72,26 +75,60 @@ impl ServingPhysicalRuntime {
             let Some(branch) = signal_overlay_branch(&family, retired) else {
                 return Ok(End::Denied(Denial::Delete));
             };
-            loop {
-                checkpoint(work)?;
-                match next_removal(&media, &branch) {
-                    Ok(None) => break,
-                    Ok(Some(artifact)) => {
-                        if !budget.admits(pass, artifact.bytes()) {
-                            return Ok(End::BudgetExhausted);
-                        }
-                        let bytes = artifact.bytes();
-                        if let Err(denial) = artifact.remove(&media) {
-                            return Ok(End::Denied(denial));
-                        }
-                        pass.retired_artifacts += 1;
-                        pass.retired_bytes += bytes;
-                    }
-                    Err(denial) => return Ok(End::Denied(denial)),
+            let end = reclaim_root(&media, budget, pass, work, || {
+                next_branch_removal(&media, &branch)
+            })?;
+            if end != End::Drained {
+                return Ok(end);
+            }
+        }
+        for basis in superseded {
+            checkpoint(work)?;
+            if basis.branch().owner().home().bytes() != store.bytes() {
+                return Ok(End::Denied(Denial::Delete));
+            }
+            let Some(head) = signal_overlay_branch(&family, basis.branch())
+                .and_then(|branch| signal_overlay_head(&branch, basis))
+            else {
+                return Ok(End::Denied(Denial::Delete));
+            };
+            let end = reclaim_root(&media, budget, pass, work, || {
+                if !media.directory_exists(&head).map_err(|_| Denial::Delete)? {
+                    return Ok(None);
                 }
+                next_head_removal(&media, &head).map(Some)
+            })?;
+            if end != End::Drained {
+                return Ok(end);
             }
         }
         Ok(End::Drained)
+    }
+}
+
+fn reclaim_root(
+    media: &ArtifactTreeMedia<'_>,
+    budget: PhysicalReclaimBudget,
+    pass: &mut PhysicalReclaimPass,
+    work: &mut MapKernelContext<'_, '_>,
+    mut next: impl FnMut() -> Result<Option<OverlayRemoval>, Denial>,
+) -> Result<End, WorkCeilingDenial> {
+    loop {
+        checkpoint(work)?;
+        let artifact = match next() {
+            Ok(None) => return Ok(End::Drained),
+            Ok(Some(artifact)) => artifact,
+            Err(denial) => return Ok(End::Denied(denial)),
+        };
+        let bytes = artifact.bytes();
+        if !budget.admits(pass, bytes) {
+            return Ok(End::BudgetExhausted);
+        }
+        if let Err(denial) = artifact.remove(media) {
+            return Ok(End::Denied(denial));
+        }
+        pass.retired_artifacts += 1;
+        pass.retired_bytes += bytes;
     }
 }
 
@@ -126,7 +163,7 @@ impl OverlayRemoval {
     }
 }
 
-fn next_removal(
+fn next_branch_removal(
     media: &ArtifactTreeMedia<'_>,
     branch: &ArtifactTreeDirectory,
 ) -> Result<Option<OverlayRemoval>, Denial> {
@@ -145,8 +182,15 @@ fn next_removal(
         return Err(Denial::Delete);
     }
     let head = branch.child(name).map_err(|_| Denial::Delete)?;
-    let Some(page) = media.first_entry(&head).map_err(|_| Denial::Delete)? else {
-        return Ok(Some(OverlayRemoval::EmptyDirectory(head)));
+    next_head_removal(media, &head).map(Some)
+}
+
+fn next_head_removal(
+    media: &ArtifactTreeMedia<'_>,
+    head: &ArtifactTreeDirectory,
+) -> Result<OverlayRemoval, Denial> {
+    let Some(page) = media.first_entry(head).map_err(|_| Denial::Delete)? else {
+        return Ok(OverlayRemoval::EmptyDirectory(head.clone()));
     };
     if page.entry_type() != NamespaceEntryType::RegularFile {
         return Err(Denial::Delete);
@@ -162,7 +206,7 @@ fn next_removal(
     }
     let page = head.file(name).map_err(|_| Denial::Delete)?;
     let bytes = media.file_length(&page).map_err(|_| Denial::Delete)?;
-    Ok(Some(OverlayRemoval::Page(page, bytes)))
+    Ok(OverlayRemoval::Page(page, bytes))
 }
 
 fn hex_coordinate(coordinate: &str, width: usize) -> bool {

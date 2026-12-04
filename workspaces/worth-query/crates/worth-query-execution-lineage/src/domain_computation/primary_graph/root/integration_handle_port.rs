@@ -19,7 +19,7 @@ pub trait PrimaryGraphIntegrationHandleInternalPort {
 
 impl PrimaryGraphIntegrationHandleInternalPort for WorthQueryPrimaryGraphIntegrationHandle {
     fn application_publication_ref(&self) -> Option<&Arc<ApplicationPublication>> {
-        self.application_publication.as_ref()
+        self.application_publication()
     }
 
     fn source_owner_ref(&self) -> &PrimaryGraphSourceCustody {

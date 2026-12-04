@@ -21,9 +21,9 @@ pub(super) struct PlannedHomeProgramTransition<
 > {
     pub(super) owners: Box<ReadmittedHomeProgramTransition<A, AP, B, BP>>,
     pub(super) binding: SuccessorBinding,
-    pub(super) bridge: worth_runtime_bridge::facade::RuntimeBridge,
     pub(super) plan: WorthQueryHomeProgramTransitionPlan,
     pub(super) origin: PlannedHomeProgramTransitionOrigin,
+    pub(super) signal_handoff: worth_runtime_bridge::facade::BridgePreparedAuthoredProgrammeHandoff,
     pub(super) resources: DerivedIndexMaintenanceBudget,
 }
 
@@ -65,33 +65,40 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         >,
     {
         let Self {
-            owners,
+            mut owners,
             binding,
             compilation,
         } = self;
         let request = phase.execution_request();
         let before = &owners.before;
-        let target = &owners.target;
+        let target = &mut owners.target;
         let home = &owners.home;
         let source = &owners.source;
         let prepared = (|| {
             let native = home.relational().runtime();
-            let (_, bridge, signal) = home
+            let (_, _, signal) = home
                 .query_composition_parts()
                 .map_err(Denial::Composition)?;
-            target
-                .require_relational_programme_transition()
-                .map_err(Denial::Author)?;
-            signal
-                .preflight_relational_programme_transition()
-                .map_err(|cause| Denial::BridgeProgramme(Box::new(cause)))?;
-            let bridge = target
-                .prepare_home_program_bridge(&bridge)
-                .map_err(Denial::Author)?;
-            let (lens, catalogs) = match home
+            let planning = home
                 .admit_home_program_transition_planning_request(source, &request)
-                .map_err(Denial::PlanningRequest)?
-            {
+                .map_err(Denial::PlanningRequest)?;
+            target
+                .validate_runtime_authored_preservation(&signal, &request)
+                .map_err(|cause| Denial::AuthoredSignalPreservation {
+                    outcome: match &planning {
+                        PlanningRequest::Fresh(_) => {
+                            WorthQueryAuthoredSignalPreservationOutcome::ProvenNoEffect
+                        }
+                        PlanningRequest::Resume(_) => {
+                            WorthQueryAuthoredSignalPreservationOutcome::OriginalTransitionRecorded
+                        }
+                    },
+                    cause: Box::new(cause),
+                })?;
+            let signal_handoff = target
+                .prepare_authored_programme_handoff(&signal, &request)
+                .map_err(|cause| Denial::BridgeProgramme(Box::new(cause)))?;
+            let (lens, catalogs) = match planning {
                 PlanningRequest::Fresh(admitted) => (
                     before
                         .home_program_transition_source(
@@ -203,20 +210,20 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                     catalogs,
                 },
             };
-            Ok((bridge, plan, origin))
+            Ok((plan, origin, signal_handoff))
         })();
         // A resumed plan's catalogs now hold the planning root.
         drop(compilation);
-        let (bridge, plan, origin) = match prepared {
+        let (plan, origin, signal_handoff) = match prepared {
             Ok(parts) => parts,
             Err(cause) => return Err(owners.refused(cause)),
         };
         Ok(PlannedHomeProgramTransition {
             owners,
             binding,
-            bridge,
             plan,
             origin,
+            signal_handoff,
             resources,
         })
     }

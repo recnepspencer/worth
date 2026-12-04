@@ -7,7 +7,7 @@ use super::{
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
 use worth_query_execution::facade::application_home_integration::{
-    PreparedExistingHomeSignalProgram, PreparedHomeProgramTransitionTarget,
+    PreparedExistingHomeSignalProgram, PreparedHomeTransitionSignalProgram,
 };
 use worth_runtime_world::facade::*;
 
@@ -18,7 +18,7 @@ pub(super) fn publish<
     Program,
 >(
     home: &mut DirectoryHome,
-    target: &PreparedHomeProgramTransitionTarget<Schema, Program>,
+    target: &PreparedHomeTransitionSignalProgram<Schema, Program>,
     predecessor: &PreparedExistingHomeSignalProgram<A, AP>,
     mut steps: HomeProgramTransitionSteps,
     budget: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,

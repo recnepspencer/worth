@@ -11,7 +11,7 @@ use worth_foundational::facade::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
 use worth_query_execution::facade::application_home_integration::{
-    PreparedExistingHomeSignalProgram, PreparedHomeProgramTransitionTarget,
+    PreparedExistingHomeSignalProgram, PreparedHomeTransitionSignalProgram,
 };
 use worth_runtime_world::facade::*;
 use worth_store_application::{
@@ -36,7 +36,7 @@ pub(super) fn resume<
     Program,
 >(
     home: &mut DirectoryHome,
-    target: &PreparedHomeProgramTransitionTarget<Schema, Program>,
+    target: &PreparedHomeTransitionSignalProgram<Schema, Program>,
     predecessor: &PreparedExistingHomeSignalProgram<A, AP>,
     mut steps: HomeProgramTransitionSteps,
     recomputed: &RecomputedHomeProgramTransitionPlan,

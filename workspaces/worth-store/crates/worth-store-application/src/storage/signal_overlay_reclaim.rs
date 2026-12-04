@@ -1,6 +1,6 @@
 //! Reclaim Signal sidecars from original World retirement, including after reopen.
-//! A head or schema change selects a different overlay directory. This pass
-//! leaves earlier directories in place until World retires their branch incarnation.
+//! A completed program transition supersedes its exact predecessor page root.
+//! Other historical page roots remain available until branch retirement.
 use super::{
     ApplicationHomeReclaimStopped, ApplicationHomeStorage, PhysicalReclaimBudget,
     PhysicalReclaimPass,
@@ -38,12 +38,23 @@ impl ApplicationHomeStorage<'_> {
                 return Ok(pass);
             }
         };
+        let Ok(superseded) = self
+            .context
+            .transition
+            .superseded_signal_overlays(&self.context.descriptor.binding)
+        else {
+            if pass.end == End::Drained {
+                pass.end = End::Denied(PhysicalRetirementDenial::Unresolved);
+            }
+            return Ok(pass);
+        };
         let overlay_budget =
             PhysicalReclaimBudget::new(available, budget.max_bytes() - pass.retired_bytes);
-        match self.context.serving.reclaim_retired_signal_overlays(
+        match self.context.serving.reclaim_discarded_signal_overlays(
             request,
             overlay_budget,
             history.retired_branch_incarnations(),
+            superseded,
         ) {
             Ok(overlays) => {
                 pass.retired_artifacts += overlays.retired_artifacts;

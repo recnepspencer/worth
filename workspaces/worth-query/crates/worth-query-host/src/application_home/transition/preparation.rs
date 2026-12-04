@@ -1,9 +1,6 @@
 //! The one World admission and actual A-to-B Native compilation.
 use super::super::{
-    refusal::{
-        WorthQueryApplicationHomeOpenRefused as OldRefused,
-        OpenFailure as OldPhase,
-    },
+    refusal::{OpenFailure as OldPhase, WorthQueryApplicationHomeOpenRefused as OldRefused},
     runtime::DirectoryHome,
 };
 use super::refusal::{
@@ -12,7 +9,11 @@ use super::refusal::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
 use worth_query_execution::facade::{
-    application_contribution::WorthQueryBootstrapAdvancementPhase, application_home_integration::*,
+    application_contribution::WorthQueryBootstrapAdvancementPhase,
+    application_home_integration::{
+        PreparedExistingHomeSignalProgram, PreparedHomeApplication,
+        PreparedHomeTransitionSignalProgram, ReadmittedExistingHomeNativeMeaning,
+    },
 };
 use worth_store_application::{
     prepare_query_home_source, readmit_query_signal, readmit_query_world,
@@ -30,7 +31,7 @@ pub(super) struct ReadmittedHomeProgramTransition<
     BP,
 > {
     pub(super) before: PreparedExistingHomeSignalProgram<A, AP>,
-    pub(super) target: PreparedHomeProgramTransitionTarget<B, BP>,
+    pub(super) target: PreparedHomeTransitionSignalProgram<B, BP>,
     pub(super) home: DirectoryHome,
     pub(super) source: worth_runtime_world::facade::ProductBranchObservation,
 }
@@ -44,7 +45,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             home,
             source: _,
         } = *self;
-        Refused::transition(before, target, home, cause)
+        Refused::staged_transition(before, target, home, cause)
     }
 }
 pub(super) struct PreparedHomeProgramTransition<
@@ -97,19 +98,22 @@ pub(super) fn prepare<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaC
         }
     };
     let (registered, ordinary) = source.query_source_parts();
-    let (before, builder, mut bindings) =
-        match before.prepare_existing_home_signal_program(phase, registered, ordinary) {
-            Ok(parts) => parts,
-            Err(query) => {
-                return Err(Refused::predecessor(
-                    OldRefused::from_phase(OldPhase::SignalProgramPreparation {
-                        home: source,
-                        query: Box::new(query),
-                    }),
-                    after,
-                ))
-            }
-        };
+    let (before, builder, mut bindings) = match before.prepare_existing_home_signal_program(
+        phase,
+        registered.clone(),
+        ordinary.clone(),
+    ) {
+        Ok(parts) => parts,
+        Err(query) => {
+            return Err(Refused::predecessor(
+                OldRefused::from_phase(OldPhase::SignalProgramPreparation {
+                    home: source,
+                    query: Box::new(query),
+                }),
+                after,
+            ))
+        }
+    };
     let signal = match readmit_query_signal(source, builder, &mut bindings, &request) {
         Ok(signal) => signal,
         Err(home) => {
@@ -182,6 +186,26 @@ pub(super) fn prepare<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaC
     ) {
         Ok(target) => target,
         Err(successor) => return Err(Refused::compilation(before, successor, home)),
+    };
+    let bridge = match target.prepare_home_program_bridge(&ordinary) {
+        Ok(bridge) => bridge,
+        Err(cause) => {
+            return Err(Refused::transition(
+                before,
+                target,
+                home,
+                Denial::Author(cause),
+            ))
+        }
+    };
+    let target = match target.stage_home_transition_signal_program(
+        phase,
+        registered,
+        bridge,
+        home.relational().runtime(),
+    ) {
+        Ok(target) => target,
+        Err(successor) => return Err(Refused::signal_preparation(before, successor, home)),
     };
     Ok(PreparedHomeProgramTransition {
         owners: Box::new(ReadmittedHomeProgramTransition {

@@ -53,6 +53,18 @@ impl PrimaryGraphSourceCustody {
         )
         .map(|serving| Self::new(serving, invalidation_owner))
     }
+    pub fn stage_home_transition_source(
+        source: worth_runtime_bridge::facade::RuntimeBridgeRelationalSource,
+        target: &worth_relational::facade::runtime::PreparedRelationalHomeProgramContracts,
+        invalidation_owner: std::sync::Arc<super::super::SourceInvalidationOwner>,
+    ) -> Result<Self, impl std::fmt::Debug + use<>> {
+        WorthQueryRelationalSourceOwner::stage_home_transition_source(
+            source,
+            target,
+            std::sync::Arc::clone(&invalidation_owner) as _,
+        )
+        .map(|serving| Self::new(serving, invalidation_owner))
+    }
     pub fn preflight_home_retirement(
         &self,
         request: &ExecutionRequest<'_, '_>,

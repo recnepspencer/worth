@@ -15,9 +15,7 @@ use worth_runtime_world::facade::RuntimeWorldOwner;
 mod controls_for_test;
 mod query;
 mod query_programme;
-pub use query_programme::{
-    ApplicationHomeProgrammeHandoffDenial, ApplicationHomeProgrammeHandoffRefused,
-};
+pub use query_programme::ApplicationHomeProgrammeHandoffDenial;
 mod signal;
 pub use signal::{
     prepare_query_home_source, readmit_query_signal, PreparedQueryHomeSource,

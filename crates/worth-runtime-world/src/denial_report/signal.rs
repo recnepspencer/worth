@@ -78,6 +78,7 @@ pub(crate) fn signal_source(cause: &durability::SignalDurableSourceDenial) -> Ca
         Denial::OwnerUnavailable(owner) => ((Unavailable, Retry(WithFreshAuthority)), Some(owner)),
         Denial::HomeIncarnation(denial) => (home_incarnation(denial), None),
         Denial::ForeignOwner | Denial::ForeignBasis => ((Authorization, Reauthorize), None),
+        Denial::Readmission(cause) => signal_readmission(cause),
         Denial::SourceNotInstalled => ((NotFound, Final), None),
         Denial::CatalogUnavailable => ((Unavailable, Final), None),
         Denial::Admission(denial) => basis_readmission(denial),

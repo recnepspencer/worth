@@ -112,7 +112,7 @@ impl BridgeReadmittedAuthoredAssembly {
     }
     #[doc(hidden)]
     pub fn configure_conditional_history_for_test(&self, enabled: bool, limit: usize) -> bool {
-        self.program
+        self.program()
             .bridge
             .diagnostics
             .configure_conditional_history_for_test(enabled, limit)

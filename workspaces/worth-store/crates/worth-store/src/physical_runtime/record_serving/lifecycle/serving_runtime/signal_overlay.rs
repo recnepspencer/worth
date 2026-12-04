@@ -101,13 +101,7 @@ impl ServingPhysicalRuntime {
         let branch = signal_overlay_branch(&family, branch)?;
         // A fork can still read its captured predecessor after the base head
         // moves. Other versions of the same slot have different roots.
-        let head = branch
-            .child(&format!(
-                "{:016x}-{}",
-                basis.head_commit().ordinal(),
-                basis.schema_version().0.render_hex(),
-            ))
-            .ok()?;
+        let head = signal_overlay_head(&branch, basis)?;
         Some(SignalOverlayTree {
             media,
             family,
@@ -140,6 +134,19 @@ pub(super) fn signal_overlay_branch(
             "{:016x}-{:016x}",
             branch.owner().slot().get(),
             branch.ordinal()
+        ))
+        .ok()
+}
+
+pub(super) fn signal_overlay_head(
+    branch: &ArtifactTreeDirectory,
+    basis: SignalOverlayBasis,
+) -> Option<ArtifactTreeDirectory> {
+    branch
+        .child(&format!(
+            "{:016x}-{}",
+            basis.head_commit().ordinal(),
+            basis.schema_version().0.render_hex(),
         ))
         .ok()
 }

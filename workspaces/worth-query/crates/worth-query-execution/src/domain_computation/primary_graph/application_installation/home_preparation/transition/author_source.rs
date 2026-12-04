@@ -1,6 +1,7 @@
 //! An original-request read lens over A, with no live mutation or provider ports.
 use super::super::super::super::schema_layout::WorthQueryPrimaryGraphLayout;
 use super::*;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_relational::facade::{
     identity::KindId,
@@ -292,11 +293,11 @@ fn read_lens<'owner, 'scope>(
 }
 
 impl<Schema: ApplicationSchemaComposition, Program>
-    PreparedHomeProgramTransitionTarget<Schema, Program>
+    PreparedHomeTransitionSignalProgram<Schema, Program>
 {
     pub fn authoring_target(&self) -> WorthQueryHomeProgramTransitionTarget<'_> {
         WorthQueryHomeProgramTransitionTarget {
-            layout: &self._pending._layout,
+            layout: self.program.bootstrap.graph.layout_ref(),
             registry: &self
                 .contracts
                 .receiver_configuration()

@@ -64,6 +64,97 @@ where
             Ok((descriptor, observation))
         })
     }
+    pub(in crate::branch::owner_services) fn readmit_unchanged_authored_branch(
+        &self,
+        owner: &SignalOwner<Dm, I, T>,
+        admission: &SignalOwnerOperationAdmission<'_>,
+        basis: &AdmittedSignalBranchBasis,
+        definition: &crate::durability::SignalDefinitionTransitionArtifact,
+        contracts: &[crate::data::conditional_execution::InstalledSignalConditionalContract],
+        installation: &mut dyn crate::durability::SignalAuthoredOwnerInstallation,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), D> {
+        self.inspect_durable_source(admission, |state| {
+            let live = state.observation().map_err(|error| {
+                D::Observation(
+                    crate::branch::SignalBranchBasisObservationDenial::InvalidOwnerObservation {
+                        error,
+                    },
+                )
+            })?;
+            if !owner.is_current_canonical_basis(
+                basis,
+                self.branch_id,
+                self.incarnation().get(),
+                &live,
+            ) {
+                return Err(D::ForeignBasis);
+            }
+            let descriptor = state
+                .durable_descriptor()
+                .map_err(D::Frame)?
+                .ok_or(D::SourceNotInstalled)?;
+            if descriptor.definition() != definition.reference()
+                || descriptor.branch() != definition.branch()
+            {
+                return Err(D::DescriptorMismatch);
+            }
+            let graph = state.state().graph();
+            let count = definition.conditional_occurrences().len();
+            if contracts.len() != count {
+                return Err(D::DescriptorMismatch);
+            }
+            let bytes = count
+                .checked_mul(std::mem::size_of::<
+                    crate::durability::SignalReadmittedConditionalContract,
+                >())
+                .ok_or_else(|| {
+                    D::Readmission(Box::new(
+                        crate::durability::SignalOwnerReadmissionDenial::MetadataCapacity,
+                    ))
+                })?;
+            let _memory = execution
+                .reserve_retained_memory(bytes as u64)
+                .map_err(|cause| {
+                    D::Readmission(Box::new(
+                        crate::durability::SignalOwnerReadmissionDenial::Request(cause),
+                    ))
+                })?;
+            let mut installed = Vec::with_capacity(count);
+            for (occurrence, contract) in definition.conditional_occurrences().zip(contracts) {
+                if occurrence.node().index() != contract.node().index()
+                    || occurrence.node().generation() != contract.node().generation()
+                {
+                    return Err(D::DescriptorMismatch);
+                }
+                contract
+                    .bind_for_conditional_service(graph)
+                    .ok_or(D::DescriptorMismatch)?;
+                installed.push(crate::durability::SignalReadmittedConditionalContract::new(
+                    occurrence,
+                    contract.clone(),
+                ));
+            }
+            installation
+                .readmit_branch(
+                    crate::durability::SignalAuthoredBranchInstallation::new(
+                        graph,
+                        descriptor.branch(),
+                        &installed,
+                        definition.bridge_bytes(),
+                    ),
+                    execution,
+                )
+                .map_err(|_| {
+                    D::Readmission(Box::new(
+                        crate::durability::SignalOwnerReadmissionDenial::InstallationRefused(
+                            descriptor.branch(),
+                        ),
+                    ))
+                })
+        })
+    }
+
     pub(in crate::branch::owner_services) fn capture_durable_source(
         &self,
         owner: &SignalOwner<Dm, I, T>,

@@ -18,7 +18,7 @@ pub struct BridgeReadmittedAuthoredAssembly {
             crate::conditional_execution::authored_home_retirement::PreparedAuthoredHomeRetirement,
         >,
     >,
-    pub(in crate::conditional_execution) program: Arc<Program>,
+    pub(in crate::conditional_execution) program: std::sync::RwLock<Arc<Program>>,
     pub(in crate::conditional_execution) signal:
         worth_signal::facade::durability::SignalDurableOwner<(), (), (), (), ()>,
     pub(in crate::conditional_execution) branches: Arc<super::branch_registry::BranchRegistry>,
@@ -55,8 +55,6 @@ pub(in crate::conditional_execution) struct ReadmittedBranch {
         >,
     >,
     pub(in crate::conditional_execution) async_observation_authority: Arc<()>,
-    pub(in crate::conditional_execution) programme_memory:
-        Option<worth_execution::ExecutionMemoryReservation>,
     pub(in crate::conditional_execution) graph_lifecycle:
         worth_signal::facade::SignalGraphLifecycleProbe,
     pub(in crate::conditional_execution) posture: BranchPosture,
@@ -127,9 +125,18 @@ pub struct BridgeAuthoredBranchView<'a> {
     branch: MutexGuard<'a, Box<ReadmittedBranch>>,
 }
 impl BridgeReadmittedAuthoredAssembly {
+    pub(in crate::conditional_execution) fn program(&self) -> Arc<Program> {
+        Arc::clone(
+            &self
+                .program
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
     /// Retain the facade of this installed authored programme.
     pub fn serving_bridge(&self) -> crate::facade::RuntimeBridge {
-        self.program.bridge.clone()
+        self.program().bridge.clone()
     }
 
     /// World borrows the same installed Bridge source; per-branch conditional
@@ -137,14 +144,14 @@ impl BridgeReadmittedAuthoredAssembly {
     pub fn runtime_world_correspondence_port(
         &self,
     ) -> crate::facade::RuntimeWorldCorrespondencePort {
-        let mut port = self.program.bridge.runtime_world_correspondence_port();
+        let mut port = self.program().bridge.runtime_world_correspondence_port();
         port.branches = crate::correspondence::RuntimeWorldCorrespondenceBranches::Authored(
             Arc::downgrade(&self.branches),
         );
         port
     }
     pub fn diagnostics(&self) -> crate::diagnostics::BridgeDiagnosticsHandle {
-        self.program.bridge.diagnostics.handle()
+        self.program().bridge.diagnostics.handle()
     }
     pub fn signal_owner(
         &self,

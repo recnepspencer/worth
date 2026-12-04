@@ -1,8 +1,6 @@
 //! Store composition audience; applications enter through Query Host.
 pub use crate::signal_medium::{StoreSignalMedium, StoreSignalMediumAttachmentRefused};
-pub use crate::world_section::{
-    ApplicationHomeProgrammeHandoffDenial, ApplicationHomeProgrammeHandoffRefused,
-};
+pub use crate::world_section::ApplicationHomeProgrammeHandoffDenial;
 
 pub use crate::checkpoint::{
     ApplicationHomeCheckpoint, ApplicationHomeCheckpointDenial,

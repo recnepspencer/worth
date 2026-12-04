@@ -9,7 +9,7 @@ pub use crate::adapter::{
     TruthWritebackAuthority, TruthWritebackReceipt, TruthWritebackRequest,
 };
 pub use crate::builder::{RuntimeBridgeBuilder, UnattachedRelationalBridgeBuilder};
-pub use crate::conditional_execution::BridgeAuthoredProgrammeHandoffDenial;
+pub use crate::conditional_execution::BridgeAuthoredPreservationDenial;
 pub use crate::conditional_execution::{
     BridgeAppliedConditionalInstallationExtension, BridgeAsyncEffectsIndeterminateObservation,
     BridgeAuthoredBranchDenial, BridgeAuthoredBranchView, BridgeAuthoredConditionalDeclaration,
@@ -74,6 +74,9 @@ pub use crate::conditional_execution::{
     BridgeTemporalCondition, BridgeTemporalEventResetReport, RetiringBridgeAuthoredAssembly,
     BRIDGE_AUTHORED_SECTION_PROTOCOL, BRIDGE_AUTHORED_SECTION_VERSION,
     BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
+};
+pub use crate::conditional_execution::{
+    BridgeAuthoredProgrammeHandoffDenial, BridgePreparedAuthoredProgrammeHandoff,
 };
 pub use crate::relational_source::BridgeAsyncBasisCurrencyOutcome;
 

@@ -64,20 +64,10 @@ pub(super) enum OpenFailure<Schema: ApplicationSchemaComposition, Program> {
     TransitionProgrammeHandoff {
         query: PreparedExistingHomeSignalProgram<Schema, Program>,
         home: super::runtime::DirectoryHome,
-        handoff: worth_store_application::ApplicationHomeProgrammeHandoffRefused,
-        _bindings: QueryHomeAuthoredBindings,
+        handoff: worth_store_application::ApplicationHomeProgrammeHandoffDenial,
     },
 
     Preparation(WorthQueryApplicationPreparationDenial),
-    TransitionSignalProgramPreparation {
-        home: DirectoryHome,
-        query: Box<QueryHomeSignalProgramPreparationRefused<Schema, Program>>,
-    },
-    TransitionComposition {
-        query: ReadmittedExistingHomeNativeMeaning<Schema, Program>,
-        home: DirectoryHome,
-        cause: ApplicationHomeQueryCompositionDenial,
-    },
     SignalProgramPreparation {
         home: PreparedQueryHomeSource,
         query: Box<QueryHomeSignalProgramPreparationRefused<Schema, Program>>,
@@ -316,8 +306,7 @@ impl<Schema: ApplicationSchemaComposition, Program> OpenFailure<Schema, Program>
                 ..
             } => Some(cause),
             Self::Preparation(cause) => Some(cause),
-            Self::SignalProgramPreparation { query, .. }
-            | Self::TransitionSignalProgramPreparation { query, .. } => Some(query.reason()),
+            Self::SignalProgramPreparation { query, .. } => Some(query.reason()),
             Self::NativeInstallation { query, .. } => Some(query.reason()),
             Self::NativeReadmission { home, .. } => Some(home.reason()),
             Self::WorldSourcePreparation { home, .. }

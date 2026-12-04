@@ -1,3 +1,8 @@
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-212 sha256:f4373496bc05e34d6aad765aec713625c48b2b1637cfbf3c2c5270349e9c2520
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
+// proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/authored_provenance.rs:86-114 sha256:2c1b028e50d79c2759ec80ad270e68531f20d8a6d7d4e6b0770b31a661a602fd
+// proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/readmission/transition/intent.rs:61-76 sha256:8c3d55c94e7070b00ce8c3cb480e711f391c3508364b25c6a7a5a5830f360266
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs:85-108 sha256:ca3583afdfd5cb331be9048384cade4276cf8c2f4264d094b59a80bbd4ea81a2
 // proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
 // proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:99-135 sha256:5170f17e9c5221d8eae25bab255efd18fb6855954519b42be7e9af43ca19f9c4
 // proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
@@ -311,4 +316,46 @@ module mixed_signal_transition {
 
 module MixedSignalTransition {
   import mixed_signal_transition(MUTANT = 0).*
+}
+
+// This transition changes the Query program while retaining its authored Signal
+// source. One bool stands for each declaration's exact compatibility verdict.
+module preserved_signal_home {
+  const MUTANT: int
+  type Home = { world: int, signal: int, retainedDefinition: bool }
+  var home: Home
+  var compatible: bool
+  var outcome: int
+
+  action start(admitted: bool): bool = all {
+    compatible' = admitted,
+    home' = { world: 0, signal: 0, retainedDefinition: true },
+    outcome' = 0,
+  }
+
+  action transition = all {
+    outcome == 0,
+    compatible' = compatible,
+    if (compatible or MUTANT == 1) all {
+      outcome' = 1,
+      home' = { ...home, world: home.world + 1 },
+    } else all {
+      outcome' = 2,
+      home' = home,
+    },
+  }
+
+  action reopen = all { home' = home, compatible' = compatible, outcome' = outcome }
+  action init = any { start(true), start(false) }
+  action step = any { transition, reopen }
+
+  val preservesBeforeEffects = home.signal == 0 and home.retainedDefinition
+      and (not(compatible) implies home.world == 0)
+      and (home.world == 1 implies outcome == 1 and compatible)
+
+  def matches(observed: Home): bool = home == observed
+}
+
+module PreservedSignalHome {
+  import preserved_signal_home(MUTANT = 0).*
 }

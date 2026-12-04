@@ -10,6 +10,7 @@ mod effect;
 use effect::{PreparedSignalOwnerEffect, ReservedSignalBranches};
 pub use effect::{SignalDurableForkResult, SignalDurableOwnerEffect};
 mod associated_effects;
+mod authored_provenance;
 mod fork_frames;
 mod fork_preparation;
 mod frame_preparation;

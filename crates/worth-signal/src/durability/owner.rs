@@ -186,6 +186,19 @@ where
         self.publication
             .read_definition_source(descriptor, execution)
     }
+    /// Inspect runtime-authored definitions in an exact durable source. The
+    /// work follows authoritative definition history and runs only on upgrade.
+    pub fn runtime_authored_conditional_definitions(
+        &self,
+        source: &SignalDurableBranchDescriptor,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<
+        worth_execution::ExecutionArray<worth_foundational::facade::DurableSignalNodeIdentity>,
+        SignalOwnerReadmissionDenial,
+    > {
+        self.publication
+            .runtime_authored_conditional_definitions(source, execution)
+    }
     pub fn read_original_advance(
         &self,
         original: worth_foundational::facade::SignalBranchAdvanceIdentity,

@@ -10,7 +10,7 @@ use worth_foundational::facade::{
     HomeProgramTransitionStepAssociation, HomeProgramTransitionStepRole,
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
-use worth_query_execution::facade::application_home_integration::PreparedHomeProgramTransitionTarget;
+use worth_query_execution::facade::application_home_integration::PreparedHomeTransitionSignalProgram;
 use worth_relational::facade::{
     mvcc::{RelationalCallerAssociation, RelationalTransactionIntent},
     runtime::RelationalHomeProgramStepContracts,
@@ -53,7 +53,7 @@ impl HomeProgramTransitionSteps {
 /// through its opened original World attempt.
 pub(super) fn execute<Schema: ApplicationSchemaComposition, Program>(
     home: &DirectoryHome,
-    target: &PreparedHomeProgramTransitionTarget<Schema, Program>,
+    target: &PreparedHomeTransitionSignalProgram<Schema, Program>,
     steps: &mut HomeProgramTransitionSteps,
     position: u32,
     source: &ProductBranchObservation,
