@@ -1,5 +1,6 @@
 //! optional fields preserve empty zero and lawful absence through query.
 use crate::domain_computation::primary_graph::tests::application_attempt::optional_field_mutation::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn optional_fields_preserve_empty_zero_and_lawful_absence_through_query() {
@@ -76,11 +77,11 @@ fn optional_fields_preserve_empty_zero_and_lawful_absence_through_query() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
-            set,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(71, 71),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
-        ),
+        world.application.compare_and_commit(
+set,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(71, 71)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     let present = world
@@ -117,11 +118,11 @@ fn optional_fields_preserve_empty_zero_and_lawful_absence_through_query() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
-            clear,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(72, 72),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
-        ),
+        world.application.compare_and_commit(
+clear,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(72, 72)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     let absent = world

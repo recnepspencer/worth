@@ -1,4 +1,5 @@
 //! A completed real operation read cannot commit past a competing source publication.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
@@ -122,16 +123,14 @@ fn absent_aspect_read_stales_when_other_field_materializes_before_commit() {
                 .unwrap();
             // This is the real installed conditional-program entry, which checks the
             // current occurrence/program and registered operation before fact comparison.
-            let outcome = runtime.compare_and_commit_application_for_program_output_producer(
-                &execution,
-                &phase,
-                program,
-                WorthQueryApplicationIdempotencyBinding::for_mutation_identities(&identities),
-                Some((
+            let outcome = runtime.compare_and_commit(
+program,
+CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(&identities)).within_request(&phase, &execution).for_output_producer(Some((
                     runtime.installed_program().identity(),
                     runtime.installed_program().revision(),
-                )),
-            );
+                ))).retain_output_observation(),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+);
             let WorthQueryApplicationCommitOutcome::Stale(stale) = outcome else {
                 panic!("changed absence must stale before effects: {outcome:?}")
             };

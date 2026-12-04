@@ -241,7 +241,7 @@ fn a_settlement_that_writes_no_source_comes_back_uncoupled() {
 fn retain_authored_prefix_after_own_refuses_a_settlement_root_with_foreign_phase() {
     use worth_query_declaration::facade::application_operation::ApplicationEditEnvelopeKey;
     use worth_query_execution_query::facade::domain_computation::primary_graph::provider::WorthQueryCoupledRoot;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind;
+    use worth_query_execution::facade::domain_computation::WorthQueryApplicationAttemptDenialKind;
     use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::routine_review::RecordReview;
     use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema;
 

@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
@@ -109,10 +110,10 @@ fn two_bindings_sharing_key_namespace_operation_and_input_type_never_replay_each
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            original,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(original),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -136,10 +137,10 @@ fn two_bindings_sharing_key_namespace_operation_and_input_type_never_replay_each
         .expect("the fixture read owns its installed host call");
     assert!(
         matches!(
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 retry,
-                original,
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation
+                CommitPlan::ordinary(original),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             ),
             WorthQueryApplicationCommitOutcome::RecoveredCommitted(_)
         ),
@@ -152,13 +153,11 @@ fn two_bindings_sharing_key_namespace_operation_and_input_type_never_replay_each
             admitted_program(&phase, &world, &principal, &account, &request, "committed")
         })
         .expect("the fixture read owns its installed host call");
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            crossed,
-            sibling,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        crossed,
+        CommitPlan::ordinary(sibling),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("another binding must not replay a key committed under this one");
     };
     assert_eq!(

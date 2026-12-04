@@ -4,9 +4,10 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryCancellati
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use worth_query_execution::facade::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
 use worth_query_execution::facade::domain_computation::WorthQueryProviderSessionDenialKind as Session;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub struct Policy(Placement, Option<worth_foundational::ExecutionBudget>);
 /// How a stopped comparison left the public commit door.
 #[derive(Debug, PartialEq)]
@@ -146,9 +147,9 @@ pub fn run(
             cancel_at.map(|k| (k, source)),
         ),
     };
-    let result = world.application.compare_and_commit_application(
+    let result = world.application.compare_and_commit(
         program,
-        idempotency(91, 91),
+        CommitPlan::ordinary(idempotency(91, 91)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let stop = if cancel_at.is_none() && work.is_none() && work_at.is_none() {

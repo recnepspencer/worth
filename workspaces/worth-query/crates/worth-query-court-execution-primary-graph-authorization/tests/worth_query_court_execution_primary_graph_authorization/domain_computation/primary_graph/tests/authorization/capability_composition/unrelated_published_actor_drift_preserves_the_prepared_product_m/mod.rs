@@ -1,5 +1,6 @@
 //! unrelated published actor drift preserves the prepared product mutation.
 use crate::domain_computation::primary_graph::tests::authorization::capability_composition::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn unrelated_published_actor_drift_preserves_the_prepared_product_mutation() {
@@ -42,9 +43,9 @@ fn unrelated_published_actor_drift_preserves_the_prepared_product_mutation() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        idempotency(76, 76),
+        CommitPlan::ordinary(idempotency(76, 76)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(

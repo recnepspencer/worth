@@ -1,6 +1,7 @@
 pub use std::sync::atomic::AtomicUsize;
 pub use std::sync::atomic::Ordering;
 pub use std::sync::Arc;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_mutation_free_program;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
@@ -78,13 +79,11 @@ fn missing_owner_candidate_is_denied_before_semantic_invariant_execution() {
         .expect("the fixture read owns its installed host call");
 
     world.faults.skip_next_invariant_owner_execution();
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            rejected,
-            idempotency(22, 22),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        rejected,
+        CommitPlan::ordinary(idempotency(22, 22)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("missing owner admission must deny before semantic execution");
     };
     assert_eq!(
@@ -149,13 +148,11 @@ fn relational_invariant_violation_denies_before_provider_commit() {
         .expect("the fixture read owns its installed host call");
 
     world.faults.violate_next_relational_invariant();
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            rejected,
-            idempotency(23, 23),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        rejected,
+        CommitPlan::ordinary(idempotency(23, 23)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("the installed Relational invariant violation must deny");
     };
     assert_eq!(
@@ -208,13 +205,11 @@ fn zero_semantic_invariants_still_require_relational_candidate_validation() {
         .expect("the fixture read owns its installed host call");
 
     world.faults.violate_next_relational_invariant();
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            rejected,
-            idempotency(25, 25),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        rejected,
+        CommitPlan::ordinary(idempotency(25, 25)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("zero semantic requirements must not bypass Relational validation");
     };
     assert_eq!(
@@ -263,9 +258,9 @@ fn zero_semantic_invariants_commit_after_owner_candidate_admission() {
         .expect("the fixture read owns its installed host call");
 
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(26, 26),
+            CommitPlan::ordinary(idempotency(26, 26)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -323,13 +318,11 @@ fn owner_validated_application_touch_outside_installed_ceiling_is_denied() {
         .expect("the fixture read owns its installed host call");
 
     world.faults.add_next_undeclared_application_touch();
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            rejected,
-            idempotency(24, 24),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        rejected,
+        CommitPlan::ordinary(idempotency(24, 24)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("an undeclared performed application touch must deny");
     };
     assert_eq!(

@@ -1,4 +1,5 @@
 //! Presence and absence from the actual admitted snapshot remain decision facts.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_operation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program_with_expected_status;
@@ -117,17 +118,17 @@ fn present_predecode_field_stales_after_a_competing_actual_change() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             winner,
-            idempotency(201, 201),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(201, 201)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     assert_changed_decision(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             loser,
-            idempotency(202, 202),
+            CommitPlan::ordinary(idempotency(202, 202)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         "the admitted predecode source field changed",
@@ -151,17 +152,17 @@ fn absence_skips_admission_and_stales_after_a_competing_presence_change() {
         .with_host_advancement(|phase| optional_program(&phase, &world, "winner", &called))
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             winner,
-            idempotency(203, 203),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(203, 203)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     assert_changed_decision(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             loser,
-            idempotency(204, 204),
+            CommitPlan::ordinary(idempotency(204, 204)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         "the predecode-observed absent field became present",

@@ -1,5 +1,6 @@
 //! response loss resolves the published commit before returning.
 use crate::process::domain_computation::primary_graph::tests::application_attempt::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn response_loss_resolves_the_published_commit_before_returning() {
@@ -54,18 +55,18 @@ fn response_loss_resolves_the_published_commit_before_returning() {
 
     world.faults.lose_next_commit_response();
     let WorthQueryApplicationCommitOutcome::Committed(first_receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(15, 15),
+            CommitPlan::ordinary(idempotency(15, 15)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
         panic!("authoritative idempotency must prove the response-lost commit");
     };
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(15, 15),
+            CommitPlan::ordinary(idempotency(15, 15)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

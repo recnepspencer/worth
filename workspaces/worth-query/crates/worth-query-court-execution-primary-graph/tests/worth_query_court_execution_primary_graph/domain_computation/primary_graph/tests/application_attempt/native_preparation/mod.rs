@@ -1,4 +1,5 @@
 //! Real request interruption at native preparation, before any publication.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -66,9 +67,9 @@ fn native_preparation_cancellation_leaves_head_and_key_available_for_fresh_retry
     // Cancel the actual retained control at the preparation port; the next
     // request-paid index charge detects it before publication.
     world.faults.cancel_next_native_preparation(source);
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        idempotency(95, 95),
+        CommitPlan::ordinary(idempotency(95, 95)),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(
@@ -124,9 +125,9 @@ fn native_preparation_cancellation_leaves_head_and_key_available_for_fresh_retry
             )
         })
         .expect("the fixture read owns its installed host call");
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         retry,
-        idempotency(95, 95),
+        CommitPlan::ordinary(idempotency(95, 95)),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(

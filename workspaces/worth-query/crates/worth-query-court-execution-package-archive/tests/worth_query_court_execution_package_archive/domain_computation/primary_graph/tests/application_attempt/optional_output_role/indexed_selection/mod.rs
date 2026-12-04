@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::optional_output_role::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_checkpoint::facts::payload::sequence::FactSequence;
@@ -44,9 +45,9 @@ fn handler_absence_selection_competes_at_the_real_commit_boundary() {
         panic!("both decisions see the same absence");
     };
     let (winner, _) = winner.into_parts();
-    let winner_outcome = world.application.compare_and_commit_application(
+    let winner_outcome = world.application.compare_and_commit(
         winner,
-        winner_key,
+        CommitPlan::ordinary(winner_key),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(
@@ -66,9 +67,9 @@ fn handler_absence_selection_competes_at_the_real_commit_boundary() {
                 .clone()
         })
         .expect("the fixture metadata read owns its host call");
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         loser,
-        loser_key,
+        CommitPlan::ordinary(loser_key),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::decision_currentness::assert_changed_decision(outcome, "a competing indexed absence");
@@ -111,9 +112,9 @@ fn handler_predicate_rebases_and_fact_codec_roundtrips_against_index_membership(
         panic!("the installed handler completes its indexed decision");
     };
     let (program, _) = completed.into_parts();
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        key,
+        CommitPlan::ordinary(key),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {

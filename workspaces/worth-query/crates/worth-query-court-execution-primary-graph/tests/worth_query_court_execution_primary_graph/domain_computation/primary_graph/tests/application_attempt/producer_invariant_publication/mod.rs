@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -48,9 +49,9 @@ fn producer_requirement_denies_before_first_publication_and_leaves_retry_clean()
                 .with_producer_required_invariants_for_test(REQUIRED)
         })
         .expect("the fixture read owns its installed host call");
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         candidate,
-        idempotency(231, 231),
+        CommitPlan::ordinary(idempotency(231, 231)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Denied(denial) = outcome else {
@@ -79,10 +80,10 @@ fn producer_requirement_denies_before_first_publication_and_leaves_retry_clean()
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(231, 231),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(231, 231)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));

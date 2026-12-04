@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::registered::comparison_tests::ComparisonTestsWorthQueryRegisteredProviderAttemptForTest;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::session_admission::admit_provider_session;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::registered::WorthQueryProviderAttemptRegistrationContext;
@@ -177,11 +178,11 @@ fn primary_comparison_scope_preserves_registration_cancellation_cleanup_and_retr
         .expect("the fixture read owns its installed host call");
     assert!(
         matches!(
-            world.application.compare_and_commit_application(
-                retry,
-                idempotency(187, 188),
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation
-            ),
+            world.application.compare_and_commit(
+retry,
+CommitPlan::ordinary(idempotency(187, 188)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
             worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome::Committed(
                 _
             )

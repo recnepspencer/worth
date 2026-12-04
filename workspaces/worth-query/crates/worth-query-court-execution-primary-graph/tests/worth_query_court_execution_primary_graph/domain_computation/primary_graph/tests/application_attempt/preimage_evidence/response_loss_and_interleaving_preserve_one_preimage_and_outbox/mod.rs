@@ -1,5 +1,6 @@
 //! Response loss and interleaving preserve the original outbox and authority.
 use crate::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn response_loss_and_interleaving_preserve_the_original_outbox() {
@@ -115,9 +116,9 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
         .expect("the fixture read owns its installed host call");
 
     world.faults.lose_next_commit_response();
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         first,
-        idempotency(81, 82),
+        CommitPlan::ordinary(idempotency(81, 82)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Committed(original) = outcome else {
@@ -135,9 +136,9 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
         .unwrap();
     assert_ne!(after_original.selected_commit(), selected.selected_commit());
     assert_eq!(commit_count(), baseline + 1);
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         interleaved,
-        idempotency(83, 84),
+        CommitPlan::ordinary(idempotency(83, 84)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Committed(interleave_receipt) = outcome else {
@@ -147,18 +148,18 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
     assert!(!interleave_receipt.has_retained_preimage());
 
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             readmitted_interleave,
-            idempotency(83, 84),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(83, 84)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::RecoveredCommitted(_)
     ));
     assert_eq!(commit_count(), baseline + 2);
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(81, 82),
+            CommitPlan::ordinary(idempotency(81, 82)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -185,7 +186,10 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
         .primary_provider_for_test()
         .observe_completed_application_for_test(&commit)
         .expect("the actual performed source still owns its original evidence");
-    assert!(owner_evidence.commit_evidence().retained_preimage_for_test().is_none());
+    assert!(owner_evidence
+        .commit_evidence()
+        .retained_preimage_for_test()
+        .is_none());
     let original_meaning = owner_evidence
         .commit_evidence()
         .original_authority_for_test()
@@ -200,5 +204,8 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
         occurrence.commit_evidence().original_authority_for_test(),
         &original_meaning
     );
-    assert!(occurrence.commit_evidence().retained_preimage_for_test().is_none());
+    assert!(occurrence
+        .commit_evidence()
+        .retained_preimage_for_test()
+        .is_none());
 }

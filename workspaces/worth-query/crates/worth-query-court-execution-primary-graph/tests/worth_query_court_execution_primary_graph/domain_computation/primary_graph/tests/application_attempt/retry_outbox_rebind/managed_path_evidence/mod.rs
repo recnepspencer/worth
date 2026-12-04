@@ -1,5 +1,6 @@
 //! Evidence that a commit takes, or a retry avoids, the managed application attempt path.
 use super::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub fn assert_unseen_commit_uses_the_managed_path(world: &AuthorizationWorld) {
     let request = live_scope();
@@ -45,10 +46,10 @@ pub fn assert_unseen_commit_uses_the_managed_path(world: &AuthorizationWorld) {
         .expect("the fixture read owns its installed host call");
     let before_control = world.application.application_attempt_work_for_test();
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             positive_control,
-            idempotency(207, 208),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(207, 208)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));

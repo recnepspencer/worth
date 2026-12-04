@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
+use crate::facade::primary_graph::CommitPlan;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
@@ -99,10 +100,9 @@ where
                 if self.change.program.product_branch() != self.entry.branch {
                     return Err(WorthQueryProductTransactionCommitError::BranchMismatch);
                 }
-                Ok(application.compare_and_commit_application_in_advancement(
-                    &phase,
+                Ok(application.compare_and_commit(
                     self.change.program,
-                    self.change.idempotency,
+                    CommitPlan::ordinary(self.change.idempotency).in_advancement(&phase),
                     crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
                 ))
             })
@@ -162,11 +162,11 @@ where
             ));
         };
         Ok(
-            application.compare_and_commit_application_for_program_action(&execution, &phase,
-                &presented,
+            application.compare_and_commit(
                 self.change.program,
-                self.change.idempotency,
-                crate::domain_computation::application_aftermath::ApplicationCommitCausality::Ordinary,
+                CommitPlan::ordinary(self.change.idempotency)
+                    .within_request(&phase, &execution)
+                    .for_program_action(&presented),
                 crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             ),
         )

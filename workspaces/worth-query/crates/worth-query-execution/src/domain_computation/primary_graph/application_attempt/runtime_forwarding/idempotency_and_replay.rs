@@ -57,39 +57,3 @@ mod domain_computation_primary_graph_application_attempt_idempotency_resolution 
         }
     }
 }
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_attempt_retained_commit {
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcome;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEffectProgram;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::retained_commit::WorthQueryApplicationRetainedCommitOutcome;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
-    where
-        Schema: ApplicationSchema,
-    {
-        #[doc(hidden)]
-        pub fn compare_and_commit_application_retained_in_advancement<Operation, Input, Scope>(
-            &self,
-            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-            program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-            allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        ) -> WorthQueryApplicationRetainedCommitOutcome
-        where
-            Operation: 'static,
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .compare_and_commit_application_retained_in_advancement::<Operation, Input, Scope>(
-                    phase,
-                    program,
-                    idempotency,
-                    allocation_policy,
-                )
-        }
-    }
-}

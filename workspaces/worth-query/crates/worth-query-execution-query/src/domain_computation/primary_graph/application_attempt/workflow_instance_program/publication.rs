@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_instance_program::publication::*;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
@@ -54,13 +55,13 @@ where
                 );
             }
         };
-        let outcome = self.compare_and_commit_application_for_program_action(
-            execution,
-            phase,
-            &presented,
+        let outcome = self.compare_and_commit(
             program,
-            idempotency.bind_workflow_instance(discovery_intent.intent_identity()),
-            crate::domain_computation::application_aftermath::ApplicationCommitCausality::Ordinary,
+            CommitPlan::ordinary(
+                idempotency.bind_workflow_instance(discovery_intent.intent_identity()),
+            )
+            .within_request(phase, execution)
+            .for_program_action(&presented),
             crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         );
         match outcome.landed() {

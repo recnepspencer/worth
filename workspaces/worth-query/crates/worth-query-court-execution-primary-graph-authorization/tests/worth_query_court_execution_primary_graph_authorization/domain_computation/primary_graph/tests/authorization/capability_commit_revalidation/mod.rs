@@ -1,6 +1,7 @@
 pub use std::collections::BTreeMap;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub use worth_foundational::facade::AspectFieldLocator;
 pub use worth_foundational::facade::AspectValue;
@@ -64,9 +65,9 @@ fn equivalent_retry_denies_before_receipt_after_grant_revocation() {
         .with_host_advancement(|phase| revoke_grant(&phase, &world))
         .expect("the fixture read owns its installed host call");
 
-    assert_readmission_denial(world.application.compare_and_commit_application(
+    assert_readmission_denial(world.application.compare_and_commit(
         retry,
-        idempotency(51, 51),
+        CommitPlan::ordinary(idempotency(51, 51)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
 }
@@ -88,9 +89,9 @@ fn equivalent_retry_denies_before_receipt_after_capability_expiry() {
     commit_first(&world, first, 53);
     world.authorization_time.script([time(300)]);
 
-    assert_readmission_denial(world.application.compare_and_commit_application(
+    assert_readmission_denial(world.application.compare_and_commit(
         retry,
-        idempotency(53, 53),
+        CommitPlan::ordinary(idempotency(53, 53)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
 }
@@ -115,9 +116,9 @@ fn equivalent_retry_denies_before_receipt_after_resource_workflow_drift() {
         .with_host_advancement(|phase| change_account_status(&phase, &world, "account-1", "closed"))
         .expect("the fixture read owns its installed host call");
 
-    assert_readmission_denial(world.application.compare_and_commit_application(
+    assert_readmission_denial(world.application.compare_and_commit(
         retry,
-        idempotency(54, 54),
+        CommitPlan::ordinary(idempotency(54, 54)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
 }
@@ -168,9 +169,9 @@ pub fn commit_first(
     key: u8,
 ) -> WorthQueryApplicationCommitReceipt {
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(key, key),
+            CommitPlan::ordinary(idempotency(key, key)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

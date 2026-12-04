@@ -69,11 +69,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 Ok(entry) => entry,
                 Err(outcome) => return Ok(outcome),
             };
-            Ok(entry.compare_and_commit_governance_for_program(
-                &execution,
-                idempotency,
-                direct_denial,
-            ))
+            Ok(entry.settle_lifecycle(&execution, idempotency, direct_denial))
         });
         match outcome.and_then(std::convert::identity) {
             Ok(outcome) => outcome,
@@ -96,6 +92,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         idempotency: WorthQueryApplicationIdempotencyBinding,
     ) -> K::Outcome
     where
+        Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
         let execution = match phase.execution_request_for(&self.runtime.product_runtime) {
@@ -124,58 +121,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         idempotency: WorthQueryApplicationIdempotencyBinding,
     ) -> K::Outcome
     where
+        Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
         let entry = match self.validate_commit_program_in_advancement(phase, program) {
             Ok(entry) => entry,
             Err(outcome) => return outcome,
         };
-        entry.compare_and_commit_governance_for_program(execution, idempotency, None)
-    }
-}
-
-impl<Schema: ApplicationSchema, K: GovernanceLifecycleKind, Operation, Input, Scope>
-    CurrentCommitProgram<
-        '_,
-        '_,
-        '_,
-        Schema,
-        GovernanceLifecycleProgram<K, Schema, Operation, Input, Scope>,
-    >
-{
-    pub(super) fn compare_and_commit_governance_for_program(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-        direct_denial: Option<WorthQueryApplicationCommitDenial>,
-    ) -> K::Outcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        let Self {
-            application,
-            program,
-            phase,
-        } = self;
-        let (program, binding) = program.into_governance_commit_parts();
-        if let Some(denial) = direct_denial {
-            return K::outcome(WorthQueryApplicationCommitOutcome::Denied(denial), binding);
-        }
-        let currentness = match K::currentness(&binding) {
-            WorthQueryElevationCommitCurrentness::None => None,
-            governed => Some(governed),
-        };
-        let outcome = CurrentCommitProgram {
-            application,
-            program,
-            phase,
-        }
-        .compare_and_commit_application_inner_with_currentness(
-            execution,
-            idempotency,
-            currentness,
-            crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
-        K::outcome(outcome, binding)
+        entry.settle_lifecycle(execution, idempotency, None)
     }
 }

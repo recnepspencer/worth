@@ -1,5 +1,6 @@
 //! Retained authenticated handler candidates consume both actual source facts.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::decision::binding::CheckOrbitInput;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::decision::binding::CheckOrbitOutcome;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::OrbitSchema;
@@ -77,14 +78,11 @@ pub fn publish(
     world
         .application
         .with_application_advancement(request, |phase| {
-            world
-                .application
-                .compare_and_commit_application_in_advancement(
-                    &phase,
-                    program,
-                    key,
-                    Allocation::SystemAllocation,
-                )
+            world.application.compare_and_commit(
+                program,
+                CommitPlan::ordinary(key).in_advancement(&phase),
+                Allocation::SystemAllocation,
+            )
         })
         .unwrap()
 }

@@ -1,4 +1,4 @@
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::inbound_completion::WorthQueryInboundCompletionPreparationDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Denial;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenialStage as Stage;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::inbound_completion::preparation_denial::preparation_denial;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::inbound_completion::preparation_denial::validation_denial;

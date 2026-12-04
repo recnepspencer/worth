@@ -1,6 +1,7 @@
 //! Publish an admitted deadline after resolving the caller's original key.
 
 use super::PreparedWorkflowDeadline;
+use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
 use worth_query_installation::facade::ApplicationSchema;
 use {
     crate::domain_computation::primary_graph::{
@@ -35,15 +36,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .ok_or_else(crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::application_program_required)
             .and_then(|support| support.present_for_commit(&revision))
             .map_err(WorthQueryApplicationUncommitted::Denied)?;
-        let landed = self.compare_and_commit_application_for_program_action(
-            execution,
-            phase,
-            &presented,
-            program,
-            idempotency.bind_workflow_deadline(&identity),
-            crate::domain_computation::application_aftermath::ApplicationCommitCausality::Ordinary,
-            execution.allocation_policy(),
-        ).landed()?;
+        let landed = self
+            .compare_and_commit(
+                program,
+                CommitPlan::ordinary(idempotency.bind_workflow_deadline(&identity))
+                    .within_request(phase, execution)
+                    .for_program_action(&presented),
+                execution.allocation_policy(),
+            )
+            .landed()?;
         Ok((landed, target))
     }
 }

@@ -1,5 +1,6 @@
 //! Installed complete walks preserve deep prepared authority and atomic denial.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEffectProgram;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::Node;
@@ -23,12 +24,11 @@ where
             outcome = Some(
                 world
                     .application
-                    .compare_and_commit_application_in_advancement(
-                        &phase,
-                        program,
-                        worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(key, key),
-                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                    ),
+                    .compare_and_commit(
+program,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(key, key)).in_advancement(&phase),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
             );
         })
         .expect("the live installed request opens its ordinary advancement");

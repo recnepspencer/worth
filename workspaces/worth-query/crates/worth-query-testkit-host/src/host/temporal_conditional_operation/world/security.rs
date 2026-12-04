@@ -2,6 +2,7 @@
 
 use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_host::facade::{declaration, primary_graph};
 
 pub use super::super::{adapters::block_on, schema::*};
@@ -152,15 +153,17 @@ impl CourtroomWorld {
                 declaration::authentication::WorthQueryPrincipalMappingStatus::Disabled,
             )
             .unwrap();
-        let outcome = self.application.compare_and_commit_application(
+        let outcome = self.application.compare_and_commit(
             effects.finish().unwrap(),
-            primary_graph::WorthQueryApplicationIdempotencyBinding::for_host_commit::<
-                TemporalHostSchema,
-                RevokeTemporalPrincipal,
-                _,
-                _,
-            >("security", "security")
-            .unwrap(),
+            CommitPlan::ordinary(
+                primary_graph::WorthQueryApplicationIdempotencyBinding::for_host_commit::<
+                    TemporalHostSchema,
+                    RevokeTemporalPrincipal,
+                    _,
+                    _,
+                >("security", "security")
+                .unwrap(),
+            ),
             worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         );
         assert!(

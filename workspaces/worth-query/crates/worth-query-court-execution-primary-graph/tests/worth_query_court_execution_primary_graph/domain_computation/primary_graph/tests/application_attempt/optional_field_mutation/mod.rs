@@ -1,5 +1,6 @@
 pub use std::num::NonZeroUsize;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 pub use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
@@ -130,11 +131,11 @@ fn ordinary_and_optional_writes_to_one_entity_commit_as_one_native_patch() {
         .write_optional_field(&account, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountScore"), Some(5))
         .unwrap();
 
-    let outcome = world.application.compare_and_commit_application(
-        effects.finish().unwrap(),
-        worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(75, 75),
-        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-    );
+    let outcome = world.application.compare_and_commit(
+effects.finish().unwrap(),
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(75, 75)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+);
     assert!(
         matches!(outcome, WorthQueryApplicationCommitOutcome::Committed(_)),
         "optional-field commit refused: {outcome:?}"
@@ -205,19 +206,19 @@ fn absent_field_decision_facts_stale_after_a_competing_presence_change() {
         .expect("the fixture read owns its installed host call");
 
     assert!(matches!(
-        world.application.compare_and_commit_application(
-            winner,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(73, 73),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
-        ),
+        world.application.compare_and_commit(
+winner,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(73, 73)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::decision_currentness::assert_changed_decision(
-        world.application.compare_and_commit_application(
-            loser,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(74, 74),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        ),
+        world.application.compare_and_commit(
+loser,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(74, 74)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
         "a presence change after the losing product was selected",
     );
     let result = world

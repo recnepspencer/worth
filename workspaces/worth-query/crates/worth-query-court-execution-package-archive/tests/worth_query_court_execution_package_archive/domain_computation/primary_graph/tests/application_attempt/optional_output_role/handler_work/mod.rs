@@ -1,5 +1,6 @@
 use crate::domain_computation::primary_graph::tests::application_attempt::optional_output_role::*;
 use worth_query_execution::facade::domain_computation::WorthQueryMutationHandlerWork;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn handler_projection_work_survives_candidate_denials_and_domain_refusal() {
@@ -42,10 +43,10 @@ fn handler_projection_work_survives_candidate_denials_and_domain_refusal() {
         };
         let (program, _) = completed.into_parts();
         assert!(matches!(
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 program,
-                key,
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation
+                CommitPlan::ordinary(key),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             ),
             WorthQueryApplicationCommitOutcome::Committed(_)
         ));

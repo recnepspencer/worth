@@ -1,5 +1,6 @@
 //! removing an observed present relation stales a competing program.
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn removing_an_observed_present_relation_stales_a_competing_program() {
@@ -58,16 +59,16 @@ fn removing_an_observed_present_relation_stales_a_competing_program() {
         .expect("the fixture read owns its installed host call");
 
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             winner,
-            idempotency(36, 36),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(36, 36)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         loser,
-        idempotency(37, 37),
+        CommitPlan::ordinary(idempotency(37, 37)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert_changed_decision(outcome, "removing the retained relation");

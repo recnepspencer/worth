@@ -522,3 +522,14 @@ crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
 fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/workspace_undo.rs"
 expected_codes = ["E0599"]
 law = "Undo and redo are branch-session operations."
+
+[[fences]]
+id = "query.lifecycle_commit_plan_requires_sealed_program"
+milestone = "query-execution"
+phase = "K1"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-execution-query/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/commit_plan.rs"
+expected_codes = ["E0624"]
+law = "Only Query's sealed governance commit path can mint a lifecycle CommitPlan."

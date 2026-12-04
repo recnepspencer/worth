@@ -192,18 +192,16 @@ where
             },
             allocation_policy,
         )?;
-        Ok(match outcome {
-            WorthQueryApplicationMutationOutcome::Committed { receipt, result } => {
-                let observation = retained
-                    .into_inner()
-                    .expect("only the opt-in performed commit can return Committed");
-                WorthQueryApplicationRetainedMutationOutcome::Committed {
-                    receipt,
-                    result,
-                    retained: WorthQueryApplicationReadObservation::new(observation),
-                }
-            }
-            other => WorthQueryApplicationRetainedMutationOutcome::Other(other),
+        Ok(match (outcome, retained.into_inner()) {
+            (
+                WorthQueryApplicationMutationOutcome::Committed { receipt, result },
+                Some(observation),
+            ) => WorthQueryApplicationRetainedMutationOutcome::Committed {
+                receipt,
+                result,
+                retained: WorthQueryApplicationReadObservation::new(observation),
+            },
+            (other, _) => WorthQueryApplicationRetainedMutationOutcome::Other(other),
         })
     }
 }

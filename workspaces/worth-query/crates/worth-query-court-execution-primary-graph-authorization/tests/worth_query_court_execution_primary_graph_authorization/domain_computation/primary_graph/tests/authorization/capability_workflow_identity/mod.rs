@@ -11,6 +11,7 @@
 use serde::Serialize;
 use worth_query_declaration::facade::application_operation::ApplicationEncodedInput;
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
@@ -142,9 +143,9 @@ fn a_capability_workflow_encodes_its_input_and_key_once_each_first_and_replayed(
 
     reset_encoding_counts();
     let WorthQueryApplicationCommitOutcome::Committed(committed) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            first_workflow.binding(),
+            CommitPlan::ordinary(first_workflow.binding()),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -152,9 +153,9 @@ fn a_capability_workflow_encodes_its_input_and_key_once_each_first_and_replayed(
     };
     assert_eq!(committed.canonical_work().admission(), first_work);
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            retry_workflow.binding(),
+            CommitPlan::ordinary(retry_workflow.binding()),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

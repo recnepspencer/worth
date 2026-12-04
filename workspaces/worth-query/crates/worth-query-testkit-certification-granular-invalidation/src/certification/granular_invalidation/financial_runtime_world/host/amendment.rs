@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::primary_graph;
 
@@ -278,9 +279,9 @@ impl FinancialCourtroomWorld {
                 _,
             >(&self.amendment_ordinal, &self.amendment_ordinal)
             .unwrap();
-        match self.application.compare_and_commit_application(
+        match self.application.compare_and_commit(
             finished,
-            idempotency,
+            CommitPlan::ordinary(idempotency),
             worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         ) {
             primary_graph::WorthQueryApplicationCommitOutcome::Committed(_) => {}

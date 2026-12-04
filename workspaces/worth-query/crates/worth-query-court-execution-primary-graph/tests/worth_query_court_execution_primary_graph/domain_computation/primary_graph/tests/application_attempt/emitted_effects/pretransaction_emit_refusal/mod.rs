@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::application_attempt::emitted_effects::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn rejection_before_transaction_publishes_no_emit_causality() {
@@ -40,9 +41,9 @@ fn rejection_before_transaction_publishes_no_emit_causality() {
         .expect("the fixture read owns its installed host call");
 
     world.faults.reject_next_commit_before_transaction();
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        idempotency(32, 32),
+        CommitPlan::ordinary(idempotency(32, 32)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(

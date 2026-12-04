@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world_with_resource_profile;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program_on_selected;
@@ -95,9 +96,9 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
 
     world.faults.fail_next_post_commit_snapshot();
     let WorthQueryApplicationCommitOutcome::Committed(first_receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(196, 197),
+            CommitPlan::ordinary(idempotency(196, 197)),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -117,9 +118,9 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
         "automatic recovery must clear the retained publication state"
     );
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(196, 197),
+            CommitPlan::ordinary(idempotency(196, 197)),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

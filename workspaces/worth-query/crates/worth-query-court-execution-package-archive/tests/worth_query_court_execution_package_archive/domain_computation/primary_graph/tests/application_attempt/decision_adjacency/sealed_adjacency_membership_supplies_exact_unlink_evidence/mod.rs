@@ -1,5 +1,6 @@
 //! sealed adjacency membership supplies exact unlink evidence.
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn sealed_adjacency_membership_supplies_exact_unlink_evidence() {
@@ -51,13 +52,11 @@ fn sealed_adjacency_membership_supplies_exact_unlink_evidence() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let WorthQueryApplicationCommitOutcome::Committed(_) =
-        world.application.compare_and_commit_application(
-            program,
-            idempotency(35, 35),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Committed(_) = world.application.compare_and_commit(
+        program,
+        CommitPlan::ordinary(idempotency(35, 35)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("the exact relation carried by adjacency evidence must be unlinkable");
     };
     world

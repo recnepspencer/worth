@@ -1,5 +1,6 @@
 //! Canonical Query terminal carriage from World's performed publication.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::application_attempt::compare_and_commit::commit_receipt::certification::CertificationWorthQueryApplicationCommitReceiptForTest;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
@@ -136,18 +137,18 @@ fn idempotent_recovery_reuses_the_original_world_terminal() {
     let retry = program();
     let binding = idempotency(194, 195);
     let WorthQueryApplicationCommitOutcome::Committed(committed) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            binding,
+            CommitPlan::ordinary(binding),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
         panic!("first application must commit")
     };
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            binding,
+            CommitPlan::ordinary(binding),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

@@ -1,14 +1,19 @@
 use super::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub(super) fn committed<O: ApplicationOperationMarkerIdentity<Fixture> + 'static>(
     world: &World,
     candidate: world::Program<O>,
     key: u8,
 ) {
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         candidate.finish().unwrap(),
-        WorthQueryApplicationIdempotencyBinding::for_host_commit::<Fixture, O, _, _>(&key, &key)
+        CommitPlan::ordinary(
+            WorthQueryApplicationIdempotencyBinding::for_host_commit::<Fixture, O, _, _>(
+                &key, &key,
+            )
             .unwrap(),
+        ),
         SystemAllocation,
     );
     assert!(

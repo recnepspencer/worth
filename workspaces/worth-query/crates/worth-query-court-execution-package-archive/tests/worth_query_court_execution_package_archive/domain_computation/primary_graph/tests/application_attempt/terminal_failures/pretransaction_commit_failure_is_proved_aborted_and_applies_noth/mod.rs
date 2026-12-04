@@ -1,5 +1,6 @@
 //! pretransaction commit failure is proved aborted and applies nothing.
 use crate::domain_computation::primary_graph::tests::application_attempt::terminal_failures::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn pretransaction_commit_failure_is_proved_aborted_and_applies_nothing() {
@@ -41,10 +42,10 @@ fn pretransaction_commit_failure_is_proved_aborted_and_applies_nothing() {
 
     world.faults.reject_next_commit_before_transaction();
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             rejected,
-            idempotency(20, 20),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(20, 20)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Aborted
     ));
@@ -74,10 +75,10 @@ fn pretransaction_commit_failure_is_proved_aborted_and_applies_nothing() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(20, 20),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(20, 20)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));

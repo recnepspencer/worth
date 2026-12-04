@@ -1,4 +1,5 @@
 //! Current-basis selection frees a performed observation no caller holds.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::currentness::select_current_product;
 use worth_query_execution::facade::domain_computation::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
@@ -41,11 +42,11 @@ fn current_commit_basis_reclaims_an_abandoned_performed_observation() {
         })
         .expect("installed host call opens");
     let WorthQueryApplicationCommitOutcome::Committed(mut receipt) =
-        world.application.compare_and_commit_application(
-            program,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(241, 242),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
+        world.application.compare_and_commit(
+program,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(241, 242)),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+)
     else {
         panic!("the real performed write must commit");
     };

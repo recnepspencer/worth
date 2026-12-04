@@ -1,10 +1,8 @@
-use crate::domain_computation::application_aftermath::ApplicationCommitCausality;
-use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::{
     WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
-    WorthQueryApplicationEffectProgram, WorthQueryApplicationIdempotencyBinding,
+    WorthQueryApplicationEffectProgram,
 };
 use super::program_occurrence_gate::{
     require_occurrence_acts_through, require_selected_program_matches_occurrence,
@@ -91,31 +89,6 @@ where
             .map_err(WorthQueryApplicationCommitOutcome::Denied)?;
         Ok(())
     }
-
-    pub fn compare_and_commit_conditional_operation<Operation, Input, Scope>(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &WorthQueryAdvancementPhase<'_>,
-
-        program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryApplicationCommitOutcome
-    where
-        Operation: 'static,
-        Input: Clone + Send + Sync + 'static,
-    {
-        if let Err(outcome) = self.require_program_incarnation(&program) {
-            return outcome;
-        }
-        let entry = match self.validate_commit_program_in_advancement(phase, program) {
-            Ok(entry) => entry,
-            Err(outcome) => return outcome,
-        };
-        entry.compare_and_commit_conditional_operation(execution, idempotency)
-    }
 }
-
 mod application_commit;
 mod incarnation;
-
-mod output_source;
