@@ -116,6 +116,10 @@ impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
                     custody: prepared.cancel(),
                 };
             }
+            owner
+                .state
+                .operation_control
+                .planned_signal_leg_committed_for_test();
         }
         let original = AuthoredConditionalDefinitionAttemptCustody::new(definition);
         let custody = prepared.prepared.reserve_conditional_definition_custody();

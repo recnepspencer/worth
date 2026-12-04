@@ -75,7 +75,7 @@ impl WorldDurableOpenCustody {
             _funding: funding,
         }))
     }
-    pub(super) fn recorded_signal_leg(&self) -> Option<super::AdmittedWorldPlannedSignalLeg> {
+    pub(crate) fn recorded_signal_leg(&self) -> Option<super::AdmittedWorldPlannedSignalLeg> {
         match &*self
             .admission
             .lock()

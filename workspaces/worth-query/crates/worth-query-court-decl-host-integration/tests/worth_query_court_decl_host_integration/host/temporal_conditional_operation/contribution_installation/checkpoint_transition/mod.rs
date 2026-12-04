@@ -7,7 +7,7 @@ use worth_query_testkit_document_retention::facade::directory_home::{
 fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reopen() {
     let dir = unique_directory("temporal-program-transition");
     let predecessor = DirectoryHomeGuard::wrap(open_predecessor_directory(dir.clone()), dir);
-    let definition_commit = {
+    let (definition_commit, authored_signal_generation) = {
         let conditional = predecessor.conditional::<TemporalConditional>().unwrap();
         let installed = conditional.as_ref().as_ref().unwrap();
         let selected = predecessor
@@ -18,6 +18,7 @@ fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reo
                     .unwrap()
             })
             .unwrap();
+        let initial_signal_generation = selected.product().signal_generation_for_test();
         let published = selected
             .publish_conditional_definition(
                 &installed.clock,
@@ -31,7 +32,21 @@ fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reo
         else {
             panic!("the original Home must durably publish a runtime-authored definition");
         };
-        *publication.product_commit()
+        let selected = predecessor
+            .with_host_advancement(|phase| {
+                predecessor
+                    .on_branch(predecessor.current_world())
+                    .select(&phase)
+                    .unwrap()
+            })
+            .unwrap();
+        let authored_signal_generation = selected.product().signal_generation_for_test();
+        assert_eq!(authored_signal_generation, initial_signal_generation + 1);
+        assert_eq!(
+            selected.product().selected_commit(),
+            publication.product_commit()
+        );
+        (*publication.product_commit(), authored_signal_generation)
     };
     let dir = predecessor.checkpoint_and_close_for_reopen();
 
@@ -84,6 +99,10 @@ fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reo
                 .unwrap()
         })
         .expect("installed host call opens");
+    assert_eq!(
+        selected.product().signal_generation_for_test(),
+        authored_signal_generation
+    );
     let reopened_commit = selected.product().selected_commit();
     assert_eq!(reopened_commit.ordinal(), definition_commit.ordinal());
     assert_eq!(

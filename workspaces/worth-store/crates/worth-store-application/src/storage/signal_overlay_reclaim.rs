@@ -1,4 +1,6 @@
 //! Reclaim Signal sidecars from original World retirement, including after reopen.
+//! A head or schema change selects a different overlay directory. This pass
+//! leaves earlier directories in place until World retires their branch incarnation.
 use super::{
     ApplicationHomeReclaimStopped, ApplicationHomeStorage, PhysicalReclaimBudget,
     PhysicalReclaimPass,

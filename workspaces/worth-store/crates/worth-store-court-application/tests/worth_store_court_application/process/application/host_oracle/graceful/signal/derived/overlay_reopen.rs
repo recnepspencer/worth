@@ -3,27 +3,73 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_execution::ExecutionRequest;
 use worth_store_testkit_application_oracle::{home_opening, world_home};
 
-#[test]
-fn cold_overlay_hits_skip_evaluation_and_corruption_recomputes_on_the_original_branch() {
-    check_readmission(|bytes| *bytes.last_mut().unwrap() ^= 1);
+#[derive(Clone, Copy)]
+enum PageMismatch {
+    Branch,
+    Commit,
+    Schema,
+    Scope,
+    Checksum,
 }
 
 #[test]
-fn intact_pages_from_another_head_or_schema_recompute_on_the_original_branch() {
-    const HEAD_ORDINAL: usize = 32;
-    const SCHEMA_DIGEST: usize = 40;
-    for field in [HEAD_ORDINAL, SCHEMA_DIGEST] {
-        check_readmission(|bytes| {
-            const HEADER: usize = worth_execution::FRAMED_ENVELOPE_HEADER_BYTES;
-            bytes[HEADER + field] ^= 1;
-            let mut checksum = worth_foundational::Sha256Digest::default();
-            checksum.update(&bytes[HEADER..]);
-            bytes[20..HEADER].copy_from_slice(&checksum.finish());
-        });
+fn cold_overlay_pages_require_the_exact_branch_head_schema_scope_and_checksum() {
+    let mut states = vec![serde_json::json!({})];
+    for mismatch in [
+        PageMismatch::Branch,
+        PageMismatch::Commit,
+        PageMismatch::Schema,
+        PageMismatch::Scope,
+        PageMismatch::Checksum,
+    ] {
+        let (exact_hit, mismatched_hit) = check_readmission(mismatch);
+        if states.len() == 1 {
+            states.push(page_admission_state(None, exact_hit));
+        }
+        states.push(page_admission_state(Some(mismatch), mismatched_hit));
+    }
+    if let Some(path) = std::env::var_os("WORTH_SIGNAL_OVERLAY_ITF") {
+        std::fs::write(
+            path,
+            serde_json::to_vec(&serde_json::json!({ "states": states })).unwrap(),
+        )
+        .unwrap();
     }
 }
 
-fn check_readmission(damage: impl FnOnce(&mut [u8])) {
+fn page_admission_state(mismatch: Option<PageMismatch>, hit: bool) -> serde_json::Value {
+    serde_json::json!({
+        "branch": u8::from(matches!(mismatch, Some(PageMismatch::Branch))),
+        "commit": u8::from(matches!(mismatch, Some(PageMismatch::Commit))),
+        "schema": u8::from(matches!(mismatch, Some(PageMismatch::Schema))),
+        "scope": u8::from(matches!(mismatch, Some(PageMismatch::Scope))),
+        "checksum": u8::from(matches!(mismatch, Some(PageMismatch::Checksum))),
+        "hit": hit,
+    })
+}
+
+impl PageMismatch {
+    fn damage(self, bytes: &mut [u8]) {
+        const HEADER: usize = worth_execution::FRAMED_ENVELOPE_HEADER_BYTES;
+        // These are the wire offsets of the four independently matched coordinates.
+        let field = match self {
+            Self::Branch => 24,
+            Self::Commit => 32,
+            Self::Schema => 40,
+            Self::Scope => 72,
+            Self::Checksum => {
+                *bytes.last_mut().unwrap() ^= 1;
+                return;
+            }
+        };
+        bytes[HEADER + field] ^= 1;
+        let mut checksum = worth_foundational::Sha256Digest::default();
+        checksum.update(&bytes[HEADER..]);
+        bytes[20..HEADER].copy_from_slice(&checksum.finish());
+    }
+}
+
+fn check_readmission(mismatch: PageMismatch) -> (bool, bool) {
     let directory = tempfile::tempdir().unwrap();
     let request = crate::workload::serial_request();
     let execution = ExecutionRequest::serial(&request);
@@ -57,7 +103,8 @@ fn check_readmission(damage: impl FnOnce(&mut [u8])) {
         fixture.read_derived_signal_overlay(&execution, &calls),
         expected
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "reopened page was used");
+    let exact_hit = calls.load(Ordering::SeqCst) == 1;
+    assert!(exact_hit, "reopened page was used");
     close(fixture, &execution);
 
     let incarnation = reference.incarnation();
@@ -70,7 +117,7 @@ fn check_readmission(damage: impl FnOnce(&mut [u8])) {
         key.disclosure_scope_key.0.render_hex(),
     ));
     let mut bytes = std::fs::read(&path).unwrap();
-    damage(&mut bytes);
+    mismatch.damage(&mut bytes);
     std::fs::write(path, bytes).unwrap();
 
     let fixture = open();
@@ -84,11 +131,8 @@ fn check_readmission(damage: impl FnOnce(&mut [u8])) {
         .unwrap();
     let recomputed = fixture.read_derived_signal_overlay(&execution, &calls);
     assert_eq!(recomputed, expected);
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        2,
-        "cache refusal forced the evaluator"
-    );
+    let mismatched_hit = calls.load(Ordering::SeqCst) == 1;
+    assert!(!mismatched_hit, "cache refusal forced the evaluator");
     fixture.persist_derived_signal_overlay(&execution, recomputed);
     close(fixture, &execution);
 
@@ -99,6 +143,7 @@ fn check_readmission(damage: impl FnOnce(&mut [u8])) {
     );
     assert_eq!(calls.load(Ordering::SeqCst), 2, "replacement page was used");
     close(fixture, &execution);
+    (exact_hit, mismatched_hit)
 }
 
 fn close(fixture: world_home::WorldHomeFixture, request: &ExecutionRequest<'_, '_>) {

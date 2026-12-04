@@ -15,6 +15,8 @@ use worth_signal::facade::durability::SignalCompositeAdvanceBinding;
 pub enum WorldSignalLegDenial {
     /// Only a Bridge projection owner prepares an authored definition leg.
     BridgeUnavailable,
+    /// The recovered open belongs to another receiver or incarnation.
+    ForeignOpen,
     /// The current program does not prepare the recorded leg.
     Bridge(Box<BridgeDurableDefinitionPublicationDenial>),
     /// Signal no longer stands at the original's recorded basis.
@@ -76,18 +78,8 @@ where
         expected: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
         association: CompositeAttemptAssociation,
     ) -> Result<PreparedWorldSignalLeg, WorldSignalLegDenial> {
-        let WorldAuthoredSignalProjectionOwner::Bridge(owner) = &self.projection else {
-            return Err(WorldSignalLegDenial::BridgeUnavailable);
-        };
-        let assembly = owner
-            .upgrade()
-            .ok_or(WorldSignalLegDenial::BridgeUnavailable)?;
-        let definition = assembly
-            .prepare_planned_definition_publication(request, planned)
-            .map_err(|cause| WorldSignalLegDenial::Bridge(Box::new(cause)))?;
-        if !definition.admits_signal_basis(expected) {
-            return Err(WorldSignalLegDenial::SourceMoved);
-        }
+        let (assembly, definition) =
+            self.prepare_recorded_definition(request, planned, expected)?;
         let backing = WorldDurableSignalBacking::reserve(request)
             .map_err(|_| WorldSignalLegDenial::Capacity)?;
         let binding = assembly
@@ -103,9 +95,36 @@ where
             backing,
         })
     }
+
+    pub(crate) fn prepare_recorded_definition(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        planned: &BridgePlannedDefinitionLeg,
+        expected: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
+    ) -> Result<
+        (
+            Arc<BridgeReadmittedAuthoredAssembly>,
+            BridgePreparedAuthoredDefinitionPublication,
+        ),
+        WorldSignalLegDenial,
+    > {
+        let WorldAuthoredSignalProjectionOwner::Bridge(owner) = &self.projection else {
+            return Err(WorldSignalLegDenial::BridgeUnavailable);
+        };
+        let assembly = owner
+            .upgrade()
+            .ok_or(WorldSignalLegDenial::BridgeUnavailable)?;
+        let definition = assembly
+            .prepare_planned_definition_publication(request, planned)
+            .map_err(|cause| WorldSignalLegDenial::Bridge(Box::new(cause)))?;
+        if !definition.admits_signal_basis(expected) {
+            return Err(WorldSignalLegDenial::SourceMoved);
+        }
+        Ok((assembly, definition))
+    }
 }
 
-use worth_execution::report::Disposition::{Final, Retry};
+use worth_execution::report::Disposition::{Final, Reauthorize, Retry};
 use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance};
 
 crate::denial_report::world_denial_report!(WorldSignalLegDenial, "signal_leg", {
@@ -113,6 +132,11 @@ crate::denial_report::world_denial_report!(WorldSignalLegDenial, "signal_leg", {
         "bridge_unavailable",
         "No Bridge projection owner can prepare the authored Signal leg.",
         (Unavailable, Final)
+    ),
+    Self::ForeignOpen => (
+        "foreign_open",
+        "The recovered open belongs to another World receiver.",
+        (Authorization, Reauthorize)
     ),
     Self::Bridge(cause) => (
         "bridge",

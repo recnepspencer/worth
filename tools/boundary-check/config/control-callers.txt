@@ -528,7 +528,7 @@ crates/worth-runtime-world/ workspaces/worth-query/crates/worth-query-testkit-ce
 crates/worth-runtime-world/ workspaces/worth-query/crates/worth-query-testkit-certification/src/certification/runtime_world_branching/cost/parked_publications.rs
 crates/worth-runtime-world/ workspaces/worth-query/crates/worth-query-testkit-execution-primary-graph-application-contribution/src/domain_computation/primary_graph/tests/application_attempt/unwind_custody/mod.rs
 crates/worth-runtime-world/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/host_oracle/graceful/signal/mixed_kill.rs
-crates/worth-runtime-world/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_signal_effect.rs
+crates/worth-runtime-world/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_signal_effect/target.rs
 crates/worth-runtime-world/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/host_oracle/recovered_custody/child.rs
 crates/worth-runtime-world/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/adoption_seams.rs
 crates/worth-runtime-world/ workspaces/worth-store/crates/worth-store-testkit-application-oracle/src/host_interruption/publication.rs
@@ -4498,3 +4498,5 @@ workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-qu
 workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/cost/host/temporal_conditional_operation/work_prefix/observation.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/cost/host/temporal_conditional_operation/work_prefix/observation.rs
 workspaces/worth-query/crates/worth-query-execution-lineage/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/cost/host/temporal_conditional_operation/work_prefix/observation.rs
+# The refused transition court observes the selected Signal generation after cold reopen.
+workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/temporal_conditional_operation/contribution_installation/checkpoint_transition/mod.rs

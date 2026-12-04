@@ -46,3 +46,43 @@ where
         }
     }
 }
+
+impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
+    /// Rebuild the recorded authored definition at the original's Signal basis,
+    /// before preparing its Native effect. An open that never recorded a leg
+    /// leaves authored preparation to its original caller.
+    pub fn prepare_readmitted_authored_signal_leg(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        open: &WorldOpenedPublicationAttempt,
+    ) -> Result<
+        Option<worth_runtime_bridge::facade::BridgePreparedAuthoredDefinitionPublication>,
+        crate::lifecycle::WorldSignalLegDenial,
+    > {
+        use crate::lifecycle::{signal_services::RuntimeWorldSignalServices, WorldSignalLegDenial};
+        let owner = self
+            .service()
+            .map_err(|_| WorldSignalLegDenial::BridgeUnavailable)?;
+        if owner.owner_identity() != open.expected_head().owner_identity()
+            || !owner
+                .state
+                .durable
+                .as_ref()
+                .is_some_and(|binding| std::sync::Arc::ptr_eq(binding, &open.original.binding))
+        {
+            return Err(WorldSignalLegDenial::ForeignOpen);
+        }
+        let Some(plan) = open.original.durable_custody.recorded_signal_leg() else {
+            return Ok(None);
+        };
+        let RuntimeWorldSignalServices::Authored(attachment) = &owner.state.signal else {
+            return Err(WorldSignalLegDenial::BridgeUnavailable);
+        };
+        let (_, prepared) = attachment.prepare_recorded_definition(
+            request,
+            plan.leg(),
+            open.expected_head().basis().signal_basis(),
+        )?;
+        Ok(Some(prepared))
+    }
+}
