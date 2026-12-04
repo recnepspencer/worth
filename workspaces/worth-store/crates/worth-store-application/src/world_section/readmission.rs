@@ -28,6 +28,7 @@ pub use signal_overlay::DirectorySignalOverlay;
 mod refusal;
 pub(in crate::world_section) mod standalone_signal;
 mod transition;
+mod volatile_signal;
 pub use query::{readmit_query_world, ApplicationHomeQueryCompositionDenial};
 pub use refusal::WorldHomeReadmissionRefused;
 pub use transition::{ApplicationHomeOwnerAdmissionRefused, NoPendingApplicationHomeTransition};

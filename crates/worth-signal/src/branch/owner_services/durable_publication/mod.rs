@@ -22,6 +22,7 @@ mod source_access;
 mod task;
 mod task_storage;
 mod transaction_result;
+mod volatile_input;
 use super::{SignalOwner, SignalOwnerUnavailable};
 use crate::branch::retention::SignalBranchAdmissionReservation;
 use crate::durability::readmission::{

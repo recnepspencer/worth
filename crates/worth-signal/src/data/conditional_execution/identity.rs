@@ -135,7 +135,8 @@ fn append_installed_condition(material: &mut String, condition: &EvaluationCondi
                 },
             );
         }
-        EvaluationCondition::DeltaThreshold(_)
+        EvaluationCondition::VolatileInput(_)
+        | EvaluationCondition::DeltaThreshold(_)
         | EvaluationCondition::Temporal(_)
         | EvaluationCondition::Custom(_) => unreachable!(
             "installed conditional contracts are created only by Signal's typed lowering"

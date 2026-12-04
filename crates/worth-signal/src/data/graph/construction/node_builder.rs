@@ -228,6 +228,14 @@ impl<'a> NodeBuilder<'a> {
         self
     }
 
+    /// Declare a source whose values and freshness deadline are process-local.
+    pub fn volatile_input(self, stale_after: crate::data::temporal::TemporalDuration) -> NodeId {
+        self.graph.create_node_with_config(NodeEvaluationConfig {
+            condition: crate::data::node::EvaluationCondition::VolatileInput(stale_after),
+            ..NodeEvaluationConfig::default()
+        })
+    }
+
     /// Build the node into the graph.
     pub fn build(self) -> NodeId {
         self.graph.create_node_with_config(self.config)

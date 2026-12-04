@@ -111,6 +111,7 @@ fn requires_conditional_source(config: &crate::data::node::NodeEvaluationConfig)
         EvaluationCondition::Always
         | EvaluationCondition::AspectFilter(_)
         | EvaluationCondition::DeltaThreshold(_)
+        | EvaluationCondition::VolatileInput(_)
         | EvaluationCondition::OnDemand
         | EvaluationCondition::Temporal(_)
         | EvaluationCondition::Custom(_) => false,

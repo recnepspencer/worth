@@ -236,3 +236,5 @@ pub use crate::data::retained_storage::{
 };
 
 pub use crate::logic::transaction::SignalRuntimeDiagnosticsSummary;
+
+pub use crate::logic::transaction::VolatileInputValue;

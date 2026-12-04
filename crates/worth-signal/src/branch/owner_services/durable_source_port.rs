@@ -230,3 +230,5 @@ where
         cell.capture_durable_source(&owner, &admission, basis, &self.vocabulary, execution)
     }
 }
+
+mod volatile_input;

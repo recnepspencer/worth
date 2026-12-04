@@ -3,8 +3,8 @@ mod authored_frame_refusal;
 mod authored_image;
 mod authored_readmission;
 mod bulk_read_currentness;
-mod runtime_read_settlement;
 mod durable_artifacts;
+mod runtime_read_settlement;
 #[allow(unused_imports)]
 use crate::branch_bases_example;
 
@@ -23,3 +23,5 @@ pub(crate) mod branch_retention_lifecycle;
 pub(crate) mod request_differential;
 #[path = "signal_owner_services/mod.rs"]
 pub(crate) mod signal_owner_services;
+
+mod volatile_input;

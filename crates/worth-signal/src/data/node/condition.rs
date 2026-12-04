@@ -82,6 +82,8 @@ pub enum EvaluationCondition {
     DeltaThreshold(f64),
     /// Evaluate only when explicitly requested.
     OnDemand,
+    /// Accept only process-local samples. The duration governs the freshness wake.
+    VolatileInput(crate::data::temporal::TemporalDuration),
     /// Evaluate according to a first-class temporal policy.
     Temporal(TemporalCondition),
     /// Named custom condition handled by embedding runtime.
@@ -99,6 +101,7 @@ impl PartialEq for EvaluationCondition {
             (Self::DeltaThreshold(current), Self::DeltaThreshold(candidate)) => {
                 current == candidate
             }
+            (Self::VolatileInput(current), Self::VolatileInput(candidate)) => current == candidate,
             (Self::Temporal(current), Self::Temporal(candidate)) => current == candidate,
             (Self::Custom(current), Self::Custom(candidate)) => current == candidate,
             (Self::Installed(current), Self::Installed(candidate)) => {

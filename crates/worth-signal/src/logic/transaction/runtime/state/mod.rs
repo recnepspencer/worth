@@ -27,7 +27,11 @@ mod retention_omission;
 mod runtime_observation;
 mod runtime_state;
 mod temporal;
+pub(in crate::logic::transaction::runtime) mod volatile_input;
+
 pub(crate) use temporal::TemporalRuntimeState;
+pub use volatile_input::VolatileInputValue;
+pub(crate) use volatile_input::{observe_volatile_input, VOLATILE_INPUT_REVISION};
 
 pub(crate) use crate::observation::session::admit as admit_signal_observation_request;
 pub(crate) use crate::observation::session::{

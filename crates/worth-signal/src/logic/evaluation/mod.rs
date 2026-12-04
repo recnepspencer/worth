@@ -20,9 +20,11 @@ pub(crate) use engine::apply_prepared_evaluation_after_dependencies_with_policy;
 #[cfg(test)]
 pub(crate) use engine::apply_prepared_evaluation_with_policy;
 pub(crate) use engine::collect_effect_dependency_inputs_iter;
-pub(crate) use engine::proposed_effect_dependency_inputs;
 pub use engine::EvaluationExecutionMetadata;
 pub(crate) use engine::EvaluationWork;
+pub(crate) use engine::{
+    apply_effect_with_policy_and_condition, proposed_effect_dependency_inputs,
+};
 pub(crate) use engine::{
     build_prepared_apply_commit_packet, record_reuse_rejection_telemetry, ApplyCommitBuildError,
 };

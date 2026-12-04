@@ -1,3 +1,5 @@
+// proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:129-142 sha256:f0efedcebc2d4d1f87b73a5af7ac4d1534072acc23e22ae0a04900fbb22aedae
+// proof-mirror: crates/worth-signal/src/branch/owner_services/durable_source_port/volatile_input.rs:34-63 sha256:0bd5b733b046f5f2699b65e477b6eddab2d58bcca06d66200a9849685c9a413e
 // proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
 // proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/resolution_preparation.rs:155-174 sha256:0d4e6c3b8bccf5ca45f62712de876ba1c645b7d9ae35e6d959bf452554ca72a1
 // proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:37-62 sha256:cb7ce216fc3fffcf443610faba8037aa2d5b8792cdf98a02f7fe3a14b3e68412

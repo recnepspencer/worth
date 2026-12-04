@@ -36,6 +36,7 @@ pub(crate) mod retirement;
 pub(crate) mod retirement_planning;
 pub(crate) mod snapshot;
 mod unpublished_state;
+mod volatile_input;
 mod workspace;
 
 pub(in crate::branch::owner_services) use fork_custody::SignalBranchForkSourceCustody;

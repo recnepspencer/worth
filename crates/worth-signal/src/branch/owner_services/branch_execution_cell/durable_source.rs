@@ -15,7 +15,7 @@ where
     I: Copy + Ord,
     T: Copy + Ord,
 {
-    fn inspect_durable_source<R>(
+    pub(in crate::branch::owner_services) fn inspect_durable_source<R>(
         &self,
         admission: &SignalOwnerOperationAdmission<'_>,
         inspect: impl FnOnce(&SignalBranchCellState<Dm, I, T>) -> Result<R, D>,
