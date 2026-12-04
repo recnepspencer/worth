@@ -5,7 +5,7 @@ use super::single_wal_member::{commit, open_at, reopen_at};
 use super::*;
 use worth_query_host::facade::{
     storage::StoreCommitDurability, ApplicationHomeCheckpointDenial as Store,
-    WorthQueryApplicationHomeCheckpointDenial as Checkpoint,
+    WorthQueryApplicationHomeCheckpoint, WorthQueryApplicationHomeCheckpointDenial as Checkpoint,
 };
 use worth_query_testkit_host::facade::host::commit_cost::{
     allocation_probe_is_installed, measure_allocations,
@@ -47,12 +47,18 @@ fn allocations_behind_checkpoints(checkpoints: u64, commits_per_checkpoint: u64)
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let home = open_at(&location, StoreCommitDurability::StrictFullSync, execution);
     let mut next = 1;
+    let mut previous = None;
     for _ in 0..checkpoints {
         for _ in 0..commits_per_checkpoint {
             commit(&home, next, next);
             next += 1;
         }
-        checkpoint(&home, &execution);
+        let completed = checkpoint(&home, &execution);
+        if let Some((generation, covered)) = previous {
+            assert!(completed.generation() > generation);
+            assert_eq!(completed.covered().0 - covered, commits_per_checkpoint);
+        }
+        previous = Some((completed.generation(), completed.covered().0));
     }
     drop(home);
     let home = reopen_at(&location, execution);
@@ -67,19 +73,25 @@ fn allocations_behind_checkpoints(checkpoints: u64, commits_per_checkpoint: u64)
     allocations
 }
 
-fn checkpoint(home: &Home, execution: &worth_execution::ExecutionRequest<'_, '_>) {
+fn checkpoint(
+    home: &Home,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> WorthQueryApplicationHomeCheckpoint {
     for _ in 0..100 {
         let result = match home.checkpoint(execution) {
-            Ok(_) => return,
+            Ok(completed) => return completed,
             Err(Checkpoint::Directory(cause)) => *cause,
             Err(cause) => panic!("checkpoint refused: {cause:?}"),
         };
         match result {
+            // The coverage receipt is durable even when subsequent artifact
+            // reclamation cannot finish within this checkpoint.
+            Store::Reclamation { completed, .. } => return completed,
             Store::RecoveryRequired(_)
             | Store::WorldReadmission(WorldReadmissionDenial::Medium(
                 WorldDurableMediumDenial::PublicationBusy,
             )) => match home.checkpoint_port().unwrap().settle(execution) {
-                Ok(_) => return,
+                Ok(completed) | Err(Store::Reclamation { completed, .. }) => return completed,
                 Err(
                     Store::NoPendingCheckpoint
                     | Store::RecoveryRequired(_)
