@@ -56,9 +56,46 @@ impl PublicationPlan {
             })
     }
 
+    /// Every frame a per-commit publication writes: manifests, the root
+    /// manifest and the root-selection tail.
     pub(in crate::physical_runtime::record_serving) fn root_candidate_frame_set(
         &self,
     ) -> Result<CandidateFrameSet, RecordAppendDenial> {
+        let mut declarations = self.root_frame_declarations()?;
+        push_candidate_declaration(
+            &mut declarations,
+            CandidateFrameRole::RootSelectorCandidate,
+            CandidateFrameCoordinate::new(self.previous_selector_candidate, 0),
+            self.previous_selector_bytes.len() as u64,
+        )?;
+        push_candidate_declaration(
+            &mut declarations,
+            CandidateFrameRole::RootSelectorCandidate,
+            CandidateFrameCoordinate::new(self.current_selector_candidate, 0),
+            self.current_selector_bytes.len() as u64,
+        )?;
+        push_candidate_declaration(
+            &mut declarations,
+            CandidateFrameRole::CatalogCandidate,
+            CandidateFrameCoordinate::new(self.candidate, 0),
+            self.catalog_bytes.len() as u64,
+        )?;
+        CandidateFrameSet::new(self.generation, declarations).ok_or_else(frame_length_denial)
+    }
+
+    /// The frames a WAL-first commit stages: what readers of the committed
+    /// root reach. Its root-selection tail is never staged; only the root a
+    /// checkpoint publishes writes one.
+    pub(in crate::physical_runtime::record_serving) fn committed_root_frame_set(
+        &self,
+    ) -> Result<CandidateFrameSet, RecordAppendDenial> {
+        CandidateFrameSet::new(self.generation, self.root_frame_declarations()?)
+            .ok_or_else(frame_length_denial)
+    }
+
+    fn root_frame_declarations(
+        &self,
+    ) -> Result<Vec<CandidateFrameDeclaration>, RecordAppendDenial> {
         self.routing_metadata_bytes
             .ok_or_else(frame_length_denial)?;
         let mut declarations = Vec::new();
@@ -83,25 +120,7 @@ impl PublicationPlan {
             CandidateFrameCoordinate::new(self.root, 0),
             self.root_bytes.len() as u64,
         )?;
-        push_candidate_declaration(
-            &mut declarations,
-            CandidateFrameRole::RootSelectorCandidate,
-            CandidateFrameCoordinate::new(self.previous_selector_candidate, 0),
-            self.previous_selector_bytes.len() as u64,
-        )?;
-        push_candidate_declaration(
-            &mut declarations,
-            CandidateFrameRole::RootSelectorCandidate,
-            CandidateFrameCoordinate::new(self.current_selector_candidate, 0),
-            self.current_selector_bytes.len() as u64,
-        )?;
-        push_candidate_declaration(
-            &mut declarations,
-            CandidateFrameRole::CatalogCandidate,
-            CandidateFrameCoordinate::new(self.candidate, 0),
-            self.catalog_bytes.len() as u64,
-        )?;
-        CandidateFrameSet::new(self.generation, declarations).ok_or_else(frame_length_denial)
+        Ok(declarations)
     }
 }
 

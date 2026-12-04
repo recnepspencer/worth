@@ -14,14 +14,11 @@ use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::{
     CommittedRootDelta, PhysicalMutationCheckpoint, SupersededCommittedFrames,
 };
-use crate::physical_runtime::record_serving::{
-    residency::frame_ports::CandidateFrameRole, StagedCandidateFrame,
-};
+use crate::physical_runtime::record_serving::StagedCandidateFrame;
 use crate::physical_runtime::{
     PhysicalEffectIdentity, PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
     PhysicalWorkEffectFate, PhysicalWorkSettlementEvidence,
 };
-use frame_writes::relink_to_retained_root;
 
 /// How often a commit waiting out a publication rechecks its own stops.
 const PUBLICATION_POLL: std::time::Duration = std::time::Duration::from_millis(20);
@@ -216,7 +213,6 @@ impl RecordPublicationDirector {
             &written,
             chain.iter().flat_map(|delta| delta.frames.iter()),
         );
-        let relink = retained.generation() != published_root.generation() - 1;
         let last = chain.len() - 1;
         let mut pending = chain
             .iter_mut()
@@ -226,38 +222,30 @@ impl RecordPublicationDirector {
         let mut touched = BTreeSet::new();
         for index in 0..pending.len() {
             while let Some(frame) = pending[index].next() {
-                let live = match frame.role() {
-                    // Only the published root's own selectors and catalog are
-                    // written; an intermediate root is never selected.
-                    CandidateFrameRole::RootSelectorCandidate
-                    | CandidateFrameRole::CatalogCandidate => index == last,
-                    _ => liveness
-                        .as_ref()
-                        .is_none_or(|liveness| liveness.keeps(frame.artifact())),
-                };
+                let live = liveness
+                    .as_ref()
+                    .is_none_or(|liveness| liveness.keeps(frame.artifact()));
                 if !live {
                     superseded.push(frame);
                     continue;
                 }
                 let artifact = frame.artifact();
-                let written = match frame.role() {
-                    CandidateFrameRole::RootSelectorCandidate if relink => {
-                        match relink_to_retained_root(frame.bytes(), retained.generation()) {
-                            Some(bytes) => self.write_staged_frame(
-                                frame,
-                                Some(bytes),
-                                &chain[index].allocations,
-                            ),
-                            None => Err((CommittedPublicationFailure::FrameWriteback, Some(frame))),
-                        }
-                    }
-                    _ => self.write_staged_frame(frame, None, &chain[index].allocations),
-                };
-                if let Err((failure, returned)) = written {
+                if let Err((failure, returned)) =
+                    self.write_staged_frame(frame, &chain[index].allocations)
+                {
                     let unwritten = returned.into_iter().chain(pending.into_iter().flatten());
                     return Err(self.park_failed_collapse(failure, unwritten.chain(superseded)));
                 }
                 touched.insert(artifact);
+            }
+            // Only the published root is selected, so only its tail is
+            // written, linked to the root retained below it: an intermediate
+            // root is never selected and stages no tail.
+            if index == last {
+                match self.write_selection_tail(chain[index].tail, retained.generation()) {
+                    Ok(artifacts) => touched.extend(artifacts),
+                    Err(failure) => return Err(self.park_failed_collapse(failure, superseded)),
+                }
             }
             self.mutations
                 .reach_checkpoint(PhysicalMutationCheckpoint::DuringCheckpointFrameWriteback);

@@ -17,7 +17,7 @@ use crate::physical_runtime::durability::{
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
     PhysicalRootPublicationTransitionDenial, RetainedPhysicalRoot,
 };
-use crate::physical_runtime::record_serving::StagedCandidateFrame;
+use crate::physical_runtime::record_serving::{RootSelectionTail, StagedCandidateFrame};
 use crate::physical_runtime::{
     PhysicalDurabilityGroupBasis, RootPublicationPhysicalMutationMember,
 };
@@ -105,6 +105,8 @@ impl Drop for CommittedInstallFence {
 }
 
 /// One WAL-durable commit applied in memory and not yet published on media.
+/// `frames` are what readers of `root` reach; `tail` encodes the root's
+/// selection tail, which checkpoint writes only for the root it publishes.
 pub(in crate::physical_runtime) struct CommittedRootDelta {
     pub(in crate::physical_runtime) identity: PhysicalRootPublicationIdentity,
     pub(in crate::physical_runtime) group: PhysicalDurabilityGroupBasis,
@@ -115,6 +117,7 @@ pub(in crate::physical_runtime) struct CommittedRootDelta {
     pub(in crate::physical_runtime) allocations:
         Vec<crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation>,
     pub(in crate::physical_runtime) frames: Vec<StagedCandidateFrame>,
+    pub(in crate::physical_runtime) tail: RootSelectionTail,
 }
 
 /// The committed state one WAL-first commit installs.

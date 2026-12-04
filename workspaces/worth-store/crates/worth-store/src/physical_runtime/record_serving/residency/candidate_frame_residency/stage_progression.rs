@@ -13,10 +13,13 @@ use crate::physical_runtime::record_serving::RecordAppendDenial;
 
 /// One committed frame awaiting checkpoint writeback. Readers already hit its
 /// bytes through the buffer pool; the lease keeps it resident and dirty.
+///
+/// Staging proves the resident copy against the submitted frame's checksum
+/// and computes no digest: only a data frame's effect settlement consumes
+/// one, and it asks for it (`digest_resident_payload`).
 pub(in crate::physical_runtime) struct StagedCandidateFrame {
     coordinate: RecordFrameCoordinate,
     role: CandidateFrameRole,
-    payload_digest: [u8; 32],
     resident: DirtyPhysicalFrame,
 }
 
@@ -43,7 +46,6 @@ impl StoreCandidateFramePublicationSession<'_> {
                 .expect("admitted candidate frame lengths are u32-bounded"),
         )
         .expect("admitted candidate frames are nonempty and offset-bounded");
-        let payload_digest: [u8; 32] = Sha256::digest(resident.bytes()).into();
         let resident = resident
             .into_dirty()
             .map_err(StagedCandidateFrameDenial::Residency)?;
@@ -58,7 +60,6 @@ impl StoreCandidateFramePublicationSession<'_> {
         Ok(StagedCandidateFrame {
             coordinate,
             role,
-            payload_digest,
             resident,
         })
     }
@@ -93,8 +94,10 @@ impl StagedCandidateFrame {
         self.role
     }
 
-    pub(in crate::physical_runtime) const fn payload_digest(&self) -> [u8; 32] {
-        self.payload_digest
+    /// SHA-256 of the resident bytes, computed on every call: the evidence a
+    /// staged data frame settles its WAL-declared effect with.
+    pub(in crate::physical_runtime) fn digest_resident_payload(&self) -> [u8; 32] {
+        Sha256::digest(self.resident.bytes()).into()
     }
 
     pub(in crate::physical_runtime) fn byte_count(&self) -> u64 {
@@ -123,7 +126,6 @@ impl StagedCandidateFrame {
         let identity = StagedFrameIdentity {
             coordinate: self.coordinate,
             role: self.role,
-            payload_digest: self.payload_digest,
         };
         (identity, self.resident)
     }
@@ -133,7 +135,6 @@ impl StagedCandidateFrame {
 pub(in crate::physical_runtime::record_serving) struct StagedFrameIdentity {
     coordinate: RecordFrameCoordinate,
     role: CandidateFrameRole,
-    payload_digest: [u8; 32],
 }
 
 impl StagedFrameIdentity {
@@ -144,7 +145,6 @@ impl StagedFrameIdentity {
         StagedCandidateFrame {
             coordinate: self.coordinate,
             role: self.role,
-            payload_digest: self.payload_digest,
             resident,
         }
     }

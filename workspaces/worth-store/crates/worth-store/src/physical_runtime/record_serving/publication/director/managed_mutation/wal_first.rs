@@ -155,6 +155,7 @@ impl RecordPublicationDirector {
                 metadata_bytes,
                 frames: staged.frames,
                 allocations,
+                tail: staged.tail,
             },
             free_space,
             transition,
