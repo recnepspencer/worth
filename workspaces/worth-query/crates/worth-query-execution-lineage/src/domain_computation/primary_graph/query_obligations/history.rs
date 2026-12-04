@@ -69,7 +69,7 @@ pub struct SupportEntryState {
 pub struct QueryObligationState {
     pending_output_discharges: std::collections::BTreeSet<std::num::NonZeroU64>,
     retired_branches: std::collections::BTreeSet<u64>,
-    local_operations: BTreeMap<u64, usize>,
+    local_operations: BTreeMap<worth_runtime_world::facade::ProductBranchIncarnation, usize>,
     demand_lifecycles: BTreeMap<std::num::NonZeroU64, u64>,
     original_execution_claims:
         BTreeMap<worth_foundational::facade::ProgramSupportObligationIdentity, std::sync::Weak<()>>,

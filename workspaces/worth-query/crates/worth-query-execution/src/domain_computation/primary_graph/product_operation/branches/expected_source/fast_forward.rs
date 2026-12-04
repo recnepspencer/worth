@@ -76,12 +76,6 @@ pub fn fast_forward_product_root<S: ApplicationSchema>(
         candidate_lease.observation(),
     )
     .map_err(Denial::Custody)?;
-    let _custody = super::super::super::branch_merge::obligation_custody::lock_admitted(
-        application,
-        &expected,
-        candidate_lease.observation(),
-    )
-    .map_err(|_| Denial::ObligationUnsettled)?;
     drop(candidate_lease);
     let advance = WorthQueryExpectedProductBranch {
         application,
@@ -94,5 +88,10 @@ pub fn fast_forward_product_root<S: ApplicationSchema>(
     adoption
         .into_outcome()
         .map(|(replaced, _)| replaced)
-        .map_err(Denial::Adoption)
+        .map_err(|cause| match cause {
+            WorthQueryExpectedProductBranchAdoptionDenial::Merge(
+                super::super::super::branch_merge::WorthQueryBranchMergeDenial::ObligationUnsettled,
+            ) => Denial::ObligationUnsettled,
+            cause => Denial::Adoption(cause),
+        })
 }

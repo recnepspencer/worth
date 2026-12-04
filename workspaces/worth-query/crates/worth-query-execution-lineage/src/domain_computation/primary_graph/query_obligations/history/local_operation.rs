@@ -1,4 +1,4 @@
-//! Process-local custody of a retained operation with no durable original.
+//! Process-local custody of work that has not acquired a durable original.
 use super::{QueryObligationHistory, QueryObligationState};
 use std::sync::{Arc, Mutex};
 use worth_runtime_world::facade::ProductBranchIncarnation;
@@ -6,7 +6,7 @@ use worth_runtime_world::facade::ProductBranchIncarnation;
 /// Keeps the operation's branch fenced until its owning operation settles.
 pub struct QueryLocalOperationHold {
     state: Arc<Mutex<QueryObligationState>>,
-    branch: u64,
+    branch: ProductBranchIncarnation,
 }
 
 impl QueryObligationHistory {
@@ -17,10 +17,16 @@ impl QueryObligationHistory {
         if branch.owner_identity().durable().is_some() {
             return None;
         }
+        self.retain_operation_lease(branch)
+    }
+
+    pub(crate) fn retain_operation_lease(
+        &self,
+        branch: ProductBranchIncarnation,
+    ) -> Option<QueryLocalOperationHold> {
         let _publication = self.lock_publication().ok()?;
-        let branch = branch.ordinal();
         let mut state = self.state();
-        if state.retired_branches.contains(&branch) {
+        if state.retired_branches.contains(&branch.ordinal()) {
             return None;
         }
         let count = state.local_operations.entry(branch).or_default();

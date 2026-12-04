@@ -1,8 +1,7 @@
 //! Index open work by its owning branch occurrence as the journal is admitted.
 use super::*;
 use std::collections::BTreeSet;
-use subject::{acquisition, release, reported_releases, Subject};
-use worth_foundational::facade::ManagedRunObligationIdentity;
+use subject::{acquisition, release, Subject};
 
 mod subject;
 
@@ -14,15 +13,13 @@ pub(super) struct BranchCustody {
 
 impl BranchCustody {
     /// Project only this occurrence's open subjects through the proven
-    /// staged prefix. Unproven acquisitions keep it fenced until settlement,
-    /// except a managed run whose owner reported its release.
+    /// staged prefix. Unproven acquisitions keep it fenced until settlement.
     pub(super) fn is_open(
         &self,
         branch: DurableProductBranchIncarnation,
         pending: Option<&QueryObligationFrame>,
         staged: &[QueryObligationFrame],
         committed: impl Fn(&QueryObligationFrame) -> bool,
-        run_released: impl Fn(ManagedRunObligationIdentity, Option<&QueryManagedRunObligation>) -> bool,
     ) -> bool {
         if pending
             .and_then(acquisition)
@@ -30,22 +27,14 @@ impl BranchCustody {
         {
             return true;
         }
-        let reported = reported_releases(staged);
-        let released = |identity, run: Option<&QueryManagedRunObligation>| {
-            reported.contains(&identity) || run_released(identity, run)
-        };
-        let Some(changed) = staged_changes(branch, staged, committed, &released) else {
+        let Some(changed) = staged_changes(branch, staged, committed) else {
             return true;
         };
         changed.values().any(|open| *open)
             || self.open.get(&branch).is_some_and(|subjects| {
-                subjects.iter().any(|subject| {
-                    !changed.contains_key(subject)
-                        && match subject {
-                            Subject::ManagedRun(identity) => !released(*identity, None),
-                            _ => true,
-                        }
-                })
+                subjects
+                    .iter()
+                    .any(|subject| !changed.contains_key(subject))
             })
     }
 
@@ -109,7 +98,6 @@ fn staged_changes(
     branch: DurableProductBranchIncarnation,
     staged: &[QueryObligationFrame],
     committed: impl Fn(&QueryObligationFrame) -> bool,
-    released: &impl Fn(ManagedRunObligationIdentity, Option<&QueryManagedRunObligation>) -> bool,
 ) -> Option<BTreeMap<Subject, bool>> {
     let mut prefix_proven = true;
     let mut changed = BTreeMap::new();
@@ -125,16 +113,10 @@ fn staged_changes(
         if !scopes.contains(&branch) {
             continue;
         }
-        let open = match frame.record() {
-            QueryObligationRecord::ManagedRun(QueryManagedRunRecord::Retain(run)) => {
-                !released(run.identity, Some(run))
-            }
-            _ => true,
-        };
-        if open && !prefix_proven {
+        if !prefix_proven {
             return None;
         }
-        changed.insert(subject, open);
+        changed.insert(subject, true);
     }
     Some(changed)
 }

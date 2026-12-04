@@ -2,14 +2,17 @@
 use crate::query_journal::{
     ApplicationQueryJournal, QueryJournalDenial, QueryJournalPublicationOutcome as Physical,
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_proof::{AdmittedHomeQueryObligations, HomeQueryObligationsOwner};
 use worth_query_execution::facade::query_obligations::*;
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 
+mod output_blobs;
+
 pub(crate) struct ApplicationQueryObligations {
+    serving: Weak<ServingPhysicalRuntime>,
     journal: ApplicationQueryJournal,
     home: HomeIdentity,
     incarnation: HomeIncarnation,
@@ -33,6 +36,7 @@ impl ApplicationQueryObligations {
     ) -> Self {
         let owner = HomeQueryObligationsOwner::fresh(home.bytes(), incarnation.fence());
         Self {
+            serving: Arc::downgrade(serving),
             journal: ApplicationQueryJournal::new(serving, "query.obligations"),
             home,
             incarnation,
@@ -81,6 +85,42 @@ impl QueryObligationsMedium for ApplicationQueryObligations {
         self.journal
             .read_frame(request, position, QUERY_OBLIGATION_FRAME_MAX_BYTES)
             .map_err(denial)
+    }
+    fn retain_output_blobs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        payloads: Vec<Vec<u8>>,
+    ) -> Result<Vec<QueryOutputBlob>, QueryObligationDenial> {
+        let serving = self
+            .serving
+            .upgrade()
+            .ok_or(QueryObligationDenial::OwnerUnavailable)?;
+        output_blobs::retain(&serving, request, payloads)
+    }
+    fn read_output_blob(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        blob: QueryOutputBlob,
+    ) -> Result<Vec<u8>, QueryObligationDenial> {
+        let serving = self
+            .serving
+            .upgrade()
+            .ok_or(QueryObligationDenial::OwnerUnavailable)?;
+        output_blobs::read(&serving, request, blob)
+    }
+    fn reconcile_output_blobs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        references: &QueryOutputBlobReferences,
+    ) -> Result<(), QueryObligationDenial> {
+        let serving = self
+            .serving
+            .upgrade()
+            .ok_or(QueryObligationDenial::OwnerUnavailable)?;
+        self.journal
+            .admit_prefix(references.position(), references.payload_digest(), request)
+            .map_err(denial)?;
+        output_blobs::reconcile(&serving, request, references.retained())
     }
     fn advance_publication(
         &self,
@@ -157,6 +197,12 @@ fn incarnation(cause: worth_proof::HomeIncarnationDenial) -> QueryObligationDeni
 }
 fn denial(cause: QueryJournalDenial) -> QueryObligationDenial {
     match cause {
+        QueryJournalDenial::FrameTooLarge { bytes, maximum } => {
+            QueryObligationDenial::FrameTooLarge {
+                bytes: usize::try_from(bytes).unwrap_or(usize::MAX),
+                maximum,
+            }
+        }
         QueryJournalDenial::PrefixMismatch => QueryObligationDenial::PrefixMismatch,
         QueryJournalDenial::IdentityExhausted => QueryObligationDenial::IdentityExhausted,
         QueryJournalDenial::OwnerUnavailable => QueryObligationDenial::OwnerUnavailable,

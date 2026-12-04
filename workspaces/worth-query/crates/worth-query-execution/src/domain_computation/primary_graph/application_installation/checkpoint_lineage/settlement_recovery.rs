@@ -41,7 +41,7 @@ pub(super) fn readmit<Schema: ApplicationSchema + 'static>(
     let branches = world
         .installed_product_branches(execution)
         .map_err(|_| Denial::ObligationSubjectMismatch)?;
-    for mut group in groups {
+    for group in groups {
         let first = group.first().ok_or(Denial::MalformedFrame)?;
         let Some(original) = originals.recorded_entry(first.commit) else {
             // The released-original pass discharges this group only when World proves release.
@@ -64,6 +64,10 @@ pub(super) fn readmit<Schema: ApplicationSchema + 'static>(
             .lifecycle_incarnation();
         let selected =
             exact_observation(&world, observe_head(occurrence)?, first.commit, execution)?;
+        let mut group = group
+            .into_iter()
+            .map(|row| support.lifecycle().open_accepted_output(execution, row))
+            .collect::<Result<Vec<_>, _>>()?;
         readmit_group(application, execution, &selected, &mut group)?;
         support
             .lifecycle()

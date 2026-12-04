@@ -28,12 +28,19 @@ impl QueryObligationPublication<'_> {
     }
     /// Advance the staged prefix before a custody decision, keeping this
     /// driver held through the caller's retirement handoff.
-    pub fn settle_staged_prefix(
+    pub fn settle_branch_prefix(
         &self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), QueryObligationDenial> {
         if let Some(medium) = self.lifecycle.medium.get() {
-            self.settle_staged(medium.as_ref(), request, true)?;
+            match self.settle_staged(medium.as_ref(), request, true) {
+                Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
+                Err(cause) => return Err(cause),
+            }
+            match self.finish_single_pending(medium.as_ref(), request) {
+                Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
+                Err(cause) => return Err(cause),
+            }
         }
         Ok(())
     }

@@ -16,6 +16,7 @@ use worth_store::physical_runtime::*;
 pub(crate) enum QueryJournalDenial {
     PrefixMismatch,
     IdentityExhausted,
+    FrameTooLarge { bytes: u64, maximum: u64 },
     OwnerUnavailable,
     Unavailable,
     AdmissionRequired,
@@ -144,7 +145,15 @@ impl ApplicationQueryJournal {
             journal
                 .read(position, maximum)
                 .map(|payload| Some(payload.into_bytes()))
-                .map_err(storage)
+                .map_err(|cause| match cause {
+                    OrderedJournalReadFailure::LimitExceeded { payload_bytes } => {
+                        QueryJournalDenial::FrameTooLarge {
+                            bytes: payload_bytes,
+                            maximum,
+                        }
+                    }
+                    cause => storage(cause),
+                })
         })
     }
     fn read_journal<T>(

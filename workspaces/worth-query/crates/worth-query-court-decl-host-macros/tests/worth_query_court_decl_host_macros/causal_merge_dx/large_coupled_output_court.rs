@@ -1,11 +1,11 @@
-use super::settlement_publication_court::accepted_output_payload_lengths;
+use super::settlement_publication_court::accepted_output_payloads;
 use super::sizing::WidenAndMeasure;
 use super::*;
 use worth_query_host::facade::application_entry::WorthQueryEditEnvelopeOutcome;
 
 #[test]
-fn a_large_coupled_output_survives_home_retirement_and_directory_reopen() {
-    const MATERIAL_PROBES: usize = 16;
+fn a_large_coupled_output_survives_a_crash_and_directory_reopen() {
+    const MATERIAL_PROBES: usize = 160;
     const MATERIAL_BYTES: usize = MATERIAL_PROBES * measure::MATERIAL_PROBE_BYTES;
     let open = |directory: Option<&Path>| {
         let clock = WorthQueryAdmissionClock::system();
@@ -39,22 +39,13 @@ fn a_large_coupled_output_survives_home_retirement_and_directory_reopen() {
             .revision();
         drop(outcome);
         drop(session);
-        workshop.close();
-
         if let Some(directory) = directory {
+            let retained = accepted_output_payloads(&workshop);
+            assert_eq!(retained.len(), 1);
+            assert!(retained[0].len() >= MATERIAL_BYTES && retained[0].len() > 8 * 1024 * 1024);
+            drop(workshop);
             let reopened = open(Some(directory));
-            let lengths = accepted_output_payload_lengths(&reopened);
-            assert_eq!(
-                lengths.len(),
-                1,
-                "the coupled output reached the obligation journal"
-            );
-            // The payload alone exceeds the former frame cap. Its one row and
-            // frame header leave ample margin under the current 4 MiB bound.
-            assert!(
-                (MATERIAL_BYTES..1024 * 1024).contains(&lengths[0]),
-                "{lengths:?}"
-            );
+            assert_eq!(accepted_output_payloads(&reopened), retained);
             let session = reopened.session();
             assert_eq!(part(&session, 2).width, 4);
             assert_eq!(footprint(&session, 2), Some(4 * program::DEPTH));
@@ -73,6 +64,8 @@ fn a_large_coupled_output_survives_home_retirement_and_directory_reopen() {
             );
             drop(session);
             reopened.close();
+        } else {
+            workshop.close();
         }
     }
     std::fs::remove_dir_all(path).unwrap();

@@ -306,11 +306,12 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
     let content = ChangeContent::Retained(source.basis().relational_basis());
     let coupling = coupling.filter(|ctx| !ctx.families.is_empty());
     let provider = application.inner.runtime.primary_provider_ref();
-    let lane = coupling.map(|_| provider.application_branch_commit_lane(target));
+    let lane = provider.application_branch_commit_lane(target);
     // Producer entry already takes the branch lane before entering the journal.
-    let coordination = lane.as_ref().map(|lane| lane.enter());
-    let publication = super::obligation_custody::lock_admitted(application, target, source)?;
-    if let (Some(coupling), Some(coordination)) = (coupling, coordination.as_ref()) {
+    let coordination = lane.enter();
+    let publication =
+        super::obligation_custody::lock_admitted(application, &execution, target, source)?;
+    if let Some(coupling) = coupling {
         let basis = target.basis().relational_basis();
         let admission = judgment(application, basis)?;
         let transaction = provider.graph_ref().with_runtime(&execution, |runtime| {
@@ -333,7 +334,7 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
             preview,
             coupling,
             publication.as_ref(),
-            coordination,
+            &coordination,
         )? {
             super::settlement_coupled::CoupledSettlementResult::Published(published) => {
                 Ok(Ok(published))

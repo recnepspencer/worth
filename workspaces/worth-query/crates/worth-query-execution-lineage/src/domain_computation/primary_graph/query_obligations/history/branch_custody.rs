@@ -8,22 +8,18 @@ impl QueryObligationHistory {
     /// `managed_run_obligations`, a record staged for the Home's next WAL
     /// member is effective once its receipt proves it committed. An unproven
     /// acquisition holds the branch open. Observer calls issue no publication.
-    pub fn branch_obligations_open(
-        &self,
-        branch: &ProductBranchObservation,
-        run_released: impl Fn(&journal::QueryManagedRunObligation) -> bool,
-    ) -> bool {
+    pub fn branch_obligations_open(&self, branch: &ProductBranchObservation) -> bool {
         let occurrence = branch.lifecycle_incarnation();
+        let state = self.state();
+        if state.local_operations.contains_key(&occurrence) {
+            return true;
+        }
         let Some(owner) = occurrence.owner_identity().durable() else {
-            return self
-                .state()
-                .local_operations
-                .contains_key(&occurrence.ordinal());
+            return false;
         };
         let occurrence =
             DurableProductBranchIncarnation::from_recorded(owner, occurrence.ordinal());
         let medium = self.medium.get();
-        let state = self.state();
         let Some(journal) = state.journal.as_ref() else {
             return false;
         };
@@ -32,7 +28,6 @@ impl QueryObligationHistory {
             journal.pending.as_ref(),
             &journal.staged,
             |frame| medium.is_some_and(|medium| medium.staged_publication_committed(frame)),
-            run_released,
         )
     }
 }

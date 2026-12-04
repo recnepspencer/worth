@@ -170,8 +170,8 @@ fn held_custody<'a, Schema: ApplicationSchema>(
     custody::admit_settled_dispatches(in_flight).map_err(Denial::Custody)?;
     let aftermath =
         custody::lock_settled_aftermath(application, head, head).map_err(Denial::Custody)?;
-    let obligations =
-        obligation_custody::lock_admitted(application, head, head).map_err(Denial::Custody)?;
+    let obligations = obligation_custody::lock_admitted(application, &execution, head, head)
+        .map_err(Denial::Custody)?;
     let rewinding = target.selected_commit().ordinal() < head.selected_commit().ordinal();
     if rewinding {
         rewind::admit_rewind(application, &execution, target, head).map_err(Denial::Custody)?;

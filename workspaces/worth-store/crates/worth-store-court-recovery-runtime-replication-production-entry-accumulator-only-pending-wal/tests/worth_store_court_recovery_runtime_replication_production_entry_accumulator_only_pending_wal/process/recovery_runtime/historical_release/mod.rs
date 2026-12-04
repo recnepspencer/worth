@@ -3,6 +3,7 @@ use crate::historical_release::*;
 
 #[path = "evacuation_residue/mod.rs"]
 pub(crate) mod evacuation_residue;
+mod extent_churn;
 
 /// The inline value that is the root's inline tail is replaced by an
 /// extent-backed one, which releases it and places nothing inline. Inline

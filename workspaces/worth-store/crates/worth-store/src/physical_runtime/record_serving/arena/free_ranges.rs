@@ -141,6 +141,28 @@ impl ArenaFreeRanges {
         sparse
     }
 
+    /// Arenas where evacuation can release more than one index entry.
+    /// A dense arena with small alternating holes can exhaust the index
+    /// before it qualifies as sparse by bytes.
+    pub(super) fn fragmented_candidates(&self, published_next: u64) -> Vec<ExtentArenaId> {
+        let mut candidates = Vec::new();
+        let mut ranges = self.by_address.keys().peekable();
+        while let Some(&(arena, _)) = ranges.next() {
+            if arena.get() >= published_next {
+                break;
+            }
+            let mut holes = 1;
+            while ranges.next_if(|&&(next, _)| next == arena).is_some() {
+                holes += 1;
+            }
+            if holes > 1 {
+                candidates.push((std::cmp::Reverse(holes), arena));
+            }
+        }
+        candidates.sort_unstable();
+        candidates.into_iter().map(|(_, arena)| arena).collect()
+    }
+
     /// The newest published arena, which allocations still extend, and the
     /// bytes of it no free range covers.
     pub(super) fn newest_live(

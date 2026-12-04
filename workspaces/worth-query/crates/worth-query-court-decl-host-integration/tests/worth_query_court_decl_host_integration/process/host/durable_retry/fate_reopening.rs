@@ -184,7 +184,7 @@ fn retained_reader() {
     };
     assert_eq!(contacts.load(Ordering::SeqCst), 0);
     assert_eq!(balance(home.runtime(), &live), 8);
-    pending_support::assert_recovered_runs_cold_released(home.primary_graph());
+    pending_support::assert_recovered_custody_released(home.primary_graph());
     home.close(&execution)
         .unwrap_or_else(|refused| panic!("cold-released custody closes: {refused:?}"))
         .reclaim();

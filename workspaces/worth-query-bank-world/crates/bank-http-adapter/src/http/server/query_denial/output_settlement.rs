@@ -111,6 +111,7 @@ fn obligation_publication(
         D::StaleIncarnation => stale(),
         D::UnsupportedVersion(_)
         | D::MalformedFrame
+        | D::FrameTooLarge { .. }
         | D::Checksum
         | D::ForeignHome
         | D::PrefixMismatch

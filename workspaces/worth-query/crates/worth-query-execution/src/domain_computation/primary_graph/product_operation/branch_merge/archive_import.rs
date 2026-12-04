@@ -181,6 +181,14 @@ pub fn author_archived_commit<Schema: ApplicationSchema>(
     let change = source.changes[index][body].records();
     let execution = &phase.checked_execution_request_for(application.product_runtime())?;
     let provider = application.inner.runtime.primary_provider_ref();
+    let lane = provider.application_branch_commit_lane(head);
+    let _coordination = lane.enter();
+    let _custody = super::obligation_custody::lock_admitted(
+        application,
+        execution,
+        head,
+        merged.unwrap_or(head),
+    )?;
     let batch = provider.graph_ref().with_runtime(execution, |runtime| {
         let none = ElevationKinds::default();
         let open = |observed: &ProductBranchObservation| {

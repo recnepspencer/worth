@@ -102,6 +102,9 @@ pub(super) fn stage(
     subject: &WorldDurableArtifact,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> WorldPublicationObservation {
+    if medium.publications.has_pending_task(subject.journal()) {
+        return super::publication::publish(medium, subject, execution);
+    }
     let staged = (|| {
         let serving = medium.serving().ok()?;
         let journal = serving

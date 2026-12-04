@@ -1,6 +1,9 @@
 //! Acknowledged opens keep Query recovery rows until World terminally releases them.
 use super::*;
 use worth_execution::ExecutionRequest;
+use worth_query_execution::facade::query_obligations::{
+    QueryObligationDenial, QueryObligationFrame, QueryObligationRecord,
+};
 use worth_query_execution_attempt::facade::primary_graph::provider::{
     invariant_execution::WorthQuerySettlementCoupledCandidate, WorthQueryPreparedSettlementCommit,
     WorthQueryPrimaryGraphProvider,
@@ -51,23 +54,43 @@ pub(super) fn journal_group(
             other => panic!("Directory open was not acknowledged: {other:?}"),
         }
     };
-    inner
-        .installed_program_support()
-        .unwrap()
-        .lifecycle()
+    let history = inner.installed_program_support().unwrap().lifecycle();
+    history
         .record_prepared_settlement_outputs(execution, rows)
         .unwrap();
+    for row in history.prepared_settlement_outputs().into_iter().flatten() {
+        history
+            .open_accepted_output(execution, row)
+            .expect("prepared blob is still retained");
+    }
+    let position = history.state().journal.as_ref().unwrap().ledger.position();
+    let frame = history
+        .medium
+        .get()
+        .unwrap()
+        .read_frame(execution, position)
+        .unwrap()
+        .unwrap();
+    let path = std::env::var_os(CHILD_HOME).unwrap();
+    std::fs::write(Path::new(&path).with_extension("prepared-frame"), frame).unwrap();
     // Keep the acknowledged original open in World without publishing an occurrence.
     drop(opened.retain());
     count
 }
 
+const CHILD_HOME: &str = "WORTH_RELEASED_SETTLEMENT_CHILD_HOME";
+
+fn open_with_large_output(path: &Path) -> Workshop {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = program::open_with_material_probes(Some(path), &clock, 160);
+    Workshop { home, clock }
+}
+
 #[test]
 fn a_terminally_released_preparation_discharges_on_directory_reopen() {
-    const CHILD_HOME: &str = "WORTH_RELEASED_SETTLEMENT_CHILD_HOME";
     if let Some(path) = std::env::var_os(CHILD_HOME) {
         settle(
-            &Workshop::open(Some(Path::new(&path))),
+            &open_with_large_output(Path::new(&path)),
             Cutover::StopAfterPreparation,
         );
         unreachable!();
@@ -84,7 +107,17 @@ fn a_terminally_released_preparation_discharges_on_directory_reopen() {
         .unwrap();
     assert_eq!(status.code(), Some(74), "{status:?}");
 
-    let workshop = Workshop::open(Some(&path));
+    let frame_path = path.with_extension("prepared-frame");
+    let frame = QueryObligationFrame::readmit(&std::fs::read(&frame_path).unwrap()).unwrap();
+    let QueryObligationRecord::PreparedSettlementOutputs(retired) = frame.record() else {
+        panic!("the child recorded the exact prepared output frame");
+    };
+    assert!(frame.bytes().len() <= 4096);
+    assert!(retired
+        .iter()
+        .any(|row| row.payload.bytes > 8 * 1024 * 1024));
+
+    let workshop = open_with_large_output(&path);
     let application = workshop.home.runtime().runtime();
     application
         .with_host_advancement(|phase| {
@@ -104,6 +137,15 @@ fn a_terminally_released_preparation_discharges_on_directory_reopen() {
                 1,
                 "World terminally releases the acknowledged empty original"
             );
+            let (inner, _) = application.settlement_assembly_runtime_for_test();
+            let history = inner.installed_program_support().unwrap().lifecycle();
+            for row in retired {
+                assert_eq!(
+                    history.open_accepted_output(&execution, row.clone()),
+                    Err(QueryObligationDenial::UnknownObligation),
+                    "Store no longer selects a discharged blob",
+                );
+            }
         })
         .unwrap();
     assert_eq!(
@@ -113,7 +155,7 @@ fn a_terminally_released_preparation_discharges_on_directory_reopen() {
     );
     workshop.close();
     for _ in 0..2 {
-        let reopened = Workshop::open(Some(&path));
+        let reopened = open_with_large_output(&path);
         assert_eq!(
             prepared_group_count(&reopened),
             0,
@@ -121,5 +163,6 @@ fn a_terminally_released_preparation_discharges_on_directory_reopen() {
         );
         reopened.close();
     }
+    std::fs::remove_file(frame_path).unwrap();
     std::fs::remove_dir_all(path).unwrap();
 }

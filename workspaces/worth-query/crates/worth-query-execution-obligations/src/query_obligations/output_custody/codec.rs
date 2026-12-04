@@ -249,7 +249,7 @@ fn position(reader: &mut Reader<'_>) -> Result<NonZeroU64, Denial> {
 
 pub(in crate::query_obligations) fn encode_accepted(
     bytes: &mut Vec<u8>,
-    row: &QueryAcceptedOutputRecord,
+    row: &QueryAcceptedOutputReference,
 ) {
     encode_commit(bytes, row.commit);
     blob(bytes, row.branch.as_bytes());
@@ -258,28 +258,38 @@ pub(in crate::query_obligations) fn encode_accepted(
     bytes.extend_from_slice(&row.scope.1.to_le_bytes());
     bytes.extend_from_slice(&row.scope.2.to_le_bytes());
     bytes.extend_from_slice(&row.partition);
-    blob(bytes, &row.payload);
+    bytes.extend_from_slice(&row.payload.sha256);
+    bytes.extend_from_slice(&row.payload.bytes.to_le_bytes());
 }
 pub(in crate::query_obligations) fn decode_accepted(
     reader: &mut Reader<'_>,
-) -> Result<QueryAcceptedOutputRecord, Denial> {
-    Ok(QueryAcceptedOutputRecord {
-        commit: decode_commit(reader)?,
-        branch: text(reader)?,
-        producer: text(reader)?,
-        scope: (
-            u32::from_le_bytes(reader.take()?),
-            u64::from_le_bytes(reader.take()?),
-            u32::from_le_bytes(reader.take()?),
-        ),
-        partition: reader.take()?,
-        payload: read_blob(reader)?.to_vec(),
+) -> Result<QueryAcceptedOutputReference, Denial> {
+    let commit = decode_commit(reader)?;
+    let branch = text(reader)?;
+    let producer = text(reader)?;
+    let scope = (
+        u32::from_le_bytes(reader.take()?),
+        u64::from_le_bytes(reader.take()?),
+        u32::from_le_bytes(reader.take()?),
+    );
+    let partition = reader.take()?;
+    let payload = QueryOutputBlob {
+        sha256: reader.take()?,
+        bytes: u64::from_le_bytes(reader.take()?),
+    };
+    Ok(QueryAcceptedOutputReference {
+        commit,
+        branch,
+        producer,
+        scope,
+        partition,
+        payload,
     })
 }
 
 pub(in crate::query_obligations) fn encode_accepted_group(
     bytes: &mut Vec<u8>,
-    rows: &[QueryAcceptedOutputRecord],
+    rows: &[QueryAcceptedOutputReference],
 ) {
     bytes.extend_from_slice(&(rows.len() as u64).to_le_bytes());
     for row in rows {
@@ -289,9 +299,8 @@ pub(in crate::query_obligations) fn encode_accepted_group(
 
 pub(in crate::query_obligations) fn decode_accepted_group(
     reader: &mut Reader<'_>,
-) -> Result<Vec<QueryAcceptedOutputRecord>, Denial> {
-    // Commit, lengths, scope, and partition are present in every row.
-    let size = count(reader, 104)?;
+) -> Result<Vec<QueryAcceptedOutputReference>, Denial> {
+    let size = count(reader, 136)?;
     (0..size).map(|_| decode_accepted(reader)).collect()
 }
 

@@ -127,6 +127,10 @@ pub(super) fn publish(
         return terminal;
     }
     match (scope, returned) {
+        (_, Some(Ok(Some(WorldPublicationObservation::Pending)))) => {
+            medium.publications.discard_unstarted_busy(&task);
+            WorldPublicationObservation::Pending
+        }
         (_, Some(Ok(Some(observation)))) => task.remember_refusal(observation),
         (Err(cause), _) if !task.started() => {
             task.remember_refusal(no_effect(Denial::Request(cause)))

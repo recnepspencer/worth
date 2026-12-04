@@ -103,26 +103,7 @@ fn admitted_binding<Selected: ApplicationProgramDefinition<HomeSchema>>(
 ) -> worth_proof::AdmittedApplicationHomeBinding<
     worth_query_installation::facade::WorthQueryHomeBindingAdmission,
 > {
-    let declaration = HomeSchema::declaration().unwrap();
-    let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(
-        HomeSchema::OWNER,
-        1,
-        0,
-    ))
-    .application_schema(declaration.clone())
-    .validate()
-    .unwrap();
-    let admitted = WorthQueryInstallationAdmissionProfile::new("home-journey", "native-owner")
-        .admit(package)
-        .unwrap();
-    let installed = WorthQueryInstalledPackageIndex::build(
-        WorthQueryInstallationRuntimeIdentity::fresh(),
-        WorthQueryInstallationGeneration::initial(),
-        [admitted],
-    )
-    .unwrap()
-    .bind_application_schema(declaration)
-    .unwrap();
+    let installed = installed_schema();
     let program = ApplicationProgramAuthoring::<HomeSchema, Selected>::begin()
         .validated_program()
         .unwrap();
@@ -147,4 +128,42 @@ fn admitted_binding<Selected: ApplicationProgramDefinition<HomeSchema>>(
     installed
         .admit_home_binding(&roster, program.revision(), description)
         .unwrap()
+}
+
+/// A genuine installed roster for a court driving Query custody over Store.
+pub fn admitted_home_roster(
+) -> worth_query_installation::facade::WorthQueryProgramSupportRoster<impl ApplicationSchema> {
+    let installed = installed_schema();
+    let program = ApplicationProgramAuthoring::<HomeSchema, Program>::begin()
+        .validated_program()
+        .unwrap();
+    WorthQueryProgramSupportAdmission::for_installed_schema(&installed)
+        .support(&program)
+        .unwrap()
+        .close()
+        .unwrap()
+}
+
+fn installed_schema(
+) -> worth_query_installation::facade::WorthQueryInstalledApplicationSchema<HomeSchema> {
+    let declaration = HomeSchema::declaration().unwrap();
+    let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(
+        HomeSchema::OWNER,
+        1,
+        0,
+    ))
+    .application_schema(declaration.clone())
+    .validate()
+    .unwrap();
+    let admitted = WorthQueryInstallationAdmissionProfile::new("home-journey", "native-owner")
+        .admit(package)
+        .unwrap();
+    WorthQueryInstalledPackageIndex::build(
+        WorthQueryInstallationRuntimeIdentity::fresh(),
+        WorthQueryInstallationGeneration::initial(),
+        [admitted],
+    )
+    .unwrap()
+    .bind_application_schema(declaration)
+    .unwrap()
 }

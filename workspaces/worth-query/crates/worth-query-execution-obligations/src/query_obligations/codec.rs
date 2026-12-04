@@ -6,8 +6,8 @@ use worth_foundational::facade::{
     BoundaryProtocolVersion, DurableWorldOwnerIdentity, WorldOwnerSlotIdentity,
 };
 pub(super) mod business_original;
-const HOME_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
-const BRANCH_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(3);
+const HOME_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(4);
+const BRANCH_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(5);
 const MAGIC: &[u8; 8] = b"WQOBL001";
 
 pub(super) fn encode(
@@ -172,7 +172,10 @@ impl Reader<'_> {
 }
 pub(super) fn validate_frame_length(length: usize) -> Result<(), QueryObligationDenial> {
     if length as u64 > QUERY_OBLIGATION_FRAME_MAX_BYTES {
-        return Err(QueryObligationDenial::MalformedFrame);
+        return Err(QueryObligationDenial::FrameTooLarge {
+            bytes: length,
+            maximum: QUERY_OBLIGATION_FRAME_MAX_BYTES,
+        });
     }
     Ok(())
 }

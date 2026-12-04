@@ -1,6 +1,6 @@
 //! Branch-local Query work must settle before a whole-product merge or patch.
+use worth_execution::ExecutionRequest;
 use worth_merge_algebra::custody_gate::check_obligation_participant;
-use worth_query_execution_runtime::facade::ports::ExecutionRuntimeManagedRunCustodyPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::ProductBranchObservation;
 
@@ -13,29 +13,11 @@ pub fn branch_obligations_open<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     branch: &ProductBranchObservation,
 ) -> bool {
-    let managed_runs = application.inner.runtime.execution().managed_run_custody();
-    history(application).is_some_and(|history| {
-        history.branch_obligations_open(branch, |run| {
-            managed_runs.run_released(run.identity, &run.original_attempt)
-        })
-    }) || application
-        .conditional_cleanup
-        .resources
-        .retains_branch(branch.lifecycle_incarnation())
-}
-
-fn admit<Schema: ApplicationSchema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    target: &ProductBranchObservation,
-    source: &ProductBranchObservation,
-) -> Result<(), Denial> {
-    let target_open = branch_obligations_open(application, target);
-    let source_open = if source.lifecycle_incarnation() == target.lifecycle_incarnation() {
-        target_open
-    } else {
-        branch_obligations_open(application, source)
-    };
-    super::custody::refused(check_obligation_participant(target_open, source_open))
+    history(application).is_some_and(|history| history.branch_obligations_open(branch))
+        || application
+            .conditional_cleanup
+            .resources
+            .retains_branch(branch.lifecycle_incarnation())
 }
 
 pub(in crate::domain_computation::primary_graph::product_operation) fn lock_admitted<
@@ -43,6 +25,18 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn lock_admi
     Schema: ApplicationSchema,
 >(
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    request: &ExecutionRequest<'_, '_>,
+    target: &ProductBranchObservation,
+    source: &ProductBranchObservation,
+) -> Result<Option<QueryObligationPublication<'a>>, Denial> {
+    settle_branch_custody(application, request, target, source)
+}
+
+/// Callers already holding command or commit lanes enter the publication
+/// driver last, then retain it through their branch mutation.
+fn settle_branch_custody<'a, Schema: ApplicationSchema>(
+    application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    request: &ExecutionRequest<'_, '_>,
     target: &ProductBranchObservation,
     source: &ProductBranchObservation,
 ) -> Result<Option<QueryObligationPublication<'a>>, Denial> {
@@ -50,7 +44,18 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn lock_admi
         .map(QueryObligationHistory::lock_publication)
         .transpose()
         .map_err(|_| Denial::ObligationUnsettled)?;
-    admit(application, target, source)?;
+    if let Some(driver) = &driver {
+        driver
+            .settle_branch_prefix(request)
+            .map_err(|_| Denial::ObligationUnsettled)?;
+    }
+    let target_open = branch_obligations_open(application, target);
+    let source_open = if source.lifecycle_incarnation() == target.lifecycle_incarnation() {
+        target_open
+    } else {
+        branch_obligations_open(application, source)
+    };
+    super::custody::refused(check_obligation_participant(target_open, source_open))?;
     Ok(driver)
 }
 
@@ -72,20 +77,9 @@ impl WorthQueryBranchObligationFence<'_> {
 pub fn lock_branch_obligation_fence<'a, Schema: ApplicationSchema>(
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     branch: &ProductBranchObservation,
-    request: &worth_execution::ExecutionRequest<'_, '_>,
+    request: &ExecutionRequest<'_, '_>,
 ) -> Result<WorthQueryBranchObligationFence<'a>, Denial> {
-    let driver = history(application)
-        .map(QueryObligationHistory::lock_publication)
-        .transpose()
-        .map_err(|_| Denial::ObligationUnsettled)?;
-    if let Some(driver) = &driver {
-        driver
-            .settle_staged_prefix(request)
-            .map_err(|_| Denial::ObligationUnsettled)?;
-    }
-    if branch_obligations_open(application, branch) {
-        return Err(Denial::ObligationUnsettled);
-    }
+    let driver = settle_branch_custody(application, request, branch, branch)?;
     Ok(WorthQueryBranchObligationFence {
         driver,
         occurrence: branch.lifecycle_incarnation().ordinal(),

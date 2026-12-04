@@ -151,6 +151,9 @@ fn denial(cause: QueryJournalDenial) -> QueryCorrectionMaterialDenial {
             QueryCorrectionMaterialDenial::PublicationUnresolved
         }
         QueryJournalDenial::Execution(cause) => QueryCorrectionMaterialDenial::Execution(cause),
+        QueryJournalDenial::FrameTooLarge { bytes, maximum } => {
+            QueryCorrectionMaterialDenial::Storage(format!("frame {bytes} exceeds {maximum} bytes"))
+        }
         QueryJournalDenial::Storage(cause) => QueryCorrectionMaterialDenial::Storage(cause),
     }
 }

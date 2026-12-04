@@ -6,14 +6,14 @@ use super::*;
 use crate::host::application_home::{
     managed_cleanup::require_cleanup, managed_runs::start_running_managed_work,
 };
-use worth_query_host::facade::primary_graph::{QueryColdReleaseTerminal, QueryManagedRunPosture};
+use worth_query_host::facade::primary_graph::QueryColdReleaseTerminal;
 
 #[derive(Clone, Copy, Debug)]
 enum Outstanding {
     /// A failed commit's native cleanup obligation, its release unrecorded.
     Cleanup,
-    /// Admitted managed work still running, before World admits an attempt.
-    ActiveRun,
+    /// An atomic lease held before World admits an attempt.
+    AtomicRun,
 }
 
 #[test]
@@ -24,10 +24,10 @@ fn managed_cleanup_outstanding_at_kill_is_cold_released_with_its_original_then_d
     );
 }
 #[test]
-fn active_managed_run_at_kill_is_cold_released_as_abandoned_then_discharged() {
+fn an_atomic_lease_ends_at_kill_without_a_durable_run() {
     journey(
-        Outstanding::ActiveRun,
-        "cold_release::active_managed_run_at_kill_is_cold_released_as_abandoned_then_discharged",
+        Outstanding::AtomicRun,
+        "cold_release::an_atomic_lease_ends_at_kill_without_a_durable_run",
     );
 }
 
@@ -66,17 +66,10 @@ fn writer(outstanding: Outstanding) {
             child_reexecution::wait_for_kill();
             drop(required);
         }
-        Outstanding::ActiveRun => {
+        Outstanding::AtomicRun => {
             let running = start_running_managed_work(&home, &scope);
-            let [row] = &home.primary_graph().managed_run_obligations()[..] else {
-                panic!("one retained managed run");
-            };
-            assert_eq!(row.posture, QueryManagedRunPosture::Active);
-            record(&[
-                format!("{:?}", row.identity),
-                row.logical_run.clone(),
-                running.identity().to_owned(),
-            ]);
+            assert!(home.primary_graph().managed_run_obligations().is_empty());
+            record(&[]);
             child_reexecution::wait_for_kill();
             drop(running);
         }
@@ -122,24 +115,8 @@ fn reader(outstanding: Outstanding) {
             );
             assert_eq!(balance(home.runtime(), &live), 29);
         }
-        Outstanding::ActiveRun => {
-            let [row] = &runtime.managed_run_obligations()[..] else {
-                panic!("the killed writer's managed run is retained");
-            };
-            let observed = [
-                format!("{:?}", row.identity),
-                row.logical_run.clone(),
-                row.original_attempt.clone(),
-            ];
-            assert_eq!(observed[..], expected[..], "the original work identity");
-            assert_eq!(row.posture, QueryManagedRunPosture::Active);
-            assert!(row.original.is_none(), "no World original is fabricated");
-            assert_eq!(row.cold_release, Some(QueryColdReleaseTerminal::Abandoned));
-            let identity = row.identity;
-            runtime
-                .with_host_advancement(|phase| runtime.discharge_managed_run(&phase, identity))
-                .unwrap()
-                .unwrap();
+        Outstanding::AtomicRun => {
+            assert!(expected.is_empty());
             assert!(runtime.managed_run_obligations().is_empty());
             assert_eq!(balance(home.runtime(), &live), 7);
         }

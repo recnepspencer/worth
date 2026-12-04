@@ -11,7 +11,7 @@ use worth_query_execution_obligations::facade::query_obligations::{
 };
 use worth_query_execution_runtime::facade::basis::WorthQueryProductBranchLease;
 use worth_query_execution_runtime::facade::ports::{
-    ManagedRunObligationPort, PrerequisiteDenialPort, PrimaryMutationLease,
+    ManagedRunBranchLease, ManagedRunObligationPort, PrerequisiteDenialPort, PrimaryMutationLease,
 };
 use worth_relational::facade::snapshots::SnapshotHandle;
 
@@ -44,18 +44,26 @@ impl PrimaryMutationLease for WorthQueryApplicationSnapshotLease {
 }
 
 impl ManagedRunObligationPort for QueryObligationHistory {
+    fn lease_managed_run_branch(
+        &self,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
+    ) -> Result<ManagedRunBranchLease, QueryObligationDenial> {
+        self.retain_operation_lease(branch)
+            .map(|lease| Box::new(lease) as ManagedRunBranchLease)
+            .ok_or(QueryObligationDenial::ObligationSubjectMismatch)
+    }
+
     fn retain_managed_run(
         &self,
         request: &ExecutionRequest<'_, '_>,
         logical: &str,
         attempt: &str,
-        product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
-        retention: worth_query_execution_runtime::facade::ports::ManagedRunRetention,
+        branch: Option<worth_runtime_world::facade::ProductBranchIncarnation>,
     ) -> Result<
         Option<(ManagedRunObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,
     > {
-        QueryObligationHistory::retain_managed_run(self, request, logical, attempt, product, retention)
+        QueryObligationHistory::retain_managed_run(self, request, logical, attempt, branch)
     }
 
     fn settle_managed_run_retention(

@@ -9,8 +9,7 @@ impl QueryObligationHistory {
         request: &ExecutionRequest<'_, '_>,
         logical_run: &str,
         attempt: &str,
-        product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
-        retention: worth_query_execution_runtime::facade::ports::ManagedRunRetention,
+        branch: Option<worth_runtime_world::facade::ProductBranchIncarnation>,
     ) -> Result<
         Option<(ManagedRunObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,
@@ -21,9 +20,8 @@ impl QueryObligationHistory {
         let driver = self.lock_publication()?;
         driver.settle_staged(medium.as_ref(), request, false)?;
         driver.finish_single_pending(medium.as_ref(), request)?;
-        let branch = product
-            .map(|product| {
-                let occurrence = product.lifecycle_incarnation();
+        let branch = branch
+            .map(|occurrence| {
                 if self.is_branch_retired(occurrence.ordinal()) {
                     return Err(QueryObligationDenial::ObligationSubjectMismatch);
                 }
@@ -39,8 +37,8 @@ impl QueryObligationHistory {
                 )
             })
             .transpose()?;
-        // The Retain rides in the run's first WAL member; its identity is the
-        // position it takes after every frame staged before it.
+        // The retain identity is the position it takes after every staged
+        // predecessor. Its receipt must settle before this owner can proceed.
         let position = self
             .state()
             .journal
@@ -65,16 +63,9 @@ impl QueryObligationHistory {
         let pending = driver
             .stage_scoped(medium.as_ref(), record, branch, request)
             .err();
-        let pending = match retention {
-            worth_query_execution_runtime::facade::ports::ManagedRunRetention::RidesWithCommit => {
-                pending
-            }
-            // Publish the Home's stage now: the record is durable before the
-            // run can act.
-            worth_query_execution_runtime::facade::ports::ManagedRunRetention::DurableBeforeRun => {
-                pending.or_else(|| driver.settle_staged(medium.as_ref(), request, true).err())
-            }
-        };
+        // External custody and failed atomic runs may outlive the call.
+        let pending =
+            pending.or_else(|| driver.settle_staged(medium.as_ref(), request, true).err());
         Ok(Some((identity, pending)))
     }
     pub fn settle_managed_run_retention(
@@ -170,6 +161,11 @@ impl QueryObligationHistory {
                 request,
             )?;
         }
+        // Do not release the process owner until the handoff is proven.
+        // A refused WAL member leaves the owner able to retry the release.
+        if posture.resources_released() {
+            driver.settle_staged(medium.as_ref(), request, true)?;
+        }
         Ok(())
     }
     pub fn associate_managed_run_original(
@@ -228,6 +224,9 @@ impl QueryObligationHistory {
         &self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), QueryObligationDenial> {
+        if !self.state().local_operations.is_empty() {
+            return Err(QueryObligationDenial::PublicationPending);
+        }
         let Some(medium) = self.medium.get() else {
             return Ok(());
         };

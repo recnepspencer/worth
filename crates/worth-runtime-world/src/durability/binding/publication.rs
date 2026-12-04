@@ -68,6 +68,7 @@ impl WorldDurableMediumBinding {
             return Err(WorldDurableMediumDenial::PublicationUnresolved);
         }
         if flight.in_caller
+            || flight.follower_receipt_pending
             || flight
                 .subject
                 .as_ref()
@@ -153,6 +154,7 @@ impl WorldDurableMediumBinding {
                 // again answers its real fate. The journal flight is free for
                 // the next subject, which the medium orders after it.
                 WorldPublicationObservation::Staged if stage => {
+                    flight.follower_receipt_pending = false;
                     flight.subject = None;
                     Ok(Submitted::Staged)
                 }
@@ -162,6 +164,7 @@ impl WorldDurableMediumBinding {
                     Err(WorldDurablePublicationStop::EvidenceRequired)
                 }
                 WorldPublicationObservation::Finished(completion) => {
+                    flight.follower_receipt_pending = false;
                     let (fate, location) = completion.into_parts();
                     match fate {
                         DurablePublicationFate::Committed => {
@@ -244,7 +247,7 @@ impl FollowerFlightClaim {
         let flight = gates.journal(self.subject.journal());
         flight.in_caller = false;
         match fate {
-            Fate::Committed => {}
+            Fate::Committed => flight.follower_receipt_pending = true,
             Fate::Declined | Fate::ProvenNoEffect => flight.subject = None,
             Fate::Unresolved => flight.barrier = Some(PublicationBarrier::PhysicalIndeterminate),
         }

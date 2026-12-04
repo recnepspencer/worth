@@ -12,6 +12,7 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as 
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::WorldCheckpointBranchStatus;
 
+mod accepted_output_records;
 mod settlement_recovery;
 
 pub(super) fn restore<Schema: ApplicationSchema>(
@@ -163,24 +164,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
     }
     let mut accepted = Vec::new();
     settlement_recovery::readmit(application, originals, execution, &mut observe_head)?;
-    let mut records = support.lifecycle().accepted_outputs();
-    for (commit, branch, payload) in support.lifecycle().output_checkpoint_prerequisites() {
-        let checkpoint =
-            super::super::application_checkpoint::accepted_output::decode(&payload, execution)
-                .map_err(|_| Denial::MalformedFrame)?;
-        records.push(super::super::query_obligations::QueryAcceptedOutputRecord {
-            commit,
-            branch,
-            producer: checkpoint.producer.as_ref().clone(),
-            scope: (
-                checkpoint.scope.partition_id(),
-                checkpoint.scope.local_slot(),
-                checkpoint.scope.generation(),
-            ),
-            partition: checkpoint.source_partition,
-            payload,
-        });
-    }
+    let records = accepted_output_records::read(support.lifecycle(), execution)?;
     let mut decoded = Vec::new();
     for row in records {
         let (incarnation, status) = originals

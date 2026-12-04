@@ -19,7 +19,13 @@ impl WorldDurableMediumBinding {
             if flight.in_caller {
                 return Err(WorldDurableMediumDenial::PublicationBusy);
             }
-            if flight.subject.is_some() || flight.barrier.is_some() {
+            if flight.barrier.is_some() {
+                return Err(WorldDurableMediumDenial::PublicationUnresolved);
+            }
+            if flight.follower_receipt_pending {
+                return Err(WorldDurableMediumDenial::PublicationBusy);
+            }
+            if flight.subject.is_some() {
                 return Err(WorldDurableMediumDenial::PublicationUnresolved);
             }
         }

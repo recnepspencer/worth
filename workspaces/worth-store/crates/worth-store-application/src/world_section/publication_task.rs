@@ -1,97 +1,15 @@
 //! Original subject and actual journal recovery live outside disposable calls.
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use worth_foundational::facade::WorldDurableJournal;
 use worth_runtime_world::facade::WorldPublicationCompletion;
 use worth_runtime_world::facade::{
     WorldDurableArtifact, WorldDurableMediumDenial as Denial, WorldPublicationObservation,
 };
 use worth_store::physical_runtime::*;
 
-#[derive(Default)]
-pub(crate) struct WorldPublications {
-    branches: Mutex<Option<Arc<WorldPublicationTask>>>,
-    custody: Mutex<Option<Arc<WorldPublicationTask>>>,
-    occurrences: Mutex<Option<Arc<WorldPublicationTask>>>,
-}
-impl WorldPublications {
-    pub(crate) fn posture(&self) -> worth_runtime_world::facade::WorldPublicationTaskPosture {
-        use worth_runtime_world::facade::WorldPublicationTaskPosture as Posture;
-        for slot in [&self.branches, &self.custody, &self.occurrences] {
-            let Ok(slot) = slot.try_lock() else {
-                return Posture::Busy;
-            };
-            if let Some(task) = slot.as_ref() {
-                let Ok(state) = task.state.try_lock() else {
-                    return Posture::Busy;
-                };
-                if let Some(refusal) =
-                    state.replacement_refusal(task.driver.load(Ordering::Acquire))
-                {
-                    return match refusal {
-                        Denial::PublicationBusy if task.driver.load(Ordering::Acquire) => {
-                            Posture::Busy
-                        }
-                        _ => Posture::Unsettled,
-                    };
-                }
-            }
-        }
-        Posture::Terminal
-    }
-    fn tasks(&self) -> Vec<Arc<WorldPublicationTask>> {
-        [&self.branches, &self.custody, &self.occurrences]
-            .into_iter()
-            .filter_map(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).clone())
-            .collect()
-    }
-    pub(super) fn settle_for_close(&self, serving: &ServingPhysicalRuntime) {
-        for task in self.tasks() {
-            let Some(_driver) = task.try_driver() else {
-                continue;
-            };
-            task.resume();
-            if task.observation().is_some() && !task.pending() {
-                continue;
-            }
-            task.stop();
-            let name = OrderedJournalName::new(task.subject.journal().name())
-                .expect("closed World journal");
-            if let Ok(journal) = serving.ordered_journal(name) {
-                super::publication::advance(&task, &journal);
-                let _ = task.observation();
-            }
-        }
-    }
-    pub(super) fn task(
-        &self,
-        subject: &WorldDurableArtifact,
-    ) -> Result<Arc<WorldPublicationTask>, Denial> {
-        let slot = match subject.journal() {
-            WorldDurableJournal::Branches => &self.branches,
-            WorldDurableJournal::Custody => &self.custody,
-            WorldDurableJournal::Occurrences => &self.occurrences,
-        };
-        let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(task) = slot.as_ref() {
-            if task.subject.same_subject(subject) {
-                return Ok(task.clone());
-            }
-            if let Some(refusal) = task.replacement_refusal() {
-                return Err(refusal);
-            }
-        }
-        let task = Arc::new(WorldPublicationTask {
-            subject: subject.clone(),
-            state: Mutex::new(TaskState::default()),
-            driver: AtomicBool::new(false),
-        });
-        let retired = slot.replace(task.clone());
-        drop(slot);
-        drop(retired);
-        Ok(task)
-    }
-}
+mod registry;
+pub(crate) use registry::WorldPublications;
+
 pub(super) struct WorldPublicationTask {
     pub(super) subject: WorldDurableArtifact,
     state: Mutex<TaskState>,

@@ -206,6 +206,20 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
                 return Err(Denial::CandidateMoved);
             }
         }
+        let _custody = if matches!(
+            target,
+            AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_)
+        ) {
+            super::super::super::branch_merge::obligation_custody::lock_admitted(
+                application,
+                &execution,
+                expected_source,
+                candidate.observation(),
+            )
+            .map_err(Denial::Merge)?
+        } else {
+            None
+        };
         if matches!(
             target,
             AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_)
