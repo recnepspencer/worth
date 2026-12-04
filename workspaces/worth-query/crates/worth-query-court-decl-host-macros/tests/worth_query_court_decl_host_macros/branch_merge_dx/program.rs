@@ -356,12 +356,14 @@ pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock, unrelated: us
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
     .unwrap_or_else(|denial| {
-        let phase = denial.phase();
-        let recovery = phase.checkpoint_recovery_denial();
+        let phase = denial.home_refusal().map(|refusal| refusal.phase());
+        let recovery = phase
+            .as_ref()
+            .and_then(|phase| phase.checkpoint_recovery_denial());
         let native = recovery
             .as_ref()
             .and_then(|cause| cause.native_recovery_cause());
-        panic!("stock Home opens: {phase:?}, recovery: {native:?}")
+        panic!("stock Home opens: {denial}, phase: {phase:?}, recovery: {native:?}")
     })
 }
 
