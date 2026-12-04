@@ -2,8 +2,8 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/maintenance/background.rs:277-289 sha256:74de44cd5cdbde25578daac11c4830425b29aa1a6e11c8e760e3a6c7d7e0509f
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/maintenance/background.rs:341-349 sha256:349ab08212365d98a53c9ee7a2a69c8f7182498093387c699bbc0af992357bc2
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:67-72 sha256:ce54b5b612e61edb0dfcfc4519c1069dc2bfafd91efcadd2f2e6a4900e4fa83e
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:292-320 sha256:f9accd36b3b450dd73fee13882c7ebf417e41f61afa27198187de80f711279c4
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:67-85 sha256:3572eaaad45b77b084e31741be9d46c2dde68565bf8e51187af4503b0804e0bf
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:295-323 sha256:f9accd36b3b450dd73fee13882c7ebf417e41f61afa27198187de80f711279c4
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:64-82 sha256:3572eaaad45b77b084e31741be9d46c2dde68565bf8e51187af4503b0804e0bf
 // One committed chain is published at a time. A foreground wait can leave
 // while the worker owns the slot. A failed write ends upkeep and wakes all
 // callers with the terminal refusal, independently of the remaining WAL debt.
