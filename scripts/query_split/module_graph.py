@@ -38,11 +38,13 @@ class ProductionView:
 class LibraryModel:
     """The parsed library: module index, public surface and test families, read once."""
 
+    crates = frozenset()
+
     def __init__(self, lib_source, repository, *, production_view=ProductionView):
         self.repository = Path(repository).resolve()
         source = Path(lib_source)
-        self.crates = set()
         if source.is_dir():
+            self.crates = set()
             self.index, self.families = {}, []
             excluded = []
             for lib in execution_libraries(source):
