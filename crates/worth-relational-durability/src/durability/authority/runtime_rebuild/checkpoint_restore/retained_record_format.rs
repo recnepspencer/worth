@@ -1,9 +1,11 @@
 //! Exact record formats from the Native checkpoint's selected schema carriers.
 use contracts::durability::data::recovery_errors::{DurabilityError, RecoveryFailureClass};
-use contracts::durability::data::recovery_stop::{account_work, RelationalRecoveryStop};
+use contracts::durability::data::recovery_stop::{account_work, map_stop, RelationalRecoveryStop};
 use contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
-use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{AspectShape, CanonicalRecordFormat};
+use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
+use worth_foundational::facade::{
+    AspectShape, CanonicalRecordFormat, HomeProgramTransitionSchemaDigest,
+};
 use worth_foundational::FoundationalBranchTarget;
 use worth_relational_contracts::internal_port as contracts;
 
@@ -33,8 +35,10 @@ pub(super) fn required_format(
 pub(crate) fn inspect(
     manifest: &RelationalCheckpointManifest,
     required: &[&CanonicalRecordFormat],
+    source_schema: Option<HomeProgramTransitionSchemaDigest>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<Option<DurabilityError>, RelationalRecoveryStop> {
+    let mut inspected_carriers = ExecutionOrderedMap::default();
     for cell in manifest.branch_cells.iter() {
         account_work(request, 1)?;
         let FoundationalBranchTarget::Basis(selected) = cell.observation.target() else {
@@ -57,6 +61,16 @@ pub(crate) fn inspect(
             .ok_or_else(|| {
                 corrupt("selected checkpoint record schema disagrees with its branch root")
             })?;
+        if source_schema.is_some_and(|expected| schema.schema_root() != expected.bytes()) {
+            continue;
+        }
+        let carrier = schema.carrier_digest();
+        if inspected_carriers.contains_key(&carrier) {
+            continue;
+        }
+        inspected_carriers
+            .insert_cloned_native_for_request(&carrier, &(), *request)
+            .map_err(map_stop)?;
         let (registry, _) = schema
             .readmit_registry()
             .map_err(|detail| corrupt(&detail))?;

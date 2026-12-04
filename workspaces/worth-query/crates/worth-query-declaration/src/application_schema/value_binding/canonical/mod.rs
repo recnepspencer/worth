@@ -9,9 +9,9 @@ pub use worth_foundational::facade::{
     decode_canonical_value, decode_canonical_value_with_admission,
     decode_delegated_canonical_value, decode_delegated_canonical_value_with_admission,
     encode_canonical_value, encode_delegated_canonical_value, encode_stored_canonical_value,
-    BinaryValueDelegate, BinaryValueWriter, CanonicalDocumentCodec, CanonicalRecordFormat,
-    CanonicalValue, ValueCodecDenial, ValueDecodeAdmission, ValueDecodeBounds, ValueShape,
-    ValueShapeDefinition,
+    BinaryValueDelegate, BinaryValueWriter, BoundaryProtocolIdentity, BoundaryProtocolVersion,
+    CanonicalDocumentCodec, CanonicalRecordFormat, CanonicalValue, ValueCodecDenial,
+    ValueDecodeAdmission, ValueDecodeBounds, ValueShape, ValueShapeDefinition,
 };
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

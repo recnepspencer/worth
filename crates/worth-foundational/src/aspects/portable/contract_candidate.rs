@@ -287,6 +287,50 @@ mod tests {
     }
 
     #[test]
+    fn readmitted_document_contract_counts_owned_record_identity() {
+        use crate::facade::{
+            BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalDigestId,
+            CanonicalRecordFormat,
+        };
+
+        let field = declaration("document", FieldRequirement::Required, AbsenceLaw::Required)
+            .with_record_codec(
+                CanonicalDigestId::new([1; 32]),
+                CanonicalRecordFormat {
+                    record: BoundaryProtocolIdentity::new("contracts.retained-document"),
+                    version: BoundaryProtocolVersion::new(1),
+                },
+            );
+        let original = AspectContract::struct_aspect(
+            key("document"),
+            AspectIdentity(44),
+            AspectContractRevision(1),
+            StructAspectShape::new([field]).unwrap(),
+        );
+        let bytes = serde_json::to_vec(&PortableAspectContract::from_contract(&original)).unwrap();
+        let decoded: PortableAspectContract = serde_json::from_slice(&bytes).unwrap();
+        let readmitted = decoded.readmit().unwrap();
+        let AspectShape::Struct(shape) = readmitted.shape() else {
+            unreachable!("readmitted document contract is a struct");
+        };
+        let record = &shape.fields()[0].record_format().unwrap().record;
+        let record_bytes = record.owned_retained_bytes();
+        assert!(record_bytes >= record.as_str().len());
+        let mut borrowed = decoded;
+        let PortableAspectShape::Struct(fields) = &mut borrowed.shape else {
+            unreachable!("portable document contract is a struct");
+        };
+        fields[0].record_format.as_mut().unwrap().record =
+            BoundaryProtocolIdentity::new("contracts.retained-document");
+        let borrowed = borrowed.readmit().unwrap();
+        assert_eq!(borrowed, readmitted);
+        assert_eq!(
+            readmitted.owned_retained_bytes() - borrowed.owned_retained_bytes(),
+            record_bytes,
+        );
+    }
+
+    #[test]
     fn tampered_mask_posture_is_denied_before_authority_exists() {
         let contract = AspectContract::scalar(
             key("count"),

@@ -353,9 +353,10 @@ pub use value_binding::{
     ApplicationValueIdentityPosture, ApplicationValueIsIdentity, ApplicationValueIsNotIdentity,
     ApplicationValueSignedAggregateAvailable, ApplicationValueSignedAggregatePosture,
     ApplicationValueSignedAggregateUnavailable, ApplicationValueValidationDenial, ArrayDelegate,
-    BinaryValueDelegate, BinaryValueWriter, BoolApplicationValueBinding, BoxDelegate,
-    CanonicalDateApplicationValueBinding, CanonicalDocumentCodec,
-    CanonicalF32ApplicationValueBinding, CanonicalF64ApplicationValueBinding,
+    BinaryValueDelegate, BinaryValueWriter, BoolApplicationValueBinding, BoundaryProtocolIdentity,
+    BoundaryProtocolVersion, BoxDelegate, CanonicalDateApplicationValueBinding,
+    CanonicalDocumentCodec, CanonicalF32ApplicationValueBinding,
+    CanonicalF64ApplicationValueBinding, CanonicalRecordFormat,
     CanonicalTimeApplicationValueBinding, CanonicalTimestampApplicationValueBinding,
     CanonicalTimestampTzApplicationValueBinding, CanonicalValue, CanonicalValueSeed,
     ContentRefApplicationValueBinding, DelegatedValueSeed, EntityRefApplicationValueBinding,
@@ -376,8 +377,6 @@ pub use values::{
     DeclaredApplicationFieldValue, OptionalApplicationFieldValue, RequiredApplicationFieldValue,
 };
 pub use worth_foundational::facade::AspectValue as ApplicationValue;
-pub use worth_foundational::facade::{
-    AspectContractRevision, AspectIdentity, CanonicalRecordFormat,
-};
+pub use worth_foundational::facade::{AspectContractRevision, AspectIdentity};
 
 pub use worth_foundational::FieldRequirement as ApplicationFieldPresence;

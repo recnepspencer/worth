@@ -6,7 +6,9 @@ use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIdentity;
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchemaContractCatalog;
 use worth_relational::facade::durability::RelationalRecoveryStop;
-use worth_store::physical_runtime::ServingPhysicalRuntime;
+use worth_store::physical_runtime::{
+    OrderedJournalName, ServingPhysicalRuntime, RELATIONAL_CANONICAL_COMMITS,
+};
 
 pub(in crate::open) fn describe_checkpoint_refusal(
     refusal: &mut Denial,
@@ -19,6 +21,7 @@ pub(in crate::open) fn describe_checkpoint_refusal(
         recorded,
         requested,
         native_recovery_cause,
+        acknowledged_schema,
         ..
     }) = refusal
     else {
@@ -41,8 +44,22 @@ pub(in crate::open) fn describe_checkpoint_refusal(
         .map_err(|_| Denial::Descriptor(ApplicationHomeDescriptorDenial::IdentityMismatch))?;
     let preparation = prepare_original(serving, Some(&selected), request)?;
     validate_selected_checkpoint(&preparation, &selected, home, request)?;
+    // An uncovered Native tail can include the acknowledged transition's
+    // target. Only a checkpoint carrier that names that schema can describe
+    // its format without reading the tail.
+    let mut required_source_schema = None;
+    if let Some(schema) = *acknowledged_schema {
+        let canonical = OrderedJournalName::new(RELATIONAL_CANONICAL_COMMITS)
+            .expect("closed Native canonical journal");
+        let head = source
+            .journal_head(serving, canonical, request)
+            .map_err(Denial::Checkpoint)?;
+        if head > preparation.coverage()[0] {
+            required_source_schema = Some(schema);
+        }
+    }
     if let Some(error) = preparation
-        .inspect_required_record_format(&required, request)
+        .inspect_required_record_format(&required, required_source_schema, request)
         .map_err(Denial::Relational)?
     {
         *native_recovery_cause = Some(Box::new(RelationalRecoveryStop::Durability(error)));

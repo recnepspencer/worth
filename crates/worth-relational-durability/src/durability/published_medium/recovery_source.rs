@@ -111,6 +111,7 @@ impl RelationalDurableCheckpointSource {
     pub fn inspect_required_record_format(
         &self,
         required: &[&worth_foundational::facade::CanonicalRecordFormat],
+        source_schema: Option<worth_foundational::facade::HomeProgramTransitionSchemaDigest>,
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         Option<crate::durability::data::DurabilityError>,
@@ -131,7 +132,7 @@ impl RelationalDurableCheckpointSource {
             .require_manifest(&manifest, request)
             .map_err(RelationalRecoveryStop::AdmissionImage)?;
         crate::durability::authority::runtime_rebuild::checkpoint_restore::retained_record_format::inspect(
-            &manifest, required, request,
+            &manifest, required, source_schema, request,
         )
     }
 

@@ -6,6 +6,7 @@ use worth_foundational::facade::ApplicationHomeBinding;
 pub(super) fn refuse(
     recorded: &[u8],
     requested: ApplicationHomeBinding,
+    acknowledged_schema: Option<worth_foundational::facade::HomeProgramTransitionSchemaDigest>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Denial {
     let result = (|| {
@@ -34,6 +35,7 @@ pub(super) fn refuse(
             recorded: Box::new(recorded),
             requested: Box::new(requested),
             native_recovery_cause: None,
+            acknowledged_schema,
             _funding: memory,
         })
     })();

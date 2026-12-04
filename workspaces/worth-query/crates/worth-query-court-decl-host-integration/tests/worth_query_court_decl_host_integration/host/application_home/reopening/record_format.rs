@@ -1,8 +1,8 @@
 //! Directory Home recovers committed Native envelopes or identifies their required format.
 use super::{checkpoint_capture, fixture, opening_failed};
+mod transition;
 use std::collections::BTreeMap;
 use std::path::Path;
-use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::{
     application_schema::{fragment::Scalar, *},
     authentication::*,
@@ -12,10 +12,7 @@ use worth_query_decl::facade::{
 };
 use worth_query_host::facade::{
     application_installation::ApplicationBuildIdentity,
-    checkpoint_recovery::{
-        BoundaryProtocolIdentity, BoundaryProtocolVersion, RecoveryFailureClass,
-        RelationalRecoveryStop,
-    },
+    checkpoint_recovery::{RecoveryFailureClass, RelationalRecoveryStop},
     primary_graph::{
         WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
         WorthQueryApplicationPrincipalKey, WorthQueryOperationBodyDenial,
@@ -30,11 +27,12 @@ const RECORD: BoundaryProtocolIdentity = BoundaryProtocolIdentity::new("court.re
 const ORIGINAL: &str = r#"{"format":1,"text":"committed record"}"#;
 
 macro_rules! application {
-    ($module:ident, $version:literal) => {
+    ($module:ident, $version:literal, $program:literal) => {
         mod $module {
             use super::*;
 
             #[derive(Debug, WorthValue)]
+            #[worth_value(crate = "worth_query_decl::facade::application_schema")]
             pub struct Codec {
                 format: u32,
                 text: String,
@@ -160,7 +158,7 @@ macro_rules! application {
 
             worth_query_application_program! {
                 pub program Program for Schema {
-                    identity: "court.record-format.program.v1",
+                    identity: $program,
                     contribution: Contribution {
                         identity: "court.record-format.contribution.v1",
                         members: [Records, Principal],
@@ -176,8 +174,9 @@ macro_rules! application {
     };
 }
 
-application!(original, 1);
-application!(required, 2);
+application!(original, 1, "court.record-format.program.v1");
+application!(required, 2, "court.record-format.program.v2");
+application!(later, 3, "court.record-format.program.v3");
 
 #[test]
 fn directory_reopen_refuses_incompatible_committed_record_before_rewriting_source() {
@@ -185,33 +184,7 @@ fn directory_reopen_refuses_incompatible_committed_record_before_rewriting_sourc
     let build = ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap();
     let lease = checkpoint_capture::lease(128 << 20);
     let request = worth_execution::ExecutionRequest::leased(&lease);
-    let writer = original::Home::open_directory(
-        directory.clone(),
-        WorthQueryHomeConfig::new(build, (original::Runtime::new(),)).with_initial_state(
-            |_, graph, schema| {
-                graph.bind_principal(
-                    &schema
-                        .principal_binding(original::Principal::reference())
-                        .unwrap(),
-                    WorthQueryApplicationPrincipalKey::new("agent").unwrap(),
-                    1_u64,
-                    WorthQueryExternalPrincipalIdentity::new(DirectoryIssuer, "agent").unwrap(),
-                    WorthQueryPrincipalMappingStatus::Enabled,
-                )?;
-                graph.bind_entity(
-                    WorthQueryApplicationEntitySeed::new(
-                        original::Entry::reference(),
-                        WorthQueryApplicationEntityKey::new("document").unwrap(),
-                    )
-                    .field(
-                        original::Row::COL.document,
-                        original::Codec::read(ORIGINAL).unwrap(),
-                    ),
-                )
-            },
-        ),
-    )
-    .unwrap_or_else(|refused| opening_failed("format one initialization", &refused));
+    let writer = open_original(directory.clone(), build);
     assert_eq!(
         writer
             .runtime()
@@ -311,4 +284,43 @@ fn directory_bytes(root: &Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
     let mut files = BTreeMap::new();
     read(root, root, &mut files);
     files
+}
+
+fn open_original(directory: std::path::PathBuf, build: ApplicationBuildIdentity) -> original::Home {
+    original::Home::open_directory(
+        directory,
+        WorthQueryHomeConfig::new(build, (original::Runtime::new(),))
+            .with_initial_state(seed_original),
+    )
+    .unwrap_or_else(|refused| opening_failed("format one initialization", &refused))
+}
+
+fn seed_original(
+    _: &worth_query_host::facade::application_contribution::WorthQueryBootstrapAdvancementPhase<'_>,
+    graph: &mut worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphBootstrap<
+        original::Schema,
+    >,
+    schema: &worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema<
+        original::Schema,
+    >,
+) -> Result<(), worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial> {
+    graph.bind_principal(
+        &schema
+            .principal_binding(original::Principal::reference())
+            .unwrap(),
+        WorthQueryApplicationPrincipalKey::new("agent").unwrap(),
+        1_u64,
+        WorthQueryExternalPrincipalIdentity::new(DirectoryIssuer, "agent").unwrap(),
+        WorthQueryPrincipalMappingStatus::Enabled,
+    )?;
+    graph.bind_entity(
+        WorthQueryApplicationEntitySeed::new(
+            original::Entry::reference(),
+            WorthQueryApplicationEntityKey::new("document").unwrap(),
+        )
+        .field(
+            original::Row::COL.document,
+            original::Codec::read(ORIGINAL).unwrap(),
+        ),
+    )
 }
