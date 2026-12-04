@@ -22,8 +22,8 @@ within its own execution budget (layer 1).
 import ReachabilityClosure.Reach
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:32-88 sha256:6ce94b9a3c282dc9d794258e6cbdbaa5bc5caa29f055e6912ffa57d355e49d53
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:90-123 sha256:3d158030e7aa0c47724aace3e1c224ddafa4a0a37adf3dc7de9094e59f3d819d
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:38-94 sha256:6ce94b9a3c282dc9d794258e6cbdbaa5bc5caa29f055e6912ffa57d355e49d53
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:96-129 sha256:3d158030e7aa0c47724aace3e1c224ddafa4a0a37adf3dc7de9094e59f3d819d
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/rebuild.rs:18-70 sha256:4dc764b4f4335defe78a21b67c2c24d1298c8df24d293ef721cde96129e07110
 -- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:94-112 sha256:119a5e6e2cd2d8dcde796eb857a5d91cb1808fe93e9b4423f2e668a907ce3346
 -- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:154-166 sha256:4e97da99606b1d8bfc09dc10501c4884afc176dd0d17ced12c396d4a172018af

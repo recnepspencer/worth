@@ -12,6 +12,12 @@
 //! reported edited only once the commit's outcome is known: an abandoned
 //! incremental attempt reports nothing, and a settle reports every pair whose
 //! distance it changed, so readers of a moved range learn it moved.
+//!
+//! A kept incremental commit reports every pair its steps wrote or removed,
+//! including pairs over-deleted and re-derived at the same distance. Listing
+//! caches over a path materialization rely on that: an edge change on any
+//! product path from a principal touches the principal's row even when the
+//! row's content is unchanged. Do not narrow it to net changes.
 use super::closure::{ClosureStep, ClosureWork, ReachabilityCapacity, RelationMove, StepObserver};
 use super::{
     ClosureKey, ReachabilityClosureStop as Stop, ReachabilityGraph, ReachabilityOverBudget,
