@@ -149,3 +149,90 @@ fn seed_reviewer_scope(
     }
     Ok(())
 }
+
+#[test]
+fn checkpoint_keeps_unopened_ranked_scopes_after_a_partial_cold_read() {
+    use super::RankedSourceDirectory;
+    use crate::ordered_index_adapter::home_lease;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use worth_execution::ExecutionRequest;
+
+    let location =
+        std::env::temp_dir().join(format!("worth-ranked-partial-{}", std::process::id()));
+    std::fs::create_dir(&location).unwrap();
+    let directory = RankedSourceDirectory(location);
+    let emissions = Arc::new(AtomicUsize::new(0));
+    let lease = home_lease();
+    let execution = ExecutionRequest::leased(&lease);
+    let open = |initialize: bool| {
+        let config = WorthQueryHomeConfig::new(
+            ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap(),
+            (Configuration {
+                ranked_emissions: Some(emissions.clone()),
+                ..Configuration::default()
+            },),
+        )
+        .with_initial_state(move |_, graph, installed| {
+            assert!(initialize);
+            seed_workspace(
+                graph,
+                installed,
+                &[
+                    (1, "term", 10, 20),
+                    (2, "term term", 10, 20),
+                    (3, "exclusive", 10, 20),
+                ],
+            )?;
+            seed_reviewer_scope(graph, installed)
+        });
+        Home::open_directory(&directory.0, config).unwrap()
+    };
+    let scope = request_scope();
+    let home = open(true);
+    {
+        let installed = home.runtime().installed_schema();
+        let operator = home.session(authenticate_operator(installed, &scope));
+        let reviewer = home.session(authenticate_reviewer(installed, &scope));
+        prepare_index(&operator.request(&scope), "main");
+        prepare_index(&reviewer.request(&scope), "review");
+        assert_eq!(
+            ranked_keys(&reviewer.request(&scope), "review", "term"),
+            [2]
+        );
+    }
+    home.checkpoint(&execution).unwrap();
+    home.close(&execution).unwrap().reclaim();
+
+    emissions.store(0, Ordering::Relaxed);
+    let cold = open(false);
+    {
+        let operator = cold.session(authenticate_operator(
+            cold.runtime().installed_schema(),
+            &scope,
+        ));
+        assert_eq!(
+            ranked_keys(&operator.request(&scope), "main", "exclusive"),
+            [3]
+        );
+    }
+    assert_eq!(emissions.load(Ordering::Relaxed), 0);
+    cold.checkpoint(&execution).unwrap();
+    cold.close(&execution).unwrap().reclaim();
+
+    let reopened = open(false);
+    {
+        let reviewer = reopened.session(authenticate_reviewer(
+            reopened.runtime().installed_schema(),
+            &scope,
+        ));
+        assert_eq!(
+            ranked_keys(&reviewer.request(&scope), "review", "term"),
+            [2]
+        );
+    }
+    assert_eq!(emissions.load(Ordering::Relaxed), 0);
+    reopened.close(&execution).unwrap().reclaim();
+}

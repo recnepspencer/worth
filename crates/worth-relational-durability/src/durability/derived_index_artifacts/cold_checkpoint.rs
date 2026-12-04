@@ -90,12 +90,8 @@ impl DeferredIndexImage {
         let refusal = |cause| RelationalStorageUnavailable { subject, cause };
         let mut admitted = self.admitted.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if admitted.managed.is_none() {
-            let bytes = directory.source.read_member(member, 1 << 30).map_err(refusal)?;
-            let payload = member_frame::decode_for_request(
-                execution, &bytes, member, MemberKind::DerivedIndex, subject,
-            ).map_err(|stop| map_recovery_stop(stop, refusal))?;
-            let artifacts: Vec<ManagedIndexCheckpointArtifact> =
-                rmp_serde::from_slice(payload).map_err(|_| refusal(Cause::Damaged))?;
+            let artifacts = read_managed_member(&directory, member, execution)
+                .map_err(|stop| map_recovery_stop(stop, refusal))?;
             admitted.managed = Some(artifacts.into_iter().map(Arc::new).collect());
         }
         let managed = admitted.managed.as_ref().expect("managed member read");
@@ -337,6 +333,20 @@ impl PreparedIndexImage {
             }),
         )
     }
+}
+
+pub(crate) fn read_managed_member(
+    directory: &RelationalCheckpointDirectory,
+    member: worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<Vec<ManagedIndexCheckpointArtifact>, Stop> {
+    let subject = storage_subject(directory);
+    let refusal = |cause| RelationalStorageUnavailable { subject, cause };
+    let bytes = directory.source.read_member(member, 1 << 30).map_err(refusal)?;
+    let payload = member_frame::decode_for_request(
+        execution, &bytes, member, MemberKind::DerivedIndex, subject,
+    )?;
+    rmp_serde::from_slice(payload).map_err(|_| refusal(Cause::Damaged).into())
 }
 
 pub fn storage_subject(directory: &RelationalCheckpointDirectory) -> RelationalStorageSubject {

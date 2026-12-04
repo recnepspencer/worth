@@ -46,23 +46,23 @@ pub fn prepare(
         execution,
     )?;
     let issued = super::metadata::issued_branch(&frozen.branches);
+    let base = frozen.original.base.as_ref().map(|base| base.directory.as_ref());
+    let managed_indexes = super::managed_indexes::capture(
+        &frozen.components, base, &placement, execution,
+    )?;
     let mut metadata = super::metadata::capture_metadata_members(
         &dictionary,
         &lineage,
         &frozen.indexes,
-        &super::managed_indexes::capture(&frozen.components, execution)?,
+        &managed_indexes,
         &issued,
         &super::metadata::retained_selection(&roots, &issued),
-        frozen
-            .original
-            .base
-            .as_ref()
-            .map(|base| &base.directory.manifest),
+        base.map(|directory| &directory.manifest),
         execution,
     )?;
     super::managed_indexes::carry_if_unopened(
         &mut metadata,
-        frozen.original.base.as_ref().map(|base| &base.directory.manifest),
+        base.map(|directory| &directory.manifest),
         &placement,
         execution,
     )?;
