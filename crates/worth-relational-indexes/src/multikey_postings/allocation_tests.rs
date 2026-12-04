@@ -57,7 +57,7 @@ fn hundred_thousand_document_posting_engine_scaling() {
         reopen_persisted_pages, seal_persisted_pages, top_k_bm25, AuthorityReopenContext,
         PersistedIndexReopenOutcome, PersistedMultikeyIndexStamp,
     };
-    use std::time::Instant;
+    use worth_execution::MonotonicClock;
 
     let mut index = MultikeyPostingIndex::rebuild((1..=100_000u64).map(|row| {
         let (terms, length) = if row <= 10 {
@@ -68,10 +68,16 @@ fn hundred_thousand_document_posting_engine_scaling() {
         (row, terms, length)
     }));
     let _retained = index.edit();
-    let elapsed = |start: Instant| start.elapsed().as_nanos();
+    let clock = MonotonicClock::system();
+    let now = || {
+        clock
+            .now_on_timeline()
+            .expect("benchmark clock remains on its boot timeline")
+    };
+    let elapsed = |start| now().duration_since(start).as_nanos();
     let mut update = Vec::new();
     for row in 10_001..=11_000 {
-        let start = Instant::now();
+        let start = now();
         let mut next = index.edit();
         next.apply_row_delta(row, Some(&[(1, 1), (3, 1)]), Some((&[(1, 2), (3, 1)], 250)));
         index = next;
@@ -92,7 +98,7 @@ fn hundred_thousand_document_posting_engine_scaling() {
         expected_domain_version: stamp.domain_version,
     };
     let sealed = seal_persisted_pages(&index, stamp).unwrap();
-    let start = Instant::now();
+    let start = now();
     let PersistedIndexReopenOutcome::Ready(reopened) =
         reopen_persisted_pages(&context, Some(&sealed), &[])
     else {
@@ -101,7 +107,7 @@ fn hundred_thousand_document_posting_engine_scaling() {
     let readmit = elapsed(start);
     let mut top_k = Vec::new();
     for _ in 0..1000 {
-        let start = Instant::now();
+        let start = now();
         let result = top_k_bm25(&reopened, &[1, 2], 10, |_| Ok::<_, ()>(())).unwrap();
         top_k.push(elapsed(start));
         assert_eq!(result.hits.len(), 10);

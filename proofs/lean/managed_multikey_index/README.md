@@ -128,13 +128,14 @@ readmission, and public disclosure certification remain open work.
 The 100,000-document court ran on an Apple M5 Ultra with a dedicated target
 directory, eight build jobs, and Nextest limited to four jobs. One retained
 snapshot was held across 1,000 document updates. The ranking trial used 1,000
-top-10 reads against the skewed, decoded posting image.
+top-10 reads against the skewed, decoded posting image. Timings use WORTH's
+monotonic clock.
 
 | Measurement | Result |
 |---|---:|
-| Update p50 / p99 | 2.500 µs / 3.208 µs |
-| In-memory authenticated page readmission | 17.174 ms |
-| Top-10 BM25 p50 / p99 | 1.708 µs / 2.959 µs |
-| Process RSS with retained snapshots and sealed pages | 53,424 KiB |
+| Update p50 / p99 | 1.541 µs / 2.750 µs |
+| In-memory authenticated page readmission | 16.439 ms |
+| Top-10 BM25 p50 / p99 | 2.000 µs / 2.667 µs |
+| Process RSS with retained snapshots and sealed pages | 54,800 KiB |
 
 The readmission measurement starts with sealed bytes already in memory.
