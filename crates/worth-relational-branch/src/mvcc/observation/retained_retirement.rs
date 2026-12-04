@@ -1,6 +1,6 @@
 //! The two original shares of an externally retained observation, with no read door.
+use super::retirement::{take_last_basis_share, RetiringBranchBasis};
 use super::*;
-use crate::branch::basis::AdmittedRelationalBranchBasisInner;
 use crate::branch::basis_registry::RelationalBasisRegistryRetirementCustody;
 use crate::history::retention::{
     RelationalRetentionRetirementCustody, RelationalRetentionRetirementError,
@@ -11,7 +11,7 @@ use worth_execution::ExecutionRequest;
 pub struct RelationalRetainedObservationShares {
     first: Option<RelationalBranchObservation>,
     second: Option<RelationalBranchObservation>,
-    inner: Option<AdmittedRelationalBranchBasisInner>,
+    inner: Option<RetiringBranchBasis>,
     observation_released: bool,
     registry_released: bool,
     observation_custody: RelationalRetentionRetirementCustody,
@@ -47,11 +47,11 @@ impl RelationalRetainedObservationShares {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<bool, RelationalRetentionRetirementError> {
         if let Some(observation) = self.first.take() {
-            self.inner = Arc::into_inner(observation.inner.into_arc());
+            self.inner = take_last_basis_share(observation.inner);
             return Ok(false);
         }
         if let Some(observation) = self.second.take() {
-            self.inner = Arc::into_inner(observation.inner.into_arc());
+            self.inner = take_last_basis_share(observation.inner);
             return Ok(false);
         }
         let Some(inner) = self.inner.as_mut() else {

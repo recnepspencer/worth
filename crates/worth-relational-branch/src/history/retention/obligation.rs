@@ -73,7 +73,7 @@ impl RelationalObservationRetentionObligation {
 
 #[derive(Debug)]
 pub struct RelationalRetainedHistoricalRoot {
-    root: Arc<RelationalBranchRoot>,
+    root: worth_relational_contracts::internal_port::ThreadSafeArc<RelationalBranchRoot>,
     _obligation: RelationalObservationRetentionObligation,
 }
 
@@ -88,7 +88,7 @@ impl RelationalRetainedHistoricalRoot {
         let obligation =
             RelationalObservationRetentionObligation::acquire(binding, Arc::clone(&root))?;
         Ok(Self {
-            root,
+            root: root.into(),
             _obligation: obligation,
         })
     }
@@ -101,7 +101,7 @@ impl RelationalRetainedHistoricalRoot {
             .acquire_retired_observation(commit_id)
             .map(|retained| {
                 retained.map(|(root, guard)| Self {
-                    root,
+                    root: root.into(),
                     _obligation: RelationalObservationRetentionObligation { _guard: guard },
                 })
             })
@@ -115,8 +115,12 @@ impl RelationalRetainedHistoricalRoot {
         self.root.project_snapshot_within(residency)
     }
 
-    pub fn root(&self) -> &Arc<RelationalBranchRoot> {
+    pub fn root(&self) -> &RelationalBranchRoot {
         &self.root
+    }
+
+    pub(crate) fn shared_root(&self) -> Arc<RelationalBranchRoot> {
+        self.root.to_arc()
     }
 }
 
@@ -134,9 +138,9 @@ impl RelationalTransactionRetentionObligation {
         root: Arc<RelationalBranchRoot>,
     ) -> Result<Self, super::RelationalRetentionAcquisitionDenial> {
         binding
-            .acquire(
+            .acquire_single_root(
                 RelationalRetentionObligationKind::Transaction,
-                vec![root],
+                root,
                 Some(identity),
             )
             .map(|guard| Self { _guard: guard })
@@ -178,7 +182,7 @@ impl RelationalCandidateRetentionObligation {
     pub(super) fn into_performed_settlement(
         mut self,
         current_root: Arc<RelationalBranchRoot>,
-        owner: &Arc<super::owner::RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn super::owner::BranchRetentionOwnerBacking>,
     ) -> RelationalPerformedSettlementObligation {
         self.guard
             .transfer_to_performed_settlement(current_root, owner);

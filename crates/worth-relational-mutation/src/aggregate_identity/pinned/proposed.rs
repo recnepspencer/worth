@@ -29,7 +29,9 @@ pub(super) fn read(
 pub(super) fn read_change(
     changed: &super::super::projection::ChangedProjection,
     before: (
-        &std::sync::Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
+        &worth_relational_contracts::internal_port::ThreadSafeArc<
+            worth_relational_branch::internal_port::branch::root::RelationalBranchRoot,
+        >,
         worth_relational_contracts::internal_port::identity::data::primitives::VersionId,
     ),
     contract: &AggregateIdentityContractDeclaration,
@@ -63,7 +65,7 @@ pub(super) fn read_change(
             return work.invalid(PlanDenial::InvalidStoredIdentity);
         };
         let (root, version) = before;
-        let before = RelationalBranchRootState::new(std::sync::Arc::clone(root));
+        let before = RelationalBranchRootState::new(root.to_arc());
         let view = InvariantStateView::new(&before, version);
         let registry = root.schema_authority().registry();
         lineage = super::super::stored_lineage::read(&view, row, contract, registry, work)?;

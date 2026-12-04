@@ -195,7 +195,7 @@ impl VisibilitySubsystem {
     }
     pub fn try_remove_original_result(
         &self,
-        original: &std::sync::Arc<PublishedSnapshotReleaseObservation>,
+        original: &PublishedSnapshotReleaseObservation,
     ) -> Result<Option<bool>, snapshot_handles::PublishedSnapshotRegistrationMismatch> {
         self.handles
             .try_remove_original(original, &self.published_snapshot_capacity)

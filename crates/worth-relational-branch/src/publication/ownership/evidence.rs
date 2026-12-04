@@ -3,11 +3,12 @@ use crate::history::data::canonical_commit_envelope::shared::SharedCanonicalComm
 use crate::history::data::{CanonicalCommitEnvelope, SharedCanonicalCommitEnvelope};
 use crate::publication::ownership::read::roster::CurrentPublicationRoster;
 use std::sync::Arc;
+use worth_relational_contracts::internal_port::ThreadSafeArc;
 
 #[derive(Clone, Debug)]
 pub enum PublicationEvidence {
     Canonical(SharedCanonicalCommitEnvelope),
-    Current(Arc<CurrentPublicationRoster>),
+    Current(ThreadSafeArc<CurrentPublicationRoster>),
 }
 
 impl PublicationEvidence {

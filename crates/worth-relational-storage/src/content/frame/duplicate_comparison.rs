@@ -10,7 +10,10 @@ impl RelationalContentFrame {
             return Ok(self.clone());
         }
         let mut comparison = Self::readmit(execution, format, self.identity(), self.bytes())?;
-        let admitted = Arc::get_mut(&mut comparison.0).ok_or(Denial::EncodingInconsistency)?;
+        let admitted = comparison
+            .0
+            .get_mut()
+            .ok_or(Denial::EncodingInconsistency)?;
         let backing =
             Arc::get_mut(&mut admitted.record.backing).ok_or(Denial::EncodingInconsistency)?;
         let payload = backing

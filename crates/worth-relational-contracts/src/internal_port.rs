@@ -1,3 +1,5 @@
+pub use crate::thread_safe_arc::{ThreadSafeArc, ThreadSafeWeak};
+
 pub mod aggregate_identity;
 pub mod aspect_wire;
 pub mod authority;

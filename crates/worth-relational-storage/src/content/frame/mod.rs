@@ -19,7 +19,9 @@ use worth_foundational::facade::{ContentFormat, ContentRefId};
 /// Completed immutable admission with the original backing reservation.
 /// Clones retain this actual backing; descriptive ids cannot construct it.
 #[derive(Clone, Debug)]
-pub struct RelationalContentFrame(Arc<AdmittedFrame>);
+pub struct RelationalContentFrame(
+    worth_relational_contracts::internal_port::ThreadSafeArc<AdmittedFrame>,
+);
 
 #[derive(Debug)]
 struct AdmittedFrame {
@@ -70,12 +72,14 @@ impl RelationalContentFrame {
             let metadata = execution
                 .reserve_retained_memory(metadata_bytes(format.descriptor()))
                 .map_err(|cause| Denial::Execution(cause.into()))?;
-            Ok(Self(Arc::new(AdmittedFrame {
-                record: record.clone(),
-                format: format.clone(),
-                payload_offset: offset,
-                _metadata: metadata,
-            })))
+            Ok(Self(
+                worth_relational_contracts::internal_port::ThreadSafeArc::new(AdmittedFrame {
+                    record: record.clone(),
+                    format: format.clone(),
+                    payload_offset: offset,
+                    _metadata: metadata,
+                }),
+            ))
         })
     }
 
@@ -120,15 +124,17 @@ impl RelationalContentFrame {
                 format.codec().verify_encoding(input, payload, control)?;
                 integrity::digest(&bytes, control)?
             };
-            Ok(Self(Arc::new(AdmittedFrame {
-                record: RelationalContentRecord {
-                    identity,
-                    backing: Arc::new(FrameBacking { bytes, memory }),
-                },
-                format: format.clone(),
-                payload_offset: offset,
-                _metadata: None,
-            })))
+            Ok(Self(
+                worth_relational_contracts::internal_port::ThreadSafeArc::new(AdmittedFrame {
+                    record: RelationalContentRecord {
+                        identity,
+                        backing: Arc::new(FrameBacking { bytes, memory }),
+                    },
+                    format: format.clone(),
+                    payload_offset: offset,
+                    _metadata: None,
+                }),
+            ))
         })
     }
 
@@ -169,15 +175,17 @@ impl RelationalContentFrame {
                     bytes.extend_from_slice(chunk);
                 }
             }
-            Ok(Self(Arc::new(AdmittedFrame {
-                record: RelationalContentRecord {
-                    identity: expected,
-                    backing: Arc::new(FrameBacking { bytes, memory }),
-                },
-                format: format.clone(),
-                payload_offset: offset,
-                _metadata: None,
-            })))
+            Ok(Self(
+                worth_relational_contracts::internal_port::ThreadSafeArc::new(AdmittedFrame {
+                    record: RelationalContentRecord {
+                        identity: expected,
+                        backing: Arc::new(FrameBacking { bytes, memory }),
+                    },
+                    format: format.clone(),
+                    payload_offset: offset,
+                    _metadata: None,
+                }),
+            ))
         })
     }
 
@@ -209,7 +217,7 @@ impl RelationalContentFrame {
             if self.identity() != other.identity() {
                 return Ok(false);
             }
-            if Arc::ptr_eq(&self.0, &other.0) {
+            if self.0.ptr_eq(&other.0) {
                 return Ok(true);
             }
             if self.bytes().len() != other.bytes().len() {

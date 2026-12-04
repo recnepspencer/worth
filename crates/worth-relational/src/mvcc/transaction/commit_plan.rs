@@ -53,10 +53,11 @@ impl crate::mvcc::BranchBoundRelationalTransaction {
         runtime: &crate::runtime::RelationalPreparationRuntime,
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<super::OwnedNormalizedPlan, crate::transactions::data::TransactionCommitError> {
+        let transaction = &mut **self;
         runtime.staged_plan_normalization().normalized(
-            self.transaction_id,
-            &mut self.overlay,
-            &mut self.footprint,
+            transaction.transaction_id,
+            &mut transaction.overlay,
+            &mut transaction.footprint,
             request,
         )
     }

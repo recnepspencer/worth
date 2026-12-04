@@ -40,7 +40,7 @@ pub trait RetainedAppliedPublicationPin: std::fmt::Debug + Send + Sync + std::an
 /// Counts a head-owned publication predecessor basis while it is retained,
 /// so such holds are never mistaken for detached retention obligations.
 #[derive(Debug)]
-pub struct PublicationBasisCountGuard(Weak<super::owner::RelationalBranchRetentionOwnerInner>);
+pub struct PublicationBasisCountGuard(Weak<dyn super::owner::BranchRetentionOwnerBacking>);
 
 impl PublicationBasisCountGuard {
     pub fn acquire(binding: &super::RelationalBranchRetentionBinding) -> Self {

@@ -3,6 +3,8 @@
 pub(crate) mod compile_fail;
 #[path = "worth_court_relational_branch_reference_compile_time/cost/mod.rs"]
 pub(crate) mod cost;
+#[path = "worth_court_relational_branch_reference_compile_time/handle_depth.rs"]
+mod handle_depth;
 #[allow(dead_code, unused_imports)]
 #[path = "worth_court_relational_branch_reference_compile_time/support/keyed_kept_allocation/mod.rs"]
 pub(crate) mod keyed_kept_allocation;

@@ -18,7 +18,7 @@ impl CommitResult {
             late_interruption,
         ) = seal.into_parts();
         Self {
-            snapshot_release,
+            snapshot_release: snapshot_release.into(),
             semantic_result,
             outcome,
             summary,

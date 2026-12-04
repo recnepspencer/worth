@@ -8,6 +8,7 @@
 pub mod internal_port;
 
 mod admitted_shared;
+mod thread_safe_arc;
 
 use internal_port::*;
 

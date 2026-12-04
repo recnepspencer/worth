@@ -7,7 +7,8 @@ use worth_relational_contracts::internal_port::identity::data::primitives::Versi
 #[derive(Clone)]
 pub struct AggregateCandidateRead {
     pub(super) projection: Arc<AggregateProjection>,
-    pub(super) before: Arc<RelationalBranchRoot>,
+    pub(super) before:
+        worth_relational_contracts::internal_port::ThreadSafeArc<RelationalBranchRoot>,
     pub(super) before_version: VersionId,
     pub(super) has_entity_deletions: bool,
 }
@@ -20,7 +21,7 @@ impl AggregateCandidateRead {
     ) -> Self {
         Self {
             projection,
-            before,
+            before: before.into(),
             before_version,
             has_entity_deletions,
         }

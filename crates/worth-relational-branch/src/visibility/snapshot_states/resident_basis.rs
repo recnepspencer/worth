@@ -3,7 +3,7 @@ use crate::branch::root::projection::SnapshotProjectionRoot;
 use crate::history::retention::VisibilitySnapshotBasis;
 use crate::identity::data::{PartitionId, VersionId};
 use crate::storage::residency::RelationalRegionHeadView;
-use std::sync::Arc;
+use worth_relational_contracts::internal_port::ThreadSafeArc;
 pub mod regions;
 use regions::ReadRegionCustody;
 
@@ -14,7 +14,7 @@ use regions::ReadRegionCustody;
 pub struct ResidentVisibilitySnapshotBasis {
     basis: VisibilitySnapshotBasis,
     symbols: crate::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable,
-    regions: Arc<ReadRegionCustody>,
+    regions: ThreadSafeArc<ReadRegionCustody>,
 }
 impl ResidentVisibilitySnapshotBasis {
     pub fn admit(
@@ -26,7 +26,7 @@ impl ResidentVisibilitySnapshotBasis {
         Ok(Self {
             basis,
             symbols: symbols.detached_owner_snapshot(),
-            regions: Arc::default(),
+            regions: ThreadSafeArc::new(ReadRegionCustody::default()),
         })
     }
     pub fn basis(&self) -> &VisibilitySnapshotBasis {

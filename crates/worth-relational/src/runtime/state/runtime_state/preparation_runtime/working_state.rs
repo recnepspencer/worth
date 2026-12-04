@@ -29,6 +29,7 @@ impl<'a> From<&'a RelationalPreparationRuntime> for WorkingStateDraftRuntime<'a>
 }
 impl<'a> From<&'a mut BranchBoundRelationalTransaction> for WorkingStateDraft<'a> {
     fn from(transaction: &'a mut BranchBoundRelationalTransaction) -> Self {
+        let transaction = &mut **transaction;
         let mutation_schema = BranchBoundRelationalTransaction::select_mutation_schema(
             &transaction.home_target,
             &transaction.schema_authority,

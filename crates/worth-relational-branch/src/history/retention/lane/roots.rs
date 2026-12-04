@@ -2,9 +2,19 @@
 use super::*;
 #[derive(Debug, Default)]
 pub(super) struct RetainedRoots {
-    roots: [Option<Arc<RelationalBranchRoot>>; 2],
+    roots: [Option<Arc<dyn RetainedRootBacking>>; 2],
     len: usize,
 }
+trait RetainedRootBacking: std::fmt::Debug + Send + Sync {
+    fn root(&self) -> &RelationalBranchRoot;
+}
+
+impl RetainedRootBacking for RelationalBranchRoot {
+    fn root(&self) -> &RelationalBranchRoot {
+        self
+    }
+}
+
 impl RetainedRoots {
     pub(super) fn from_vec(roots: Vec<Arc<RelationalBranchRoot>>) -> Option<Self> {
         if roots.is_empty() || roots.len() > 2 {
@@ -29,10 +39,10 @@ impl RetainedRoots {
     pub(super) fn is_empty(&self) -> bool {
         self.len == 0
     }
-    pub(super) fn iter(&self) -> impl ExactSizeIterator<Item = &Arc<RelationalBranchRoot>> {
+    pub(super) fn iter(&self) -> impl ExactSizeIterator<Item = &RelationalBranchRoot> {
         self.roots[..self.len]
             .iter()
-            .map(|root| root.as_ref().expect("populated fixed root slot"))
+            .map(|root| root.as_ref().expect("populated fixed root slot").root())
     }
     pub(super) fn clear(&mut self) {
         self.roots = [None, None];
@@ -48,11 +58,12 @@ impl RetainedRoots {
     }
 }
 impl std::ops::Index<usize> for RetainedRoots {
-    type Output = Arc<RelationalBranchRoot>;
+    type Output = RelationalBranchRoot;
     fn index(&self, index: usize) -> &Self::Output {
         self.roots[index]
             .as_ref()
             .expect("selected original root is populated")
+            .root()
     }
 }
 #[derive(Debug, Clone, Copy, Default)]

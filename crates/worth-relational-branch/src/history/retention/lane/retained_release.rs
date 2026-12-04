@@ -6,7 +6,7 @@ pub use tests::{assert_external_cut_and_lane_busy, assert_recovered_cut_and_lane
 
 #[derive(Debug, Default)]
 pub struct RelationalRetentionRetirementCustody {
-    owner: Option<Arc<RelationalBranchRetentionOwnerInner>>,
+    owner: Option<Arc<dyn BranchRetentionOwnerBacking>>,
     removed: Option<ExecutionOrderedMapCell<u64, RelationalRetentionObligationRecord>>,
     removed_counts: [Option<ExecutionOrderedMapCell<u64, usize>>; 2],
 }
@@ -78,7 +78,7 @@ impl RelationalRetentionGuard {
 
     fn remove_retaining(
         &mut self,
-        owner: &Arc<RelationalBranchRetentionOwnerInner>,
+        owner: &Arc<dyn BranchRetentionOwnerBacking>,
         removed: &mut Option<ExecutionOrderedMapCell<u64, RelationalRetentionObligationRecord>>,
         removed_counts: &mut [Option<ExecutionOrderedMapCell<u64, usize>>; 2],
         expected_kind: RelationalRetentionObligationKind,

@@ -212,9 +212,8 @@ fn read_selected(
         let retirement = candidate.filter(|candidate| {
             candidate.has_entity_deletions && contract.source.derived_relation().is_some()
         });
-        let before_root = retirement.map(|candidate| {
-            RelationalBranchRootState::new(std::sync::Arc::clone(&candidate.before))
-        });
+        let before_root =
+            retirement.map(|candidate| RelationalBranchRootState::new(candidate.before.to_arc()));
         let before = before_root
             .as_ref()
             .zip(retirement)

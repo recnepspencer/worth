@@ -1,5 +1,6 @@
 use crate::runtime::state::subsystems::history::history_costs::RelationalBranchSharingCostCounters;
 use std::sync::Arc;
+use worth_relational_contracts::internal_port::ThreadSafeArc;
 
 use crate::history::data::BranchId;
 
@@ -13,10 +14,10 @@ use super::reference::{RelationalBranchReferenceCell, RelationalBranchReferenceM
 #[derive(Clone, Debug)]
 pub struct RelationalBranchPublicationCell {
     identity: crate::branch::identity::RelationalBranchIdentity,
-    state: Arc<std::sync::Mutex<RelationalBranchReferenceMutableState>>,
+    state: ThreadSafeArc<std::sync::Mutex<RelationalBranchReferenceMutableState>>,
     basis_registry: crate::branch::basis_registry::RelationalBranchBasisRegistry,
     coordination: Arc<super::coordination::RelationalBranchCoordinationCell>,
-    head_retention: Arc<crate::history::retention::RelationalBranchHeadRetentionCell>,
+    head_retention: ThreadSafeArc<crate::history::retention::RelationalBranchHeadRetentionCell>,
     sharing_costs: crate::branch::sharing_cost_cell::RelationalBranchSharingCostCell,
 }
 
@@ -29,10 +30,10 @@ impl RelationalBranchReferenceCell {
     pub fn publication_cell(&self) -> RelationalBranchPublicationCell {
         RelationalBranchPublicationCell {
             identity: self.identity.clone(),
-            state: Arc::clone(&self.state),
+            state: Arc::clone(&self.state).into(),
             basis_registry: self.basis_registry.clone(),
             coordination: Arc::clone(&self.coordination),
-            head_retention: Arc::clone(&self.head_retention),
+            head_retention: Arc::clone(&self.head_retention).into(),
             sharing_costs: self.sharing_costs.clone(),
         }
     }
@@ -81,9 +82,7 @@ impl RelationalBranchPublicationCell {
             .currently_selects_root(expected)
     }
 
-    pub fn head_retention(
-        &self,
-    ) -> &Arc<crate::history::retention::RelationalBranchHeadRetentionCell> {
+    pub fn head_retention(&self) -> &crate::history::retention::RelationalBranchHeadRetentionCell {
         &self.head_retention
     }
 

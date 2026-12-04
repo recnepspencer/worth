@@ -1,5 +1,7 @@
 use std::sync::{Arc, RwLock};
 
+use worth_relational_contracts::internal_port::ThreadSafeArc;
+
 use crate::runtime::{RelationalRuntimeConfig, SchemaContractRuntimeSubsystem};
 
 pub(crate) use super::configuration_snapshot::RelationalRuntimeConfigurationSnapshot;
@@ -15,13 +17,13 @@ pub(crate) use super::configuration_snapshot::RelationalRuntimeConfigurationSnap
 /// kept in step.
 #[derive(Debug)]
 pub(crate) struct RelationalRuntimeConfiguration {
-    state: Arc<RwLock<RelationalRuntimeConfigurationSnapshot>>,
+    state: ThreadSafeArc<RwLock<RelationalRuntimeConfigurationSnapshot>>,
 }
 
 /// Cloneable read binding carried by narrow runtime-owned services.
 #[derive(Debug, Clone)]
 pub(crate) struct RelationalRuntimeConfigurationBinding {
-    state: Arc<RwLock<RelationalRuntimeConfigurationSnapshot>>,
+    state: ThreadSafeArc<RwLock<RelationalRuntimeConfigurationSnapshot>>,
 }
 
 impl RelationalRuntimeConfiguration {
@@ -30,7 +32,7 @@ impl RelationalRuntimeConfiguration {
         schema_contract_runtime: SchemaContractRuntimeSubsystem,
     ) -> Self {
         Self {
-            state: Arc::new(RwLock::new(RelationalRuntimeConfigurationSnapshot {
+            state: ThreadSafeArc::new(RwLock::new(RelationalRuntimeConfigurationSnapshot {
                 config: Arc::new(config),
                 schema_contract_runtime: Arc::new(schema_contract_runtime),
             })),
@@ -39,7 +41,7 @@ impl RelationalRuntimeConfiguration {
 
     pub(crate) fn binding(&self) -> RelationalRuntimeConfigurationBinding {
         RelationalRuntimeConfigurationBinding {
-            state: Arc::clone(&self.state),
+            state: self.state.clone(),
         }
     }
 

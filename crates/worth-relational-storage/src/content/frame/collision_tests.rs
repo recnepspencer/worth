@@ -6,18 +6,20 @@ fn equal_claimed_identity_with_unequal_actual_bytes_is_an_internal_conflict() {
     // Corrupt a sealed admission result's body while preserving its claimed id.
     // The production caller charges each chunk before this independent exact check.
     let make = |byte| {
-        RelationalContentFrame(Arc::new(AdmittedFrame {
-            record: RelationalContentRecord {
-                identity: ContentRefId([9; 32]),
-                backing: Arc::new(FrameBacking {
-                    bytes: vec![byte],
-                    memory: None,
-                }),
-            },
-            format: collision_format(),
-            payload_offset: 0,
-            _metadata: None,
-        }))
+        RelationalContentFrame(
+            worth_relational_contracts::internal_port::ThreadSafeArc::new(AdmittedFrame {
+                record: RelationalContentRecord {
+                    identity: ContentRefId([9; 32]),
+                    backing: Arc::new(FrameBacking {
+                        bytes: vec![byte],
+                        memory: None,
+                    }),
+                },
+                format: collision_format(),
+                payload_offset: 0,
+                _metadata: None,
+            }),
+        )
     };
     let left = make(1);
     let right = make(2);

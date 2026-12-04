@@ -18,7 +18,7 @@ pub(super) fn release(
         .visibility
         .published_release_observation(handle.snapshot_id())
     {
-        Some(current) if !std::sync::Arc::ptr_eq(&current, original) => {
+        Some(current) if !std::ptr::eq(current.as_ref(), original) => {
             return Err(Denial::RegistrationMismatch);
         }
         None if original.was_released() => {

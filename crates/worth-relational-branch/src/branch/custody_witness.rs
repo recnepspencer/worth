@@ -7,8 +7,6 @@
 //! holds, acknowledgement progress) still retain that exact observation.
 use crate::branch::basis::AdmittedRelationalBranchBasis;
 use crate::branch::basis::WeakAdmittedRelationalBranchBasisInner;
-use crate::branch::root::schema::RelationalBranchRootSchemaAuthority;
-use crate::branch::root::RelationalBranchRoot;
 use crate::visibility::snapshot_observation::SnapshotObservationInputs;
 use std::sync::{Arc, Weak};
 
@@ -16,8 +14,8 @@ use std::sync::{Arc, Weak};
 #[derive(Debug, Clone)]
 pub struct RelationalBasisCustodyWitness {
     basis: WeakAdmittedRelationalBranchBasisInner,
-    root: Weak<RelationalBranchRoot>,
-    schema_authority: Weak<RelationalBranchRootSchemaAuthority>,
+    root: Weak<dyn Send + Sync>,
+    schema_authority: Weak<dyn Send + Sync>,
     schema_authority_digest: [u8; 32],
 }
 
@@ -26,8 +24,9 @@ impl AdmittedRelationalBranchBasis {
     pub fn custody_witness(&self) -> RelationalBasisCustodyWitness {
         RelationalBasisCustodyWitness {
             basis: self.inner.downgrade(),
-            root: Arc::downgrade(&self.inner.root),
-            schema_authority: Arc::downgrade(&self.inner.root.retained_schema_authority()),
+            root: Arc::downgrade(&self.inner.root) as Weak<dyn Send + Sync>,
+            schema_authority: Arc::downgrade(&self.inner.root.retained_schema_authority())
+                as Weak<dyn Send + Sync>,
             schema_authority_digest: self.inner.root.schema_authority().authority_digest(),
         }
     }

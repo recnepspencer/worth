@@ -1,3 +1,4 @@
+use worth_relational_contracts::internal_port::ThreadSafeArc;
 pub mod allocation_batch;
 pub mod allocation_source;
 pub mod checkpoint_snapshot;
@@ -75,15 +76,15 @@ struct PendingRecordReservation {
     origin: RecordAllocationOrigin,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone)]
 pub struct RecordIdentitySubsystem {
-    state: Arc<Mutex<RecordIdentityState>>,
+    state: ThreadSafeArc<Mutex<RecordIdentityState>>,
 }
 
-impl Clone for RecordIdentitySubsystem {
-    fn clone(&self) -> Self {
+impl Default for RecordIdentitySubsystem {
+    fn default() -> Self {
         Self {
-            state: Arc::clone(&self.state),
+            state: ThreadSafeArc::new(Mutex::<RecordIdentityState>::default()),
         }
     }
 }
@@ -100,7 +101,7 @@ impl RecordIdentitySubsystem {
     /// a partition is first used.
     pub fn from_paged(base: paged_base::PagedIdentityBase) -> Self {
         Self {
-            state: Arc::new(Mutex::new(RecordIdentityState {
+            state: ThreadSafeArc::new(Mutex::new(RecordIdentityState {
                 paged: Some(Arc::new(base)),
                 ..RecordIdentityState::default()
             })),
@@ -196,7 +197,7 @@ impl RecordIdentitySubsystem {
         observation::reserved(&self.state, class, partition_id, slot, generation);
         Ok((
             RecordSlotReservation::new(
-                Arc::clone(&self.state),
+                self.state.clone(),
                 class,
                 partition_id,
                 slot,
@@ -220,7 +221,7 @@ impl RecordIdentitySubsystem {
         state.replay_slots.clear();
         state.replay_gaps.clear();
         let fork = Self {
-            state: Arc::new(Mutex::new(state)),
+            state: ThreadSafeArc::new(Mutex::new(state)),
         };
         fork.release_unowned_reservations();
         fork
@@ -266,7 +267,7 @@ impl RecordIdentitySubsystem {
         drop(state);
         Ok((
             Self {
-                state: Arc::new(Mutex::new(RecordIdentityState {
+                state: ThreadSafeArc::new(Mutex::new(RecordIdentityState {
                     reusable,
                     next_slots,
                     generation_high_water,

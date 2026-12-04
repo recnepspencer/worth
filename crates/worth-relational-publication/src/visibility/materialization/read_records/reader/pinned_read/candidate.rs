@@ -69,7 +69,7 @@ pub struct AppliedCandidateCapture<'a> {
 
 impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
     pub(crate) fn retain_coupled_chain(mut self, chain: RelationalCoupledChainOverlay) -> Self {
-        self.coupled_chain = Some(Arc::new(chain));
+        self.coupled_chain = Some(contracts::ThreadSafeArc::new(chain));
         self
     }
 

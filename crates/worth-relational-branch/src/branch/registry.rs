@@ -22,10 +22,27 @@ struct RelationalBranchRegistryState {
     reserved_targets: HashSet<BranchId>,
 }
 
+trait BranchRegistryBacking: std::fmt::Debug + Send + Sync {
+    fn state(&self) -> &RwLock<RelationalBranchRegistryState>;
+}
+impl BranchRegistryBacking for RwLock<RelationalBranchRegistryState> {
+    fn state(&self) -> &RwLock<RelationalBranchRegistryState> {
+        self
+    }
+}
+
 /// Cloneable owner of runtime-affine branch-reference cells and target names.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct RelationalBranchReferenceRegistry {
-    state: Arc<RwLock<RelationalBranchRegistryState>>,
+    state: Arc<dyn BranchRegistryBacking>,
+}
+
+impl Default for RelationalBranchReferenceRegistry {
+    fn default() -> Self {
+        Self {
+            state: Arc::new(RwLock::<RelationalBranchRegistryState>::default()),
+        }
+    }
 }
 
 /// Move-only owner-issued custody for one exact Relational fork destination.
@@ -48,7 +65,7 @@ pub enum RelationalForkTargetReservationDenial {
 
 impl RelationalBranchReferenceRegistry {
     pub fn try_memory_targets_empty(&self) -> Result<bool, RetentionBusy> {
-        let state = match self.state.try_read() {
+        let state = match self.state.state().try_read() {
             Ok(value) => value,
             Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return Err(RetentionBusy),
@@ -59,7 +76,7 @@ impl RelationalBranchReferenceRegistry {
     /// After actual lifecycle quiescence the dense cells cannot reorder. Keep
     /// the original cells/root data while retiring one genuine head token.
     pub fn try_retire_stopped_head(&self, index: usize) -> Result<Option<bool>, RetentionBusy> {
-        let state = match self.state.try_read() {
+        let state = match self.state.state().try_read() {
             Ok(value) => value,
             Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return Err(RetentionBusy),
@@ -268,12 +285,14 @@ impl RelationalBranchReferenceRegistry {
 
     fn read(&self) -> std::sync::RwLockReadGuard<'_, RelationalBranchRegistryState> {
         self.state
+            .state()
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn write(&self) -> std::sync::RwLockWriteGuard<'_, RelationalBranchRegistryState> {
         self.state
+            .state()
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }

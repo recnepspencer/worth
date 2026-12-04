@@ -177,7 +177,7 @@ fn issue(
         authority: installed
             .authority
             .seal_required_output_publication_at(origin.commit.commit_id.0, ordinal),
-        evidence: worth_relational_branch::internal_port::publication::ownership::evidence::PublicationEvidence::Current(roster),
+        evidence: worth_relational_branch::internal_port::publication::ownership::evidence::PublicationEvidence::Current(roster.into()),
         origin,
         readmitted_at: Some(basis.clone()),
     }

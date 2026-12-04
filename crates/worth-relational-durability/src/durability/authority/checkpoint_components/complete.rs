@@ -18,8 +18,32 @@ struct Current {
 #[derive(Clone, Copy)]
 struct Observation<'a> {
     descriptor: CheckpointComponentDescriptorView<'a>,
-    root: &'a Arc<RelationalBranchRoot>,
+    root: ComponentRoot<'a>,
 }
+
+#[derive(Clone, Copy)]
+
+enum ComponentRoot<'a> {
+    Current(&'a Arc<RelationalBranchRoot>),
+    Retained(&'a Arc<RelationalBranchRoot>),
+}
+
+impl ComponentRoot<'_> {
+    fn root(&self) -> &RelationalBranchRoot {
+        match self {
+            Self::Current(root) => root,
+            Self::Retained(root) => root,
+        }
+    }
+
+    fn share(&self) -> Arc<RelationalBranchRoot> {
+        match self {
+            Self::Current(root) => Arc::clone(root),
+            Self::Retained(root) => Arc::clone(root),
+        }
+    }
+}
+
 fn reserve<T>(
     request: &ExecutionRequest<'_, '_>,
     count: usize,
@@ -123,7 +147,7 @@ pub(in crate::internal_port::durability) fn capture_complete(
         .map_err(|_| corrupt("current component root disagrees with original observation"))?;
         observations.push(Observation {
             descriptor,
-            root: &source.root,
+            root: ComponentRoot::Current(&source.root),
         });
     }
     for basis in external.iter() {
@@ -132,7 +156,7 @@ pub(in crate::internal_port::durability) fn capture_complete(
             .map_err(|_| corrupt("retained component root disagrees with original descriptor"))?;
         observations.push(Observation {
             descriptor,
-            root: &basis.owner_inner().root,
+            root: ComponentRoot::Retained(&basis.owner_inner().root),
         });
     }
     observations
@@ -147,7 +171,7 @@ pub(in crate::internal_port::durability) fn capture_complete(
                 .canonical_wire_cmp(&observation.descriptor)
                 == Ordering::Equal
         {
-            if !Arc::ptr_eq(observations[index - 1].root, observation.root) {
+            if !std::ptr::eq(observations[index - 1].root.root(), observation.root.root()) {
                 return Err(corrupt("one component selects competing original roots").into());
             }
             continue;
@@ -191,7 +215,7 @@ pub(in crate::internal_port::durability) fn capture_complete(
             .descriptor
             .copy_canonical()
             .map_err(|_| corrupt("component canonical frame refused"))?;
-        rows.push((descriptor, Arc::clone(observation.root)));
+        rows.push((descriptor, observation.root.share()));
     }
     let hold_memory = reserve::<RelationalObservationRetentionObligation>(request, current.len())?;
     let mut holds = Vec::with_capacity(current.len());

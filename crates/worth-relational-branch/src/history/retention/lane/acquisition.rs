@@ -8,7 +8,18 @@ impl RelationalBranchRetentionBinding {
         roots: Vec<Arc<RelationalBranchRoot>>,
         operation_branch: Option<RelationalBranchIdentity>,
     ) -> Result<RelationalRetentionGuard, RelationalRetentionAcquisitionDenial> {
+        let roots = RetainedRoots::from_vec(roots)
+            .ok_or(RelationalRetentionAcquisitionDenial::RootSetTooLarge)?;
         self.acquire_subject(kind, None, roots, operation_branch)
+    }
+
+    pub(in crate::internal_port::history::retention) fn acquire_single_root(
+        &self,
+        kind: RelationalRetentionObligationKind,
+        root: Arc<RelationalBranchRoot>,
+        operation_branch: Option<RelationalBranchIdentity>,
+    ) -> Result<RelationalRetentionGuard, RelationalRetentionAcquisitionDenial> {
+        self.acquire_subject(kind, None, RetainedRoots::one(root), operation_branch)
     }
 
     pub fn acquire_component(
@@ -18,7 +29,7 @@ impl RelationalBranchRetentionBinding {
         self.acquire_subject(
             RelationalRetentionObligationKind::ExternalComponentBasis,
             Some(basis.inner.downgrade()),
-            vec![basis.inner.root.clone()],
+            RetainedRoots::one(basis.inner.root.clone()),
             None,
         )
     }
@@ -44,7 +55,7 @@ impl RelationalBranchRetentionBinding {
         reason = "Addresses identify original live lane allocations for local snapshot dedup only"
     )]
     pub(in crate::internal_port::history::retention) fn checkpoint_lane_identity(&self) -> usize {
-        Arc::as_ptr(&self.lane) as usize
+        Arc::as_ptr(&self.lane).cast::<()>() as usize
     }
     pub(in crate::internal_port::history::retention) fn capture_checkpoint_components_into(
         &self,
@@ -82,11 +93,9 @@ impl RelationalBranchRetentionBinding {
         &self,
         kind: RelationalRetentionObligationKind,
         component: Option<crate::branch::basis::WeakAdmittedRelationalBranchBasisInner>,
-        roots: Vec<Arc<RelationalBranchRoot>>,
+        roots: RetainedRoots,
         operation_branch: Option<RelationalBranchIdentity>,
     ) -> Result<RelationalRetentionGuard, RelationalRetentionAcquisitionDenial> {
-        let roots = RetainedRoots::from_vec(roots)
-            .ok_or(RelationalRetentionAcquisitionDenial::RootSetTooLarge)?;
         self.acquire_prepared_subject(kind, component, roots, operation_branch, None)
             .map_err(|cause| match cause {
                 RelationalRetentionRequestAcquisitionDenial::Retention(cause) => cause,

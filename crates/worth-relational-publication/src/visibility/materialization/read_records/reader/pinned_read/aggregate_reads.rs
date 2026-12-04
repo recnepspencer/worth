@@ -161,7 +161,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         };
         let binding = self
             .aggregate_naming
-            .as_ref()
+            .as_deref()
             .ok_or_else(|| storage(StorageCause::SourceUnavailable))?;
         let scope = NamingReadScope::new();
         let index = binding.name_index().map_err(|denial| match denial {

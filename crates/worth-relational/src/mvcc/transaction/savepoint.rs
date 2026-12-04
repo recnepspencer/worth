@@ -76,8 +76,8 @@ impl super::BranchBoundRelationalTransaction {
             .next_savepoint_ordinal
             .checked_add(1)
             .ok_or(super::RelationalTransactionStagingDenial::SavepointIdentityExhausted)?;
-        self.savepoints
-            .push(RelationalTransactionSavepoint::capture(self, savepoint_id));
+        let savepoint = RelationalTransactionSavepoint::capture(self, savepoint_id);
+        self.savepoints.push(savepoint);
         self.next_savepoint_ordinal = next_savepoint_ordinal;
         Ok(savepoint_id)
     }
@@ -212,11 +212,12 @@ impl super::BranchBoundRelationalTransaction {
             std::mem::replace(&mut self.overlay, previous.overlay).batches
         });
         let mut revised = Vec::new();
-        if let Some(first) = self.overlay.batches.first_mut() {
+        let transaction = &mut **self;
+        if let Some(first) = transaction.overlay.batches.first_mut() {
             if batch_len != 0 {
                 revised.extend(first.intents.drain(intent_len..));
-                let last = displaced.unwrap_or(self.savepoints.len() - 1);
-                for point in self.savepoints[index..=last].iter_mut().rev() {
+                let last = displaced.unwrap_or(transaction.savepoints.len() - 1);
+                for point in transaction.savepoints[index..=last].iter_mut().rev() {
                     for (slot, mut prior) in point.revisions.drain(..).rev() {
                         if slot < intent_len {
                             super::authoring_batch::restore_authored_fields(

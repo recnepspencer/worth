@@ -108,7 +108,7 @@ pub fn from_current(
         }
         selected.push(SelectedOutputPublication {
             evidence: crate::publication::ownership::evidence::PublicationEvidence::Current(
-                Arc::clone(&roster),
+                Arc::clone(&roster).into(),
             ),
             origin: Arc::clone(origin),
             ordinal,

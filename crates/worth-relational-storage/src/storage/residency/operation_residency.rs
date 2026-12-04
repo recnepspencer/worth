@@ -26,7 +26,7 @@ pub(super) struct ScopedRegion {
 
 #[derive(Debug)]
 pub struct OperationResidency {
-    occupied: OnceLock<Box<OccupiedRegions>>,
+    occupied: OnceLock<Box<dyn OccupiedRegionBacking>>,
 }
 
 type RegionSegments = [OnceLock<Box<[ScopedRegion]>>; SEGMENTS];
@@ -38,6 +38,17 @@ struct OccupiedRegions {
     first: ScopedRegion,
     positions: Mutex<BTreeMap<usize, usize>>,
     segments: OnceLock<Box<RegionSegments>>,
+}
+
+// Keep the existing lazy allocation while sealing the concrete region graph.
+trait OccupiedRegionBacking: std::fmt::Debug + Send + Sync {
+    fn regions(&self) -> &OccupiedRegions;
+}
+
+impl OccupiedRegionBacking for OccupiedRegions {
+    fn regions(&self) -> &OccupiedRegions {
+        self
+    }
 }
 
 impl Default for OperationResidency {
@@ -63,7 +74,7 @@ impl OperationResidency {
     pub fn len(&self) -> usize {
         self.occupied
             .get()
-            .map_or(0, |regions| 1 + regions.positions().len())
+            .map_or(0, |backing| 1 + backing.regions().positions().len())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -81,7 +92,7 @@ impl OperationResidency {
 
     /// The slot already holding custody for `cell`, if this operation has one.
     pub(super) fn existing(&self, cell: &Arc<RelationalRegionResidency>) -> Option<&ScopedRegion> {
-        let regions = self.occupied.get()?;
+        let regions = self.occupied.get()?.regions();
         if regions.is_first(cell) {
             return Some(&regions.first);
         }
@@ -92,16 +103,19 @@ impl OperationResidency {
     /// The slot for `cell`, allocated on first use. The slot pins the cell, so
     /// its address key cannot be reused while this scope lives.
     pub(super) fn slot(&self, cell: &Arc<RelationalRegionResidency>) -> &ScopedRegion {
-        let regions = self.occupied.get_or_init(|| {
-            Box::new(OccupiedRegions {
-                first: ScopedRegion {
-                    cell: OnceLock::from(cell.clone()),
-                    ..ScopedRegion::default()
-                },
-                positions: Mutex::new(BTreeMap::new()),
-                segments: OnceLock::new(),
+        let regions = self
+            .occupied
+            .get_or_init(|| {
+                Box::new(OccupiedRegions {
+                    first: ScopedRegion {
+                        cell: OnceLock::from(cell.clone()),
+                        ..ScopedRegion::default()
+                    },
+                    positions: Mutex::new(BTreeMap::new()),
+                    segments: OnceLock::new(),
+                })
             })
-        });
+            .regions();
         if regions.is_first(cell) {
             return &regions.first;
         }

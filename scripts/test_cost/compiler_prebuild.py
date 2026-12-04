@@ -37,6 +37,9 @@ def environments(repository, workspace):
         registry = Path(__file__).with_name('store_compiler_inputs.json')
         rows = configured_inputs(repository, registry)
         contracts = snapshot_audiences(repository, registry)
+    elif workspace == 'root':
+        rows = configured_inputs(repository, Path(__file__).with_name('root_compiler_inputs.json'))
+        contracts = {}
     else:
         rows = {'production': {'identity': 'production', 'profile': 'dev', 'packages': []}}
         contracts = {}

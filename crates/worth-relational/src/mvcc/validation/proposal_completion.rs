@@ -65,6 +65,7 @@ pub(super) fn complete(
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
     });
+    let transaction = transaction.into_state();
     ValidatedRelationalProposal::retain(
         execution,
         ValidatedProposalState {

@@ -31,7 +31,9 @@ pub struct RelationalForkOwnerBinding {
 
 #[derive(Debug, Clone)]
 struct RelationalForkVisibilityBinding {
-    cache: Arc<super::super::visibility::VisibilityCache>,
+    cache: worth_relational_contracts::internal_port::ThreadSafeArc<
+        super::super::visibility::VisibilityCache,
+    >,
     protect_branch_heads: bool,
     instrumentation:
         crate::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation,
@@ -68,7 +70,7 @@ impl RelationalForkOwnerBinding {
         instrumentation: crate::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation,
     ) -> Self {
         self.visibility = Some(RelationalForkVisibilityBinding {
-            cache,
+            cache: cache.into(),
             protect_branch_heads,
             instrumentation,
         });

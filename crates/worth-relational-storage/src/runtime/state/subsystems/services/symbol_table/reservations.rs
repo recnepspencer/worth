@@ -190,7 +190,7 @@ impl PendingSymbolMeanings {
         self.required.clear();
     }
     pub fn adopt(&mut self, prior: &Self) -> Result<(), SymbolReservationDenial> {
-        if !Arc::ptr_eq(&self.owner.state, &prior.owner.state) {
+        if !self.owner.0.ptr_eq(&prior.owner.0) {
             return Err(SymbolReservationDenial::InvalidDictionary);
         }
         for (symbol, text) in &prior.admitted {

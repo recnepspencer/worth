@@ -75,7 +75,7 @@ pub struct CommitExecution {
 /// across results after the authority owner seals them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitResult {
-    snapshot_release: Arc<PublishedSnapshotReleaseObservation>,
+    snapshot_release: contracts::ThreadSafeArc<PublishedSnapshotReleaseObservation>,
     semantic_result: Arc<
         contracts::transactions::data::outcomes::commit_semantic_result::RelationalCommitSemanticResult,
     >,
@@ -131,7 +131,7 @@ impl CommitOutcome {
 }
 
 impl CommitResult {
-    pub(crate) fn snapshot_release_observation(&self) -> &Arc<PublishedSnapshotReleaseObservation> {
+    pub(crate) fn snapshot_release_observation(&self) -> &PublishedSnapshotReleaseObservation {
         &self.snapshot_release
     }
     /// The same immutable original semantic value sealed in this publication.

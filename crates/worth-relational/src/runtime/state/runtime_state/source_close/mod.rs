@@ -42,13 +42,29 @@ pub struct RelationalSourceClose {
 /// It carries no runtime, source, serving capability or completed-close fact.
 #[must_use]
 pub struct PreparedRelationalSourceClose {
-    frame: Box<SourceCloseFrame>,
+    frame: Box<dyn SourceCloseBacking>,
     _memory: Option<ExecutionMemoryReservation>,
     outer: Option<ExecutionMemoryReservation>,
 }
 struct SourceCloseFrame {
     state: Option<SourceCloseState>,
 }
+// Serving and resumed custody use the same prepaid frame.
+trait SourceCloseBacking: Send + Sync {
+    fn frame(&self) -> &SourceCloseFrame;
+    fn frame_mut(&mut self) -> &mut SourceCloseFrame;
+}
+
+impl SourceCloseBacking for SourceCloseFrame {
+    fn frame(&self) -> &SourceCloseFrame {
+        self
+    }
+
+    fn frame_mut(&mut self) -> &mut SourceCloseFrame {
+        self
+    }
+}
+
 /// Original nonserving payload; only explicit reclaim destroys it.
 /// ```compile_fail
 /// use worth_relational::facade::runtime::RetiredSourceRelationalAllocation;
@@ -175,10 +191,10 @@ impl PreparedRelationalSourceClose {
             drop(runtime._outer_memory.take());
         }
         assert!(
-            self.frame.state.is_none(),
+            self.frame.frame().state.is_none(),
             "only unoccupied original preparation enters close"
         );
-        self.frame.state = Some(SourceCloseState {
+        self.frame.frame_mut().state = Some(SourceCloseState {
             runtime,
             source_identity: (source as *const dyn RelationalDurableColdSource).cast::<()>()
                 as usize,
@@ -195,6 +211,7 @@ impl RelationalSourceClose {
     fn state(&self) -> &SourceCloseState {
         self.allocation
             .frame
+            .frame()
             .state
             .as_ref()
             .expect("active original close frame")
@@ -202,6 +219,7 @@ impl RelationalSourceClose {
     fn state_mut(&mut self) -> &mut SourceCloseState {
         self.allocation
             .frame
+            .frame_mut()
             .state
             .as_mut()
             .expect("active original close frame")
@@ -219,6 +237,7 @@ impl RelationalSourceClose {
         let SourceCloseState { mut runtime, .. } = self
             .allocation
             .frame
+            .frame_mut()
             .state
             .take()
             .expect("same original close state");

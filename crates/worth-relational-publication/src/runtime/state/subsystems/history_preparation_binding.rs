@@ -33,7 +33,7 @@ pub struct RelationalPreparationHistory {
     version_ids: Arc<AtomicU64>,
     commit_floor: u64,
     version_floor: u64,
-    canonical_routes: Arc<RelationalCanonicalPublicationRoutes>,
+    canonical_routes: contracts::ThreadSafeArc<RelationalCanonicalPublicationRoutes>,
     root_ids: RelationalBranchRootIdentityIssuer,
     root_capture_sabotage: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -51,7 +51,7 @@ impl RelationalPreparationHistory {
             version_ids: Arc::new(AtomicU64::new(self.version_ids.load(Ordering::Relaxed))),
             commit_floor: self.commit_floor,
             version_floor: self.version_floor,
-            canonical_routes: Arc::clone(&self.canonical_routes),
+            canonical_routes: self.canonical_routes.clone(),
             root_ids: self.root_ids.detached_owner_snapshot(),
             root_capture_sabotage: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -73,7 +73,7 @@ impl RelationalPreparationHistory {
             version_ids,
             commit_floor,
             version_floor,
-            canonical_routes,
+            canonical_routes: canonical_routes.into(),
             root_ids,
             root_capture_sabotage,
         }
@@ -202,7 +202,7 @@ impl RelationalPreparationHistory {
                 contracts::durability::data::recovery_stop::RelationalRecoveryStop::AdmissionImage(cause) => contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError::publication(contracts::publication::data::publication_error::PublicationError::new(contracts::publication::bundle::publication_status::PublicationStage::BundleAssembly, format!("original payload capture: {cause:?}"))),
             })?;
         RelationalCanonicalPublicationRoutes::reserve(
-            &self.canonical_routes,
+            &self.canonical_routes.to_arc(),
             envelope,
             root,
             generation,

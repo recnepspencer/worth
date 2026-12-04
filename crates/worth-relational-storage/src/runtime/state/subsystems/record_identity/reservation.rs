@@ -1,4 +1,5 @@
-use std::sync::{Arc, Mutex};
+use super::ThreadSafeArc;
+use std::sync::Mutex;
 
 use crate::history::data::record_allocation_class::RecordAllocationClass;
 use crate::identity::data::PartitionId;
@@ -13,7 +14,7 @@ pub(super) enum ReservationOrigin {
 
 #[derive(Debug)]
 pub(super) struct RecordSlotReservation {
-    authority: Arc<Mutex<RecordIdentityState>>,
+    authority: ThreadSafeArc<Mutex<RecordIdentityState>>,
     class: RecordAllocationClass,
     partition_id: PartitionId,
     pub(super) slot: usize,
@@ -24,7 +25,7 @@ pub(super) struct RecordSlotReservation {
 
 impl RecordSlotReservation {
     pub(super) fn new(
-        authority: Arc<Mutex<RecordIdentityState>>,
+        authority: ThreadSafeArc<Mutex<RecordIdentityState>>,
         class: RecordAllocationClass,
         partition_id: PartitionId,
         slot: usize,

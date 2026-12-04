@@ -3,11 +3,11 @@ use super::*;
 
 #[doc(hidden)]
 pub trait CommitResultOwnerPort: Sized {
-    fn snapshot_release_observation(&self) -> &Arc<PublishedSnapshotReleaseObservation>;
+    fn snapshot_release_observation(&self) -> &PublishedSnapshotReleaseObservation;
 }
 
 impl CommitResultOwnerPort for CommitResult {
-    fn snapshot_release_observation(&self) -> &Arc<PublishedSnapshotReleaseObservation> {
+    fn snapshot_release_observation(&self) -> &PublishedSnapshotReleaseObservation {
         self.snapshot_release_observation()
     }
 }

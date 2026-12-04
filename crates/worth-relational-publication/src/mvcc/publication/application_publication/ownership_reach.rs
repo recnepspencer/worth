@@ -1,6 +1,7 @@
 //! The admitted publication supplies selectors, never ownership facts.
 use super::*;
 use contracts::transactions::data::primitives::RecordRef;
+use worth_relational_branch::internal_port::publication::ownership::read::roster::CurrentPublicationRoster;
 use worth_relational_contracts::internal_port as contracts;
 impl RequiredOutputPublication {
     /// The distinguished source for an admission failure, without walking a roster.
@@ -72,7 +73,7 @@ impl RequiredOutputPublication {
 impl RequiredOutputPublication {
     pub(crate) fn current_ownership_evidence(
         &self,
-    ) -> Option<&std::sync::Arc<worth_relational_branch::internal_port::publication::ownership::read::roster::CurrentPublicationRoster>>{
+    ) -> Option<&contracts::ThreadSafeArc<CurrentPublicationRoster>> {
         use worth_relational_branch::internal_port::publication::ownership::evidence::PublicationEvidence;
         let evidence = match self {
             Self::Preserve { predecessor, .. } | Self::AuthoredRetirement { predecessor, .. } => {

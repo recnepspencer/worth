@@ -28,7 +28,26 @@ pub enum RelationalRetentionAcquisitionDenial {
 
 #[derive(Debug, Clone)]
 pub struct RelationalBranchRetentionOwner {
-    pub(super) inner: Arc<RelationalBranchRetentionOwnerInner>,
+    pub(super) inner: Arc<dyn BranchRetentionOwnerBacking>,
+}
+
+// The owner, its bindings and retirement custody share the same allocation.
+pub(super) trait BranchRetentionOwnerBacking: std::fmt::Debug + Send + Sync {
+    fn owner(&self) -> &RelationalBranchRetentionOwnerInner;
+}
+
+impl BranchRetentionOwnerBacking for RelationalBranchRetentionOwnerInner {
+    fn owner(&self) -> &RelationalBranchRetentionOwnerInner {
+        self
+    }
+}
+
+impl std::ops::Deref for dyn BranchRetentionOwnerBacking {
+    type Target = RelationalBranchRetentionOwnerInner;
+
+    fn deref(&self) -> &Self::Target {
+        self.owner()
+    }
 }
 
 #[derive(Debug)]

@@ -25,7 +25,7 @@ impl VisibilityProjectionView {
     pub(crate) fn selected_root(&self) -> Option<&RelationalBranchRoot> {
         match self.snapshot_basis() {
             SnapshotStateBasis::Exact(basis) => Some(basis.root()),
-            SnapshotStateBasis::Historical(basis) => basis.retained_root().map(Arc::as_ref),
+            SnapshotStateBasis::Historical(basis) => basis.retained_root(),
         }
     }
 
@@ -43,7 +43,7 @@ impl VisibilityProjectionView {
     pub(crate) fn retain_selected_root(&self) -> Option<Arc<RelationalBranchRoot>> {
         match self.snapshot_basis() {
             SnapshotStateBasis::Exact(basis) => Some(basis.retain_root()),
-            SnapshotStateBasis::Historical(basis) => basis.retained_root().cloned(),
+            SnapshotStateBasis::Historical(basis) => basis.shared_retained_root(),
         }
     }
 }

@@ -145,7 +145,7 @@ pub(super) fn select(
                     && current.basis.as_ref() == Some(basis.descriptor())
                     && current.covers(&linked, &scoped)
                 {
-                    return Ok(Arc::clone(current));
+                    return Ok(current.to_arc());
                 }
                 ownership::read_selected(execution, basis, &linked, &scoped, Some(&after), context)
                     .map(Arc::new)

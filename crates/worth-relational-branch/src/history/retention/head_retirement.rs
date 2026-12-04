@@ -6,7 +6,7 @@ use crate::branch::root::RelationalBranchRoot;
 use std::collections::btree_map::Entry;
 
 use super::owner::{
-    release_retirement_slot, reserve_retirement_slot, RelationalBranchRetentionOwnerInner,
+    release_retirement_slot, reserve_retirement_slot, BranchRetentionOwnerBacking,
     RelationalRetiredBranchRoot,
 };
 use super::{
@@ -16,7 +16,7 @@ use super::{
 
 #[derive(Debug)]
 pub struct RelationalHeadRetirementReservation {
-    owner: Arc<RelationalBranchRetentionOwnerInner>,
+    owner: Arc<dyn BranchRetentionOwnerBacking>,
     retention_binding: RelationalBranchRetentionBinding,
     head: Option<super::head_cell::CheckedHeadObligation>,
     previous_root: Arc<RelationalBranchRoot>,
@@ -49,7 +49,7 @@ impl RelationalBranchRetentionBinding {
         &self,
         identity: &RelationalBranchIdentity,
         root: &Arc<RelationalBranchRoot>,
-        head_retention: &Arc<RelationalBranchHeadRetentionCell>,
+        head_retention: &RelationalBranchHeadRetentionCell,
     ) -> Result<RelationalHeadRetirementReservation, RelationalRetentionAcquisitionDenial> {
         self.reserve_head_retirement_capacity(identity, root, head_retention)?
             .bind_current_head()
@@ -59,7 +59,7 @@ impl RelationalBranchRetentionBinding {
         &self,
         identity: &RelationalBranchIdentity,
         root: &Arc<RelationalBranchRoot>,
-        head_retention: &Arc<RelationalBranchHeadRetentionCell>,
+        head_retention: &RelationalBranchHeadRetentionCell,
     ) -> Result<RelationalHeadRetirementCapacity, RelationalRetentionAcquisitionDenial> {
         let owner = self
             .owner
@@ -78,7 +78,7 @@ impl RelationalBranchRetentionBinding {
     )]
     fn reserve_retired_root(
         &self,
-        owner: Arc<RelationalBranchRetentionOwnerInner>,
+        owner: Arc<dyn BranchRetentionOwnerBacking>,
         identity: &RelationalBranchIdentity,
         root: &Arc<RelationalBranchRoot>,
         mut branch_binding: RelationalBranchRetentionBinding,

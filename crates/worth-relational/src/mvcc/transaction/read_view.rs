@@ -80,37 +80,40 @@ impl super::BranchBoundRelationalTransaction {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         entity_id: EntityId,
     ) -> Result<RelationalTransactionEntityRead, super::RelationalTransactionReadDenial> {
-        self.has_direct_reads = true;
-        self.footprint
+        let transaction = &mut **self;
+        transaction.has_direct_reads = true;
+        transaction
+            .footprint
             .admit_read(super::RelationalTransactionReadLocus::Existing(
                 crate::transactions::data::RecordRef::Entity(entity_id),
             ))
             .map_err(super::RelationalTransactionStagingDenial::into_conflict)?;
-        let root = self.basis.root_read();
+        let root = transaction.basis.root_read();
         crate::authority::commit::pipeline::consult_stage(
             execution,
             crate::authority::commit::pipeline::CommitStage::TransactionRead,
         )
         .map_err(|stop| super::RelationalTransactionReadDenial::Request(stop.into()))?;
         let locus = crate::storage::residency::RegionRecordLocus::entity(entity_id);
-        if let std::collections::btree_map::Entry::Vacant(entry) =
-            self.read_leases.entry((entity_id.partition_id, locus))
+        if let std::collections::btree_map::Entry::Vacant(entry) = transaction
+            .read_leases
+            .entry((entity_id.partition_id, locus))
             && let Some(lease) =
                 root.demand_region_record(execution, entity_id.partition_id, locus)?
         {
-            lease.admit_symbols(execution, &self.symbols)?;
+            lease.admit_symbols(execution, &transaction.symbols)?;
             entry.insert(lease);
         }
-        let base = self
+        let base = transaction
             .read_leases
             .get(&(entity_id.partition_id, locus))
             .and_then(|lease| lease.entity_record(root.schema_authority().registry(), entity_id));
-        let staged = self.overlay.staged_entity_mutations(entity_id);
-        let prior = self.overlay.effective_records.entity(&entity_id);
+        let staged = transaction.overlay.staged_entity_mutations(entity_id);
+        let prior = transaction.overlay.effective_records.entity(&entity_id);
         let applied = prior.map_or(0, |p| p.staged.len());
         let effective = project_entity(
             execution,
-            self.schema_authority.as_ref(),
+            transaction.schema_authority.as_ref(),
             prior.map_or_else(|| base.clone(), |p| p.effective.clone()),
             staged.suffix(applied),
         )?;
@@ -118,12 +121,12 @@ impl super::BranchBoundRelationalTransaction {
             || staged
                 .suffix(applied)
                 .any(|i| matches!(i, EntityMutationIntent::Delete(_)));
-        self.overlay.effective_records.insert_entity(
+        transaction.overlay.effective_records.insert_entity(
             entity_id,
             super::effective_records::RecordProjection {
                 effective: effective.clone(),
                 staged: staged.clone(),
-                through_batches: self.overlay.batches.len(),
+                through_batches: transaction.overlay.batches.len(),
                 deleted,
             },
         );
@@ -142,38 +145,41 @@ impl super::BranchBoundRelationalTransaction {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         relation_id: RelationId,
     ) -> Result<RelationalTransactionRelationRead, super::RelationalTransactionReadDenial> {
-        self.has_direct_reads = true;
-        self.footprint
+        let transaction = &mut **self;
+        transaction.has_direct_reads = true;
+        transaction
+            .footprint
             .admit_read(super::RelationalTransactionReadLocus::Existing(
                 crate::transactions::data::RecordRef::Relation(relation_id),
             ))
             .map_err(super::RelationalTransactionStagingDenial::into_conflict)?;
-        let root = self.basis.root_read();
+        let root = transaction.basis.root_read();
         crate::authority::commit::pipeline::consult_stage(
             execution,
             crate::authority::commit::pipeline::CommitStage::TransactionRead,
         )
         .map_err(|stop| super::RelationalTransactionReadDenial::Request(stop.into()))?;
         let locus = crate::storage::residency::RegionRecordLocus::relation(relation_id);
-        if let std::collections::btree_map::Entry::Vacant(entry) =
-            self.read_leases.entry((relation_id.partition_id, locus))
+        if let std::collections::btree_map::Entry::Vacant(entry) = transaction
+            .read_leases
+            .entry((relation_id.partition_id, locus))
             && let Some(lease) =
                 root.demand_region_record(execution, relation_id.partition_id, locus)?
         {
-            lease.admit_symbols(execution, &self.symbols)?;
+            lease.admit_symbols(execution, &transaction.symbols)?;
             entry.insert(lease);
         }
-        let base = self
+        let base = transaction
             .read_leases
             .get(&(relation_id.partition_id, locus))
             .and_then(|lease| {
                 lease.relation_record(root.schema_authority().registry(), relation_id)
             });
-        let staged = self.overlay.staged_relation_mutations(relation_id);
-        let prior = self.overlay.effective_records.relation(&relation_id);
+        let staged = transaction.overlay.staged_relation_mutations(relation_id);
+        let prior = transaction.overlay.effective_records.relation(&relation_id);
         let applied = prior.map_or(0, |p| p.staged.len());
         let effective = project_relation(
-            self.schema_authority.as_ref(),
+            transaction.schema_authority.as_ref(),
             prior.map_or_else(
                 || base.clone().map(RelationalTransactionRelationValue::from),
                 |p| p.effective.clone(),
@@ -184,12 +190,12 @@ impl super::BranchBoundRelationalTransaction {
             || staged
                 .suffix(applied)
                 .any(|i| matches!(i, RelationMutationIntent::Delete(_)));
-        self.overlay.effective_records.insert_relation(
+        transaction.overlay.effective_records.insert_relation(
             relation_id,
             super::effective_records::RecordProjection {
                 effective: effective.clone(),
                 staged: staged.clone(),
-                through_batches: self.overlay.batches.len(),
+                through_batches: transaction.overlay.batches.len(),
                 deleted,
             },
         );

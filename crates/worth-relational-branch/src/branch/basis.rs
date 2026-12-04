@@ -94,12 +94,12 @@ impl PartialEq for AdmittedRelationalBranchBasis {
 impl Eq for AdmittedRelationalBranchBasis {}
 
 #[derive(Debug)]
-pub struct AdmittedRelationalBranchBasisInner {
+pub struct AdmittedRelationalBranchBasisInner<Root = Arc<RelationalBranchRoot>> {
     pub descriptor: RelationalBranchBasisDescriptor,
     pub identity: RelationalBranchIdentity,
     pub admission_identity:
         crate::branch::basis_admission_identity::RelationalBranchBasisAdmissionIdentity,
-    pub root: Arc<RelationalBranchRoot>,
+    pub root: Root,
     pub _authority: crate::branch::authority::RelationalBranchObservationAuthority,
     pub retention: crate::history::retention::RelationalObservationRetentionObligation,
     pub retention_binding: crate::history::retention::RelationalBranchRetentionBinding,

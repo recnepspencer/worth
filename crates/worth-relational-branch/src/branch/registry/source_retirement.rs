@@ -12,7 +12,8 @@ impl RelationalBranchReferenceRegistry {
         &self,
         index: usize,
     ) -> Result<RelationalSourceRootSlot, RetentionBusy> {
-        let registry = worth_execution::try_retirement_guard(self.state.try_read(), RetentionBusy)?;
+        let registry =
+            worth_execution::try_retirement_guard(self.state.state().try_read(), RetentionBusy)?;
         let Some((_, cell)) = registry.cells.get_index(index) else {
             return Ok(RelationalSourceRootSlot::Complete);
         };

@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 mod block;
 
 use crate::history::data::canonical_record_allocation::{
@@ -33,7 +31,7 @@ impl RecordIdentitySubsystem {
                         RecordAllocationOrigin::Reclaimed { .. } => ReservationOrigin::Reclaimed,
                     };
                     RecordSlotReservation::new(
-                        Arc::clone(&self.state),
+                        self.state.clone(),
                         class,
                         partition_id,
                         slot,
@@ -213,7 +211,7 @@ impl RecordIdentitySubsystem {
         if state.pending.get(&key).copied() == Some(PendingRecordReservation { generation, origin })
         {
             return Ok(RecordSlotReservation::new(
-                Arc::clone(&self.state),
+                self.state.clone(),
                 class,
                 partition_id,
                 slot,
@@ -296,7 +294,7 @@ impl RecordIdentitySubsystem {
         );
         super::observation::reserved(&self.state, class, partition_id, slot, generation);
         Ok(RecordSlotReservation::new(
-            Arc::clone(&self.state),
+            self.state.clone(),
             class,
             partition_id,
             slot,
