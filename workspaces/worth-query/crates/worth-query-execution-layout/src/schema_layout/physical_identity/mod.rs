@@ -4,6 +4,7 @@ use worth_foundational::facade::{AggregateDefinitionIdentity, AspectIdentity};
 use worth_relational::facade::schema::{AggregateIdentityStorage, SchemaAuthoritySnapshot};
 mod allocation;
 mod predecessor;
+mod registration_mismatch;
 mod source_application;
 pub(super) use allocation::PhysicalIdentityAllocation;
 pub(super) use predecessor::private_entity_role;
@@ -147,6 +148,8 @@ impl PhysicalIdentityBindings {
 
 #[cfg(test)]
 mod naming_tests;
+#[cfg(test)]
+mod predecessor_mismatches;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
