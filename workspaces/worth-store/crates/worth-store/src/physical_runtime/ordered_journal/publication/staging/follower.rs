@@ -1,14 +1,16 @@
 //! An entry that follows a lead entry in the same WAL member.
 //!
-//! One owner thread may register a follower for a lead journal. When that same
-//! thread publishes the lead through [`ServingPhysicalRuntime::publish_led`],
+//! An owner offers a follower in the scope of one synchronous lead publication.
+//! When the lead publishes through [`ServingPhysicalRuntime::publish_led`],
 //! the follower sees the lead's position and payload digest and supplies the
 //! entries that must commit with it, or refuses the lead before any effect.
 //! The follower is settled exactly once with what became of its entries.
 use super::super::super::*;
 use super::StagedJournalEntry;
+use crate::physical_runtime::RuntimeIdentity;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::thread::ThreadId;
 
 /// The lead entry a follower answers, framed but not yet written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,59 +54,61 @@ pub trait OrderedJournalFollower: Send + Sync {
     fn settle(&self, fate: OrderedJournalFollowerFate);
 }
 
-pub(in crate::physical_runtime) struct RegisteredFollower {
-    pub(super) thread: ThreadId,
-    pub(super) lead: OrderedJournalName,
-    pub(super) follower: Arc<dyn OrderedJournalFollower>,
+struct FollowerSlot {
+    runtime: RuntimeIdentity,
+    lead: OrderedJournalName,
+    follower: RefCell<Option<Arc<dyn OrderedJournalFollower>>>,
+}
+
+thread_local! {
+    static FOLLOWER_SCOPES: RefCell<Vec<Rc<FollowerSlot>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// An offer for one led publication on the current call thread. Dropping the
+/// scope withdraws an unused offer, including during unwinding.
+#[must_use]
+pub struct OrderedJournalFollowerScope(Rc<FollowerSlot>);
+
+impl Drop for OrderedJournalFollowerScope {
+    fn drop(&mut self) {
+        let _ = FOLLOWER_SCOPES.try_with(|scopes| {
+            scopes
+                .borrow_mut()
+                .retain(|slot| !Rc::ptr_eq(slot, &self.0));
+        });
+    }
 }
 
 impl ServingPhysicalRuntime {
-    /// Registers `follower` for this thread's next led publication of `lead`.
-    /// One follower at a time per Home; `false` leaves the registered one.
-    pub fn attach_journal_follower(
+    /// Offers a follower to one led publication in this scope. Other Homes
+    /// and threads have independent scopes. An inner scope shadows an outer
+    /// offer for the same Home and lead journal.
+    pub fn scope_journal_follower(
         &self,
         lead: OrderedJournalName,
         follower: Arc<dyn OrderedJournalFollower>,
-    ) -> bool {
-        let mut state = self.ordered_journal_state();
-        if state.follower.is_some() {
-            return false;
-        }
-        state.follower = Some(RegisteredFollower {
-            thread: std::thread::current().id(),
+    ) -> OrderedJournalFollowerScope {
+        let slot = Rc::new(FollowerSlot {
+            runtime: self.runtime_identity(),
             lead,
-            follower,
+            follower: RefCell::new(Some(follower)),
         });
-        true
-    }
-
-    /// Removes this thread's follower if no led publication consumed it.
-    /// A consumed follower has been, or is being, settled.
-    pub fn detach_journal_follower(&self) -> bool {
-        let mut state = self.ordered_journal_state();
-        let mine = state
-            .follower
-            .as_ref()
-            .is_some_and(|registered| registered.thread == std::thread::current().id());
-        if mine {
-            state.follower = None;
-        }
-        mine
+        FOLLOWER_SCOPES.with(|scopes| scopes.borrow_mut().push(slot.clone()));
+        OrderedJournalFollowerScope(slot)
     }
 
     pub(super) fn take_follower(
         &self,
         lead: OrderedJournalName,
     ) -> Option<Arc<dyn OrderedJournalFollower>> {
-        let mut state = self.ordered_journal_state();
-        let mine = state.follower.as_ref().is_some_and(|registered| {
-            registered.thread == std::thread::current().id() && registered.lead == lead
-        });
-        if mine {
-            state.follower.take().map(|registered| registered.follower)
-        } else {
-            None
-        }
+        FOLLOWER_SCOPES.with(|scopes| {
+            scopes
+                .borrow()
+                .iter()
+                .rev()
+                .find(|slot| slot.runtime == self.runtime_identity() && slot.lead == lead)
+                .and_then(|slot| slot.follower.borrow_mut().take())
+        })
     }
 
     /// Positions follower payloads after every staged entry and the lead,

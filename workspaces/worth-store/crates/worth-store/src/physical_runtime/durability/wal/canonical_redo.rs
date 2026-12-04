@@ -127,10 +127,10 @@ impl CanonicalRedoRecords {
             bytes: vec![0],
             source_copy: Some(*recipe),
         };
-        let mut encoded = Vec::new();
-        write_field(&mut encoded, b"store.physical.extent-copy-publication.v1");
-        encoded.extend_from_slice(&range.start().get().to_le_bytes());
-        write_field(&mut encoded, &projection.encode());
+        let encoded = worth_store_physical_format::encode_source_copy_publication(
+            range.start().get(),
+            projection,
+        );
         Self {
             records: CanonicalVec::try_from_sorted(vec![record])
                 .expect("one copy record is canonical"),

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 mod advance_validation;
 use advance_validation::validate_advance;
@@ -92,6 +92,7 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
     reclaim: std::sync::Arc<Mutex<Option<reclaim::ReclaimFenceState>>>,
     committed_gates: std::sync::Arc<committed_overlay::CommittedPublicationGates>,
     state: std::sync::Arc<Mutex<PhysicalCurrentRootState>>,
+    record_anchor_snapshot: Arc<arc_swap::ArcSwap<worth_store_physical_format::RecordAnchorTable>>,
     transition: PhysicalRootPublicationTransitionOwner,
     publication: std::sync::Arc<
         crate::physical_runtime::durability::retention::PhysicalPublicationAdmission,
@@ -113,6 +114,7 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
 pub(super) struct PhysicalCurrentRootState {
     /// The committed root: durable root plus every unpublished delta.
     current_root: DurablePhysicalRootManifest,
+    record_anchor_snapshot: Arc<arc_swap::ArcSwap<worth_store_physical_format::RecordAnchorTable>>,
     durable_root: DurablePhysicalRootManifest,
     committed: std::collections::VecDeque<CommittedRootDelta>,
     /// Resident bytes of a taken chain whose publication has not ended.
@@ -127,7 +129,6 @@ pub(super) struct PhysicalCurrentRootState {
     release_ledger: release_capacity::ReleaseLedgerState,
     artifact_births: artifact_births::ArtifactBirths,
 }
-
 struct CompletedPublicationRoots {
     current_root: DurablePhysicalRootManifest,
     retained_root: RetainedPhysicalRoot,

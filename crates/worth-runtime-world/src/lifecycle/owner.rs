@@ -112,14 +112,8 @@ where
     pub(super) close: Mutex<RuntimeWorldCloseContract>,
     pub(super) operation: RuntimeWorldOperationLedger,
     pub(super) publication_capacity: RuntimeWorldPublicationCapacityLedger,
-    /// The changed-history retirement a plain mutation staged into its own
-    /// WAL member, settled before that mutation returns.
-    pub(super) staged_retirement:
-        Mutex<Option<super::close::history_reclamation::StagedHistoryRetirement>>,
-    /// A changed-history retirement deferred to the next plain mutation.
-    pub(super) retirement_due: AtomicBool,
-    /// Commits retired inside plain mutations, reported at the next request.
-    pub(super) unreported_retirements: Mutex<Vec<crate::identity::CompositeCommitIdentity>>,
+    pub(super) deferred_retirement:
+        Mutex<super::close::history_reclamation::DeferredRetirementState>,
 }
 
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
@@ -210,9 +204,7 @@ where
                 close: Mutex::new(RuntimeWorldCloseContract::open()),
                 operation: RuntimeWorldOperationLedger::new(),
                 publication_capacity,
-                staged_retirement: Mutex::new(None),
-                retirement_due: AtomicBool::new(false),
-                unreported_retirements: Mutex::new(Vec::new()),
+                deferred_retirement: Mutex::default(),
             }),
         })
     }

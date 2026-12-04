@@ -4,8 +4,7 @@ use crate::physical_runtime::durability::{
 };
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    PersistedPhysicalRecoveryPayload, PersistedPhysicalRecoveryProjection,
-    PhysicalRecordFormatDeclaration, PhysicalRecoveryProjectionDecodeLimits,
+    decode_source_copy_publication, is_source_copy_publication, PhysicalRecordFormatDeclaration,
 };
 
 /// Called only on a verified WAL frame, including frames below checkpoint.
@@ -23,8 +22,7 @@ pub(super) fn observe(
     if !payload.is_empty() {
         return Err(());
     }
-    let mut body = redo;
-    if field(&mut body).ok() != Some(b"store.physical.extent-copy-publication.v1".as_slice()) {
+    if !is_source_copy_publication(redo) {
         return Ok(());
     }
     let binding = PersistedPhysicalMutationAttemptBinding::decode_from_wal_member(
@@ -44,45 +42,21 @@ pub(in crate::physical_runtime::durability::wal) fn observe_bound(
     obligations: &mut [RetainedExtentCopyObligation],
     checkpoint: u64,
 ) -> Result<(), ()> {
-    let mut body = redo;
-    if field(&mut body).ok() != Some(b"store.physical.extent-copy-publication.v1".as_slice()) {
+    if !is_source_copy_publication(redo) {
         return Ok(());
     }
     if Sha256::digest(redo).as_slice() != binding.redo_digest() {
         return Err(());
     }
     let range = binding.member().lsn_range();
-    let lsn = number(&mut body)?;
-    if lsn != range.start().get() || range.end_exclusive().get() != lsn.checked_add(1).ok_or(())? {
-        return Err(());
-    }
-    let encoded = field(&mut body)?;
-    if !body.is_empty() {
-        return Err(());
-    }
-    let limit = encoded.len() as u64;
-    let projection = PersistedPhysicalRecoveryProjection::decode(
-        encoded,
-        PhysicalRecoveryProjectionDecodeLimits {
-            frames: 0,
-            record_identities: 1,
-            placements: 1,
-            segment_updates: 0,
-            manifests: 0,
-            total_entries: limit,
-            inline_allocations: limit,
-        },
+    let lsn = range.start().get();
+    let (projection, recipe) = decode_source_copy_publication(
+        redo,
+        (lsn, range.end_exclusive().get()),
+        binding.idempotency_identity().bytes(),
         format,
     )
-    .map_err(|_| ())?;
-    let PersistedPhysicalRecoveryPayload::SourceCopy(recipe) = projection.payload() else {
-        return Err(());
-    };
-    if recipe.intent().operation() != binding.idempotency_identity().bytes()
-        || recipe.intent_lsn() >= lsn
-    {
-        return Err(());
-    }
+    .ok_or(())?;
     let Some(entry) = obligations
         .iter_mut()
         .find(|entry| entry.intent().operation() == recipe.intent().operation())

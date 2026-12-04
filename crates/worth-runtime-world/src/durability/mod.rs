@@ -67,8 +67,9 @@ pub(crate) use binding::{
 pub(crate) use frontiers::WorldIdentityFrontiers;
 pub use medium::{
     RuntimeWorldDurableMedium, WorldDurableHomeBinding, WorldDurableMediumDenial,
-    WorldOccurrenceFollower, WorldOccurrenceFollowerFate, WorldPublicationCompletion,
-    WorldPublicationObservation, WorldPublicationTaskPosture, WorldRelationalCommitEvidence,
+    WorldOccurrenceFollower, WorldOccurrenceFollowerFate, WorldOccurrenceFollowerScope,
+    WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
+    WorldRelationalCommitEvidence,
 };
 pub use readmission::WorldReadmissionDenial;
 pub(crate) use readmission::WorldRecoveredJournalState;

@@ -108,6 +108,7 @@ pub(in crate::physical_runtime::record_serving) fn prepare_payload_plan(
         frontier,
         &arena_owner,
         classified.extents,
+        classified.anchored_member_extent_budget,
         released_control_placement,
         &mut data,
         &mut payload_manifests,

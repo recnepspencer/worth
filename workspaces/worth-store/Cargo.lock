@@ -2089,6 +2089,7 @@ dependencies = [
 name = "worth-store"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "getrandom",
  "serde_json",
  "sha2",
@@ -2721,6 +2722,7 @@ dependencies = [
 name = "worth-store-court-store-replication-physical-record-journeys-durability-admission"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "sha2",
  "tempfile",
  "worth-foundational",

@@ -109,7 +109,7 @@ impl ServingPhysicalRuntime {
         Ok(())
     }
 
-    /// The extent arena index's entries in use and its range budget.
+    /// A planning hint; only the allocator's locked batch claim admits work.
     pub(in crate::physical_runtime) fn arena_range_occupancy(&self) -> Option<(usize, usize)> {
         self.parts.publication.arena_range_occupancy()
     }

@@ -12,7 +12,7 @@ impl RootProtectionRegistry {
         reach: &mut ProtectedReachSet,
     ) {
         {
-            let mut state = self
+            let state = self
                 .state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -22,22 +22,10 @@ impl RootProtectionRegistry {
                     last,
                     inline_tail,
                 } => {
-                    state.index_probes = state.index_probes.saturating_add(2);
-                    let (visited, protected) = state.roots.first_in(first..=last);
-                    let (tail_visited, tail) = match inline_tail {
-                        Some(inline_tail) => {
-                            let (visited, tail) = state.inline_tails.consult(&inline_tail);
-                            (
-                                visited,
-                                tail.is_some_and(|roots| *roots > 0).then_some(inline_tail),
-                            )
-                        }
-                        None => (0, None),
-                    };
-                    state.examined_entries = state
-                        .examined_entries
-                        .saturating_add(visited)
-                        .saturating_add(tail_visited);
+                    let protected = state.roots.first_in(first..=last);
+                    let tail = inline_tail.filter(|tail| {
+                        state.inline_tails.get(tail).is_some_and(|roots| *roots > 0)
+                    });
                     if let Some(root) = protected {
                         reach.protect_root(root);
                     }
@@ -46,9 +34,7 @@ impl RootProtectionRegistry {
                     }
                 }
                 ReachWindow::RootsAtOrBelow(generation) => {
-                    state.index_probes = state.index_probes.saturating_add(1);
-                    let (visited, witness) = state.roots.first_in(..=generation);
-                    state.examined_entries = state.examined_entries.saturating_add(visited);
+                    let witness = state.roots.first_in(..=generation);
                     if let Some(root) = witness {
                         reach.protect_root(root);
                     }
@@ -64,13 +50,10 @@ impl RootProtectionRegistry {
     /// Whether any in-process registration reads a root in `first..=last`.
     /// Durable pins are not consulted: checkpoint writes every pinned root.
     pub(in crate::physical_runtime) fn registration_between(&self, first: u64, last: u64) -> bool {
-        let mut state = self
+        let state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.index_probes = state.index_probes.saturating_add(1);
-        let (visited, protected) = state.roots.first_in(first..=last);
-        state.examined_entries = state.examined_entries.saturating_add(visited);
-        protected.is_some()
+        state.roots.first_in(first..=last).is_some()
     }
 }

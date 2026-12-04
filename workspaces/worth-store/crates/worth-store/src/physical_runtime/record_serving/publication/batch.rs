@@ -4,6 +4,7 @@ const MAXIMUM_BATCH_RECORDS: usize = u16::MAX as usize;
 const MAXIMUM_RECORD_BYTES: u64 = u32::MAX as u64;
 
 pub struct RecordAppendBatch {
+    pub(in crate::physical_runtime) anchored_member_extent_budget: bool,
     pub(in crate::physical_runtime::record_serving) records: Vec<RecordAppendInput>,
     /// Sorted by unique anchor name; each names a distinct record.
     pub(in crate::physical_runtime::record_serving) anchor_advances: Vec<RecordBatchAnchorAdvance>,
@@ -47,6 +48,7 @@ pub(in crate::physical_runtime::record_serving) enum RecordAppendInput {
 }
 
 pub(in crate::physical_runtime::record_serving) struct AdmittedRecordAppendBatch {
+    pub(in crate::physical_runtime::record_serving) anchored_member_extent_budget: bool,
     pub(in crate::physical_runtime::record_serving) records: Vec<AdmittedRecordAppendInput>,
     pub(in crate::physical_runtime::record_serving) aggregate_bytes: u64,
 }
@@ -94,6 +96,7 @@ impl RecordAppendBatch {
             });
         }
         Ok(AdmittedRecordAppendBatch {
+            anchored_member_extent_budget: self.anchored_member_extent_budget,
             records,
             aggregate_bytes,
         })
@@ -193,11 +196,13 @@ impl RecordAppendBatch {
                 .collect(),
         );
         duplicate.anchor_advances = self.anchor_advances.clone();
+        duplicate.anchored_member_extent_budget = self.anchored_member_extent_budget;
         duplicate
     }
 
     pub(in crate::physical_runtime) fn from_prepared_record_bytes(records: Vec<Vec<u8>>) -> Self {
         Self {
+            anchored_member_extent_budget: false,
             records: records.into_iter().map(RecordAppendInput::Bytes).collect(),
             anchor_advances: Vec::new(),
         }
@@ -277,6 +282,7 @@ impl RecordAppendBatchBuilder {
             return Err(RecordAppendDenial::EmptyBatch);
         }
         Ok(RecordAppendBatch {
+            anchored_member_extent_budget: false,
             records: self.records,
             anchor_advances: Vec::new(),
         })

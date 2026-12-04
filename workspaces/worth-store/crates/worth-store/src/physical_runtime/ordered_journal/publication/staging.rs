@@ -16,10 +16,9 @@ use std::sync::{Arc, Mutex};
 
 mod flush;
 mod follower;
-pub(in crate::physical_runtime) use follower::RegisteredFollower;
 pub use follower::{
     OrderedJournalFollower, OrderedJournalFollowerFate, OrderedJournalFollowerRefusal,
-    OrderedJournalLead,
+    OrderedJournalFollowerScope, OrderedJournalLead,
 };
 
 /// Most entries the Home holds staged. A full stage refuses; the owner then

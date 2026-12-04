@@ -5,25 +5,18 @@
 //! batch as an in-flight reservation beside its free ranges within the
 //! placement policy's arena range budget, and by the WAL, which places a
 //! batch's whole group (data frames and root projection) in one WAL segment.
-//! Each refuses an oversized batch before any effect. The door plans batches
-//! within every bound with headroom: the batch share of the arena range budget
-//! for extents (half of it, at most seven ranges, `batch_range_share`), leaving
-//! the rest for free ranges, and half a WAL segment for record bytes, leaving
-//! the rest for framing and the root projection. Releases keep that share free
-//! (`release_keeps_allocation_headroom`), but a fresh arena's
-//! unreserved tail is one free range beyond it. So a batch also never plans
-//! more extents than the index has entries left beside one such tail: a
-//! publication whose bytes fit that tail opens no second fresh arena. A batch
-//! the runtime still refuses (an arena more fragmented than this) is a typed
-//! `MemberWrite` refusal that leaves the anchor where it was.
+//! The plan splits at the configured batch share and WAL budget. Occupancy
+//! guides that split. The arena owner checks and claims the live capacity,
+//! including fresh tails, before any member write.
 
 use crate::physical_runtime::record_serving::{arena_range_budget, batch_range_share};
 use crate::physical_runtime::{AdmittedRecordPlacementPolicy, ServingPhysicalRuntime};
 
 /// The share of one WAL segment a batch's record bytes may fill.
 pub(in crate::physical_runtime) const WAL_SEGMENT_SHARE_DIVISOR: u64 = 2;
-/// The free range a fresh arena's unreserved tail adds beside a batch.
-const FRESH_ARENA_TAIL_RANGES: usize = 1;
+// A sizing allowance for a batch that opens one arena. The allocation
+// owner counts the actual new tails before accepting the claim.
+const PLANNED_FRESH_TAILS: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct BatchCapacity {
@@ -47,19 +40,22 @@ impl BatchCapacity {
             .get()
             .get();
         let ranges = arena_range_budget(u64::from(placement.arena_index_bytes().get()));
-        let share = batch_range_share(ranges);
-        let extents = runtime.arena_range_occupancy().map_or(
-            share.saturating_sub(FRESH_ARENA_TAIL_RANGES),
-            |(used, maximum)| {
-                share.min(maximum.saturating_sub(used.saturating_add(FRESH_ARENA_TAIL_RANGES)))
-            },
-        );
+        let extents =
+            runtime
+                .arena_range_occupancy()
+                .map_or(batch_range_share(ranges), |(used, maximum)| {
+                    batch_range_share(ranges).min(
+                        maximum
+                            .saturating_sub(used)
+                            .saturating_sub(PLANNED_FRESH_TAILS),
+                    )
+                });
         Self {
             records: access.append_record_limit().get() as usize,
             bytes: u64::from(access.append_byte_limit().get())
                 .min(u64::from(u32::MAX))
                 .min(segment / WAL_SEGMENT_SHARE_DIVISOR),
-            extents: extents.max(1),
+            extents,
             extent_threshold: u64::from(placement.extent_threshold().get()),
         }
     }

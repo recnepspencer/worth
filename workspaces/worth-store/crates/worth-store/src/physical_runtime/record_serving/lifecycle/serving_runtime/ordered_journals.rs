@@ -45,34 +45,31 @@ impl ServingPhysicalRuntime {
         self.ordered_journal(OrderedJournalName::relational_branch_transitions())
     }
 
-    /// One consistent observation of each named journal's committed growth,
-    /// without a request, reader or wait: `None` while serving requires
-    /// inspection, either owner is busy, a journal is unregistered, or any
-    /// tally differs from the selected root.
+    /// One consistent observation of committed growth at the selected root.
+    /// Returns `None` if serving requires inspection, a journal is
+    /// unregistered or receipts have not caught up with that root.
     pub fn ordered_journal_growth<const N: usize>(
         &self,
         journals: [OrderedJournalName; N],
     ) -> Option<[OrderedJournalGrowth; N]> {
-        if self.parts.work_runtime.health.requires_inspection() {
-            return None;
-        }
-        if journals
-            .iter()
-            .any(|journal| !self.journal_registry.contains(*journal))
+        if self.parts.work_runtime.health.requires_inspection()
+            || journals
+                .iter()
+                .any(|journal| !self.journal_registry.contains(*journal))
         {
             return None;
         }
-        let state = match self.ordered_journals.try_lock() {
-            Ok(state) => state,
-            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        let anchors = self.parts.publication.try_record_anchors()?;
-        let mut observed = journals.map(|_| None);
-        for (slot, journal) in observed.iter_mut().zip(journals) {
-            *slot = Some(state.observe_growth(journal, anchors.generation(journal.anchor()))?);
-        }
-        Some(observed.map(|growth| growth.expect("every journal was observed")))
+        let anchors = self.parts.publication.record_anchors();
+        self.journal_growth
+            .snapshot()
+            .observe_all(journals, &anchors)
+    }
+
+    /// Invalidates scheduling observations after a Home checkpoint is
+    /// acknowledged. This resets derived counters and grants no coverage.
+    pub fn reset_checkpoint_journal_growth(&self) {
+        let mut journals = self.ordered_journal_state();
+        journals.reset_growth(self.parts.publication.record_anchors());
     }
 
     pub(in crate::physical_runtime) fn ordered_journal_state(

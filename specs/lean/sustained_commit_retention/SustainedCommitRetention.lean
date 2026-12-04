@@ -45,8 +45,8 @@ clone) is bounded by one row instead of N (`new_commit_cost_bounded`).
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:50-56 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:79-81 sha256:15a383e633cb44df67b7b6691e52a686fe882ba399343c7fcb757537aa0f865c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:83-98 sha256:375a07815f183a8d80994cd8956df754d3922727afa320650910052bb738c661
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:232-249 sha256:48387946beb9953ae249cddb095e58557a3014436c69faa7dc5d1d94342f8f0d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:38-65 sha256:fc03f06142ac26a05786b22aae5c4a95375790c5f4f421e0990d26e38c71b5ef
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:233-250 sha256:48387946beb9953ae249cddb095e58557a3014436c69faa7dc5d1d94342f8f0d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:31-66 sha256:92ea43717d4ad3d209788d49f9a7412a86a5dffae0833de9cac77f454e5b41a4
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-obligations/src/query_obligations/managed_run/mod.rs:118-129 sha256:2fb57c38f1155cab075f262959254b36968a2d641a113fd832fa3d1fa6f9b00c
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/managed_run.rs:130-174 sha256:f0f9fc41f854547624cafb4f3e9b28060ccffea5fc2f8ccf002454ab8415d129
 namespace SustainedCommitRetention

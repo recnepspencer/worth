@@ -40,6 +40,7 @@ pub(in crate::physical_runtime::record_serving) struct MaterializedInlineBatch {
 }
 
 pub(in crate::physical_runtime::record_serving) struct ClassifiedBatch {
+    pub(super) anchored_member_extent_budget: bool,
     pub(in crate::physical_runtime::record_serving) identities: Vec<PersistedRecordIdentity>,
     pub(in crate::physical_runtime::record_serving) inline: Vec<PendingInlineInput>,
     pub(in crate::physical_runtime::record_serving) extents: Vec<ExtentInput>,
@@ -71,6 +72,7 @@ impl ClassifiedBatch {
             })
             .collect();
         Self {
+            anchored_member_extent_budget: false,
             identities,
             inline,
             extents: Vec::new(),
@@ -159,6 +161,7 @@ pub(in crate::physical_runtime::record_serving) fn classify_batch(
         }
     }
     Ok(ClassifiedBatch {
+        anchored_member_extent_budget: batch.anchored_member_extent_budget,
         identities,
         inline,
         extents,

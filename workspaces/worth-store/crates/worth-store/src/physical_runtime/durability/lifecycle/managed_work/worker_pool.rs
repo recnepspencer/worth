@@ -5,18 +5,17 @@
 //! parks instead of exiting, and the next started mutation is handed to a
 //! parked worker. A new worker is created only when no parked worker is free,
 //! so every accepted mutation starts at once and no mutation ever queues behind
-//! another one: concurrency matches one fresh thread per mutation. At most
-//! [`MAXIMUM_PARKED_WORKERS`] workers stay parked; the owner joins every worker
+//! another one: concurrency matches one fresh thread per mutation. The
+//! host parallelism bounds the number of parked workers; the owner joins every worker
 //! when it stops. Dispatch is modeled and proved in
 //! `specs/lean/wal_append_handle` (`WorkerReuse`).
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 
 pub(super) type MutationJob = Box<dyn FnOnce() + Send + 'static>;
-
-/// Bound on idle workers retained between mutations.
-pub(super) const MAXIMUM_PARKED_WORKERS: usize = 4;
 
 /// Where one started mutation runs.
 pub(super) enum MutationDispatch {
@@ -26,8 +25,9 @@ pub(super) enum MutationDispatch {
     NeedsWorker(MutationJob),
 }
 
-#[derive(Default)]
 pub(super) struct MutationWorkerPool {
+    maximum_parked: usize,
+    exited: AtomicUsize,
     state: Mutex<PoolState>,
     ready: Condvar,
 }
@@ -41,9 +41,46 @@ struct PoolState {
     stopping: bool,
 }
 
+impl Default for MutationWorkerPool {
+    fn default() -> Self {
+        Self::new(std::thread::available_parallelism().map_or(1, usize::from))
+    }
+}
+
 impl MutationWorkerPool {
+    pub(super) fn new(maximum_parked: usize) -> Self {
+        Self {
+            maximum_parked,
+            exited: AtomicUsize::new(0),
+            state: Mutex::default(),
+            ready: Condvar::new(),
+        }
+    }
+
+    /// The exit signal is published after the last job drops its owner.
+    /// Joining signaled workers under the dispatch lock cannot wait on an
+    /// active job, and also covers the interval before is_finished turns true.
+    fn reap_exited(&self, workers: &mut Vec<MutationWorker>) {
+        if self.exited.swap(0, Ordering::AcqRel) == 0 {
+            return;
+        }
+        let mut index = 0;
+        while index < workers.len() {
+            if workers[index].exited.load(Ordering::Acquire) {
+                workers.swap_remove(index).join();
+            } else {
+                index += 1;
+            }
+        }
+    }
+
     /// Hands `job` to a free parked worker, or returns it for a new worker.
-    pub(super) fn dispatch(&self, job: MutationJob) -> MutationDispatch {
+    pub(super) fn dispatch(
+        &self,
+        workers: &mut Vec<MutationWorker>,
+        job: MutationJob,
+    ) -> MutationDispatch {
+        self.reap_exited(workers);
         let mut state = self.state();
         if state.stopping || state.free == 0 {
             return MutationDispatch::NeedsWorker(job);
@@ -64,7 +101,17 @@ impl MutationWorkerPool {
     /// Body of one worker thread: run `first`, then every job handed to it
     /// while parked, until the pool stops, the parked bound is full, or a job
     /// panics (a panicked worker is never reused).
-    pub(super) fn work(self: Arc<Self>, first: MutationJob) {
+    pub(super) fn work(self: Arc<Self>, first: MutationJob, exited: Arc<AtomicBool>) {
+        struct Exit<'a>(&'a AtomicBool, &'a AtomicUsize);
+
+        impl Drop for Exit<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+                self.1.fetch_add(1, Ordering::Release);
+            }
+        }
+
+        let _exit = Exit(&exited, &self.exited);
         let mut job = first;
         loop {
             if catch_unwind(AssertUnwindSafe(job)).is_err() {
@@ -79,7 +126,7 @@ impl MutationWorkerPool {
 
     fn park(&self) -> Option<MutationJob> {
         let mut state = self.state();
-        if state.stopping || state.free + state.queued.len() >= MAXIMUM_PARKED_WORKERS {
+        if state.stopping || state.free + state.queued.len() >= self.maximum_parked {
             return None;
         }
         state.free += 1;
@@ -111,15 +158,22 @@ impl MutationWorkerPool {
     }
 }
 
-/// Joins workers that already exited (parked bound full or job panicked) so
-/// their OS handles close; running and parked workers are kept.
-pub(super) fn join_finished(workers: &mut Vec<std::thread::JoinHandle<()>>) {
-    let mut index = 0;
-    while index < workers.len() {
-        if workers[index].is_finished() {
-            let _ = workers.swap_remove(index).join();
-        } else {
-            index += 1;
-        }
+pub(super) struct MutationWorker {
+    handle: JoinHandle<()>,
+    exited: Arc<AtomicBool>,
+}
+
+impl MutationWorker {
+    pub(super) fn new(handle: JoinHandle<()>, exited: Arc<AtomicBool>) -> Self {
+        Self { handle, exited }
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_exited(&self) -> bool {
+        self.handle.is_finished()
+    }
+
+    pub(super) fn join(self) {
+        let _ = self.handle.join();
     }
 }

@@ -28,6 +28,9 @@ impl PhysicalCurrentRootOwner {
         let blob_claim_capacity = read_protection.acquisition_capacity();
         let checkpoint_custody =
             certificate_capacity::CheckpointCustodyState::from_origin(origin, &current_root);
+        let record_anchor_snapshot = Arc::new(arc_swap::ArcSwap::from_pointee(
+            current_root.record_anchors(),
+        ));
         let owner = Self {
             runtime_identity: runtime.submission.runtime_identity(),
             recovery_allocation,
@@ -38,6 +41,7 @@ impl PhysicalCurrentRootOwner {
             reclaim: Arc::new(Mutex::new(None)),
             committed_gates: Default::default(),
             read_protection,
+            record_anchor_snapshot: record_anchor_snapshot.clone(),
             state: Arc::new(Mutex::new(PhysicalCurrentRootState {
                 namespace_evidence:
                     crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::ReopenedCurrentRoot {
@@ -49,6 +53,7 @@ impl PhysicalCurrentRootOwner {
                 superseded: Vec::new(),
                 unpublished: Vec::new(),
                 current_root,
+                record_anchor_snapshot,
                 previous_root: previous_root.map(RetainedPhysicalRoot::from_manifest),
                 free_space,
                 checkpoint_custody,

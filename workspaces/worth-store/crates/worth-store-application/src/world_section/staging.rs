@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use worth_foundational::facade::{CanonicalDigestId, WorldDurableJournal};
 use worth_runtime_world::facade::{
     WorldDurableArtifact, WorldDurableMediumDenial as Denial, WorldOccurrenceFollower,
-    WorldOccurrenceFollowerFate, WorldPublicationCompletion, WorldPublicationObservation,
-    WorldRelationalCommitEvidence,
+    WorldOccurrenceFollowerFate, WorldOccurrenceFollowerScope, WorldPublicationCompletion,
+    WorldPublicationObservation, WorldRelationalCommitEvidence,
 };
 use worth_store::physical_runtime::*;
 
@@ -191,25 +191,19 @@ pub(super) fn withdraw(medium: &ApplicationWorldMedium, subject: &WorldDurableAr
     withdrawn
 }
 
-/// Offers World's occurrence to this thread's next canonical commit.
-pub(super) fn attach_follower(
+/// Offers World's occurrence during one Relational leg.
+pub(super) fn scope_follower(
     medium: &ApplicationWorldMedium,
     world: Arc<dyn WorldOccurrenceFollower>,
-) -> bool {
-    let Ok(serving) = medium.serving() else {
-        return false;
-    };
+) -> Option<WorldOccurrenceFollowerScope> {
+    let serving = medium.serving().ok()?;
     let follower = Arc::new(OccurrenceFollower {
         world,
         staged: medium.staged.clone(),
     });
-    serving.attach_journal_follower(OrderedJournalName::relational_canonical_commits(), follower)
-}
-
-pub(super) fn detach_follower(medium: &ApplicationWorldMedium) {
-    if let Ok(serving) = medium.serving() {
-        serving.detach_journal_follower();
-    }
+    let scope = serving
+        .scope_journal_follower(OrderedJournalName::relational_canonical_commits(), follower);
+    Some(WorldOccurrenceFollowerScope::new(move || drop(scope)))
 }
 
 struct OccurrenceFollower {

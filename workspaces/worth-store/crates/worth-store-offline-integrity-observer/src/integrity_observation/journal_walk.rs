@@ -30,6 +30,9 @@ pub(crate) fn observe_journals(
     selected_root: Option<&OfflineRootManifestFacts>,
 ) -> ObservedJournals {
     let mut observations = Vec::new();
+    let format = selected_root.and_then(|root| {
+        worth_store_physical_format::PhysicalRecordFormatDeclaration::decode(root.format).ok()
+    });
     if walk.exhausted_reason().is_some() {
         return ObservedJournals {
             artifacts: observations,
@@ -150,6 +153,7 @@ pub(crate) fn observe_journals(
                             retirements.observe(
                                 (start, end),
                                 store,
+                                format,
                                 &acquired.bytes[begin..payload_end],
                             );
                         } else {

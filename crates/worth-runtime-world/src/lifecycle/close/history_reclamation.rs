@@ -4,7 +4,7 @@ use crate::identity::CompositeCommitIdentity;
 use crate::lifecycle::owner::RuntimeWorldOwnerRoot;
 #[path = "history_reclamation/staged.rs"]
 mod staged;
-pub(in crate::lifecycle) use staged::StagedHistoryRetirement;
+pub(in crate::lifecycle) use staged::DeferredRetirementState;
 
 /// Keep each `HistoryRetired` frame well under the 64 KiB artifact ceiling.
 const HISTORY_RETIRED_CHUNK_SIZE: usize = 1000;
