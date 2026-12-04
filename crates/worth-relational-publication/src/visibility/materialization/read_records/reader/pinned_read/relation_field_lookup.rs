@@ -341,13 +341,13 @@ impl RelationalRelationFieldMatches {
             let peak = bytes
                 .checked_add(memory.bytes())
                 .ok_or(Cause::ChargedBytesOverflow)?;
-            memory.resize(peak).map_err(|error| memory_denial(error))?;
+            memory.resize(peak).map_err(memory_denial)?;
         }
         self.matches
             .try_reserve_exact(capacity - self.matches.len())
             .map_err(|_| Cause::AllocationFailed)?;
         if let Some(memory) = self._memory.as_mut() {
-            memory.resize(bytes).map_err(|error| memory_denial(error))?;
+            memory.resize(bytes).map_err(memory_denial)?;
         }
         Ok(())
     }

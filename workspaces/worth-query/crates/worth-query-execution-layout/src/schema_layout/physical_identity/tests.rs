@@ -101,7 +101,7 @@ fn two_exact_original_application_candidates_refuse_instead_of_choosing_an_id() 
     );
     assert_eq!(
         refused.subject(),
-        "ambiguous original application entity role"
+        "entity Zulu: ambiguous original application role"
     );
 }
 
@@ -233,7 +233,7 @@ fn an_absent_original_application_role_refuses_before_allocation() {
     );
     assert_eq!(
         refused.subject(),
-        "original application entity role is missing"
+        "entity Earlier: kind missing from stored registration"
     );
 }
 

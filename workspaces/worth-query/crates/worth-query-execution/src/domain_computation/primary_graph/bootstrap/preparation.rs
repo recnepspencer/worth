@@ -127,6 +127,6 @@ impl WorthQueryExecutionInstallationAuthority {
 }
 
 mod checkpoint_recovery_denial;
-pub(in crate::domain_computation::primary_graph) use checkpoint_recovery_denial::map_checkpoint_recovery_stop;
+pub use checkpoint_recovery_denial::map_checkpoint_recovery_stop;
 
 mod court_doors_for_test;

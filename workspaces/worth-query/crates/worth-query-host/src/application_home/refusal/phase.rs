@@ -46,6 +46,17 @@ impl<'refusal, Schema: ApplicationSchemaComposition, Program>
         }
     }
 
+    /// The Query denial for a Native checkpoint recovery stop.
+    pub fn checkpoint_recovery_denial(&self) -> Option<WorthQueryPrimaryGraphInstallationDenial> {
+        let cause = match self.failure {
+            OpenFailure::Physical { cause, .. } => cause,
+            OpenFailure::NativeReadmission { home, .. } => home.reason(),
+            _ => return None,
+        };
+        let cause = cause.native_recovery_cause()?;
+        Some(map_checkpoint_recovery_stop(cause.clone()))
+    }
+
     pub fn existing_native_finalization_denial(
         &self,
     ) -> Option<&'refusal WorthQueryPrimaryGraphInstallationDenial> {

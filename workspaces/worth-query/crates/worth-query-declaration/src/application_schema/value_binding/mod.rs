@@ -10,7 +10,8 @@ pub use canonical::{
     encode_delegated_canonical_value, encode_stored_canonical_value,
     ApplicationCanonicalValueContract, ApplicationCanonicalValueReference,
     ApplicationCanonicalValueReferenceParts, BinaryValueDelegate, BinaryValueWriter,
-    CanonicalDocumentCodec, CanonicalValue, ValueCodecDenial, ValueDecodeAdmission,
+    BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalDocumentCodec,
+    CanonicalRecordFormat, CanonicalValue, ValueCodecDenial, ValueDecodeAdmission,
     ValueDecodeBounds, ValueShape,
 };
 pub use worth_foundational::facade::{

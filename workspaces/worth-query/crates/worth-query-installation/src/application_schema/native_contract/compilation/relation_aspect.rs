@@ -23,17 +23,19 @@ pub(super) fn collect_relation_aspects(
         )?;
         let mut fields = BTreeMap::new();
         for field in &aspect.fields {
+            let codec = field
+                .codec_digest(&aspect.relation, &aspect.aspect)
+                .map(|digest| {
+                    let format = field
+                        .canonical
+                        .as_ref()
+                        .and_then(|codec| codec.record_format());
+                    (digest, format.cloned())
+                });
             let key = FieldKey::new(&field.field)
                 .ok_or_else(|| denial(DenialKind::InvalidFieldKey, &field.field))?;
             if fields
-                .insert(
-                    key,
-                    (
-                        field.scalar_family,
-                        field.presence,
-                        field.codec_digest(&aspect.relation, &aspect.aspect),
-                    ),
-                )
+                .insert(key, (field.scalar_family, field.presence, codec))
                 .is_some()
             {
                 return Err(denial(DenialKind::DuplicateFieldLocus, &field.field));

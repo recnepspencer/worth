@@ -34,6 +34,25 @@ pub enum ApplicationHomeOpenRefusal {
     ConditionalBridge(worth_runtime_bridge::facade::BridgeConditionalDenial),
 }
 
+impl ApplicationHomeOpenRefusal {
+    pub fn native_recovery_cause(
+        &self,
+    ) -> Option<&worth_relational::facade::durability::RelationalRecoveryStop> {
+        match self {
+            Self::Relational(
+                worth_store_relational::RelationalSectionReadmissionDenial::Native(stop),
+            ) => Some(stop),
+            Self::Descriptor(
+                crate::descriptor::ApplicationHomeDescriptorDenial::TransitionRequired {
+                    native_recovery_cause,
+                    ..
+                },
+            ) => native_recovery_cause.as_deref(),
+            _ => None,
+        }
+    }
+}
+
 pub fn recover_home(
     request: crate::ApplicationHomeRequest,
     execution: &ExecutionRequest<'_, '_>,
@@ -94,13 +113,14 @@ pub fn admit_home(
             #[cfg(feature = "certification-test-authority")]
             mut controls,
         } = recovered.request;
-        let binding = binding.consume(|admitted| admitted.into_description());
+        let (binding, native_contracts) =
+            binding.consume(|admitted| admitted.into_description_and_native_contracts());
         let selected_source =
             crate::checkpoint::SelectedHomeSource::capture(&recovered.serving, execution)
                 .map_err(ApplicationHomeOpenRefusal::Checkpoint)?;
         use crate::{ApplicationHomeOpeningEdge as Edge, ApplicationHomeOpeningStage as Stage};
         opening_observation.arrive_for_test(Stage::DescriptorIncarnation, Edge::Before);
-        let prepared_descriptor = crate::descriptor::prepare_admission(
+        let prepared_descriptor = match crate::descriptor::prepare_admission(
             &recovered.serving,
             recovered.origin,
             relational,
@@ -109,7 +129,19 @@ pub fn admit_home(
             build,
             &selected_source,
             execution,
-        )?;
+        ) {
+            Ok(descriptor) => descriptor,
+            Err(mut refusal) => {
+                native_source::record_format::describe_checkpoint_refusal(
+                    &mut refusal,
+                    &recovered.serving,
+                    &selected_source,
+                    &native_contracts,
+                    execution,
+                )?;
+                return Err(refusal);
+            }
+        };
         let selected = selected_source
             .selected(&recovered.serving, execution)
             .map_err(ApplicationHomeOpenRefusal::Checkpoint)?;

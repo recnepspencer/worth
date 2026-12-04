@@ -17,6 +17,9 @@ pub(super) fn write(
 ) -> Result<(), Denial> {
     let parts = reference.parts();
     output.text(&parts.protocol)?;
+    if let Some(format) = &parts.record_format {
+        super::super::canonical_record_format::write(output, format)?;
+    }
     output.text(&parts.shape)?;
     for maximum in [
         parts.maximum_wire_bytes,
@@ -34,10 +37,15 @@ pub(super) fn decode(
 ) -> Result<ApplicationCanonicalValueReference, Denial> {
     // RecordDecodeAttempt admits this complete frame's logical bytes before
     // BinaryInput is created. Shape text remains opaque: no grammar walk occurs.
+    let protocol = input.text()?.to_owned();
+    let record_format = (protocol == ApplicationCanonicalValueReference::NATIVE_DOCUMENT_PROTOCOL)
+        .then(|| super::super::canonical_record_format::decode(input))
+        .transpose()?;
     Ok(ApplicationCanonicalValueReference::from_untrusted_parts(
         ARCHIVE_DECODE,
         ApplicationCanonicalValueReferenceParts {
-            protocol: input.text()?.to_owned(),
+            protocol,
+            record_format,
             shape: input.text()?.to_owned(),
             maximum_wire_bytes: decode_optional(input, |input| input.u64())?,
             maximum_string_bytes: decode_optional(input, |input| input.u64())?,

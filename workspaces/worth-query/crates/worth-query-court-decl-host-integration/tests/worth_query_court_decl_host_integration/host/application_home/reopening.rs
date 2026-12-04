@@ -8,7 +8,9 @@ mod checkpoint_state;
 mod indexed_selection_reopen;
 mod optional_aspect_reopen;
 mod reclose;
+mod record_format;
 mod refusals;
+mod schema_revision;
 mod separate_process;
 
 pub(crate) fn opening_failed(stage: &str, refused: &impl std::fmt::Debug) -> ! {
