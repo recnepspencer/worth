@@ -6,8 +6,7 @@
 use super::retained_storage::WorthQueryRetainedStorageDiagnosticsDenial as Denial;
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::indexes::ReachabilityOverBudget;
@@ -34,11 +33,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let execution = phase
             .checked_execution_request_for(&self.runtime.product_runtime)
             .map_err(Denial::Advancement)?;
-        let Some(graph) = self.runtime.primary_graph() else {
-            return Ok(Vec::new());
-        };
-        let declared: Vec<(String, String, _)> = graph
-            .layout()
+        let declared: Vec<(String, String, _)> = self
+            .runtime
+            .primary_provider
+            .graph_ref()
+            .layout_ref()
             .reachability_closures()
             .map(|(relation, index, id)| (relation.to_owned(), index.to_owned(), id))
             .collect();
