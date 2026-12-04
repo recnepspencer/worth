@@ -332,20 +332,9 @@ pub(crate) fn retire_owned_output(
         .select_authored_retirement_anchors(execution, installed, &basis, &roles)
         .unwrap()
         .unwrap();
-    assert_eq!(anchors.iter().collect::<Vec<_>>(), ids[..1]);
-    let co_anchors = &ids[2..];
     let predecessor = runtime
-        .readmit_authored_source_retirement(
-            execution,
-            installed,
-            &basis,
-            &crate::facade::mvcc::AuthoredRetirementAnchors::declared(
-                ids[0],
-                (co_anchors).to_vec(),
-            ),
-            &roles,
-        )
-        .unwrap()
+        .readmit_authored_source_retirement(execution, installed, &basis, &anchors, &roles)
+        .expect("the selected forward roster is readmitted")
         .unwrap();
     let admission = owner
         .admit_authored_output_retirements(predecessor.authorities())

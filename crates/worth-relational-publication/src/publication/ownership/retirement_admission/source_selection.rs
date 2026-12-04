@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
 
 impl AuthoredPublicationReads<'_> {
-    /// Select the submitted sources that own a retiring publication.
-    /// Native authenticates each candidate's birth, the roster and the deletes.
+    /// Start a cascade at a source that owns a retiring publication. Additional
+    /// typed Retire targets outside producer membership are co-anchor candidates.
+    /// Native readmission authenticates each birth before accepting the roster.
     pub fn select_authored_retirement_anchors(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -66,25 +67,28 @@ impl AuthoredPublicationReads<'_> {
                 }
                 type Denial = contracts::execution::denial_cause::RelationalExecutionDenialCause;
                 checkpoint(context, roots.len() as u64 + members.len() as u64)?;
-                let mut selected = Vec::new();
+                if roots.difference(&members).next().is_none() {
+                    return Ok::<_, Denial>(None);
+                }
+                let mut subject = None;
+                let mut co_anchors = Vec::new();
                 for role in roles {
                     checkpoint(context, u64::from(usize::BITS))?;
                     if let (RequiredOutputRolePosture::Retire, EntityReference::Existing(id)) =
                         (role.posture, &role.target)
                         && !members.contains(id)
-                        && roots.remove(id)
+                        && retired.remove(id)
                     {
-                        selected.push(*id);
+                        if subject.is_none() && roots.contains(id) {
+                            subject = Some(*id);
+                        } else {
+                            co_anchors.push(*id);
+                        }
                     }
                 }
-                let mut selected = selected.into_iter();
-                let Some(subject) = selected.next() else {
-                    return Ok::<_, Denial>(None);
-                };
-                Ok(Some(AuthoredRetirementAnchors::declared(
-                    subject,
-                    selected.collect(),
-                )))
+                Ok::<_, Denial>(
+                    subject.map(|id| AuthoredRetirementAnchors::declared(id, co_anchors)),
+                )
             })
             .map_err(custody::execution_stop)?;
         anchors.map_err(crate::publication::ownership::request)
