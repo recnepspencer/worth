@@ -26,8 +26,18 @@ data frame's WAL effect settlement consumes one, and it computes it
 on-media format changes.
 
 Measured on the `--release` `worth_sqlite_parity_probe` (`single_row_update`,
-1,000 rows, `normal`): see the change description for before/after stage
-timings and allocations.
+1,000 rows, `normal`, Ryzen 7 9700X, Windows 11; medians of 200-commit
+windows from alternating base/after runs with temporary stage timers, since
+removed). Staging the committed root (`stage_root_candidate`) fell from 80 to
+69 µs (3 runs, default cadence) and from 110 to 82 µs (3 runs, a 96-entry
+checkpoint trigger holding chain lengths equal, under concurrent machine
+load). Of that, the unread root/manifest SHA-256 accounted for 15–19 µs (now
+0) and the staged tail for 5–6 µs. Root planning is unchanged; its run-to-run
+spread (±40 µs) bounds what end-to-end p50 can show, and p50 moved within
+noise. Each WAL-first commit holds three fewer dirty frames, so with
+synchronous maintenance the backlog bound published 11–12 times per 400
+commits instead of 14, and mean commit latency fell from 32.5 to 30.0 ms.
+Allocations per commit are unchanged (3,806).
 
 ## Run
 
