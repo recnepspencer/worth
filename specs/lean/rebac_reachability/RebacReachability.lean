@@ -2,16 +2,21 @@
   ReBAC bounded transitive traversal, non-vacuous `throughAll`, deny
   precedence and outsider short-circuit proofs (Issue #614).
 
-  Subject reach and point checks walk each path with the same Rust evaluator
-  (`path_evaluation::admitted::reach`), so their agreement is structural; the
-  randomized differential oracle `authorization_reachability_oracle.rs` checks
-  it end to end. The fork ceiling is proved in `fork_ceiling/roster` (Verus)
-  and `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
+  Subject reach enumerates each path with the forward walk
+  (`path_evaluation::admitted::reach`). Point checks (#777) anchor on their
+  scope: they grow candidate layers from both ends and then apply the same
+  single, bounded-transitive and universal steps over the edges discovery
+  recorded (`admitted/anchored/recorded.rs`). Their agreement with the forward
+  walk is certified by the differential courts
+  `authorization_reachability_oracle.rs` and `point_check/equivalence.rs`
+  (decision and least witness against an independent model). The fork
+  ceiling is proved in `fork_ceiling/roster` (Verus) and `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
 
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:40-109 sha256:9d231529763c8e66ea5042a0216cb5c77805fc897d263f17785bfe003eef0ca4
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:111-149 sha256:7f37cdefc1679cc8e79d89eea7da294eddf823f76f64d778d9a2c6c7e6119a44
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted.rs:58-100 sha256:75ae02724a6215f57998f33044a3ac2673ad469b119c893917cbe9a1c906302c
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:17-123 sha256:23495960ce1aa95238b6f11c68737aa3fe72294e5d94951f69ec14c2192b3a62
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted.rs:23-65 sha256:75ae02724a6215f57998f33044a3ac2673ad469b119c893917cbe9a1c906302c
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/anchored/recorded.rs:1-253 sha256:b0c7fe19c5ff1e405021ca3910894f123560b80e74ddfe1d229a034d93658eb9
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:131-227 sha256:9ec73adcb7d4b6a31cc553ce9ee1a7ad1cba77595292e6754c9097d97f6ac578
   proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:161-245 sha256:87d1607bf761c9ace68808a4eb413f0ff00ba88a4e0c441ce43398a306598fe2
 -/

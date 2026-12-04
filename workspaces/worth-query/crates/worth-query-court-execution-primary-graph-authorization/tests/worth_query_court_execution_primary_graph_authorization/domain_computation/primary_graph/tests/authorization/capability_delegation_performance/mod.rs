@@ -20,18 +20,20 @@ pub struct DelegationAdmissionWork {
 }
 
 #[test]
-fn warm_work_has_an_exact_per_link_slope() {
+fn warm_work_per_delegation_link_is_exact_and_independent_of_depth_in_judged_records() {
     let root = admission_work(installed_delegated_capability_world_at_depth(0));
     let one_link = admission_work(installed_delegated_capability_world_at_depth(1));
     let two_links = admission_work(installed_delegated_capability_world_at_depth(2));
 
     assert_eq!(
         root.relational,
+        // Point checks choose each step's side by cost (#777). The lists and
+        // edges include the one-edge probes that found the other side dearer.
         RelationalAuthorizationObservationCounters {
             paths_evaluated: 6,
-            adjacency_lists_read: 11,
-            adjacency_edges_inspected: 10,
-            relation_records_inspected: 12,
+            adjacency_lists_read: 18,
+            adjacency_edges_inspected: 16,
+            relation_records_inspected: 11,
             entity_records_inspected: 36,
             predicate_fields_inspected: 19,
             relation_join_index_lookups: 1,
@@ -41,7 +43,26 @@ fn warm_work_has_an_exact_per_link_slope() {
     );
     assert_eq!(one_link.relational.paths_evaluated, 13);
     assert_eq!(two_links.relational.paths_evaluated, 20);
-    assert_same_link_delta(root, one_link, two_links);
+    // Each link judges the same records (paths, entities, fields, joins). Its
+    // graph reads take the cheaper side of each step (#777), so they follow
+    // the chain's shape rather than repeating exactly: the second link reads
+    // the grant hub that the first link added to.
+    assert_eq!(
+        additive_delta(one_link.relational, root.relational),
+        [7, 31, 38, 18, 50, 31, 0, 0]
+    );
+    assert_eq!(
+        additive_delta(two_links.relational, one_link.relational),
+        [7, 31, 52, 28, 50, 31, 0, 0]
+    );
+    assert_eq!(
+        [
+            root.signal_dependencies,
+            one_link.signal_dependencies,
+            two_links.signal_dependencies,
+        ],
+        [28, 59, 96]
+    );
     assert_eq!(
         [
             root.relational.maximum_frontier_width,
@@ -66,20 +87,43 @@ fn warm_work_has_an_exact_per_link_slope() {
     }
 }
 
+/// How many unrelated grants exist never enters admission work or the
+/// retained read set. A point check chooses its direction by cost (#777):
+/// a list crowded with unrelated grants costs at most the budgeted probes
+/// that find it dearer than the other side, the same at any population, and
+/// an abandoned probe retains nothing. Against an empty population the check
+/// may take the crowded side instead, so only the population size is pinned.
+fn assert_population_does_not_enter_work(
+    baseline: DelegationAdmissionWork,
+    populated: DelegationAdmissionWork,
+    crowded: DelegationAdmissionWork,
+) {
+    assert_eq!(crowded, populated);
+    assert_eq!(
+        populated.relational.paths_evaluated,
+        baseline.relational.paths_evaluated
+    );
+    assert_eq!(populated.canonical, baseline.canonical);
+}
+
 #[test]
 fn complete_unrelated_grants_do_not_enter_warm_admission_work() {
-    let baseline = admission_work(installed_delegated_capability_world_with_unrelated(0));
-    let populated = admission_work(installed_delegated_capability_world_with_unrelated(256));
-
-    assert_eq!(populated, baseline);
+    assert_population_does_not_enter_work(
+        admission_work(installed_delegated_capability_world_with_unrelated(0)),
+        admission_work(installed_delegated_capability_world_with_unrelated(256)),
+        admission_work(installed_delegated_capability_world_with_unrelated(1024)),
+    );
 }
 
 #[test]
 fn same_resource_unrelated_grants_do_not_enter_exact_grant_selection() {
-    let baseline = admission_work(installed_capability_world_with_same_resource_unrelated(0));
-    let populated = admission_work(installed_capability_world_with_same_resource_unrelated(256));
-
-    assert_eq!(populated, baseline);
+    assert_population_does_not_enter_work(
+        admission_work(installed_capability_world_with_same_resource_unrelated(0)),
+        admission_work(installed_capability_world_with_same_resource_unrelated(256)),
+        admission_work(installed_capability_world_with_same_resource_unrelated(
+            1024,
+        )),
+    );
 }
 
 #[test]
@@ -139,22 +183,6 @@ pub fn admission_work(world: AuthorizationWorld) -> DelegationAdmissionWork {
             }
         })
         .expect("the fixture admission owns its host call")
-}
-
-pub fn assert_same_link_delta(
-    root: DelegationAdmissionWork,
-    one_link: DelegationAdmissionWork,
-    two_links: DelegationAdmissionWork,
-) {
-    assert_eq!(
-        additive_delta(one_link.relational, root.relational),
-        additive_delta(two_links.relational, one_link.relational),
-        "root={root:?}, one_link={one_link:?}, two_links={two_links:?}",
-    );
-    assert_eq!(
-        one_link.signal_dependencies - root.signal_dependencies,
-        two_links.signal_dependencies - one_link.signal_dependencies,
-    );
 }
 
 pub fn additive_delta(

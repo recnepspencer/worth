@@ -24,6 +24,28 @@ impl RelationalAuthorizationDependencySets {
         }
     }
 
+    /// A collection with no dependency yet, for a read that may be discarded.
+    pub(super) fn empty() -> Self {
+        Self {
+            entities: BTreeSet::new(),
+            relations: BTreeSet::new(),
+            adjacencies: BTreeSet::new(),
+            fields: BTreeSet::new(),
+        }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entities.len() + self.relations.len() + self.adjacencies.len() + self.fields.len()
+    }
+
+    /// Keep every dependency `other` collected as well.
+    pub(super) fn absorb(&mut self, other: Self) {
+        self.entities.extend(other.entities);
+        self.relations.extend(other.relations);
+        self.adjacencies.extend(other.adjacencies);
+        self.fields.extend(other.fields);
+    }
+
     pub(super) fn finish(self) -> RelationalAuthorizationPathDependencies {
         RelationalAuthorizationPathDependencies {
             entities: self.entities.into_iter().collect(),

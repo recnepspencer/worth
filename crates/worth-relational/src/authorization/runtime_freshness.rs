@@ -1,5 +1,6 @@
 use crate::runtime::RelationalRuntime;
 use crate::snapshots::data::SnapshotHandle;
+use worth_relational_mutation::internal_port::authorization::evidence::FreshnessBasis;
 use worth_relational_mutation::internal_port::authorization::evidence::RelationalAuthorizationObservationEvidenceOwnerPort as _;
 
 use super::{
@@ -18,7 +19,12 @@ impl RelationalRuntime {
         admission: &mut A,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RelationalAuthorizationObservationFreshness, Stop<A::Stop>> {
-        if let Some(freshness) = expected.freshness_at(snapshot) {
+        let basis = FreshnessBasis {
+            snapshot: snapshot.clone(),
+            runtime_instance_id: self.runtime_instance_id(),
+            schema_authority_digest: self.schema_contract_runtime.schema_authority_digest,
+        };
+        if let Some(freshness) = expected.freshness_at(&basis) {
             admission.prepare(1, 0).map_err(Stop::Admission)?;
             execution.record_work(
                 worth_execution::WorkLedgerEvent::AuthorizationVerdictReused,
@@ -27,7 +33,7 @@ impl RelationalRuntime {
             return Ok(freshness);
         }
         let freshness = self.compare_unremembered(expected, snapshot, admission, execution)?;
-        expected.remember_freshness(snapshot, freshness);
+        expected.remember_freshness(basis, freshness);
         Ok(freshness)
     }
 

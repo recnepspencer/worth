@@ -1,4 +1,4 @@
-//! Exact traversal steps over the edges a backward candidate step recorded.
+//! Exact traversal steps over the edges a candidate growth step recorded.
 //!
 //! Each step keeps the forward semantics of `traverse_single`,
 //! `modes::traverse_transitive` and `modes::traverse_all`, but expands only
@@ -33,9 +33,15 @@ pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
         }
     };
     match traversal.mode() {
-        RelationalAuthorizationTraversalMode::Single => {
-            single(execution, context, target_kind, step, frontier, state)
-        }
+        RelationalAuthorizationTraversalMode::Single => single(
+            execution,
+            context,
+            target_kind,
+            step,
+            targets,
+            frontier,
+            state,
+        ),
         RelationalAuthorizationTraversalMode::Transitive {
             include_self,
             max_depth,
@@ -99,6 +105,7 @@ fn single<A: RelationalAuthorizationObservationAdmission>(
     context: &Context<'_, '_>,
     kind: KindId,
     step: &RecordedStep,
+    targets: &BTreeSet<EntityId>,
     frontier: &BTreeSet<Witness>,
     state: &mut State<'_, A>,
 ) -> ObservationResult<BTreeSet<Witness>, A> {
@@ -109,6 +116,9 @@ fn single<A: RelationalAuthorizationObservationAdmission>(
             continue;
         };
         for &(target, relation) in edges {
+            if !targets.contains(&target) {
+                continue;
+            }
             if admit_edge(execution, context, target, relation, kind, state)? {
                 witness.extend_into(target, &mut next, state)?;
             }

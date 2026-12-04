@@ -2,26 +2,35 @@
 //! one path?
 //!
 //! Discovery (`candidates`) grows structural candidate layers from both ends
-//! of the path, choosing at each step whichever side reads fewer edges, until
-//! they meet. The exact evaluation then runs the forward witness semantics:
-//! live forward steps up to the meet, the meet layer as a filter, and steps
-//! over recorded backward edges after it. A witness that ends at the scope
-//! names, at every ordinal, an entity of that ordinal's candidate layer, so
-//! the filter keeps every such witness and the decision and witness equal the
+//! of the path until they meet. Each step tries both sides under one edge
+//! budget that doubles from a single edge, so the side that grows is the one
+//! whose reads first fit: the cheaper side, within a factor of two. The exact
+//! evaluation then runs the forward witness semantics over the edges
+//! discovery recorded: forward steps up to the meet (a forward universal step
+//! reads its candidates' predecessors live), the meet layer as a filter, and
+//! backward-recorded steps after it. A witness that ends at the scope names,
+//! at every ordinal, an entity of that ordinal's candidate layer, so the
+//! filter keeps every such witness and the decision and witness equal the
 //! full forward walk's: the least witness, in canonical order, that ends at
 //! the scope.
 //!
-//! Dependencies. Both the allow and the deny decision record every read this
-//! check makes: each adjacency list read during discovery and evaluation,
-//! each live relation on those lists, each entity whose liveness or fields
-//! were judged. A new witness after a write must cross a recorded locus: walk
-//! it backward from the scope and each backward step uses an edge on a
-//! recorded inverse list, walk it forward from the principal and each forward
-//! step uses an edge on a recorded forward list, so it meets inside the old
-//! candidate layers; there, the exact evaluation judged it and every judgement
-//! that rejected it is a recorded read. A lost witness changes one of its own
-//! recorded relations, entities or fields. The read set is bounded by the
-//! cheaper side's edge reads, not by the principal's reach.
+//! Dependencies. Both the allow and the deny decision record every read the
+//! check's successful growth steps and its exact evaluation made: each
+//! adjacency list, each live relation on those lists, each entity whose
+//! liveness or fields were judged. A growth attempt abandoned for its budget
+//! retains nothing; its partial reads chose a side, never the decision. A new
+//! witness after a write must cross a recorded locus: walk it backward from
+//! the scope and each backward step uses an edge on a recorded inverse list,
+//! walk it forward from the principal and each forward step uses an edge on a
+//! recorded forward list, so it meets inside the old candidate layers; there,
+//! the exact evaluation judged it and every judgement that rejected it is a
+//! recorded read. A lost witness changes one of its own recorded relations,
+//! entities or fields.
+//!
+//! Cost. Each growth step reads at most twice the cheaper side's edges, plus
+//! the abandoned probes, whose budgets double from one edge. A forward
+//! universal step and related-entity or exact-adjacency constraints read the
+//! lists they name in full, as the forward walk does.
 use std::collections::BTreeSet;
 
 use super::{admission, constraints, Context, ObservationResult, State, Witness};
@@ -29,6 +38,7 @@ use crate::authorization::{
     RelationalAuthorizationObservationAdmission, RelationalAuthorizationObservationCounters,
     RelationalAuthorizationObservationPlan, RelationalAuthorizationPathObservation,
     RelationalAuthorizationPathPlan, RelationalAuthorizationPathWitness,
+    RelationalAuthorizationTraversalMode,
 };
 use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
 use worth_relational_contracts::internal_port::schema::data::aspect_contracts::lowered_plan::AspectContractPlanCatalog;
@@ -64,7 +74,12 @@ pub(in crate::internal_port::authorization) fn evaluate_path<
     // The principal's own constraints are the cheapest rejection; judge them
     // before any adjacency read.
     constraints::apply(execution, &context, path, 0, &mut frontier, &mut state)?;
-    let witness = if frontier.is_empty() {
+    // A pinned resource segment ends every witness at that resource, so a
+    // point check on any other scope has no witness; this reads no record.
+    let pinned_elsewhere = path
+        .resource_path()
+        .is_some_and(|(_, resource)| resource != plan.scope());
+    let witness = if frontier.is_empty() || pinned_elsewhere {
         None
     } else {
         match candidates::discover(
@@ -116,16 +131,32 @@ fn witness<A: RelationalAuthorizationObservationAdmission>(
             return Ok(None);
         }
         admission::prepare(state.admission, 1 + path.entity_anchors().len() as u64, 0)?;
-        frontier = if index < meet {
-            let anchor = super::super::unique_anchor_at(path, index + 1);
-            super::traverse(execution, context, traversal, anchor, &frontier, state)?
-        } else {
+        frontier = if index >= meet {
             recorded::traverse(
                 execution,
                 context,
                 traversal,
                 &candidates.steps[index - meet],
                 &candidates.layers[index + 1 - meet],
+                &frontier,
+                state,
+            )?
+        } else if traversal.mode() == RelationalAuthorizationTraversalMode::All {
+            // A forward universal step needs each candidate's predecessor
+            // list, which forward growth did not read.
+            let anchor = super::super::unique_anchor_at(path, index + 1);
+            super::traverse(execution, context, traversal, anchor, &frontier, state)?
+        } else {
+            let targets = candidates
+                .forward
+                .get(index + 1)
+                .unwrap_or(&candidates.layers[0]);
+            recorded::traverse(
+                execution,
+                context,
+                traversal,
+                &candidates.forward_steps[index],
+                targets,
                 &frontier,
                 state,
             )?
