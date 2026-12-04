@@ -36,9 +36,6 @@ pub(super) fn index_preparation_stop(
         Kind::GenerationIdentityExhausted => {
             crate::domain_computation::WorthQueryProviderSessionDenialKind::IndexGenerationIdentityExhausted
         }
-        Kind::ReachabilityCapacityExceeded { .. } => {
-            crate::domain_computation::WorthQueryProviderSessionDenialKind::ReachabilityCapacityExceeded
-        }
         Kind::Basis(_)
         | Kind::SnapshotUnavailable
         | Kind::CommitMismatch

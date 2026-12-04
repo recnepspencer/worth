@@ -4,10 +4,11 @@
 //! A traversal names its closure (`RelationalAuthorizationTraversal::
 //! reachability_index`); the step reads the closure only when the selected
 //! generation exists at the snapshot and its declaration covers the
-//! traversal's relation and endpoint kind. Otherwise the step walks its
-//! relation live. Both answer the same set: the closure holds every live
-//! path, and a declared depth longer than any stored shortest path cannot
-//! truncate it.
+//! traversal's relation and endpoint kind, and it is not over budget.
+//! Otherwise the step walks its relation live. Both answer the same set: an
+//! exact closure holds every live path with its shortest distance, and an
+//! over-budget closure answers nothing, so its steps fall back (counted in
+//! `reachability_fallbacks`).
 use std::collections::BTreeMap;
 
 use crate::contracts::identity::data::primitives::KindId;
@@ -101,15 +102,65 @@ impl RelationalAuthorizationReachabilityIndexes {
             && selected.entity_kind == traversal.from_kind()
             && selected.entity_kind == traversal.to_kind();
         match &selected.generation.entries {
-            DerivedIndexEntries::RelationReachability(closure) if covers => Some((index, closure)),
+            DerivedIndexEntries::RelationReachability(closure)
+                if covers && closure.over_budget().is_none() =>
+            {
+                Some((index, closure))
+            }
             _ => None,
         }
     }
 
-    /// The closure selected for `index`, whatever traversal names it.
+    /// Each selected closure's pair count and over-budget mark, in index
+    /// order.
+    pub fn closure_states(
+        &self,
+    ) -> Vec<(
+        DerivedIndexId,
+        u64,
+        Option<worth_relational_branch::internal_port::indexes::data::relation_reachability::ReachabilityOverBudget>,
+    )>{
+        self.selected
+            .iter()
+            .filter_map(|(index, selected)| match &selected.generation.entries {
+                DerivedIndexEntries::RelationReachability(closure) => {
+                    Some((*index, closure.pair_count(), closure.over_budget()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// How many of `paths`' steps name a selected closure that is over budget
+    /// at this snapshot: each walks its relation live instead.
+    pub(crate) fn fallbacks<'p>(
+        &self,
+        paths: impl IntoIterator<Item = &'p super::RelationalAuthorizationPathPlan>,
+    ) -> usize {
+        paths
+            .into_iter()
+            .flat_map(|path| path.traversals())
+            .filter_map(|traversal| self.selected.get(&traversal.reachability_index()?))
+            .filter(|selected| {
+                matches!(
+                    &selected.generation.entries,
+                    DerivedIndexEntries::RelationReachability(closure)
+                        if closure.over_budget().is_some()
+                )
+            })
+            .count()
+    }
+
+    /// The closure selected for `index`, whatever traversal names it. An
+    /// over-budget closure answers nothing: a stamp against it is
+    /// unavailable, never an empty match.
     pub(crate) fn closure(&self, index: DerivedIndexId) -> Option<&RelationReachabilityIndex> {
         match &self.selected.get(&index)?.generation.entries {
-            DerivedIndexEntries::RelationReachability(closure) => Some(closure),
+            DerivedIndexEntries::RelationReachability(closure)
+                if closure.over_budget().is_none() =>
+            {
+                Some(closure)
+            }
             _ => None,
         }
     }

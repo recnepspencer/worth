@@ -7,23 +7,20 @@
 //! and both endpoints are live entities of the declared kind. The closure
 //! kernel then applies the commit as one edit, every deletion before any
 //! insertion, and judges the declared capacity on the final closure
-//! (`RelationReachabilityIndex::apply_relations`), so whether a commit fits
+//! (`RelationReachabilityIndex::apply_relations`), so whether it fits
 //! depends only on the graph it leaves, not on the order of its edits.
-//! A refused capacity check refuses the publication, which discards every
-//! prepared generation with it.
+//! A graph past the declared capacity is kept over budget (its readers walk
+//! the relation live) rather than refused: a revocation always commits.
 use super::{
     change_routing::ChangeRouting, record_metadata, root_view::IndexRootView, work::MaintenanceWork,
 };
 use crate::branch::indexes::data::relation_reachability::{
     closure::{ClosureWork, RelationMove},
-    ReachabilityCapacity, ReachabilityClosureStop, ReachabilityDirection, ReachabilityEdges,
-    RelationReachabilityIndex,
+    ReachabilityCapacity, ReachabilityDirection, ReachabilityEdges, RelationReachabilityIndex,
 };
 use crate::contracts::identity::data::{EntityId, KindId, RelationId};
 use crate::contracts::indexes::data::definition::{DerivedIndexId, DerivedIndexKind};
-use crate::contracts::indexes::data::maintenance::{
-    DerivedIndexMaintenanceDenialKind as Denial, ReachabilityCapacityLimit,
-};
+use crate::contracts::indexes::data::maintenance::DerivedIndexMaintenanceDenialKind as Denial;
 use std::collections::BTreeSet;
 use worth_execution::ExecutionRequest;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch;
@@ -123,7 +120,6 @@ pub(super) fn rebuild(
     }
     let mut meter = |charge: ClosureWork| charge_closure(work, charge);
     RelationReachabilityIndex::from_edges(edges, contract.capacity, &mut meter)
-        .map_err(|stop| refusal(contract, stop))
 }
 
 /// Apply the commit's moves as one closure edit: deletions, insertions,
@@ -152,9 +148,7 @@ fn apply(
         }
         Ok(())
     };
-    index
-        .apply_relations(moves, contract.capacity, &mut meter, None)
-        .map_err(|stop| refusal(contract, stop))
+    index.apply_relations(moves, contract.capacity, &mut meter, None)
 }
 
 /// The relation's closure edge at `view`: live, of the declared kind, with
@@ -200,26 +194,4 @@ fn charge_closure(work: &mut MaintenanceWork, charge: ClosureWork) -> Result<(),
         work.note_path_copy_units_reserved(edits.saturating_mul(2));
     }
     Ok(())
-}
-
-fn refusal(contract: Contract, stop: ReachabilityClosureStop<Denial>) -> Denial {
-    match stop {
-        ReachabilityClosureStop::Metered(denial) => denial,
-        ReachabilityClosureStop::DepthExceeded { maximum_depth } => {
-            Denial::ReachabilityCapacityExceeded {
-                index: contract.index,
-                limit: ReachabilityCapacityLimit::Depth {
-                    maximum: maximum_depth,
-                },
-            }
-        }
-        ReachabilityClosureStop::PairsExceeded { maximum_pairs } => {
-            Denial::ReachabilityCapacityExceeded {
-                index: contract.index,
-                limit: ReachabilityCapacityLimit::Pairs {
-                    maximum: maximum_pairs,
-                },
-            }
-        }
-    }
 }

@@ -293,7 +293,6 @@ fn pending_publication_denial(
         | Kind::CandidateIdentityExhausted
         | Kind::IndexMaintenanceBudgetExceeded
         | Kind::IndexGenerationIdentityExhausted
-        | Kind::ReachabilityCapacityExceeded
         | Kind::ProviderIdentityMismatch
         | Kind::SessionProtocolUnsupported
         | Kind::ProviderRejected

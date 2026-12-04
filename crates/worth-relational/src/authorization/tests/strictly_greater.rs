@@ -323,6 +323,7 @@ fn predicate_counters(matched: bool) -> RelationalAuthorizationObservationCounte
         reachability_ranges_read: 0,
         reachability_entries_read: 0,
         reachability_pairs_probed: 0,
+        reachability_fallbacks: 0,
         maximum_frontier_width: 1,
     }
 }
@@ -341,6 +342,7 @@ fn field_constraint_counters() -> RelationalAuthorizationObservationCounters {
         reachability_ranges_read: 0,
         reachability_entries_read: 0,
         reachability_pairs_probed: 0,
+        reachability_fallbacks: 0,
         maximum_frontier_width: 1,
     }
 }

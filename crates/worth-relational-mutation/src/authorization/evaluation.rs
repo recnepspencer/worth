@@ -31,6 +31,7 @@ pub fn evaluate<A: RelationalAuthorizationObservationAdmission>(
     }
     let mut counters = RelationalAuthorizationObservationCounters {
         entity_records_inspected: 1,
+        reachability_fallbacks: closures.fallbacks(plan.paths()),
         ..Default::default()
     };
     if plan.scope() != plan.principal() {

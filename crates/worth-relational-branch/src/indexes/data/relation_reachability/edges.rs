@@ -3,44 +3,57 @@
 //!
 //! Several relations may join the same ordered pair; the pair is one closure
 //! edge while at least one of them remains.
+use super::ClosureKey;
 use crate::identity::data::{EntityId, RelationId};
 use serde::{Deserialize, Serialize};
 
-type Adjacency = im::OrdMap<EntityId, im::OrdMap<EntityId, im::OrdSet<RelationId>>>;
+type Adjacency<K, V> = im::OrdMap<V, im::OrdMap<V, im::OrdSet<K>>>;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReachabilityEdges {
-    outgoing: Adjacency,
-    incoming: Adjacency,
-    relations: im::OrdMap<RelationId, (EntityId, EntityId)>,
+/// Keyed edges: each key `K` (a relation, or a product edge derived from
+/// one) joins one ordered vertex pair.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReachabilityEdges<K: ClosureKey = RelationId, V: ClosureKey = EntityId> {
+    outgoing: Adjacency<K, V>,
+    incoming: Adjacency<K, V>,
+    relations: im::OrdMap<K, (V, V)>,
+}
+
+impl<K: ClosureKey, V: ClosureKey> Default for ReachabilityEdges<K, V> {
+    fn default() -> Self {
+        Self {
+            outgoing: im::OrdMap::new(),
+            incoming: im::OrdMap::new(),
+            relations: im::OrdMap::new(),
+        }
+    }
 }
 
 /// What one relation edit did to the closure edge set.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EdgeTransition {
+pub enum EdgeTransition<V = EntityId> {
     /// The ordered pair gained its first relation.
-    Inserted(EntityId, EntityId),
+    Inserted(V, V),
     /// The ordered pair lost its last relation.
-    Deleted(EntityId, EntityId),
+    Deleted(V, V),
 }
 
-impl ReachabilityEdges {
+impl<K: ClosureKey, V: ClosureKey> ReachabilityEdges<K, V> {
     pub fn relation_count(&self) -> usize {
         self.relations.len()
     }
 
-    pub fn coordinate(&self, relation: RelationId) -> Option<(EntityId, EntityId)> {
+    pub fn coordinate(&self, relation: K) -> Option<(V, V)> {
         self.relations.get(&relation).copied()
     }
 
-    pub fn contains(&self, source: EntityId, target: EntityId) -> bool {
+    pub fn contains(&self, source: V, target: V) -> bool {
         self.outgoing
             .get(&source)
             .is_some_and(|targets| targets.contains_key(&target))
     }
 
     /// Distinct closure-edge targets of `source`, in canonical order.
-    pub fn successors(&self, source: EntityId) -> impl Iterator<Item = EntityId> + '_ {
+    pub fn successors(&self, source: V) -> impl Iterator<Item = V> + '_ {
         self.outgoing
             .get(&source)
             .into_iter()
@@ -48,24 +61,24 @@ impl ReachabilityEdges {
     }
 
     /// Distinct closure-edge sources into `target`, in canonical order.
-    pub fn predecessors(&self, target: EntityId) -> impl Iterator<Item = EntityId> + '_ {
+    pub fn predecessors(&self, target: V) -> impl Iterator<Item = V> + '_ {
         self.incoming
             .get(&target)
             .into_iter()
             .flat_map(|sources| sources.keys().copied())
     }
 
-    pub fn out_degree(&self, source: EntityId) -> usize {
+    pub fn out_degree(&self, source: V) -> usize {
         self.outgoing.get(&source).map_or(0, im::OrdMap::len)
     }
 
-    pub fn in_degree(&self, target: EntityId) -> usize {
+    pub fn in_degree(&self, target: V) -> usize {
         self.incoming.get(&target).map_or(0, im::OrdMap::len)
     }
 
     /// Every relation incident to `entity`, in canonical order.
-    pub fn incident_relations(&self, entity: EntityId) -> Vec<RelationId> {
-        let mut relations: Vec<RelationId> = [&self.outgoing, &self.incoming]
+    pub fn incident_relations(&self, entity: V) -> Vec<K> {
+        let mut relations: Vec<K> = [&self.outgoing, &self.incoming]
             .into_iter()
             .filter_map(|adjacency| adjacency.get(&entity))
             .flat_map(|rows| rows.values().flat_map(|set| set.iter().copied()))
@@ -76,19 +89,18 @@ impl ReachabilityEdges {
     }
 
     /// Every source entity, in canonical order.
-    pub fn sources(&self) -> impl Iterator<Item = EntityId> + '_ {
+    pub fn sources(&self) -> impl Iterator<Item = V> + '_ {
         self.outgoing.keys().copied()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (RelationId, (EntityId, EntityId))> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = (K, (V, V))> + '_ {
         self.relations
             .iter()
             .map(|(relation, coordinate)| (*relation, *coordinate))
     }
 
     pub fn owned_bytes(&self) -> u64 {
-        (self.relations.len() as u64)
-            .saturating_mul((std::mem::size_of::<(RelationId, EntityId, EntityId)>() * 3) as u64)
+        (self.relations.len() as u64).saturating_mul((std::mem::size_of::<(K, V, V)>() * 3) as u64)
     }
 
     /// Move one relation to `coordinate` (`None` removes it). Returns the
@@ -96,9 +108,9 @@ impl ReachabilityEdges {
     /// maps; never scans an adjacency list.
     pub fn set(
         &mut self,
-        relation: RelationId,
-        coordinate: Option<(EntityId, EntityId)>,
-    ) -> [Option<EdgeTransition>; 2] {
+        relation: K,
+        coordinate: Option<(V, V)>,
+    ) -> [Option<EdgeTransition<V>>; 2] {
         let prior = self.coordinate(relation);
         if prior == coordinate {
             return [None, None];
@@ -128,7 +140,7 @@ impl ReachabilityEdges {
         &self,
         _lane: &crate::storage::substrate::maintenance::ReconstructionLane<'_>,
     ) -> bool {
-        let listed = |adjacency: &Adjacency| {
+        let listed = |adjacency: &Adjacency<K, V>| {
             adjacency
                 .values()
                 .flat_map(|rows| rows.values())
@@ -154,7 +166,12 @@ impl ReachabilityEdges {
 }
 
 /// Add `relation` under `near -> far`; true when the pair was absent.
-fn attach(adjacency: &mut Adjacency, near: EntityId, far: EntityId, relation: RelationId) -> bool {
+fn attach<K: ClosureKey, V: ClosureKey>(
+    adjacency: &mut Adjacency<K, V>,
+    near: V,
+    far: V,
+    relation: K,
+) -> bool {
     let rows = adjacency.entry(near).or_default();
     let created = !rows.contains_key(&far);
     rows.entry(far).or_default().insert(relation);
@@ -162,7 +179,12 @@ fn attach(adjacency: &mut Adjacency, near: EntityId, far: EntityId, relation: Re
 }
 
 /// Remove `relation` from `near -> far`; true when the pair emptied.
-fn detach(adjacency: &mut Adjacency, near: EntityId, far: EntityId, relation: RelationId) -> bool {
+fn detach<K: ClosureKey, V: ClosureKey>(
+    adjacency: &mut Adjacency<K, V>,
+    near: V,
+    far: V,
+    relation: K,
+) -> bool {
     let Some(rows) = adjacency.get_mut(&near) else {
         return false;
     };

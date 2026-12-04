@@ -69,9 +69,6 @@ pub fn provider_session_denied(
         Kind::IndexGenerationIdentityExhausted => {
             Denial::index_generation_identity_exhausted(Stage::ProviderCommit)
         }
-        Kind::ReachabilityCapacityExceeded => {
-            Denial::reachability_capacity_exceeded(Stage::ProviderCommit, detail)
-        }
         Kind::ActiveSnapshotCapacityExhausted {
             maximum_active_snapshots,
         } => Denial::active_snapshot_capacity_exhausted(

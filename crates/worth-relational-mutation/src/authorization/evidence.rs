@@ -1,8 +1,8 @@
 use worth_foundational::facade::AspectFieldLocator;
 
+use super::reachability_index::RelationalAuthorizationReachabilityDependency;
 use crate::contracts::identity::data::primitives::KindId;
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
-use super::reachability_index::RelationalAuthorizationReachabilityDependency;
 use worth_relational_branch::internal_port::snapshots::data::SnapshotHandle;
 
 use super::{RelationalAuthorizationObservationPlan, RelationalAuthorizationTraversalDirection};
@@ -45,6 +45,9 @@ pub struct RelationalAuthorizationObservationCounters {
     pub reachability_entries_read: usize,
     /// Single closure pairs looked up.
     pub reachability_pairs_probed: usize,
+    /// Steps naming a closure that was over budget at the read, walked live
+    /// instead (the closure's declared capacity is too small for its graph).
+    pub reachability_fallbacks: usize,
     pub maximum_frontier_width: usize,
 }
 

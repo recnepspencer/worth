@@ -52,9 +52,6 @@ fn index_preparation_denial(
         | Index::CandidateUnavailable
         | Index::CandidateIndexesAlreadyPrepared
         | Index::GenerationIdentityExhausted => World::OwnerUnavailable,
-        // A fork carries generations; it adds no closure pair, so a declared
-        // closure ceiling can stop it only as exhausted capacity.
-        Index::ReachabilityCapacityExceeded { .. } => World::CapacityExhausted,
     }
 }
 

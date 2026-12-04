@@ -10,6 +10,7 @@ mod bounded_work;
 mod freshness;
 mod history;
 mod maintenance;
+mod over_budget;
 
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::authorization::{

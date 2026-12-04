@@ -285,11 +285,7 @@ fn maintenance_denial(
             return D::ExactBasisRequired
         }
         M::IndexUnavailable(_) => K::IndexNotInstalled,
-        // Field-only maintenance never prepares a closure; a closure refusal
-        // names a different index kind than the requested field lookup.
-        M::GenerationKindMismatch(_) | M::ReachabilityCapacityExceeded { .. } => {
-            K::WrongIndexKind
-        }
+        M::GenerationKindMismatch(_) => K::WrongIndexKind,
         M::ColdReconstructionRequired => K::ExactGenerationUnavailable,
         M::PriorEntryMismatch
         | M::CandidateIndexesAlreadyPrepared

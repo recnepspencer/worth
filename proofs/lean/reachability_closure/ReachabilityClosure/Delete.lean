@@ -1,11 +1,12 @@
 import ReachabilityClosure.Reach
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:102-152 sha256:e286c462ae9b1b11a40269d1e80e6efd96e16f5241db4ecbcc2a43c310fdaef5
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:201-227 sha256:3c9cdd812ca6a64ddff784a7ee33575cb139f2a40fbc2f26767b35370b818859
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:229-282 sha256:d9befdb3ce0d564d0daaa5a5fbffec5c94233f826eb62c993cf6fe4c253def14
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:315-334 sha256:b30c4e6b8ec8e667ad8eed4fa4563af57de1b91ae463017e96e5d79c4b002e18
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/edges.rs:94-124 sha256:82aacb1f7306b530d8b78bdfc6bcffd58f6e13ea92d47bd4e2c8a31e59b34f66
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:32-83 sha256:b2cb43d050586a6f093b83149df424f964126fc7a6c0ffd632e71d1c27a8cf64
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:92-142 sha256:c3e6b27934f8375c93811d70cd8ddd7b67fae03e283c9e219c461e27e38cacea
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:185-211 sha256:03c6cc3657dc2be7af64971dda8e5b8e2fe3d3fa1186020c34e39d738507f0d6
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:213-266 sha256:dfe9c0487e6bf9315b05410f5da0448b78d1bfe2de45925065717bd55f98efd5
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:299-318 sha256:21e0ead261fcda94e69a0b407008bd38e5efa6934818cf83b14fde2e503ffd89
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/edges.rs:106-136 sha256:f9f21a0a9c44a7729196a5ceefa35d428977e3201350348857a2f4320725a326
 
 /-!
 # Delete-and-rederive keeps `closure = reach(graph)`

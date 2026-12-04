@@ -25,6 +25,7 @@ mod recorded_actor;
 pub use recorded_actor::RelationalAuthorizationRecordedActorObservation;
 
 mod reachability_selection;
+pub use reachability_selection::RelationalReachabilityIndexState;
 mod request_admission;
 mod runtime_dependencies;
 mod runtime_freshness;

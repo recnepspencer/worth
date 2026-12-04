@@ -24,7 +24,7 @@ use super::super::durable_publication::branch_history_publications::fork;
 use super::super::point_check::{current_snapshot, delete_relation, entities, relation};
 use super::{closure_allows, install_closure};
 
-fn branch_snapshot(runtime: &RelationalRuntime, branch: &str) -> SnapshotHandle {
+pub(super) fn branch_snapshot(runtime: &RelationalRuntime, branch: &str) -> SnapshotHandle {
     let identity = runtime
         .branch_identity(&BranchId(branch.into()))
         .expect("the branch exists");
@@ -37,7 +37,7 @@ fn branch_snapshot(runtime: &RelationalRuntime, branch: &str) -> SnapshotHandle 
         .expect("branch snapshot")
 }
 
-fn delete_on_branch(
+pub(super) fn delete_on_branch(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     branch: &str,

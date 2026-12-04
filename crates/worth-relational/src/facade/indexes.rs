@@ -24,7 +24,7 @@ pub use crate::indexes::data::{
     DerivedIndexMaintenanceDenial, DerivedIndexMaintenanceDenialKind,
     DerivedIndexMaintenanceOutcome, DerivedIndexMaintenanceWork, DerivedIndexPublicationStatus,
     DerivedIndexRegistrationDenial, DerivedIndexRows, DerivedIndexSelectionCounters,
-    ReachabilityCapacityLimit, ReachabilityDirection, RelationReachabilityIndex,
+    ReachabilityDirection, ReachabilityOverBudget, RelationReachabilityIndex,
     RelatedEntityEndpoint, RelatedEntityOrderingBoundary, RelatedEntityOrderingDirection,
     RelatedEntityOrderingEntry, RelatedEntityOrderingField, RelatedEntityOrderingValue,
     RelationJoinDefinition, RelationJoinEntry, RelationJoinIndex, RelationJoinKey, RelationJoinLeg,

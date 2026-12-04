@@ -34,6 +34,11 @@ structure Step where
   edges : List Pair
   before : List (Nat × Nat × Nat)
   after : List (Nat × Nat × Nat)
+  /-- A `settle` line: the declared capacity and whether the stored state is
+  over budget. -/
+  maxDepth : Nat := 0
+  maxPairs : Nat := 0
+  over : Bool := false
 
 def pair (j : Json) : Except String Pair := do
   match (← j.getArr?).toList with
@@ -54,7 +59,10 @@ def parseStep (line : String) : Except String Step := do
     v := ← (← j.getObjVal? "v").getNat?
     edges := ← (← (← j.getObjVal? "edges").getArr?).toList.mapM pair
     before := ← (← (← j.getObjVal? "before").getArr?).toList.mapM entry
-    after := ← (← (← j.getObjVal? "after").getArr?).toList.mapM entry }
+    after := ← (← (← j.getObjVal? "after").getArr?).toList.mapM entry
+    maxDepth := (j.getObjValAs? Nat "max_depth").toOption.getD 0
+    maxPairs := (j.getObjValAs? Nat "max_pairs").toOption.getD 0
+    over := (j.getObjValAs? Bool "over").toOption.getD false }
 
 def pairsOf (l : List (Nat × Nat × Nat)) : List Pair := l.map fun (x, y, _) => (x, y)
 
@@ -76,7 +84,22 @@ def closureOf (edges : List Pair) : List (Nat × Nat × Nat) :=
 def sameEntries (a b : List (Nat × Nat × Nat)) : Bool :=
   a.all (b.contains ·) && b.all (a.contains ·)
 
+/-- A commit's settle (`OverBudget.lean`): exact iff the full closure of the
+final edges fits the declared capacity, holding exactly that closure;
+otherwise over budget, holding no pair. -/
+def checkSettle (s : Step) : Except String Unit := do
+  let full := closureOf s.edges
+  let fits := full.length ≤ s.maxPairs && full.all fun (_, _, d) => d ≤ s.maxDepth
+  if fits then
+    unless !s.over && sameEntries s.after full do
+      throw s!"step {s.index}: a graph within capacity must settle exact with its closure"
+  else
+    unless s.over && s.after.isEmpty do
+      throw s!"step {s.index}: a graph past capacity must settle over budget with no pairs"
+
 def check (s : Step) : Except String Unit := do
+  if s.op == "settle" then
+    return ← checkSettle s
   let C := pairsOf s.before
   unless sameEntries s.before (closureOf s.edges) do
     throw s!"step {s.index}: the closure before is not the closure of its edges"
@@ -102,14 +125,21 @@ def main (args : List String) : IO UInt32 := do
   let lines := (← IO.FS.lines path).toList.filter (!·.isEmpty)
   let mut inserts := 0
   let mut deletes := 0
+  let mut settles := 0
+  let mut over := 0
   for line in lines do
     match parseStep line >>= fun s => (check s).map fun () => s with
     | .error message =>
       IO.eprintln message
       return 1
-    | .ok s => if s.op == "insert" then inserts := inserts + 1 else deletes := deletes + 1
+    | .ok s =>
+      if s.op == "insert" then inserts := inserts + 1
+      else if s.op == "delete" then deletes := deletes + 1
+      else
+        settles := settles + 1
+        if s.over then over := over + 1
   if inserts == 0 || deletes == 0 then
     IO.eprintln s!"trace exercises too little: {inserts} inserts, {deletes} deletes"
     return 1
-  IO.println s!"conformance: {lines.length} transitions refine the model ({inserts} inserts, {deletes} deletes)"
+  IO.println s!"conformance: {lines.length} transitions refine the model ({inserts} inserts, {deletes} deletes, {settles} settles of which {over} over budget)"
   return 0

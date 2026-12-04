@@ -5,7 +5,8 @@
     "ReachabilityClosure.Insert",
     "ReachabilityClosure.Delete",
     "ReachabilityClosure.Executable",
-    "ReachabilityClosure.Witnesses"
+    "ReachabilityClosure.Witnesses",
+    "ReachabilityClosure.OverBudget"
   ],
   "allowed_axioms": [],
   "theorems": [
@@ -40,6 +41,14 @@
     {
       "name": "ReachabilityClosure.cycle_candidates_support_each_other",
       "type": "ReachabilityClosure.Through (ReachabilityClosure.Reach ReachabilityClosure.triangle) 2 0 0 0 ∧ ReachabilityClosure.removeEdge ReachabilityClosure.triangle 2 0 0 1 ∧ ReachabilityClosure.Through (ReachabilityClosure.Reach ReachabilityClosure.triangle) 2 0 1 0 ∧ ¬ReachabilityClosure.Reach (ReachabilityClosure.removeEdge ReachabilityClosure.triangle 2 0) 0 0"
+    },
+    {
+      "name": "ReachabilityClosure.answer_represents",
+      "type": "∀ {V : Type} (E : ReachabilityClosure.Graph V) (s : ReachabilityClosure.ClosureState V), ReachabilityClosure.Kept E s → ReachabilityClosure.Represents (ReachabilityClosure.answer E s) E"
+    },
+    {
+      "name": "ReachabilityClosure.settle_answer",
+      "type": "∀ {V : Type} (E C : ReachabilityClosure.Graph V), ReachabilityClosure.Represents C E → ∀ (fits : Bool), ReachabilityClosure.Represents (ReachabilityClosure.answer E (ReachabilityClosure.settle fits C)) E"
     }
   ]
 }

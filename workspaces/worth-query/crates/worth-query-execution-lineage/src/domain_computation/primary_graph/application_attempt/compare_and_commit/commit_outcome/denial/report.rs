@@ -31,8 +31,7 @@ worth_query_admission::query_denial_report!(
         | Self::CandidateIdentityExhausted | Self::IndexMaintenanceBudgetExceeded
         | Self::IndexGenerationIdentityExhausted | Self::SigningLifecycleEvidenceCapacity { .. }
         | Self::SigningLifecycleSubjectCapacity { .. } | Self::SigningLifecycleRepresentationCapacity => (Exhausted),
-        Self::CustomInvariantDenied | Self::DomainValueRejected | Self::SignedEntityImmutable
-        | Self::ReachabilityCapacityExceeded => (Invariant),
+        Self::CustomInvariantDenied | Self::DomainValueRejected | Self::SignedEntityImmutable => (Invariant),
         Self::IdempotencyIntentUnverifiable => (Indeterminate, Escalate),
         Self::IdempotencyForeignAffinity | Self::SigningLifecycleForgery | Self::WorkflowAuthorityRequired => (Authorization),
         _ => (InvalidInput),

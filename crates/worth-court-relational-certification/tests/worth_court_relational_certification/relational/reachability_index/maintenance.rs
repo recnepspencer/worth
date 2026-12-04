@@ -1,13 +1,10 @@
 //! The closure follows every edge write in the write's own commit: deletion
-//! keeps reachability an alternative path still supports, drops what only
-//! the cut edge (or a cycle through it) supported, and a commit that would
-//! exceed the declaration is refused with the closure left as it was.
+//! keeps reachability an alternative path still supports and drops what only
+//! the cut edge (or a cycle through it) supported. Capacity is in
+//! `over_budget.rs`.
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::PortableRecordAspectPatch;
 use worth_relational::facade::identity::{EntityId, PartitionId};
-use worth_relational::facade::indexes::{
-    DerivedIndexMaintenanceDenialKind, ReachabilityCapacityLimit,
-};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::symbols::ClientKey;
 use worth_relational::facade::transactions::{
@@ -115,7 +112,7 @@ fn deleting_an_entity_removes_every_path_through_it() {
 }
 
 /// Stage one relation and return the commit's outcome without unwrapping it.
-fn try_relate(
+pub(super) fn try_relate(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     key: &str,
@@ -126,7 +123,7 @@ fn try_relate(
 
 /// Stage every relation in one commit, in order (later relations get later
 /// ids), and return the commit's outcome.
-fn try_relate_all(
+pub(super) fn try_relate_all(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     relations: &[(&str, (EntityId, EntityId))],
@@ -150,108 +147,4 @@ fn try_relate_all(
     let committed = transaction.commit(execution, runtime)?;
     release_test_commit_snapshot(runtime, &committed);
     Ok(())
-}
-
-fn capacity_refusal(refused: Result<(), TransactionCommitError>) -> ReachabilityCapacityLimit {
-    match refused {
-        Err(TransactionCommitError::Publication { error, .. }) => {
-            match error.index_maintenance_denial().map(|denial| &denial.kind) {
-                Some(DerivedIndexMaintenanceDenialKind::ReachabilityCapacityExceeded {
-                    limit,
-                    ..
-                }) => *limit,
-                other => panic!("expected a closure capacity refusal, got {other:?}"),
-            }
-        }
-        other => panic!("expected a publication refusal, got {other:?}"),
-    }
-}
-
-/// A chain exactly as long as the declared depth commits; one more link is
-/// refused, and the refused commit leaves the closure and the graph as they
-/// were.
-#[test]
-fn a_chain_at_the_declared_depth_commits_and_one_link_more_is_refused() {
-    let host = serial_request();
-    let execution = &ExecutionRequest::serial(&host);
-    let runtime = memory_runtime();
-    let closure = install_closure(&runtime, 4, 1 << 16);
-    let chain = entities(execution, &runtime, "chain", 6);
-    for hop in 0..4 {
-        try_relate(
-            execution,
-            &runtime,
-            &format!("link-{hop}"),
-            (chain[hop], chain[hop + 1]),
-        )
-        .expect("a chain within the declared depth commits");
-    }
-    assert!(allows(execution, &runtime, closure, (chain[0], chain[4])));
-    let refused = try_relate(execution, &runtime, "link-4", (chain[4], chain[5]));
-    assert_eq!(
-        capacity_refusal(refused),
-        ReachabilityCapacityLimit::Depth { maximum: 4 }
-    );
-    assert!(!allows(execution, &runtime, closure, (chain[4], chain[5])));
-    assert!(!allows(execution, &runtime, closure, (chain[0], chain[5])));
-    assert!(allows(execution, &runtime, closure, (chain[0], chain[4])));
-    // The refused commit left nothing behind: the next valid edit applies to
-    // the closure the last published commit kept.
-    try_relate(execution, &runtime, "shortcut", (chain[0], chain[3]))
-        .expect("a shortcut within the depth commits");
-    assert!(allows(execution, &runtime, closure, (chain[0], chain[4])));
-}
-
-/// A four-node chain holds six pairs; a fifth node would add four more.
-#[test]
-fn a_closure_past_its_declared_pairs_is_refused() {
-    let host = serial_request();
-    let execution = &ExecutionRequest::serial(&host);
-    let runtime = memory_runtime();
-    let closure = install_closure(&runtime, 64, 6);
-    let chain = entities(execution, &runtime, "pairs", 5);
-    for hop in 0..3 {
-        try_relate(
-            execution,
-            &runtime,
-            &format!("link-{hop}"),
-            (chain[hop], chain[hop + 1]),
-        )
-        .expect("six pairs fit");
-    }
-    let refused = try_relate(execution, &runtime, "link-3", (chain[3], chain[4]));
-    assert_eq!(
-        capacity_refusal(refused),
-        ReachabilityCapacityLimit::Pairs { maximum: 6 }
-    );
-    assert!(allows(execution, &runtime, closure, (chain[0], chain[3])));
-    assert!(!allows(execution, &runtime, closure, (chain[0], chain[4])));
-}
-
-/// The declared depth is judged on the graph a commit leaves: a chain one
-/// hop past the depth, committed together with the shortcut that brings it
-/// back within it (staged last), commits; the same chain alone is refused.
-#[test]
-fn a_commit_fits_its_declared_depth_by_the_graph_it_leaves_not_its_edit_order() {
-    let host = serial_request();
-    let execution = &ExecutionRequest::serial(&host);
-    let runtime = memory_runtime();
-    let closure = install_closure(&runtime, 3, 1 << 16);
-    let chain = entities(execution, &runtime, "batch", 5);
-    let links: Vec<(String, (EntityId, EntityId))> = (0..4)
-        .map(|hop| (format!("link-{hop}"), (chain[hop], chain[hop + 1])))
-        .collect();
-    let mut staged: Vec<(&str, (EntityId, EntityId))> = links
-        .iter()
-        .map(|(key, pair)| (key.as_str(), *pair))
-        .collect();
-    assert_eq!(
-        capacity_refusal(try_relate_all(execution, &runtime, &staged)),
-        ReachabilityCapacityLimit::Depth { maximum: 3 }
-    );
-    staged.push(("shortcut", (chain[0], chain[2])));
-    try_relate_all(execution, &runtime, &staged)
-        .expect("the chain with its shortcut fits the declared depth");
-    assert!(allows(execution, &runtime, closure, (chain[0], chain[4])));
-    assert!(allows(execution, &runtime, closure, (chain[1], chain[4])));
 }

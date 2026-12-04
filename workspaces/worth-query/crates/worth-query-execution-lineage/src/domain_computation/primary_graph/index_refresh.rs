@@ -242,8 +242,7 @@ fn maintenance_denial(
         | Native::ForeignCandidate
         | Native::CandidateUnavailable
         | Native::CandidateIndexesAlreadyPrepared
-        | Native::GenerationIdentityExhausted
-        | Native::ReachabilityCapacityExceeded { .. } => {}
+        | Native::GenerationIdentityExhausted => {}
     }
     refusal
 }

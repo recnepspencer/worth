@@ -71,6 +71,7 @@ fn actual_snapshot_observation_mints_exact_neutral_evidence() {
             reachability_ranges_read: 0,
             reachability_entries_read: 0,
             reachability_pairs_probed: 0,
+            reachability_fallbacks: 0,
             maximum_frontier_width: 1,
         }
     );

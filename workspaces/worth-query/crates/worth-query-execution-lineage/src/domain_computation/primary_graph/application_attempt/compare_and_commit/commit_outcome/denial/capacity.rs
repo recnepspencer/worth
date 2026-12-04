@@ -74,20 +74,6 @@ impl WorthQueryApplicationCommitDenial {
         }
     }
 
-    /// A declared reachability closure would exceed its declaration; the
-    /// detail names the closure and the limit.
-    pub fn reachability_capacity_exceeded(
-        stage: WorthQueryApplicationCommitDenialStage,
-        detail: impl Into<std::sync::Arc<str>>,
-    ) -> Self {
-        Self {
-            kind: WorthQueryApplicationCommitDenialKind::ReachabilityCapacityExceeded,
-            stage,
-            detail: Some(detail.into()),
-            cause: None,
-        }
-    }
-
     pub const fn index_generation_identity_exhausted(
         stage: WorthQueryApplicationCommitDenialStage,
     ) -> Self {

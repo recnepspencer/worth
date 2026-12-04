@@ -38,9 +38,11 @@ pub use entry_map::{DerivedIndexEntryMap, DerivedIndexRows};
 pub use maintenance::{
     DerivedIndexMaintenanceAdmissionStop, DerivedIndexMaintenanceBudget,
     DerivedIndexMaintenanceDenial, DerivedIndexMaintenanceDenialKind, DerivedIndexMaintenanceWork,
-    ReachabilityCapacityLimit, SelectedIndexGenerationAdmissionStop,
+    SelectedIndexGenerationAdmissionStop,
 };
-pub use relation_reachability::{ReachabilityDirection, RelationReachabilityIndex};
+pub use relation_reachability::{
+    ReachabilityDirection, ReachabilityOverBudget, RelationReachabilityIndex,
+};
 pub use worth_relational_contracts::internal_port::indexes::data::discard;
 pub use worth_relational_contracts::internal_port::indexes::data::entry_map;
 pub use worth_relational_contracts::internal_port::indexes::data::maintenance;

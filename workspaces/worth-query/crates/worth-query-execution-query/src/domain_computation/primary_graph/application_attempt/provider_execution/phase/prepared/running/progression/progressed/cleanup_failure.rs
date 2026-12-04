@@ -85,7 +85,6 @@ pub fn cleanup_failed_outcome(outcome: Progression, receiver: &crate::domain_com
             | Kind::CandidateIdentityExhausted
             | Kind::IndexMaintenanceBudgetExceeded
             | Kind::IndexGenerationIdentityExhausted
-            | Kind::ReachabilityCapacityExceeded
             | Kind::IdempotencyForeignAffinity
             | Kind::IdempotencyIntentDrift
             | Kind::IdempotencyIntentUnverifiable

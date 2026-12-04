@@ -173,6 +173,8 @@ pub fn evaluate_subject_reach<A: RelationalAuthorizationObservationAdmission>(
     };
     let mut counters = RelationalAuthorizationObservationCounters {
         entity_records_inspected: 1,
+        reachability_fallbacks: closures
+            .fallbacks(plan.allow_paths().iter().chain(plan.deny_paths())),
         ..Default::default()
     };
     let mut state = State::new(plan.principal(), &mut counters, admission)?;

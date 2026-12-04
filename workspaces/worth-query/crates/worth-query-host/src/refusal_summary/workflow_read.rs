@@ -104,8 +104,7 @@ fn maintenance(kind: &Maintenance) -> Summary {
         Maintenance::Execution(cause) => native(cause),
         Maintenance::WorkBudgetExceeded
         | Maintenance::ColdRecordSlotBudgetExceeded
-        | Maintenance::GenerationIdentityExhausted
-        | Maintenance::ReachabilityCapacityExceeded { .. } => CAPACITY,
+        | Maintenance::GenerationIdentityExhausted => CAPACITY,
         Maintenance::Basis(_)
         | Maintenance::SnapshotUnavailable
         | Maintenance::IndexUnavailable(_)

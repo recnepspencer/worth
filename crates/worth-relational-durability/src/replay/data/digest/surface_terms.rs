@@ -5,6 +5,7 @@ use contracts::history::data::coordinates::{BranchId, CommitId};
 use contracts::publication::patch::data::authoritative_patch_envelope::PublishedAuthoritativePatchEnvelope;
 use worth_relational_branch::internal_port::indexes::data::relation_join_index::RelationJoinIndexOwnerPort as _;
 use worth_relational_branch::internal_port::indexes::data::{
+    ReachabilityOverBudget,
     DerivedIndexArtifacts, DerivedIndexEntries,
 };
 use worth_relational_contracts::internal_port as contracts;
@@ -282,7 +283,15 @@ impl ReplaySurfaceDigestBuilderExt for ReplayDigestBuilder {
                 for (from, to, depth) in closure.iter_pairs() {
                     self = self.entity_id(from).entity_id(to).u64(u64::from(depth));
                 }
-                self
+                match closure.over_budget() {
+                    None => self.tag(0),
+                    Some(ReachabilityOverBudget::Depth { maximum_depth }) => {
+                        self.tag(1).u64(u64::from(maximum_depth))
+                    }
+                    Some(ReachabilityOverBudget::Pairs { maximum_pairs }) => {
+                        self.tag(2).u64(maximum_pairs)
+                    }
+                }
             }
             DerivedIndexEntries::RelationJoin(rows) => {
                 self = self.tag(4).usize(rows.len());

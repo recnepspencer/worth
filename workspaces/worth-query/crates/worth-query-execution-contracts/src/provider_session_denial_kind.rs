@@ -76,9 +76,6 @@ pub enum WorthQueryProviderSessionDenialKind {
     CandidateIdentityExhausted,
     IndexMaintenanceBudgetExceeded,
     IndexGenerationIdentityExhausted,
-    /// A declared reachability closure would exceed its `max_depth` or
-    /// `max_pairs`; the commit is refused with its closure.
-    ReachabilityCapacityExceeded,
     ProviderIdentityMismatch,
     SessionProtocolUnsupported,
     AllocationDenied,
@@ -234,11 +231,6 @@ worth_query_admission::query_denial_report!(WorthQueryProviderSessionDenialKind,
             Exhausted,
             "Provider session denial: index generation identity exhausted.",
         ),
-        Self::ReachabilityCapacityExceeded => description!(
-            "query.contracts.provider_session_denial.reachability_capacity_exceeded",
-            Exhausted,
-            "Provider session denial: a declared reachability closure would exceed its declared depth or pairs.",
-        ),
         Self::ProviderIdentityMismatch => description!(
             "query.contracts.provider_session_denial.provider_identity_mismatch",
             Conflict,
@@ -316,7 +308,6 @@ impl std::error::Error for WorthQueryProviderSessionDenialKind {
             | Self::CandidateIdentityExhausted
             | Self::IndexMaintenanceBudgetExceeded
             | Self::IndexGenerationIdentityExhausted
-            | Self::ReachabilityCapacityExceeded
             | Self::ProviderIdentityMismatch
             | Self::SessionProtocolUnsupported
             | Self::AllocationDenied

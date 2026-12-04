@@ -4,8 +4,8 @@ use worth_relational_branch::internal_port::snapshots::data::SnapshotHandleField
 use worth_relational_mutation::internal_port::authorization::evidence::RelationalAuthorizationObservationEvidenceOwnerPort as _;
 
 use super::admission::{self, ObservationResult};
-use super::request_admission::with_request_admission;
 use super::observation_identity::mint_observation_identity;
+use super::request_admission::with_request_admission;
 use super::{
     RelationalAuthorizationBudgetedObservationStop as Stop,
     RelationalAuthorizationObservationAdmission, RelationalAuthorizationObservationDenial,
@@ -156,9 +156,9 @@ impl RelationalRuntime {
         use crate::facade::runtime::RelationalPinnedReadAdmissionDenial as Pin;
         self.select_reachability_closures(snapshot, indexes, execution)
             .map_err(|denial| match denial {
-                Pin::SnapshotUnavailable | Pin::IndexNotInstalled(_) => Stop::Native(
-                    RelationalAuthorizationObservationDenial::SnapshotUnavailable,
-                ),
+                Pin::SnapshotUnavailable | Pin::IndexNotInstalled(_) => {
+                    Stop::Native(RelationalAuthorizationObservationDenial::SnapshotUnavailable)
+                }
                 Pin::Request(cause) => {
                     Stop::Native(RelationalAuthorizationObservationDenial::Execution(cause))
                 }
@@ -188,7 +188,8 @@ fn record_authorization_work(
     record_reachability_work(execution, evaluation.counters);
 }
 
-/// File the maintained-closure entries one read looked up.
+/// File the maintained-closure entries one read looked up, and the steps
+/// that fell back from an over-budget closure.
 fn record_reachability_work(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     counters: super::RelationalAuthorizationObservationCounters,
@@ -197,5 +198,10 @@ fn record_reachability_work(
         worth_execution::WorkLedgerEvent::AuthorizationIndexEntryRead,
         AUTHORIZATION_WORK_IDENTITY,
         (counters.reachability_entries_read + counters.reachability_pairs_probed) as u64,
+    );
+    execution.record_work_many(
+        worth_execution::WorkLedgerEvent::AuthorizationIndexFallback,
+        AUTHORIZATION_WORK_IDENTITY,
+        counters.reachability_fallbacks as u64,
     );
 }
