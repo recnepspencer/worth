@@ -35,6 +35,17 @@ again in Rust. The production boundary is pinned by
 which compares durable and memory frames against the reference frame encoder
 and fails when the patch slot reads the merged plan's span.
 
+Measured on the `--release` `worth_sqlite_parity_probe` (`single_row_update`,
+1,000 rows, 0 checkpoints, `normal`, 20 warm-up + 400 measured commits,
+before/after binaries alternated on one Windows host). With temporary stage
+timers (3 runs each, median of steady 40-commit windows; timers inflate
+absolute values): the route-reserve canonical encode fell from 69.2 to
+16.3 µs, route reservation from 141.2 to 84.3 µs, `stages::publish` from
+634.5 to 571.1 µs and `prepare_validated_proposal` from 819.8 to 750.6 µs.
+Without timers (5 runs each): commit p50 median 3,886 to 3,830 µs (within
+run-to-run spread), 3,801 to 3,797 allocations and 1,309,568 to 1,309,088
+bytes per commit, identical final checksums.
+
 ## Run
 
 ```
