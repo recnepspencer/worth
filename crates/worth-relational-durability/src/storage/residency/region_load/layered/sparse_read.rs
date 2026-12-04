@@ -226,7 +226,10 @@ pub(in super::super) fn admit_page_content(
         &symbols,
     )
     .map_err(|cause| funding::content(cause, cold.partition_id))?;
-    if content != reference.content {
+    let kinds = worth_relational_storage::internal_port::storage::residency::kind_commitment::KindPageCommitment::capture_for_request(
+        lane, page, execution,
+    )?;
+    if content != reference.content || kinds != reference.kinds {
         return Err(unavailable(cold, Cause::IntegrityMismatch).into());
     }
     Ok(())
@@ -261,7 +264,15 @@ pub(super) fn page_partition(
 ) -> Result<PartitionState, Failure> {
     let image = merged_rows(cold.partition_id, std::iter::once(page))
         .map_err(|cause| unavailable(cold, cause))?;
-    decode_image(lane, cold, image, execution)
+    let mut partition = decode_image(lane, cold, image, execution)?;
+    install_page_kinds(
+        lane,
+        &mut partition,
+        &page.facts.kind_projection,
+        &page.facts.history_kind_projection,
+        execution,
+    )?;
+    Ok(partition)
 }
 
 /// Decodes a partial checkpoint image under the region's aspect contracts.
@@ -361,18 +372,24 @@ fn sparse_partition(
     let image = merged_rows(cold.partition_id, pages.values().map(|page| &**page))
         .map_err(|cause| unavailable(cold, cause))?;
     let mut partition = decode_image(lane, cold, image, execution)?;
-    worth_relational_storage::internal_port::storage::residency::kind_projection::reconstruction::request::rebuild_for_request(
+    install_page_kinds(
         lane,
         &mut partition,
         &summary.kind_projection,
-        AdjacencyKindBasis::Current,
-        execution,
-    )?;
-    worth_relational_storage::internal_port::storage::residency::kind_projection::reconstruction::request::rebuild_head_history_for_request(
-        lane,
-        &mut partition,
         &summary.history_kind_projection,
         execution,
     )?;
     Ok(partition)
+}
+
+fn install_page_kinds(
+    lane: &ReconstructionLane<'_>,
+    partition: &mut PartitionState,
+    current: &[worth_relational_storage::internal_port::storage::partition::RegionRelationProjection],
+    history: &[worth_relational_storage::internal_port::storage::partition::RegionRelationProjection],
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<(), Failure> {
+    use worth_relational_storage::internal_port::storage::residency::kind_projection::reconstruction::request;
+    request::install_sparse_current_for_request(lane, partition, current, execution)?;
+    request::rebuild_head_history_for_request(lane, partition, history, execution)
 }

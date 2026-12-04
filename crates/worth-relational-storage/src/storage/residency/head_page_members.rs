@@ -5,6 +5,7 @@
 //! and every per-slot fact move into aligned pages, each roster entry carries
 //! its page's content summary, and the summary keeps only its roster.
 //! Readers admit a page only as the page its leaf roster names.
+use super::kind_commitment::KindPageCommitment;
 use super::region_image::{RegionHeadImage, RelationalRegionImage, RelationalRegionImageKind};
 use crate::durability::medium::RelationalDurableMemberLocator;
 use crate::identity::data::PartitionId;
@@ -48,7 +49,10 @@ pub fn encode_paged_head(
             RelationalRegionImageKind::HeadPage,
             &page,
         )?;
-        roster.pages.push(reference(&page, encoded.0, content));
+        let kinds = KindPageCommitment::capture(lane, &page, checkpoint)?;
+        roster
+            .pages
+            .push(reference(&page, encoded.0, content, kinds));
         pages.push(encoded);
     }
     head.head_pages = roster.clone();
@@ -69,6 +73,7 @@ pub fn encode_paged_head(
 
 /// Complete emission: each member is encoded under the original request.
 pub fn encode_paged_head_for_request(
+    lane: &ReconstructionLane<'_>,
     partition_id: PartitionId,
     schema_carrier_digest: [u8; 32],
     mut head: RegionHeadImage,
@@ -94,7 +99,11 @@ pub fn encode_paged_head_for_request(
             &page,
             request,
         )?;
-        roster.pages.push(reference(&page, encoded.0, content));
+        let kinds = KindPageCommitment::capture_for_request(lane, &page, request)
+            .map_err(crate::durability::data::recovery_stop::RelationalRecoveryStop::from)?;
+        roster
+            .pages
+            .push(reference(&page, encoded.0, content, kinds));
         pages.push(encoded);
     }
     head.head_pages = roster.clone();
@@ -150,8 +159,14 @@ fn split_pages(
         .into_iter()
         .map(|page| {
             let (live, reclaimable) = match page.domain {
-                SlotDomain::Entity => (&page.partition.entity_arena.live_bitset, &page.partition.entity_arena.reclaimable_bitset),
-                SlotDomain::Relation => (&page.partition.relation_arena.live_bitset, &page.partition.relation_arena.reclaimable_bitset),
+                SlotDomain::Entity => (
+                    &page.partition.entity_arena.live_bitset,
+                    &page.partition.entity_arena.reclaimable_bitset,
+                ),
+                SlotDomain::Relation => (
+                    &page.partition.relation_arena.live_bitset,
+                    &page.partition.relation_arena.reclaimable_bitset,
+                ),
             };
             let half = |bits| {
                 bitset_words(bits)
@@ -171,11 +186,13 @@ fn reference(
     page: &RegionHeadPage,
     locator: RelationalDurableMemberLocator,
     content: RegionPageContent,
+    kinds: KindPageCommitment,
 ) -> RegionHeadPageRef {
     RegionHeadPageRef {
         domain: page.domain,
         first_slot: page.first_slot,
         locator,
         content,
+        kinds,
     }
 }

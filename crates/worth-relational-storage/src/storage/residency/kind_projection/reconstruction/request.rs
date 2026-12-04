@@ -24,6 +24,37 @@ pub fn rebuild_for_request(
         )
     })
 }
+/// Installs current claims already verified against the aligned-page root.
+pub fn install_sparse_current_for_request(
+    lane: &ReconstructionLane<'_>,
+    partition: &mut PartitionState,
+    projection: &[RegionRelationProjection],
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<(), Failure> {
+    drive(
+        request,
+        partition.partition_id,
+        &mut |funding, checkpoint| {
+            let mut claims = BTreeMap::new();
+            for entry in projection {
+                let claim = super::clone_claim(entry, checkpoint)?;
+                if claims.insert(entry.relation, claim).is_some() {
+                    return Err(Cause::IntegrityMismatch);
+                }
+            }
+            super::installation::install(
+                lane,
+                partition,
+                &claims,
+                AdjacencyKindBasis::Current,
+                Some(funding),
+                checkpoint,
+                &mut |_, _| Ok(None),
+            )
+        },
+    )
+}
+
 pub fn rebuild_head_history_for_request(
     lane: &ReconstructionLane<'_>,
     partition: &mut PartitionState,

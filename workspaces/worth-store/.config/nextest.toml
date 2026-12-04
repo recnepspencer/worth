@@ -10,7 +10,8 @@ not (
     test(media_fault_ops::host_checkpoint_media_fault_sweep) +
     test(media_fault_ops::host_continuation_media_fault_sweep) +
     (test(adversarial::) & (test(_io_kills::) + test(seam_kill_sweep::) + test(recovery_interruption_oracle::) + test(cumulative_oracle::))) +
-    test(certificate_roster_scale::)
+    test(certificate_roster_scale::) +
+    test(=process::application::consumer_acceptance::cad_brep_kernel::sparse_incidence_dst::seeded_cold_incidence_matches_hydrated_directory_across_reopens)
 )
 '''
 test-threads = 8
@@ -176,3 +177,20 @@ binary_id(=worth-store-court-application::worth_store_court_application) & (
 '''
 slow-timeout = { period = "60s", terminate-after = 30 }
 
+
+# Each DST worker checkpoints and cold-reopens a real Directory Home 64 times.
+# Give the four independent pairs of Homes the available test pool.
+[[profile.default.overrides]]
+filter = 'test(=process::application::consumer_acceptance::cad_brep_kernel::sparse_incidence_dst::seeded_cold_incidence_matches_hydrated_directory_across_reopens)'
+threads-required = "num-test-threads"
+slow-timeout = { period = "60s", terminate-after = 30 }
+
+[[profile.ci.overrides]]
+filter = 'test(=process::application::consumer_acceptance::cad_brep_kernel::sparse_incidence_dst::seeded_cold_incidence_matches_hydrated_directory_across_reopens)'
+threads-required = "num-test-threads"
+slow-timeout = { period = "60s", terminate-after = 30 }
+
+[[profile.nightly.overrides]]
+filter = 'test(=process::application::consumer_acceptance::cad_brep_kernel::sparse_incidence_dst::seeded_cold_incidence_matches_hydrated_directory_across_reopens)'
+threads-required = "num-test-threads"
+slow-timeout = { period = "60s", terminate-after = 30 }

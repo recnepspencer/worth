@@ -50,7 +50,9 @@ struct SparseCustody {
     image: SparseRegionImage,
     roster: Arc<RegionHeadPageRoster>,
     slot_counts: (usize, usize),
+    domain_ends: (u64, u64),
     _charge: Option<WorkingSetCharge>,
+    _predecessor: Option<RelationalRegionSparseLease>,
 }
 
 /// A counted sparse residency; dropping the last clone returns its bytes.
@@ -62,13 +64,17 @@ impl RelationalRegionSparseLease {
         image: SparseRegionImage,
         roster: Arc<RegionHeadPageRoster>,
         slot_counts: (usize, usize),
+        domain_ends: (u64, u64),
         charge: Option<WorkingSetCharge>,
+        predecessor: Option<RelationalRegionSparseLease>,
     ) -> Self {
         Self(Arc::new(SparseCustody {
             image,
             roster,
             slot_counts,
+            domain_ends,
             _charge: charge,
+            _predecessor: predecessor,
         }))
     }
 
@@ -78,7 +84,14 @@ impl RelationalRegionSparseLease {
 
     /// Whether `slot` is answerable: decoded, or absent from every page.
     pub fn holds_slot(&self, domain: SlotDomain, slot: u64) -> bool {
-        self.0.roster.page_for(domain, slot).is_none()
+        // A slot beyond the admitted chunk domain cannot have a predecessor
+        // row, even if an earlier slot shares its final aligned head page.
+        let end = match domain {
+            SlotDomain::Entity => self.0.domain_ends.0,
+            SlotDomain::Relation => self.0.domain_ends.1,
+        };
+        slot >= end
+            || self.0.roster.page_for(domain, slot).is_none()
             || self.0.image.rows.contains_key(&(domain, slot))
     }
 

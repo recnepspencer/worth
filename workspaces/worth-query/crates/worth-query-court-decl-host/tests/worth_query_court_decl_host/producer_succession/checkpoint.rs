@@ -317,7 +317,7 @@ impl RelationalDurableColdSource for DirectoryMemberColdSource {
         let len = usize::try_from(locator.length)
             .map_err(|_| RelationalStorageUnavailableCause::MissingMember)?;
         const MAGICS: &[&[u8]] = &[
-            b"WORTH-REL-REG10\n",
+            b"WORTH-REL-REG11\n",
             b"WORTH-REL-MBR1\n",
             b"WRTHRCCA",
             b"WRTHRBTA",

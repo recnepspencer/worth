@@ -130,7 +130,7 @@ fn recovered_indexes(
     let payload = image
         .checkpoint()
         .bytes()
-        .strip_prefix(b"WORTH-REL-CHK29\n")
+        .strip_prefix(b"WORTH-REL-CHK30\n")
         .unwrap();
     let member = rmp_serde::from_slice(crate::messagepack_value_spans::field(
         crate::messagepack_value_spans::field(payload, "manifest"),

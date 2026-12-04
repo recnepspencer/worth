@@ -1,9 +1,11 @@
 use std::collections::BTreeSet;
 use worth_relational_contracts::internal_port::execution::request_or::RequestOr;
 
+use crate::branch::sparse_need_latch::SparseNeedLatch;
 use crate::identity::data::{EntityId, KindId};
 use crate::storage::overlay::PartitionAccess;
 use crate::storage::partition::{AdjacencyDirection, AdjacencyKindBasis};
+use crate::storage::residency::{RegionRecordLocus, RelationalRegionHeadView};
 
 use super::read_record_identity_ordering::relation_identity_order_key;
 use super::VisibilityProjectionView;
@@ -128,6 +130,7 @@ impl VisibilityProjectionView {
                     self.basis.root_version() == Some(self.version_id()),
                 );
                 let mut ledger = AdjacencyLeaseLedger::default();
+                let sparse_need = SparseNeedLatch::default();
                 let answer = (|| {
                     let mut records = Vec::new();
                     let mut lists = 0_usize;
@@ -140,8 +143,13 @@ impl VisibilityProjectionView {
                             .map_err(RequestOr::from_kernel_stop)?;
                         lists += 1;
                         let relation_ids = if self.is_exact_basis() {
-                            let set = if let Some(head) =
-                                self.admitted_head_region(entity_id.partition_id)
+                            let set = if let Some(head) = self
+                                .admitted_adjacency_slot(
+                                    entity_id.partition_id,
+                                    RegionRecordLocus::entity(*entity_id),
+                                    &sparse_need,
+                                )
+                                .map_err(RequestOr::Request)?
                             {
                                 let table = head.adjacency(direction);
                                 context
@@ -206,8 +214,12 @@ impl VisibilityProjectionView {
                                 .checkpoint(EXAMINE_SLOT)
                                 .map_err(RequestOr::from_kernel_stop)?;
                             examined += 1;
+                            let head = self
+                                .admitted_adjacency_relation(relation_id, &sparse_need)
+                                .map_err(RequestOr::Request)?;
                             if !self.relation_matches_frontier(
                                 &root,
+                                head,
                                 relation_id,
                                 *entity_id,
                                 kind_id,
@@ -221,15 +233,13 @@ impl VisibilityProjectionView {
                             context
                                 .checkpoint(RESERVE_RECORD)
                                 .map_err(RequestOr::from_kernel_stop)?;
-                            let clone_bytes =
-                                super::ProjectionRecordSource::candidate_relation_heap_for_id(
-                                    self,
-                                    relation_id,
-                                )
+                            let clone_bytes = self
+                                .quote_adjacency_relation(relation_id, head)
                                 .map_err(RequestOr::Request)?;
                             record_memory::prepare_push(memory, &mut records, clone_bytes)
                                 .map_err(RequestOr::Request)?;
-                            let Some(record) = self.project_relation_record(relation_id) else {
+                            let Some(record) = self.project_adjacency_relation(relation_id, head)
+                            else {
                                 record_memory::release(memory, clone_bytes)
                                     .map_err(RequestOr::Request)?;
                                 continue;
@@ -272,6 +282,7 @@ impl VisibilityProjectionView {
     fn relation_matches_frontier(
         &self,
         root: &crate::branch::root::projection::SnapshotProjectionRoot<'_>,
+        head: Option<RelationalRegionHeadView<'_>>,
         relation_id: crate::identity::data::RelationId,
         anchor: EntityId,
         kind_id: KindId,
@@ -287,8 +298,7 @@ impl VisibilityProjectionView {
         };
         let schema = root.schema_authority().registry();
         if self.is_exact_basis() {
-            self.admitted_head_region(relation_id.partition_id)
-                .is_some_and(|head| demand.current_matches(schema, head, relation_id, anchor))
+            head.is_some_and(|head| demand.current_matches(schema, head, relation_id, anchor))
         } else {
             root.get_partition(relation_id.partition_id)
                 .is_some_and(|partition| {

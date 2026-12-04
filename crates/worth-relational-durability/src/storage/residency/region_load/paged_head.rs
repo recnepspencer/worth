@@ -1,4 +1,4 @@
-//! Whole Head readmission of a `REG10` head: the summary member and every
+//! Whole Head readmission of a `REG11` head: the summary member and every
 //! page the leaf roster names, each read under the member limit, preflighted
 //! before Serde allocates, then merged into the producer's head image.
 use super::*;

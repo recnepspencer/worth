@@ -116,12 +116,25 @@ fn successive_edits_of_a_spilled_chunk_retire_replaced_members_and_keep_a_consta
                     .expect("edited slots are live")
                     .payload
                     .push(marker);
-                (slot, head)
+                (
+                    slot,
+                    super::chunk_reseal::SlotEdit {
+                        head,
+                        adjacency: None,
+                    },
+                )
             })
             .collect();
         let pool = (&accountant, ResidencyPoolKind::Head);
-        let (resealed, added) =
-            reseal(&placement, &source, pool, heads, previous.as_deref(), LIMIT).unwrap();
+        let (resealed, added) = reseal(
+            &placement,
+            &source,
+            pool,
+            [heads, Default::default()],
+            previous.as_deref(),
+            LIMIT,
+        )
+        .unwrap();
         // The layered source a publication builds: still-named entries of
         // the previous overlay, then this edit's members, over the base.
         let mut overlay = BTreeMap::<Locator, OverlayMember>::new();

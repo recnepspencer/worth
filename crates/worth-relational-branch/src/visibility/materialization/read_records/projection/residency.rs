@@ -1,7 +1,10 @@
 //! Projection operation demands preserve the selected root and runtime dictionary.
 use super::VisibilityProjectionView;
 use crate::execution::denial_cause::RelationalExecutionDenialCause;
-use crate::identity::data::PartitionId;
+use crate::identity::data::{PartitionId, RelationId};
+use crate::storage::residency::{
+    PartitionHeadProbe, RegionRecordLocus, RelationalRegionHeadView, SparseMissSink,
+};
 impl VisibilityProjectionView {
     pub(in crate::internal_port::visibility::materialization::read_records) fn admitted_head_region(
         &self,
@@ -12,6 +15,75 @@ impl VisibilityProjectionView {
         }
         self.basis.root()?.accepted_head_region_view(id)
     }
+    /// The exact row whose adjacency discovery already acquired custody.
+    pub(super) fn admitted_adjacency_slot<'s>(
+        &'s self,
+        partition: PartitionId,
+        locus: RegionRecordLocus,
+        sink: &'s dyn SparseMissSink,
+    ) -> Result<Option<RelationalRegionHeadView<'s>>, RelationalExecutionDenialCause> {
+        if let Some(full) = self.admitted_head_region(partition) {
+            return Ok(Some(full));
+        }
+        let Some(root) = self.basis.root() else {
+            return Ok(None);
+        };
+        match root.probe_head_region(partition) {
+            PartitionHeadProbe::Absent => Ok(None),
+            PartitionHeadProbe::Resident(head) => Ok(Some(head)),
+            PartitionHeadProbe::Sparse(lease) if lease.holds_slot(locus.domain, locus.slot) => {
+                Ok(Some(lease.view(sink, false)))
+            }
+            _ => Err(crate::storage::residency::RelationalResidencyDemandFailure::from(
+                crate::storage::data::RelationalStorageUnavailable {
+                    subject: crate::storage::data::RelationalStorageSubject::Region(partition),
+                    cause: crate::storage::data::RelationalStorageUnavailableCause::SourceUnavailable,
+                },
+            ).into()),
+        }
+    }
+
+    pub(super) fn admitted_adjacency_relation<'s>(
+        &'s self,
+        id: RelationId,
+        needs: &'s dyn SparseMissSink,
+    ) -> Result<Option<RelationalRegionHeadView<'s>>, RelationalExecutionDenialCause> {
+        if self.is_exact_basis() {
+            self.admitted_adjacency_slot(id.partition_id, RegionRecordLocus::relation(id), needs)
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub(super) fn quote_adjacency_relation(
+        &self,
+        id: RelationId,
+        head: Option<RelationalRegionHeadView<'_>>,
+    ) -> Result<u64, RelationalExecutionDenialCause> {
+        if self.is_exact_basis() {
+            return match (head, self.selected_schema()) {
+                (Some(head), Some(schema)) => super::super::read_work::record_quote::relation_head(
+                    schema.registry,
+                    head,
+                    id.slot_index(),
+                ),
+                _ => Ok(0),
+            };
+        }
+        super::ProjectionRecordSource::candidate_relation_heap_for_id(self, id)
+    }
+
+    pub(super) fn project_adjacency_relation(
+        &self,
+        id: RelationId,
+        head: Option<RelationalRegionHeadView<'_>>,
+    ) -> Option<crate::storage::data::RelationReadRecord> {
+        if self.is_exact_basis() {
+            return head?.relation_record(self.selected_schema()?.registry, id);
+        }
+        self.project_relation_record(id)
+    }
+
     pub(crate) fn demand_regions_head(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -28,7 +100,7 @@ impl VisibilityProjectionView {
 
     /// Lazy single-record demand for exact-basis point reads: if the region is
     /// already Head/Full resident, returns its Head lease with zero I/O; if
-    /// cold and backed by `REG10` head pages, faults only the single page
+    /// cold and backed by `REG11` head pages, faults only the single page
     /// containing `locus` and admits its symbols.
     pub(crate) fn demand_exact_record_lazy(
         &self,

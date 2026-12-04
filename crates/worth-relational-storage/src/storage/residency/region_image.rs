@@ -1,5 +1,7 @@
 //! Current-format region framing and the separate head/history payloads.
 use serde::{Deserialize, Serialize};
+
+pub mod history_incidence;
 use sha2::{Digest, Sha256};
 
 use crate::durability::medium::RelationalDurableMemberLocator;
@@ -10,8 +12,11 @@ use crate::storage::data::partition_checkpoint_image::{
 use crate::storage::data::RelationalStorageUnavailableCause as Cause;
 use crate::storage::overlay::PartitionHistoryFrontiers;
 
-pub const MAGIC: &[u8] = b"WORTH-REL-REG10\n";
-pub const VERSION: u16 = 10;
+pub const MAGIC: &[u8] = b"WORTH-REL-REG11\n";
+pub const VERSION: u16 = 11;
+/// Maximum admitted bytes of one region member. Allocation is independently
+/// governed by the operation request and by the resident working set.
+pub const MAXIMUM_REGION_MEMBER_BYTES: u64 = 1024 * 1024 * 1024;
 const FAMILY: &[u8] = b"WORTH-REL-REG";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,8 +293,8 @@ mod version_tests {
             .unwrap()
         };
         for (frame, found) in [
-            (&b"WORTH-REL-REG9\n"[..], 9),
-            (&b"WORTH-REL-REG11\n"[..], 11),
+            (&b"WORTH-REL-REG10\n"[..], 10),
+            (&b"WORTH-REL-REG12\n"[..], 12),
         ] {
             let bytes = [frame, &[0; 40]].concat();
             let expected = Cause::UnsupportedRegionImageVersion {
@@ -313,6 +318,6 @@ mod version_tests {
             assert_eq!(obsolete_frame(&bytes), Cause::Damaged);
             assert_eq!(decode_err(&bytes), Cause::Damaged);
         }
-        assert_eq!(MAGIC, b"WORTH-REL-REG10\n");
+        assert_eq!(MAGIC, b"WORTH-REL-REG11\n");
     }
 }
