@@ -181,4 +181,153 @@ theorem corrupted_or_mismatched_sidecar_fails_closed (expected : SidecarBasis)
     simp [readmitSidecar, SidecarBasis.mk.injEq]
     omega
 
+structure OverlayGraph (size : Nat) where
+  isVolatile : Fin size → Bool
+  upstream : Fin size → List (Fin size)
+
+inductive ReachesVolatile (graph : OverlayGraph size) : Fin size → Prop
+  | input : graph.isVolatile node = true → ReachesVolatile graph node
+  | dependency : source ∈ graph.upstream node → ReachesVolatile graph source →
+      ReachesVolatile graph node
+
+-- The complement of unseen is Rust's seen set. The front of pending is
+-- the top of its stack, with the order of each dependency list reversed.
+def overlayWorklist (graph : OverlayGraph size) (pending unseen : List (Fin size)) : Bool :=
+  match pending with
+  | [] => true
+  | node :: rest =>
+    if node ∈ unseen then
+      if graph.isVolatile node then false
+      else overlayWorklist graph (graph.upstream node ++ rest) (unseen.erase node)
+    else overlayWorklist graph rest unseen
+termination_by (unseen.length, pending.length)
+decreasing_by
+  · apply Prod.Lex.left
+    have nonempty := List.length_pos_of_mem ‹_›
+    rw [List.length_erase_of_mem ‹_›]
+    omega
+  · exact Prod.Lex.right _ (by simp)
+
+def overlayNodesArePersistable (graph : OverlayGraph size) (roots : List (Fin size)) : Bool :=
+  overlayWorklist graph roots (List.finRange size)
+
+-- Each expanded node is stable and every edge out of it is already covered
+-- or queued. This invariant also applies to shared dependencies and cycles.
+private def Expanded (graph : OverlayGraph size) (pending unseen : List (Fin size)) : Prop :=
+  ∀ node, node ∉ unseen → graph.isVolatile node = false ∧
+    ∀ source ∈ graph.upstream node, source ∈ pending ∨ source ∉ unseen
+
+private theorem no_volatile_reachable_from_expanded {graph : OverlayGraph size}
+    {unseen : List (Fin size)} (expanded : Expanded graph [] unseen)
+    (seen : node ∉ unseen) (reaches : ReachesVolatile graph node) : False := by
+  induction reaches with
+  | input volatile =>
+    have stable := (expanded _ seen).1
+    simp [volatile] at stable
+  | dependency edge _ ih =>
+    exact ih ((expanded _ seen).2 _ edge |>.resolve_left (by simp))
+
+private theorem overlayWorklist_eq_true_iff (graph : OverlayGraph size)
+    (pending unseen : List (Fin size)) (unique : unseen.Nodup)
+    (expanded : Expanded graph pending unseen) :
+    overlayWorklist graph pending unseen = true ↔
+      ∀ node, node ∈ pending ∨ node ∉ unseen → ¬ ReachesVolatile graph node := by
+  fun_induction overlayWorklist graph pending unseen with
+  | case1 unseen =>
+    simp only [true_iff, List.not_mem_nil, false_or]
+    exact fun _ => no_volatile_reachable_from_expanded expanded
+  | case2 unseen node rest new volatile =>
+    simp only [Bool.false_eq_true, false_iff]
+    exact fun clear => clear node (.inl (by simp)) (.input volatile)
+  | case3 unseen node rest new stable ih =>
+    have notVolatile : graph.isVolatile node = false := by simpa using stable
+    have eraseCases : ∀ other, other ∉ unseen.erase node → other = node ∨ other ∉ unseen := by
+      intro other seen
+      by_cases same : other = node
+      · exact .inl same
+      · exact .inr (fun mem => seen (List.mem_erase_of_ne same |>.2 mem))
+    have retainedSeen : ∀ other, other ∉ unseen → other ∉ unseen.erase node :=
+      fun _ seen mem => seen (List.mem_of_mem_erase mem)
+    have coverNext : ∀ other, other ∈ node :: rest ∨ other ∉ unseen →
+        other ∈ graph.upstream node ++ rest ∨ other ∉ unseen.erase node := by
+      intro other covered
+      rcases covered with queued | seen
+      · rcases List.mem_cons.mp queued with rfl | queued
+        · exact .inr unique.not_mem_erase
+        · exact .inl (List.mem_append_right _ queued)
+      · exact .inr (retainedSeen other seen)
+    have expandedNext : Expanded graph (graph.upstream node ++ rest) (unseen.erase node) := by
+      intro other seen
+      rcases eraseCases other seen with rfl | alreadySeen
+      · exact ⟨notVolatile, fun source edge => .inl (List.mem_append_left _ edge)⟩
+      · obtain ⟨stable, edges⟩ := expanded other alreadySeen
+        exact ⟨stable, fun source edge => coverNext source (edges source edge)⟩
+    rw [ih (unique.erase node) expandedNext]
+    constructor
+    · exact fun clear other covered => clear other (coverNext other covered)
+    · intro clear other covered reaches
+      rcases covered with queued | seen
+      · rcases List.mem_append.mp queued with edge | queued
+        · exact clear node (.inl (by simp)) (.dependency edge reaches)
+        · exact clear other (.inl (List.mem_cons_of_mem _ queued)) reaches
+      · rcases eraseCases other seen with rfl | seen
+        · exact clear other (.inl (by simp)) reaches
+        · exact clear other (.inr seen) reaches
+  | case4 unseen node rest seen ih =>
+    have dropSeen : ∀ other, other ∈ node :: rest ∨ other ∉ unseen →
+        other ∈ rest ∨ other ∉ unseen := by
+      intro other covered
+      rcases covered with queued | alreadySeen
+      · rcases List.mem_cons.mp queued with rfl | queued
+        · exact .inr seen
+        · exact .inl queued
+      · exact .inr alreadySeen
+    have expandedNext : Expanded graph rest unseen := by
+      intro other alreadySeen
+      obtain ⟨stable, edges⟩ := expanded other alreadySeen
+      exact ⟨stable, fun source edge => dropSeen source (edges source edge)⟩
+    rw [ih unique expandedNext]
+    constructor
+    · exact fun clear other covered => clear other (dropSeen other covered)
+    · intro clear other covered
+      exact clear other (covered.imp_left (List.mem_cons_of_mem _))
+
+theorem overlay_nodes_are_persistable_iff (graph : OverlayGraph size) (roots : List (Fin size)) :
+    overlayNodesArePersistable graph roots = true ↔
+      ∀ node ∈ roots, ¬ ReachesVolatile graph node := by
+  unfold overlayNodesArePersistable
+  have expanded : Expanded graph roots (List.finRange size) :=
+    fun node seen => (seen (List.mem_finRange node)).elim
+  rw [overlayWorklist_eq_true_iff graph roots _ (List.nodup_finRange size) expanded]
+  simp [List.mem_finRange]
+
+abbrev OverlayPages (size : Nat) (α : Type) := Nat → Option (Sidecar (List (Fin size × α)))
+
+-- For an encoded page and an admitted, retained branch, the first result
+-- records the physical write slot. The cone check gates that write.
+def persist (graph : OverlayGraph size) (slot : Nat) (pages : OverlayPages size α)
+    (candidate : Sidecar (List (Fin size × α))) : Option Nat × OverlayPages size α :=
+  if overlayNodesArePersistable graph (candidate.body.map Prod.fst) then
+    (some slot, fun index => if index = slot then some candidate else pages index)
+  else (none, pages)
+
+theorem volatile_cone_rejects_without_writing (graph : OverlayGraph size) (slot : Nat)
+    (pages : OverlayPages size α) (candidate : Sidecar (List (Fin size × α)))
+    (affected : ∃ node ∈ candidate.body.map Prod.fst, ReachesVolatile graph node) :
+    overlayNodesArePersistable graph (candidate.body.map Prod.fst) = false ∧
+      persist graph slot pages candidate = (none, pages) := by
+  obtain ⟨node, entry, reaches⟩ := affected
+  have denied : overlayNodesArePersistable graph (candidate.body.map Prod.fst) = false := by
+    cases verdict : overlayNodesArePersistable graph (candidate.body.map Prod.fst) with
+    | false => rfl
+    | true => exact ((overlay_nodes_are_persistable_iff _ _).mp verdict node entry reaches).elim
+  exact ⟨denied, by simp [persist, denied]⟩
+
+theorem stable_cone_permits_page_write (graph : OverlayGraph size) (slot : Nat)
+    (pages : OverlayPages size α) (candidate : Sidecar (List (Fin size × α)))
+    (clear : ∀ node ∈ candidate.body.map Prod.fst, ¬ ReachesVolatile graph node) :
+    persist graph slot pages candidate =
+      (some slot, fun index => if index = slot then some candidate else pages index) := by
+  simp [persist, (overlay_nodes_are_persistable_iff _ _).mpr clear]
+
 end SignalBranchOverlay

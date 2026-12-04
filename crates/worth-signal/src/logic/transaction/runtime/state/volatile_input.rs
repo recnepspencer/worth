@@ -160,6 +160,11 @@ where
         node: NodeId,
         value: u64,
     ) -> Result<ScheduledTemporalWake, SignalError> {
+        if self.owner_services.is_sealed() {
+            return Err(SignalError::invalid_input(
+                "Signal volatile input updates require the sealed owner service",
+            ));
+        }
         update(&mut self.graph, &mut self.temporal, execution, node, value)
     }
 
