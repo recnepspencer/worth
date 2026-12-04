@@ -1,65 +1,14 @@
 //! A row preflights every scalar, then uses the ordinary field effect machinery.
 
 use super::WorthQueryApplicationEffectEntity as EffectEntity;
-use super::WorthQueryApplicationEffectProgramBuilder as Builder;
 use crate::domain_computation::primary_graph::fragment_view::ErasedCandidate;
-use crate::domain_computation::primary_graph::fragment_view::FragmentDenial;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::AspectDefinition;
 use worth_query_declaration::facade::application_schema::fragment::RecordFieldDefinition;
-use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_lineage::facade::ports::FragmentWritingViewInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
-
-impl<S: worth_query_installation::facade::ApplicationSchema>
-    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>
-{
-    pub fn fragment_candidate<
-        'a,
-        F: worth_query_declaration::facade::application_schema::fragment::Fragment,
-        O,
-        I,
-        Scope,
-    >(
-        &'a self,
-        candidate: &'a mut Builder<S, O, I, Scope>,
-        marker: F,
-    ) -> Result<
-        crate::domain_computation::primary_graph::fragment_view::View<
-            'a,
-            F,
-            crate::domain_computation::primary_graph::fragment_view::Writing<'a>,
-        >,
-        FragmentDenial,
-    > {
-        use worth_query_execution_attempt::facade::ports::{
-            CompleteReadSetInternalPort as _, EffectProgramBuilderInternalPort as _,
-        };
-        if !candidate.read_set().admission().belongs_to(
-            self.runtime.authority_identity(),
-            &self.installed_schema.binding_identity(),
-        ) {
-            return Err(Denial::new(
-                Kind::ForeignApplication,
-                candidate.read_set().admission().operation(),
-            )
-            .into());
-        }
-        let definition = self
-            .installed_schema
-            .value_bindings()
-            .fragment(marker)
-            .ok_or(FragmentDenial::NotInstalled { fragment: F::NAME })?;
-        Ok(
-            crate::domain_computation::primary_graph::fragment_view::View::from_writing(
-                definition, candidate, None,
-            ),
-        )
-    }
-}
 
 fn erase<S, E>(target: &EffectEntity<S, E>) -> ErasedCandidate {
     use worth_query_execution_lineage::facade::ports::EffectEntityInternalPort as _;
