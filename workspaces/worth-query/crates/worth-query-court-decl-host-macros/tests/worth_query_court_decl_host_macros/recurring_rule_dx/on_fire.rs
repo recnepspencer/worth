@@ -3,10 +3,10 @@ use super::owner;
 
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace, application_schema::fragment::*,
-    authentication::*, worth_query_identity, worth_query_identity_namespace,
-    worth_query_native_scalar_bindings, worth_query_principal_binding,
-    worth_query_structured_value_binding, WorthQuery, WorthQueryRecord, WorthQueryRelation,
-    WorthQueryRow, WorthQuerySchema,
+    authentication::*, worth_query_access_fragment, worth_query_effect, worth_query_identity,
+    worth_query_identity_namespace, worth_query_native_scalar_bindings,
+    worth_query_principal_binding, worth_query_structured_value_binding, WorthQuery,
+    WorthQueryOneOf, WorthQueryRecord, WorthQueryRelation, WorthQueryRow, WorthQuerySchema,
 };
 use worth_query_host::{
     facade::{
@@ -34,11 +34,11 @@ const NAMESPACE: ApplicationIdentityNamespace =
     name = "recurring_fire",
     members(Contribution)
 )]
-struct Schema;
+pub struct Schema;
 #[derive(WorthQuerySchema)]
 #[worth_query(fragment, name = "recurring_rule_records", bindings = Codecs, members(Owner, Mapping, Rule, Project, Task))]
-struct Records;
-worth_query_native_scalar_bindings!(Codecs);
+pub struct Records;
+worth_query_native_scalar_bindings!(pub Codecs);
 impl Scalar<WorthQueryExternalPrincipalIdentity> for Codecs {
     type Binding = WorthQueryExternalPrincipalIdentityBinding;
     const WRITABLE: bool = false;
@@ -48,7 +48,7 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 #[derive(WorthQuerySchema)]
 #[worth_query(entity, aspects(OwnerFacts), reference(Schema, Records))]
-struct Owner;
+pub struct Owner;
 #[derive(WorthQuerySchema)]
 #[worth_query(
     entity,
@@ -56,7 +56,7 @@ struct Owner;
     relations(MapsTo),
     reference(Schema, Records)
 )]
-struct Mapping;
+pub struct Mapping;
 #[derive(WorthQuerySchema)]
 #[worth_query(
     entity,
@@ -64,13 +64,13 @@ struct Mapping;
     relations(HubRules, RuleProject),
     reference(Schema, Records)
 )]
-struct Rule;
+pub struct Rule;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Mapping, reference(Schema, Records))]
-struct MapsTo;
+pub struct MapsTo;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Rule, from = Rule, reference(Schema, Records))]
-struct HubRules;
+pub struct HubRules;
 #[derive(WorthQuerySchema)]
 #[worth_query(
     entity,
@@ -78,37 +78,66 @@ struct HubRules;
     relations(ProjectTasks),
     reference(Schema, Records)
 )]
-struct Project;
+pub struct Project;
 #[derive(WorthQuerySchema)]
-#[worth_query(entity, aspects(TaskFacts), reference(Schema, Records))]
-struct Task;
+#[worth_query(entity, aspects(TaskFacts, Option<TaskRemark>, Option<Exclusive<TaskStateCases>>), reference(Schema, Records))]
+pub struct Task;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Project, from = Rule, reference(Schema, Records))]
-struct RuleProject;
+pub struct RuleProject;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Task, from = Project, reference(Schema, Records))]
-struct ProjectTasks;
+pub struct ProjectTasks;
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = ProjectFacts, fragment = Records, entity = Project)]
-struct ProjectRecord {
+pub struct ProjectRecord {
     #[worth_query(equality, unique, read_only)]
     id: String,
     accepts_tasks: bool,
 }
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task)]
-struct TaskRecord {
+pub struct TaskRecord {
     occurrence_due_ns: u64,
 }
 #[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = TaskRemark, fragment = Records, entity = Task)]
+pub struct TaskNote {
+    note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, WorthQueryOneOf)]
+#[worth_query(bindings = Codecs, fragment = Records, entity = Task)]
+pub enum TaskState {
+    Open,
+    Done,
+}
+
+worth_query_effect!(pub TaskCreated for Schema, payload worth_query_decl::facade::application_schema::UnitApplicationValueBinding);
+
+worth_query_access_fragment! {
+    task_access {
+        creates: [Task];
+        writes: [TaskRecord::COL.occurrence_due_ns];
+        links: [ProjectTasks];
+        reads_one_of: [TaskStateCases];
+        writes_one_of: [TaskStateCases];
+        removes_one_of: [TaskStateCases];
+        reads_records: [TaskRemark];
+        removes: [TaskRemark];
+        emits: [TaskCreated];
+    }
+}
+
+#[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
-struct OwnerRecord {
+pub struct OwnerRecord {
     #[worth_query(equality, unique, read_only)]
     id: u64,
 }
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
-struct MappingRecord {
+pub struct MappingRecord {
     #[worth_query(equality)]
     identity: WorthQueryExternalPrincipalIdentity,
     #[worth_query(equality)]
@@ -116,7 +145,7 @@ struct MappingRecord {
 }
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = RuleFacts, fragment = Records, entity = Rule)]
-struct RuleRecord {
+pub struct RuleRecord {
     #[worth_query(equality, unique, read_only)]
     rule_id: String,
     revision: u64,
@@ -128,24 +157,24 @@ struct RuleRecord {
     #[worth_query(equality)]
     gate: WorthQueryRecurringGate,
 }
-worth_query_structured_value_binding!(BodyDenial for WorthQueryOperationBodyDenial {
+worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
     identity: worth_query_identity!(NAMESPACE, denial)
 });
 worth_query_principal_binding! {
-    OwnerBinding in Schema, mapping Mapping => Owner {
+    pub OwnerBinding in Schema, mapping Mapping => Owner {
         identity: MappingRecord::COL.identity,
         status: MappingRecord::COL.status,
         target: MapsTo,
         principal: OwnerRecord::COL.id,
     }
-    context Desktop {
+    context pub Desktop {
         idempotency: u64 = worth_query_identity!(NAMESPACE, idempotency),
         denial: BodyDenial,
     }
 }
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = Schema, root = Rule, namespace = NAMESPACE, member)]
-struct RuleView {
+pub struct RuleView {
     #[worth_query(field = RuleRecord::COL.rule_id)]
     rule_id: String,
     #[worth_query(field = RuleRecord::COL.revision)]
@@ -165,14 +194,14 @@ struct RuleView {
 #[worth_query(schema = Schema, context = Desktop, namespace = NAMESPACE, member,
     result = RuleView, root = Rule, scope = RuleRecord::COL.rule_id, root_path(HubRules),
     order_by(RuleView::rule_id(), Ascending), limits = 64)]
-struct ReadRules {
+pub struct ReadRules {
     #[worth_query(scope)]
     hub: String,
 }
 
 #[derive(Clone, Debug, WorthQueryRow)]
 #[worth_query(schema = Schema, root = Task, namespace = NAMESPACE, member)]
-struct TaskView {
+pub struct TaskView {
     #[worth_query(field = TaskRecord::COL.occurrence_due_ns)]
     occurrence_due_ns: u64,
 }
@@ -180,7 +209,7 @@ struct TaskView {
 #[worth_query(schema = Schema, context = Desktop, namespace = NAMESPACE, member,
     result = TaskView, root = Task, scope = ProjectRecord::COL.id, root_path(ProjectTasks),
     order_by(TaskView::occurrence_due_ns(), Ascending), limits = 64)]
-struct ReadTasks {
+pub struct ReadTasks {
     #[worth_query(scope)]
     project: String,
 }
@@ -198,12 +227,10 @@ struct ReadTasks {
         read_entities: [Rule, Project];
         read_relations: [RuleProject];
         read_fields: [RuleRecord::COL.fired_count, ProjectRecord::COL.accepts_tasks];
-        creates: [Task];
-        writes: [RuleRecord::COL.fired_count, TaskRecord::COL.occurrence_due_ns];
-        links: [ProjectTasks];
+        include: [task_access];
     ),
 )]
-struct Recurrence;
+pub struct Recurrence;
 
 type ProjectDecision = (WorthQueryInvariantMutationTarget<Schema, Project>, bool);
 
@@ -259,6 +286,7 @@ fn __worth_effects(
             &task,
         )
         .unwrap();
+    effects.emit(TaskCreated::reference(), ()).unwrap();
     // Refuse after staging all the domain effects, including the link.
     if !accepts_tasks {
         return Err(WorthQueryDomainRefusal::new(
@@ -272,11 +300,11 @@ fn __worth_effects(
 }
 
 worth_query_application_program! {
-    program Program for Schema {
+    pub program Program for Schema {
         identity: "court.recurring-fire.program",
         contribution: Contribution {
             identity: "court.recurring-fire.contribution",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, TaskCreated],
             conditionals: Config { recurrence: Recurrence },
         },
         feature: Feature => Definition / Runtime {

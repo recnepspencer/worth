@@ -174,6 +174,7 @@ mod tests {
         let mut read = CommitSpanRead {
             commit: CommitId(1),
             touches: &[],
+            aggregate_touches: Some(&[]),
             publishes_derived_output: true,
             settlement_coupled: true,
             produced: None,

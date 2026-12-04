@@ -14,7 +14,7 @@ use worth_store_application::{HomeBranchAudit, HomeReviewEntry, HomeReviewId, Ho
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
 use super::super::promotion::LandedDraft;
-use super::super::recomputation::{remaining_derived, Owed, RecomputedOutput, RecomputedOutputs};
+use super::super::recomputation::{RecomputedOutput, RecomputedOutputs};
 use super::super::{BranchDenial, ProductRevision};
 use super::options::BranchRequestKey;
 use super::pinned::{PinnedHeads, ReviewDraft};
@@ -90,11 +90,10 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             })();
             operation.audit_refusal(BranchAuditOperation::ApproveMerge, label, outcome)
         })?;
-        let recomputed = self.derive_remaining(into, landed.derived, landed.recomputed);
         Ok(ApprovedMerge {
-            revision: recomputed.settled_revision().unwrap_or(landed.revision),
+            revision: landed.revision,
             commit: landed.commit,
-            recomputed,
+            recomputed: landed.recomputed,
         })
     }
 }
@@ -154,7 +153,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             HomeReviewPhase::Proposed => {}
             HomeReviewPhase::Settled => {
                 let landed = settled_under(&entry, &key, reviewed)?;
-                return Ok(self.landed(into, landed, Owed::Settled, RecomputedOutputs::default()));
+                return Ok(self.landed(into, landed, RecomputedOutputs::default()));
             }
             phase => return Err(BranchDenial::from_review_phase(phase)),
         }
@@ -224,16 +223,14 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         match merged {
             Ok(WorthQueryMergeOutcome::Merged {
                 revision,
-                merged,
+                merged: _,
                 recomputed,
             }) => {
                 let revision = ProductRevision(revision);
                 self.land_review(entry, revision, true)?;
                 let target = home_product_branch(heads.target.lifecycle_incarnation());
-                let derived =
-                    Owed::Drafted(remaining_derived(merged.derived_outputs(), &recomputed));
                 let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
-                Ok(self.landed(target, revision, derived, recomputed))
+                Ok(self.landed(target, revision, recomputed))
             }
             Ok(WorthQueryMergeOutcome::AlreadyCurrent | WorthQueryMergeOutcome::Conflicted(_)) => {
                 self.custody().void_settlement(self.execution, entry.id)?;

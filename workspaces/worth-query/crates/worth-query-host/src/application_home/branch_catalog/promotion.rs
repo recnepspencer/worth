@@ -14,37 +14,31 @@ use worth_store_application::{HomePromotionFate, HomePromotionIntent, HomePromot
 
 use super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
-use super::recomputation::{Owed, RecomputedOutput, RecomputedOutputs};
+use super::recomputation::{RecomputedOutput, RecomputedOutputs};
 use super::{BranchAbility, BranchDenial, ProductRevision};
 use crate::application_home::environment_fork::{Fork, Promotable, SessionBranches};
 use crate::program::InstallableProgram;
 
 mod import;
 
-/// Where a draft landed, its commit, any coupled outputs settled with it, and
-/// any remaining uncoupled outputs left to derive again.
+/// The draft’s publication and the outputs recomputed in it.
 pub(super) struct LandedDraft {
     pub(super) revision: ProductRevision,
     pub(super) commit: Option<HistoryRefValue>,
-    pub(super) derived: Owed,
     pub(super) recomputed: RecomputedOutputs,
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
-    /// A draft that landed on `branch` at `revision`. One that had landed
-    /// already, before this call, owes what its settlement set aside, read
-    /// again from the branch's history.
+    /// A draft that landed on `branch` at `revision`.
     pub(super) fn landed(
         &self,
         branch: WorthQueryProductBranch,
         revision: ProductRevision,
-        derived: Owed,
         recomputed: RecomputedOutputs,
     ) -> LandedDraft {
         LandedDraft {
             revision,
             commit: self.disclose_at(branch, revision),
-            derived,
             recomputed,
         }
     }
@@ -197,21 +191,18 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.promote(fork_branch, into, expected, key.0)
             })
         })?;
-        let recomputed = self.derive_remaining(into, landed.derived, landed.recomputed);
         Ok(PromotionSettlement {
-            revision: recomputed.settled_revision().unwrap_or(landed.revision),
+            revision: landed.revision,
             commit: landed.commit,
-            recomputed,
+            recomputed: landed.recomputed,
         })
     }
 
     /// The fate the destination recorded for `key`. Needs no fork: it holds
     /// after the fork is discarded and the Home reopened. An import whose fate
-    /// was not learned is read from the target's history. A settled one derives
-    /// again what it set aside and its target has not, and answers the
-    /// target's revision once that is done.
+    /// was not learned is read from the target's history.
     pub fn recover_promotion(&self, key: PromotionKey) -> Result<PromotionFate, BranchDenial> {
-        let (fate, target) = operate(self.session, |operation| {
+        let fate = operate(self.session, |operation| {
             operation.require(BranchAbility::ReadBranches)?;
             let _turn = operation.session.home.environments().lifecycle();
             let entry = operation.custody().promotion(key.0)?;
@@ -224,15 +215,11 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 HomePromotionFate::Settling => operation.recover_promoted(&entry)?,
                 fate => fate,
             };
-            let target = operation.occurrence_of(entry.intent.target_branch);
-            Ok((fate, target.map(home_product_branch)))
+            Ok(fate)
         })?;
         Ok(match fate {
             HomePromotionFate::Settled { revision, .. } => {
-                let landed = ProductRevision(revision);
-                let derived = target.map(|target| self.derive_again(target, Owed::Settled));
-                let settled = derived.ok().and_then(|derived| derived.settled_revision());
-                PromotionFate::Settled(settled.unwrap_or(landed))
+                PromotionFate::Settled(ProductRevision(revision))
             }
             HomePromotionFate::Allocated | HomePromotionFate::Settling => PromotionFate::Pending,
             HomePromotionFate::NotCommitted => PromotionFate::NotCommitted,

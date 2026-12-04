@@ -1,6 +1,6 @@
 //! The relations of a reopening chain's own-output view (#277): each relation
 //! record the chain's rounds touched whose live adjacency differs between the
-//! chain head's pre-pin and the current candidate, with its live endpoints on
+//! retracted candidate and the current candidate, with its live endpoints on
 //! each side. The certificate lets consumers compare remaining raw support;
 //! the retracted pin itself serves the composed adjacency.
 use super::super::super::custody;
@@ -39,13 +39,13 @@ impl RelationalCoupledOverlayEndpoints {
 }
 
 /// A chain relation whose live adjacency changed since the chain head's
-/// pre-pin. `head` is absent for a relation the chain created, `current` for
+/// pre-pin. `retracted` is absent for a relation the chain created, `current` for
 /// one it deleted; both are present, with different endpoints, for one it
 /// moved (`UpdateEndpoints`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RelationalCoupledOverlayRelation {
     id: RelationId,
-    head: Option<RelationalCoupledOverlayEndpoints>,
+    retracted: Option<RelationalCoupledOverlayEndpoints>,
     current: Option<RelationalCoupledOverlayEndpoints>,
 }
 
@@ -53,8 +53,8 @@ impl RelationalCoupledOverlayRelation {
     pub const fn id(&self) -> RelationId {
         self.id
     }
-    pub const fn head(&self) -> Option<RelationalCoupledOverlayEndpoints> {
-        self.head
+    pub const fn retracted(&self) -> Option<RelationalCoupledOverlayEndpoints> {
+        self.retracted
     }
     pub const fn current(&self) -> Option<RelationalCoupledOverlayEndpoints> {
         self.current
@@ -62,22 +62,22 @@ impl RelationalCoupledOverlayRelation {
 }
 
 /// The overlay relations of `records`, sorted by id: each relation record
-/// read at `head` and `current`, kept only when its live sides differ.
+/// read at `retracted` and `current`, kept only when its live sides differ.
 /// O(relation records) point reads, each metered by the projection read.
 pub(super) fn overlay_relations(
     execution: &ExecutionRequest<'_, '_>,
     records: &[RecordRef],
-    head: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+    retracted: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     current: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
 ) -> Result<Vec<RelationalCoupledOverlayRelation>, TransactionCommitError> {
-    let head = head.project_candidate();
+    let retracted = retracted.project_candidate();
     let current = current.project_candidate();
     let mut relations = Vec::new();
     for record in records {
         let RecordRef::Relation(id) = record else {
             continue;
         };
-        let before = head
+        let before = retracted
             .authoritative_relation_record(execution, *id)
             .map_err(custody::execution_stop)?;
         let after = current
@@ -87,7 +87,7 @@ pub(super) fn overlay_relations(
         if before != after {
             relations.push(RelationalCoupledOverlayRelation {
                 id: *id,
-                head: before,
+                retracted: before,
                 current: after,
             });
         }

@@ -317,6 +317,7 @@ pub(super) fn admitted_candidate(
             admitted,
             &Assembly::default(),
             None,
+            &[],
         )
         .unwrap()
     {

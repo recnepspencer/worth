@@ -9,6 +9,7 @@ use worth_query_execution_lineage::facade::ports::CleanupRequiredInternalPort as
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 mod applied_outputs;
+mod assembly_round;
 mod authored_stages;
 mod candidate_reads;
 mod disposal;
@@ -30,7 +31,8 @@ use crate::domain_computation::primary_graph::{
     application_attempt::coupled_outputs::DeclaredCoupledOutputDemands, WorthQueryAdvancementPhase,
     WorthQueryPrimaryGraphApplicationRuntime,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -39,6 +41,17 @@ use worth_relational::facade::mvcc::{
     RelationalAuthoredCoupledCandidate, RelationalAuthoredCoupledProducerAssembly,
     RelationalCoupledAssemblyFailure,
 };
+
+pub type SettlementRoute = (&'static str, worth_relational::facade::identity::EntityId);
+
+type SettlementDemandPlanner<'a> = dyn Fn(
+        &worth_execution::ExecutionRequest<'_, '_>,
+        &RelationalAuthoredCoupledCandidate<'_>,
+    ) -> Result<
+        (Vec<synchronous_outputs::CapturedSynchronousOutputs>, BTreeSet<SettlementRoute>),
+        CoupledSourceReadStop,
+    >
+    + 'a;
 
 pub struct CoupledApplicationAssembly<
     'a,
@@ -54,6 +67,9 @@ pub struct CoupledApplicationAssembly<
     pub before: &'a crate::basis::WorthQueryProductBranchLease,
     pub request: &'a WorthQueryRequestScope,
     demands: &'a DeclaredCoupledOutputDemands,
+    settlement_demands: Option<&'a SettlementDemandPlanner<'a>>,
+    settlement_roster: RefCell<BTreeSet<SettlementRoute>>,
+    settlement_consumed_fresh: Cell<bool>,
     root: crate::domain_computation::primary_graph::provider::WorthQueryCoupledRoot, // attempt or settlement
     rounds: RefCell<synchronous_outputs::rounds::limits::ProducerRoundBudget>,
     writers: RefCell<Vec<CoupledWriter<'run, S>>>,
@@ -140,6 +156,15 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
     fn applied_position(&self) -> usize {
         self.authored.borrow().len() + self.writers.borrow().len() + self.successors.get()
     }
+    pub fn with_settlement_demands(
+        mut self,
+        planner: &'a SettlementDemandPlanner<'a>,
+    ) -> Self {
+        assert!(self.root.settlement_root().is_some());
+        self.settlement_demands = Some(planner);
+        self
+    }
+
     pub fn new(
         phase: &'run WorthQueryAdvancementPhase<'phase>,
         coordination: &'a crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'a>,
@@ -160,6 +185,9 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             before,
             request,
             demands,
+            settlement_demands: None,
+            settlement_roster: RefCell::new(Default::default()),
+            settlement_consumed_fresh: Cell::new(false),
             root,
             rounds: RefCell::new(
                 synchronous_outputs::rounds::limits::ProducerRoundBudget::new(demands.round_limits),
@@ -326,75 +354,5 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 .authorize_coupled_writer(execution, self.application, approved, coordination)?;
         }
         Ok(())
-    }
-}
-impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
-    for CoupledApplicationAssembly<'_, '_, '_, S>
-{
-    fn assemble(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        candidate: &mut RelationalAuthoredCoupledCandidate<'_>,
-    ) -> Result<ControlFlow<()>, RelationalCoupledAssemblyFailure> {
-        // Native may abandon a candidate to load one of its 256 symbol buckets
-        // and call this logical envelope again (at most 257 attempts). A real
-        // refusal belongs to the envelope, so no later callback may erase it.
-        if self.denial.borrow().is_some() {
-            self.broke.set(true);
-            return Ok(ControlFlow::Break(()));
-        }
-        self.broke.set(false);
-        // Each round starts at the prefix with fresh positions.
-        self.owe_at(0);
-        if !self.abort_writers(execution) {
-            self.broke.set(true);
-            return Ok(ControlFlow::Break(()));
-        }
-        if self
-            .application
-            .runtime
-            .primary_provider
-            .application_attempt_operation_control_ref()
-            .take_break_without_subject()
-        {
-            self.broke.set(true);
-            return Ok(ControlFlow::Break(()));
-        }
-        // A cold-symbol retry abandoned the complete candidate without an
-        // effect (G4/D1619). Route rounds are per candidate, while the original
-        // execution request still pays all work and Native bounds retries by
-        // its 256 buckets. Cold placement cannot consume a logical route round.
-        *self.rounds.borrow_mut() = synchronous_outputs::rounds::limits::ProducerRoundBudget::new(
-            self.demands.round_limits,
-        );
-        *self.ledger.borrow_mut() = ledger::DerivationLedger::default();
-        *self.consumed.borrow_mut() = worth_execution::ExecutionOrderedMap::default();
-        self.reopens.borrow_mut().clear();
-        *self.alignments.borrow_mut() = Default::default();
-        *self.candidate_reads.borrow_mut() = Default::default();
-        self.successors.set(0);
-        self.superseding.set(false);
-        let prepared = self
-            .application
-            .runtime
-            .primary_provider
-            .reset_candidate_read_support(&self.root)
-            .map_err(|cause| {
-                CoupledSourceReadStop::Query(
-                    execution::denial::candidate_support_denied(cause).into(),
-                )
-            })
-            .and_then(|()| self.prepare(execution, candidate));
-        match prepared {
-            Ok(()) => Ok(ControlFlow::Continue(())),
-            Err(CoupledSourceReadStop::Native(cause)) => Err(cause),
-            Err(CoupledSourceReadStop::Query(cause)) => {
-                self.denial
-                    .borrow_mut()
-                    .get_or_insert_with(|| cause.into_output_denial());
-                self.broke.set(true);
-                Ok(ControlFlow::Break(()))
-            }
-        }
     }
 }

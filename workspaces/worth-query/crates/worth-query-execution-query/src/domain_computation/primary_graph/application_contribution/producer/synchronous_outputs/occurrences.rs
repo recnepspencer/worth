@@ -149,6 +149,7 @@ where
             for child in children {
                 capture::schedule_continued(
                     context,
+                    candidate,
                     next,
                     connection,
                     C::declaration(),

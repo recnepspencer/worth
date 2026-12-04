@@ -23,6 +23,7 @@ tracking-allocator = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
+"worth-dst" = { "path" = "../worth-dst" }
 
 [[test]]
 name = "worth_court_relational_certification"

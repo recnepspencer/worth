@@ -134,7 +134,7 @@ impl Settled {
                 execution,
                 &self.world.installed,
                 &self.world.basis(),
-                sources,
+                (sources, &[]),
             )
             .unwrap()
     }

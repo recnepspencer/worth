@@ -69,6 +69,10 @@ pub enum RelationalDescriptiveTouch {
     IndexDefinition {
         index: DerivedIndexId,
     },
+    AggregateTarget {
+        index: DerivedIndexId,
+        target: EntityId,
+    },
 }
 
 impl RelationalDescriptiveTouchGraph {

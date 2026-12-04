@@ -147,6 +147,7 @@ fn perform_settlement(
             if cutover == Cutover::RefuseSupport { &refused } else { &assembly };
         let candidate = match provider.admit_settlement_coupled_candidate(
             &execution, transaction, coupling, &moving, assembled, None,
+            &[],
         ).unwrap() {
             WorthQuerySettlementCoupling::Coupled(candidate) => candidate,
             _ => panic!("the authored settlement writes producer scopes"),

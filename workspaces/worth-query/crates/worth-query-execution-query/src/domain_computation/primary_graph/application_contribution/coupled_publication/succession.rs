@@ -44,15 +44,12 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
         candidate: &RelationalAuthoredCoupledCandidate<'_>,
         chain: &ContinuedChain,
         session: crate::domain_computation::WorthQueryProviderSessionView<'_>,
-        current: &worth_relational::facade::runtime::RelationalPinnedRead<
-            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
-        >,
     ) -> Result<(), CoupledSourceReadStop> {
         match self
             .application
             .runtime
             .primary_provider
-            .coupled_writer_prior_effect(execution, session, self.before, current, &chain.own)
+            .coupled_writer_prior_effect(execution, session, self.before, &chain.own)
             .map_err(CoupledSourceReadStop::capture)?
         {
             None => Ok(()),

@@ -6,18 +6,21 @@ use crate::branch::indexes::data::join_leg_state::{
     JoinLegState, RelationMembershipCardinality as Cardinality,
 };
 use crate::contracts::identity::data::RelationId;
+use crate::contracts::indexes::data::definition::DerivedIndexId;
 use std::collections::{BTreeMap, BTreeSet};
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch;
 
 type SourceEdges = BTreeMap<EntityId, BTreeSet<RelationId>>;
 type Coordinate = (EntityId, EntityId);
+type Postings<'a> = (DerivedIndexId, &'a mut Vec<RelationalDescriptiveTouch>);
 
 pub(in super::super) fn refresh(
     execution: &ExecutionRequest<'_, '_>,
     index: &mut Index,
     contract: Contract<'_>,
     changes: &ChangeRouting,
-    before: Option<&IndexRootView>,
-    after: &IndexRootView,
+    (before, after): (Option<&IndexRootView>, &IndexRootView),
+    postings: Option<Postings<'_>>,
     work: &mut MaintenanceWork<'_, '_, '_>,
 ) -> Result<bool, Denial> {
     let mut sources = SourceEdges::new();
@@ -46,8 +49,16 @@ pub(in super::super) fn refresh(
         before.map(|view| (view, &previous)),
         (after, &index.outgoing),
     );
-    apply_sources(execution, &mut index.totals, contract, sources, roots, work)
-        .map(|totals_changed| membership_changed || totals_changed)
+    apply_sources(
+        execution,
+        &mut index.totals,
+        contract,
+        sources,
+        roots,
+        postings,
+        work,
+    )
+    .map(|totals_changed| membership_changed || totals_changed)
 }
 
 pub(in super::super) fn rebuild(
@@ -67,7 +78,15 @@ pub(in super::super) fn rebuild(
         }
     }
     let roots = (None, (view, &index.outgoing));
-    apply_sources(execution, &mut index.totals, contract, sources, roots, work)?;
+    apply_sources(
+        execution,
+        &mut index.totals,
+        contract,
+        sources,
+        roots,
+        None,
+        work,
+    )?;
     Ok(index)
 }
 
@@ -104,6 +123,7 @@ fn apply_sources(
     contract: Contract<'_>,
     sources: SourceEdges,
     (before, after): (Option<SourceBasis<'_>>, SourceBasis<'_>),
+    mut postings: Option<Postings<'_>>,
     work: &mut MaintenanceWork<'_, '_, '_>,
 ) -> Result<bool, Denial> {
     let mut allocation = MapAllocation::default();
@@ -125,6 +145,15 @@ fn apply_sources(
                 continue;
             }
             changed = true;
+            if let Some((index, touches)) = postings.as_mut() {
+                for target in changed_targets(previous, next) {
+                    work.grow_vec(touches)?;
+                    touches.push(RelationalDescriptiveTouch::AggregateTarget {
+                        index: *index,
+                        target,
+                    });
+                }
+            }
             if let Some((target, contribution)) = previous {
                 edit(entries, target, contribution, false, &mut allocation, work)?;
             }
@@ -134,6 +163,17 @@ fn apply_sources(
         }
     }
     Ok(changed)
+}
+
+fn changed_targets(
+    before: Option<(EntityId, State)>,
+    after: Option<(EntityId, State)>,
+) -> impl Iterator<Item = EntityId> {
+    let before = before.map(|(target, _)| target);
+    let after = after
+        .map(|(target, _)| target)
+        .filter(|target| Some(*target) != before);
+    before.into_iter().chain(after)
 }
 
 enum SourceProjection<'a> {

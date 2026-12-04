@@ -1,14 +1,12 @@
 //! Single-commit execution of a settlement-coupled merge or directed patch.
-use std::collections::BTreeMap;
+use std::{cell::RefCell, collections::BTreeSet};
 
 use worth_execution::ExecutionRequest;
 use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::{
     ports::PrimaryGraphProviderInternalPort as _,
-    primary_graph::provider::{
-        invariant_execution::settlement_coupled_sources, WorthQuerySettlementPublicationDenial,
-    },
+    primary_graph::provider::WorthQuerySettlementPublicationDenial,
 };
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::{
@@ -28,8 +26,8 @@ use super::super::conflict::WorthQueryMergeConflict;
 use super::super::outcome::WorthQueryMergePreview;
 use super::super::settlement::{refusal, CreatedRecords, PublishedChange};
 use super::super::WorthQueryBranchMergeDenial as Denial;
-use super::families::{WorthQuerySettledOutput, WorthQuerySettlementCouplingContext};
-use super::plan::{select_coupled_outputs, BatchKeyOverlay, PlannedCoupledOutput};
+use super::families::WorthQuerySettlementCouplingContext;
+use super::plan::RecomputePlan;
 use super::{
     publish_settlement_coupled_with, settlement_merge_publication_binding,
     WorthQueryCoupledSettlementFailure,
@@ -63,7 +61,6 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
     head: ProductBranchObservation,
     admitted: &AdmittedReferenceMove,
     transaction: BranchBoundRelationalTransaction,
-    overlay: &BatchKeyOverlay,
     preview: &WorthQueryMergePreview,
     coupling: &WorthQuerySettlementCouplingContext<'_, Schema>,
     publication: Option<&QueryObligationPublication<'_>>,
@@ -74,31 +71,11 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
     let provider = application.inner.runtime.primary_provider_ref();
     let graph = provider.graph_ref();
 
-    let sources = graph
-        .with_runtime(&execution, |runtime| {
-            settlement_coupled_sources(&execution, runtime, &transaction)
-        })
-        .map_err(|_| Denial::HistoryUnavailable)?;
-    if sources.is_empty() {
+    let plan = RecomputePlan::begin(application, &execution, target, preview, coupling.families)?;
+    let roster = plan.roster(coupling.families);
+    if roster.is_empty() {
         return Ok(CoupledSettlementResult::Uncoupled(transaction));
     }
-
-    let planned = graph.with_runtime(&execution, |runtime| {
-        select_coupled_outputs(
-            application,
-            &execution,
-            runtime,
-            target,
-            overlay,
-            preview,
-            &sources,
-            coupling.families,
-        )
-    })?;
-    if planned.is_empty() {
-        return Ok(CoupledSettlementResult::Uncoupled(transaction));
-    }
-
     let admitted_head = admit_reference_move(application, head, admitted)?;
     let binding = settlement_merge_publication_binding(application, phase, admitted_head.clone())?;
 
@@ -111,14 +88,43 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         return Err(Denial::Moved);
     }
 
-    let mut demands = DeclaredCoupledOutputDemands::default();
-    for item in &planned {
-        let captured = coupling.families[item.family_idx]
-            .capture(&item.key)
-            .ok_or(Denial::NotAdmissible)?;
-        demands.values.push(captured);
-    }
+    let program = application
+        .selected_program_owner(&selected)
+        .map_err(|_| Denial::NotAdmissible)?;
+    let order = program.connection_order();
+    let sources: Vec<_> = roster
+        .iter()
+        .map(|&(_, source)| source)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let staged = RefCell::new(None);
+    let denied = RefCell::new(None);
+    let plan_demands = |execution: &ExecutionRequest<'_, '_>,
+                        candidate: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>| {
+        use worth_query_execution_query::facade::primary_graph::application_contribution::producer::{
+            WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
+        };
+        let pin = candidate.pin_source(execution)?;
+        let outputs = graph.with_runtime(execution, |runtime|
+            plan.select(execution, runtime, target, (candidate, &pin), coupling.families)
+        ).map_err(|cause| {
+            denied.replace(Some(cause));
+            WorthQueryOutputDemandDenial::new(WorthQueryOutputDemandDenialKind::ForeignSource, "settlement plan")
+        })?;
+        let demands = outputs.iter().map(|item| {
+            coupling.families[item.family_idx].capture(execution, &item.key, order).ok_or_else(|| {
+                WorthQueryOutputDemandDenial::new(WorthQueryOutputDemandDenialKind::ForeignSource, item.family)
+            })
+        }).collect::<Result<Vec<_>, _>>()?;
+        let live_roster = roster.iter().copied()
+            .chain(outputs.iter().map(|item| (item.family, item.source)))
+            .collect();
+        staged.replace(Some(pin));
+        Ok((demands, live_roster))
+    };
 
+    let demands = DeclaredCoupledOutputDemands::default();
     let assembly = CoupledApplicationAssembly::new(
         phase,
         coordination,
@@ -129,7 +135,8 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         scope,
         &demands,
         WorthQueryCoupledRoot::settlement(),
-    );
+    )
+    .with_settlement_demands(&plan_demands);
 
     let moves = application
         .product_runtime()
@@ -146,6 +153,7 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         &admitted_head,
         &assembly,
         factory.as_deref(),
+        &sources,
     ) {
         Ok(WorthQuerySettlementCoupling::Coupled(candidate)) => candidate,
         Ok(WorthQuerySettlementCoupling::Uncoupled { transaction, .. }) => {
@@ -154,13 +162,27 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         }
         Err(failure) => {
             let _ = assembly.settle_settlement_writers(&execution, None, None);
+            if let Some(cause) = denied.take() {
+                return Err(cause);
+            }
             if let Some(error) = failure.relational_commit_error() {
                 return refusal(error).map(CoupledSettlementResult::Conflicted);
             }
             return Err(Denial::NotAdmissible);
         }
     };
-    let recomputed = settled_outputs(&planned, &candidate.coupled_output_routes());
+    let routes = candidate.coupled_output_routes();
+    let recomputed = match staged.borrow().as_ref() {
+        Some(pin) => plan.settled_outputs(&execution, pin, coupling.families, &routes),
+        None => Ok(Vec::new()),
+    };
+    let recomputed = match recomputed {
+        Ok(outputs) => outputs,
+        Err(cause) => {
+            let _ = assembly.settle_settlement_writers(&execution, None, None);
+            return Err(cause);
+        }
+    };
     let predicate = match factory {
         Some(factory) => Some(
             candidate
@@ -228,30 +250,6 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
             Err(Denial::Unsettled)
         }
     }
-}
-
-fn settled_outputs(
-    planned: &[PlannedCoupledOutput],
-    ran_routes: &[(&str, worth_relational::facade::identity::EntityId)],
-) -> Vec<WorthQuerySettledOutput> {
-    let by_route: BTreeMap<_, _> = planned
-        .iter()
-        .map(|item| ((item.family, item.source), item))
-        .collect();
-    let mut outputs = Vec::with_capacity(ran_routes.len());
-    for &(family, source) in ran_routes {
-        if let Some(item) = by_route.get(&(family, source)) {
-            let entry = WorthQuerySettledOutput {
-                family: item.family,
-                source: item.source,
-                key: item.key.clone(),
-            };
-            if !outputs.contains(&entry) {
-                outputs.push(entry);
-            }
-        }
-    }
-    outputs
 }
 
 fn map_predicate_denial(

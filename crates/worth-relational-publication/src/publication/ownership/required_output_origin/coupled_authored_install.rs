@@ -62,7 +62,15 @@ pub(super) fn install(
         let source_count = group
             .stages
             .len()
-            .saturating_add(group.binding.owners.source.edit_source_count());
+            .saturating_add(group.binding.owners.source.edit_source_count())
+            .saturating_add(
+                group
+                    .binding
+                    .owners
+                    .source
+                    .settlement_sources()
+                    .map_or(0, |_| group.parts.len()),
+            );
         let source_memory = worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::reserve_copy(
             execution,
             worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::slots::<contracts::identity::data::record_ids::EntityId>(
@@ -170,9 +178,25 @@ pub(super) fn install(
             });
         }
         if let coupled_authored::CanonicalCoupledAuthoredSources::Settlement {
-            body_commands, ..
+            sources,
+            dependent_sources,
+            body_commands,
         } = &mut sources
         {
+            dependent_sources.extend(
+                participants
+                    .iter()
+                    .map(|part| part.origin.meaning.source_scope)
+                    .filter(|source| sources.binary_search(source).is_err()),
+            );
+            contracts::execution::request_stage::checkpoint(
+                context,
+                dependent_sources.len() as u64
+                    * u64::from(1 + usize::BITS - dependent_sources.len().leading_zeros()),
+            )
+            .map_err(origin_request)?;
+            dependent_sources.sort_unstable();
+            dependent_sources.dedup();
             *body_commands = settlement_commands
                 .expect("settlement retains its revalidation writers")
                 .body_positions(envelope, &participants, context)?;

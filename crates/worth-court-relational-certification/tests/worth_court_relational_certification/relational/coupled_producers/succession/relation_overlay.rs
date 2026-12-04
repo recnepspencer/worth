@@ -164,7 +164,7 @@ fn a_chain_overlay_exposes_the_relation_its_birth_round_linked() {
         .unwrap();
     let seen = seen.into_inner();
     assert_eq!(seen.len(), 1, "the round's one link");
-    assert_eq!(seen[0].head(), None, "absent before the chain");
+    assert_eq!(seen[0].retracted(), None, "absent before the chain");
     let current = seen[0].current().expect("live after the round");
     assert_eq!(current.kind(), LINK);
     assert_eq!(current.target(), world.source);
@@ -178,7 +178,10 @@ fn a_preserve_round_unlinking_a_relation_folds() {
     let (folded, seen) = preserve_chain(&[("round-1", true), ("round-2", true)]);
     assert_eq!(seen.len(), 1, "the unlinked relation");
     assert_eq!(seen[0].current(), None, "deleted by the chain");
-    assert_eq!(seen[0].head().expect("live before the chain").kind(), LINK);
+    assert_eq!(
+        seen[0].retracted().expect("live before the chain").kind(),
+        LINK
+    );
     let (one, _) = preserve_chain(&[("round-2", true)]);
     assert_eq!(folded.unwrap(), one.unwrap());
 }
@@ -264,7 +267,10 @@ fn a_moved_relation_exposes_both_live_sides() {
         .unwrap();
     let seen = seen.into_inner();
     assert_eq!(seen.len(), 1, "the moved relation");
-    assert_eq!(seen[0].head().expect("live before").target(), world.source);
+    assert_eq!(
+        seen[0].retracted().expect("live before").target(),
+        world.source
+    );
     assert_eq!(
         seen[0].current().expect("live after").target(),
         world.carrier

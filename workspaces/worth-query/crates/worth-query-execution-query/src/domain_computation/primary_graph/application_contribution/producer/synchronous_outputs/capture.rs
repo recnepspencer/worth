@@ -20,6 +20,7 @@ type Principal<S, D> = <Source<S, D> as ApplicationQueryBinding<S>>::PrincipalId
 
 pub fn schedule<S, D, E>(
     context: &SynchronousOutputAssembly<'_, '_, '_, '_, S>,
+    candidate: &RelationalAuthoredCoupledCandidate<'_>,
     wave: &mut SynchronousOutputWave<S>,
     connection: &'static str,
     position: worth_query_declaration::facade::application_program::ApplicationConnectionDeclaration,
@@ -34,6 +35,7 @@ where
 {
     schedule_continued(
         context,
+        candidate,
         wave,
         connection,
         position,
@@ -45,6 +47,7 @@ where
 /// Schedule `demand` with an explicit continuation value.
 pub fn schedule_continued<S, D, K>(
     context: &SynchronousOutputAssembly<'_, '_, '_, '_, S>,
+    candidate: &RelationalAuthoredCoupledCandidate<'_>,
     wave: &mut SynchronousOutputWave<S>,
     connection: &'static str,
     position: worth_query_declaration::facade::application_program::ApplicationConnectionDeclaration,
@@ -59,21 +62,30 @@ where
     SourceInput<S, D>: ApplicationQueryIntent<S, Binding = Source<S, D>>,
     Scope<S, D>: ApplicationQueryScopeResolution<S, Principal<S, D>>,
 {
+    let tree = Tree::<D, K> {
+        connection,
+        position: position.clone(),
+        order: context.order.clone(),
+        demand,
+        continuation,
+        expected_source,
+    };
+    // Captured prerequisites are an exact admission roster. A stored graph
+    // selector alone may discover a source with no output to settle.
+    if expected_source.is_none()
+        && !context.owner.settlement_admits_route(|| {
+            let key = tree.route(context, candidate)?;
+            Ok((key.family, key.scope))
+        })?
+    {
+        return Ok(());
+    }
     wave.push(
         context,
         connection,
         &position,
-        std::mem::size_of::<Tree<D, K>>(),
-        || {
-            Box::new(Tree::<D, K> {
-                connection,
-                position: position.clone(),
-                order: context.order.clone(),
-                demand,
-                continuation,
-                expected_source,
-            })
-        },
+        size_of::<Tree<D, K>>(),
+        || Box::new(tree),
     )
 }
 impl CapturedSynchronousOutputs {

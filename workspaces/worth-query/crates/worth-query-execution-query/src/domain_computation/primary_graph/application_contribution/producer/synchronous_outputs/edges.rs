@@ -85,6 +85,7 @@ where
             context.checkpoint(connection)?;
             capture::schedule::<S, Child<S, C>, E>(
                 context,
+                candidate,
                 next,
                 connection,
                 C::declaration(),

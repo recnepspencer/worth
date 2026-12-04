@@ -222,6 +222,35 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         )))
     }
 
+    /// Resolve an authored settlement creation through the applied prefix's
+    /// allocation correspondence. Producer-created rows do not open this door.
+    pub fn settlement_created_entity(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        reference: &crate::transactions::data::primitives::CreatedEntityRef,
+    ) -> Result<Option<crate::identity::data::EntityId>, TransactionCommitError> {
+        if self.binding.owners.source().settlement_sources().is_none() {
+            return Ok(None);
+        }
+        let created = &self.mutation.outcome.created_entities;
+        let entity = execution
+            .run_native_with_checkpoint(|context| {
+                let work = created.resolve_work_bound(reference).ok_or_else(|| {
+                    custody::execution_stop(
+                        crate::execution::RelationalExecutionDenialCause::ChargedBytesOverflow,
+                    )
+                })?;
+                checkpoint(context, work).map_err(custody::execution_stop)?;
+                Ok::<_, TransactionCommitError>(created.resolve(reference))
+            })
+            .map_err(custody::execution_stop)?
+            .0?;
+        match entity {
+            Some(id) if self.fresh_records.authored_entity(execution, id)? => Ok(Some(id)),
+            _ => Ok(None),
+        }
+    }
+
     pub fn pin_source(
         &self,
         execution: &ExecutionRequest<'_, '_>,

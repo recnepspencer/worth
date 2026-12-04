@@ -61,6 +61,7 @@ fn settlement_headers_refuse_empty_unordered_and_foreign_sources_and_required_me
     let validate = |sources, participation| {
         let group = CanonicalCoupledAuthoredPublication {
             sources: CanonicalCoupledAuthoredSources::Settlement {
+                dependent_sources: Vec::new(),
                 sources,
                 body_commands: vec![0],
             },
@@ -93,7 +94,7 @@ fn settlement_headers_refuse_empty_unordered_and_foreign_sources_and_required_me
         (
             vec![second],
             CanonicalCoupledParticipation::Edit,
-            "unnamed source",
+            "dependent sources differ",
         ),
         (
             vec![first],

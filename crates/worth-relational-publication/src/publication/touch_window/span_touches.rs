@@ -23,6 +23,7 @@ pub struct CommitTouchRange {
 pub struct CommitSpanRead<'a> {
     pub commit: CommitId,
     pub touches: &'a [RelationalDescriptiveTouch],
+    pub aggregate_touches: Option<&'a [RelationalDescriptiveTouch]>,
     /// The commit published output a producer derived, beside or instead of
     /// what its author wrote.
     pub publishes_derived_output: bool,

@@ -1023,6 +1023,7 @@ dependencies = [
  "sha2 0.9.9",
  "stats_alloc",
  "tracking-allocator",
+ "worth-dst",
  "worth-execution",
  "worth-foundational",
  "worth-proof",

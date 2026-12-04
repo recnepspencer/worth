@@ -22,9 +22,18 @@ pub(super) struct CandidateIndexPreparation {
     version_id: crate::contracts::identity::data::primitives::VersionId,
     schema_version: crate::contracts::schema::data::SchemaVersionId,
     publication: crate::runtime::state::subsystems::indexing::PreparedGenerationBatch,
+    aggregate_touches: Option<Vec<
+        worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch
+    >>,
 }
 
 impl PreparedCandidateIndexPublication {
+    pub fn take_aggregate_touches(&mut self) -> Option<Vec<
+        worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch
+    >>{
+        self.prepared.aggregate_touches.take()
+    }
+
     pub fn work(
         &self,
     ) -> crate::contracts::indexes::data::maintenance::DerivedIndexMaintenanceWork {
@@ -169,6 +178,15 @@ impl CandidateIndexPreparation {
                     Denial::WorkBudgetExceeded
                 }
             })?;
+        if let Some(touches) = &mut prepared.aggregate_touches {
+            let count = touches.len();
+            work.prepare(
+                (count as u64).saturating_mul(u64::from(usize::BITS - count.leading_zeros()) + 1),
+                0,
+            )?;
+            touches.sort_unstable();
+            touches.dedup();
+        }
         Ok(CandidateIndexPreparation {
             root_id: prepared_root.id(),
             branch_id: prepared_root
@@ -185,6 +203,7 @@ impl CandidateIndexPreparation {
                 .ok_or(Denial::CommitMismatch)?,
             schema_version: prepared_root.schema_authority().schema_version(),
             publication,
+            aggregate_touches: prepared.aggregate_touches,
         })
     }
 }

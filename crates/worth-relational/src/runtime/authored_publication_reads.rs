@@ -172,7 +172,7 @@ impl RelationalRuntime {
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        sources: &[EntityId],
+        sources: (&[EntityId], &[EntityId]),
     ) -> Result<RelationalAuthoredCoupledOwners, TransactionCommitError> {
         AuthoredPublicationReads::new(self.into())
             .readmit_settlement_coupled_owners(execution, installed, basis, sources)
