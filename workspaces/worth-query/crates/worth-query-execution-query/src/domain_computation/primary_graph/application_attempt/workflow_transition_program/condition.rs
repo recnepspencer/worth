@@ -4,6 +4,7 @@ use worth_query_execution_attempt::facade::ports::WorkflowConditionInternalPort 
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -174,7 +175,7 @@ where
             output_currentness_facts: Some(currentness_facts),
         });
         Ok(PreparedWorkflowAdvance::Transition {
-            program,
+            program: PreparedSpecialization::seal_specialized(program),
             program_revision: self.program_revision,
             transition_identity,
             transition_identity_bytes,

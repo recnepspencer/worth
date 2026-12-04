@@ -1,4 +1,5 @@
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 
 use super::super::super::{
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationEffectProgram,
@@ -11,7 +12,8 @@ use super::PublishedWorkflowDefinitionRef;
 /// effects; the owner observes them and rechecks currentness at commit.
 #[must_use = "prepared workflow definition retirement owns a live application attempt"]
 pub struct PreparedWorkflowDefinitionRetirement<Schema, Operation, Input, Scope> {
-    pub(super) program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+    pub(super) program:
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
     pub(super) program_revision: ApplicationProgramRevision,
     pub(super) definition: PublishedWorkflowDefinitionRef,
     pub(super) workflow_intent_identity: [u8; 32],
@@ -33,13 +35,12 @@ pub struct PerformedWorkflowDefinitionRetirement {
 }
 
 impl<Schema, Operation, Input, Scope>
-    crate::ports::WorkflowDefinitionRetirementPort<Schema, Operation, Input, Scope>
-    for PreparedWorkflowDefinitionRetirement<Schema, Operation, Input, Scope>
+    PreparedWorkflowDefinitionRetirement<Schema, Operation, Input, Scope>
 {
-    fn into_retirement_commit_parts(
+    pub fn into_commit_parts(
         self,
     ) -> (
-        WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
         ApplicationProgramRevision,
         PublishedWorkflowDefinitionRef,
         [u8; 32],
@@ -51,8 +52,10 @@ impl<Schema, Operation, Input, Scope>
             self.workflow_intent_identity,
         )
     }
+}
 
-    fn complete_retirement(
+impl PerformedWorkflowDefinitionRetirement {
+    pub fn from_commit(
         definition: PublishedWorkflowDefinitionRef,
         receipt: WorthQueryApplicationCommitReceipt,
     ) -> PerformedWorkflowDefinitionRetirement {
@@ -61,9 +64,7 @@ impl<Schema, Operation, Input, Scope>
             receipt,
         }
     }
-}
 
-impl PerformedWorkflowDefinitionRetirement {
     pub const fn definition(&self) -> &PublishedWorkflowDefinitionRef {
         &self.definition
     }
@@ -90,6 +91,6 @@ impl<Schema, Operation, Input, Scope>
     pub fn request_scope(
         &self,
     ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope {
-        self.program.request_scope()
+        self.program.read_set.admission.publication_request()
     }
 }

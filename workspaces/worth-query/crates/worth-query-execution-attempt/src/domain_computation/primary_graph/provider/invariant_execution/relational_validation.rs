@@ -2,6 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl;
 use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
+use worth_query_execution_kernel::facade::StagedCandidate;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
@@ -145,14 +146,14 @@ impl WorthQueryPrimaryGraphProvider {
         };
         let validate = |runtime: &worth_relational::facade::runtime::RelationalRuntime,
                         transaction| {
-            match &factory {
-                Some(factory) => runtime.validate_branch_transaction_with_source_context(
-                    execution,
+            self.candidate_executor.evaluate(
+                execution,
+                StagedCandidate {
+                    runtime,
                     transaction,
-                    factory.as_context_factory(),
-                ),
-                None => runtime.validate_branch_transaction(execution, transaction),
-            }
+                    managed_sources: factory.as_ref().map(|factory| factory.as_context_factory()),
+                },
+            )
         };
         let candidate = match coupling {
             None => self.graph.with_runtime(execution, |runtime| {

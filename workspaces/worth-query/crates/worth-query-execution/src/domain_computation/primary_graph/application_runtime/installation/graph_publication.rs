@@ -131,6 +131,7 @@ pub(super) fn install_bridge<S: ApplicationSchema>(
         maximum_concurrent_graph_work,
         resource_support,
         installed_schema.installed_view().retain_operation_catalog(),
+        &worth_query_execution_invariants::facade::InstalledCandidateEvaluator,
     );
     primary_provider.install_managed_views_execution(
         crate::domain_computation::primary_graph::lineage_ports::retain_managed_views(

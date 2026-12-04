@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
+use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::specialized::InstalledAdmission;
 use crate::domain_computation::primary_graph::PrimaryGraphHandleWorkflowExt;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue, InternedString};
@@ -141,31 +141,16 @@ where
             captured_identity,
             progress_update,
         } = prepared;
-        let presented = match self
-            .installed_program_support()
-            .ok_or_else(
-                super::super::WorthQueryApplicationCommitDenial::application_program_required,
-            )
-            .and_then(|support| support.present_for_commit(&program_revision))
-        {
-            Ok(presented) => presented,
-            Err(denial) => {
-                return WorkflowProposalOutcome::Application(
-                    WorthQueryApplicationUncommitted::Denied(denial),
-                );
-            }
-        };
-        let outcome = self.compare_and_commit(
+        self.settle_installed_lifecycle(
+            execution,
+            phase,
             program,
-            CommitPlan::ordinary(
-                idempotency
-                    .bind_workflow_proposal_context(&proposal_context_identity)
-                    .bind_workflow_captured_inputs(captured_identity),
-            )
-            .within_request(phase, execution)
-            .for_program_action(&presented),
-            crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
+            idempotency
+                .bind_workflow_proposal_context(&proposal_context_identity)
+                .bind_workflow_captured_inputs(captured_identity),
+            &program_revision,
+            InstalledAdmission::PresentFirst,
+            |outcome| {
         let context = ProjectionContext {
             transition_identity_locator,
             proposal_identity_locator,
@@ -199,6 +184,8 @@ where
                 });
         }
         projected
+            },
+        )
     }
 }
 

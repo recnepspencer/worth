@@ -166,14 +166,16 @@ where
         if approval.is_none() || approval_authentication.is_none() {
             return Err(WorkflowApprovalBodyDenial::UnsupportedProfile);
         }
-        let program = program::compose::<Schema, Binding>(
-            access,
-            runtime,
-            phase,
-            identities,
-            principal_identity,
-            program,
-        )?;
+        let program = program.refine_specialized(|program| {
+            program::compose::<Schema, Binding>(
+                access,
+                runtime,
+                phase,
+                identities,
+                principal_identity,
+                program,
+            )
+        })?;
         let intent = super::super::super::signed_creation::WorthQuerySignedCreationAdapter::authentication_intent(&program)
             .ok_or(WorkflowApprovalBodyDenial::UnsupportedProfile)?.clone();
         approval_authentication

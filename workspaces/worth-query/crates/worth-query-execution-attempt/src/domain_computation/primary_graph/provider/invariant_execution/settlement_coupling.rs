@@ -2,6 +2,7 @@
 //! the settlement, not an application attempt: there is no staged operation,
 //! idempotency key, outcome or emission to fabricate. Native admits the
 //! coupling only under the installed owner's `AdmittedSettlementCoupling`.
+use worth_query_execution_kernel::facade::StagedCandidate;
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::provider_binding::registration::provider_registration::candidate_read_support::CandidateReadSupports;
 use worth_relational::facade::mvcc::{
@@ -209,13 +210,15 @@ impl WorthQueryPrimaryGraphProvider {
             })?;
         let candidate = self
             .graph
-            .with_runtime(execution, |runtime| match factory {
-                Some(factory) => runtime.validate_branch_transaction_with_source_context(
+            .with_runtime(execution, |runtime| {
+                self.candidate_executor.evaluate(
                     execution,
-                    prepared,
-                    factory.as_context_factory(),
-                ),
-                None => runtime.validate_branch_transaction(execution, prepared),
+                    StagedCandidate {
+                        runtime,
+                        transaction: prepared,
+                        managed_sources: factory.map(|factory| factory.as_context_factory()),
+                    },
+                )
             })
             .map_err(map_validation_failure)?;
         validate_owner_evidence(candidate.invariant_evidence(), &branch)?;

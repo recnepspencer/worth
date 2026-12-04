@@ -6,6 +6,7 @@ use super::elevation_lifecycle_emission::append_lifecycle_emission;
 use super::provider_execution::elevation_currentness::WorthQueryElevationCommitCurrentness;
 use super::WorthQueryApplicationCommitOutcome;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use worth_query_declaration::lifecycle_effect_derivation_authority::DerivedApplicationCapabilityLifecycleEffect;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
@@ -144,7 +145,6 @@ use super::{
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
 };
-use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<
@@ -170,35 +170,13 @@ impl<Schema, Operation, Input, Scope>
         let expected = K::expected_effects(&binding, &self, target)?;
         let effects = expected.lower(self.admission.operation(), K::MISMATCH)?;
         Ok(GovernanceLifecycleProgram {
-            program: self.materialize_governance_program(effects),
+            program: WorthQueryApplicationEffectProgram::from_specialized_effects(
+                self,
+                WorthQueryApplicationEffectPosture::Application,
+                effects,
+                None,
+            ),
             binding,
         })
-    }
-
-    fn materialize_governance_program(
-        self,
-        effects: Vec<WorthQueryApplicationRealizedEffect>,
-    ) -> WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            read_set: self,
-            inbound_completion: None,
-
-            core: EffectProgramCore {
-                effects,
-                conditional_definition: None,
-                effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
-                persistent_names: Default::default(),
-                output_correspondence: Default::default(),
-                retain_output_demand_observation: false,
-                retain_client_observation: false,
-                producer_required_invariants: &[],
-                output_currentness_facts: None,
-                content_attachments: Default::default(),
-            },
-        }
     }
 }

@@ -2,6 +2,7 @@ use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_declaration::facade::application_program::{
     ApplicationProgramRevision, ApplicationWorkflowDefinitionContentIdentity,
 };
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 
 use super::super::{WorthQueryApplicationEffectProgram, WorthQueryApplicationUncommitted};
 
@@ -12,7 +13,8 @@ use super::super::{WorthQueryApplicationEffectProgram, WorthQueryApplicationUnco
 /// relation IDs, effects, or branch affinity.
 #[must_use = "prepared workflow definition publication owns a live application attempt"]
 pub struct PreparedWorkflowDefinitionPublication<Schema, Operation, Input, Scope> {
-    pub(super) program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+    pub(super) program:
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
     pub(super) program_revision: ApplicationProgramRevision,
     pub(super) content_identity: ApplicationWorkflowDefinitionContentIdentity,
     pub(super) content_identity_locator: worth_foundational::facade::AspectFieldLocator,
@@ -29,7 +31,7 @@ impl<Schema, Operation, Input, Scope>
     pub fn into_parts(
         self,
     ) -> (
-        WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
         ApplicationProgramRevision,
         ApplicationWorkflowDefinitionContentIdentity,
         worth_foundational::facade::AspectFieldLocator,
@@ -178,6 +180,6 @@ impl<Schema, Operation, Input, Scope>
     pub fn request_scope(
         &self,
     ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope {
-        self.program.request_scope()
+        self.program.read_set.admission.publication_request()
     }
 }

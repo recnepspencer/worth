@@ -122,6 +122,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 pub struct WorthQueryPrimaryGraphProvider {
+    candidate_executor: &'static dyn worth_query_execution_kernel::facade::CandidateExecutor,
     pub(crate) managed_cleanup_control: Arc<managed_cleanup_control::ManagedCleanupControl>,
     pub(crate) graph: WorthQueryPrimaryGraphIntegrationHandle,
     pub(crate) installed_operations: Arc<worth_query_installation::facade::InstalledOperationCatalog>,

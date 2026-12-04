@@ -1,9 +1,8 @@
-use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
+use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::specialized::InstalledAdmission;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_attempt::facade::ports::{CompleteReadSetInternalPort as _, EffectProgramInternalPort as _};
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::transition_replay::PreparedWorkflowAdvanceTransitionReplayExt as _;
-use crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_foundational::facade::{AspectValue, InternedString};
@@ -173,18 +172,6 @@ where
             }
             (false, None) => {}
         }
-        let presented = match self
-            .installed_program_support()
-            .ok_or_else(super::super::super::WorthQueryApplicationCommitDenial::application_program_required)
-            .and_then(|support| support.present_for_commit(&program_revision))
-        {
-            Ok(presented) => presented,
-            Err(denial) => {
-                return WorkflowProgressOutcome::Application(WorthQueryApplicationUncommitted::Denied(
-                    denial,
-                ));
-            }
-        };
         let idempotency = match &assessment {
             Some(assessment) => idempotency
                 .bind_workflow_transition(&transition_identity_bytes)
@@ -209,14 +196,15 @@ where
             operation_receipt_identity,
             progress_update,
         };
-        let outcome = self.compare_and_commit(
+        self.settle_installed_lifecycle(
+            execution,
+            phase,
             program,
-            CommitPlan::ordinary(idempotency)
-                .within_request(phase, execution)
-                .for_program_action(&presented),
-            crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        );
-        completion.finish(self, execution, outcome)
+            idempotency,
+            &program_revision,
+            InstalledAdmission::PresentFirst,
+            |outcome| completion.finish(self, execution, outcome),
+        )
     }
 }
 

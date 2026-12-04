@@ -17,10 +17,7 @@ fn fixture(sources: &[(&str, &str, &str)], config: &[(&str, &str)]) -> Findings 
             RATCHET_POLICY,
             include_str!("../../config/execution-ratchets.toml"),
         ),
-        (
-            CONTRACT_REGISTRY,
-            include_str!("../../config/execution-contracts.toml"),
-        ),
+        (CONTRACT_REGISTRY, "contracts = []\n"),
     ]
     .into_iter()
     .chain(config.iter().copied())

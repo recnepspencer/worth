@@ -1,6 +1,7 @@
-use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
 use crate::domain_computation::primary_graph::workflow::definition::facts::visit_definition_facts;
 use crate::domain_computation::primary_graph::workflow::definition::preparation::BoundWorkflowDefinitionContract;
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 pub mod publication;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 use worth_query_declaration::facade::{
@@ -152,27 +153,14 @@ where
         },
     )?;
 
-    let program = WorthQueryApplicationEffectProgram {
-        savepoint_transaction: None,
-        synchronous_outputs: Vec::new(),
-        authored_stages: Vec::new(),
-        producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-        read_set: reads,
-        inbound_completion: None,
-
-        core: EffectProgramCore {
+    let program = PreparedSpecialization::seal_specialized(
+        WorthQueryApplicationEffectProgram::from_specialized_effects(
+            reads,
+            WorthQueryApplicationEffectPosture::Platform,
             effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
-            output_currentness_facts: None,
-            content_attachments: Default::default(),
-        },
-    };
+            None,
+        ),
+    );
     Ok(PreparedWorkflowDefinitionPublication {
         program,
         program_revision,

@@ -1,13 +1,9 @@
 //! Domain evidence reaches the caller that attempted the installed commit.
 
 use worth_query_execution::facade::primary_graph::CommitPlan;
-use worth_relational::facade::durability::CheckpointAllocatorInspection;
-use worth_relational::facade::durability::CheckpointRecordIdentity;
-use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenial;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
 use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule;
 use worth_query_execution::facade::application_invariants::WorthQueryInvariantProjectionWork;
-use worth_relational::facade::inspection::RecordReservationReport;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test;
 use worth_query_execution::facade::domain_computation::WorthQueryProviderSessionControlStopKind;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::rule::OtherBinding;
@@ -20,54 +16,8 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryCancellati
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_relational::facade::durability::RelationalNativeCheckpoint;
 
-pub struct Case {
-    pub denial: WorthQueryApplicationCommitDenial,
-    pub before: RelationalNativeCheckpoint,
-    pub after: RelationalNativeCheckpoint,
-    pub reservations: RecordReservationReport,
-    pub visits: Vec<u64>,
-    pub reads: Vec<crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::rule::ReadSample>,
-}
-
-impl Case {
-    pub fn assert_model_unchanged(&self) {
-        let host = worth_query_testkit_execution_primary_graph_application_attempt_2::test_request_policy::serial_request();
-        let execution = worth_execution::ExecutionRequest::serial(&host);
-        assert!(
-            self.reservations.records().len() > 0,
-            "this refused commit really reserved ids"
-        );
-        assert_eq!(
-            self.before.members(),
-            self.after.members(),
-            "refused commit must leave every external checkpoint member unchanged"
-        );
-        let before =
-            RelationalNativeCheckpoint::inspect_bytes(&execution, self.before.bytes()).unwrap();
-        let after =
-            RelationalNativeCheckpoint::inspect_bytes(&execution, self.after.bytes()).unwrap();
-        assert_eq!(before.model, after.model);
-        assert!(
-            after.symbol_identity_frontier >= before.symbol_identity_frontier,
-            "abandoned symbol reservations are monotonic; published meanings remain exact"
-        );
-        assert_eq!(before.live_records, after.live_records);
-        CheckpointAllocatorInspection {
-            frontiers: &before.frontiers,
-            generations: &before.generations,
-        }
-        .verify_reported_advance(
-            &CheckpointAllocatorInspection {
-                frontiers: &after.frontiers,
-                generations: &after.generations,
-            },
-            self.reservations
-                .records()
-                .map(CheckpointRecordIdentity::from),
-        )
-        .unwrap();
-    }
-}
+mod candidate_observation;
+use candidate_observation::Case;
 
 pub struct RestorePlacement(WorthQueryReductionCourtSchedule);
 impl Drop for RestorePlacement {
@@ -76,7 +26,7 @@ impl Drop for RestorePlacement {
     }
 }
 
-pub fn checkpoint(
+fn checkpoint(
     world: &crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::world::World,
 ) -> RelationalNativeCheckpoint {
     world
@@ -102,13 +52,37 @@ pub fn checkpoint(
         .unwrap()
 }
 
+fn published_basis(
+    world: &world::World,
+) -> worth_relational::facade::branch::RelationalBranchBasisDescriptor {
+    let application = &world.application;
+    application
+        .product_runtime_for_test()
+        .source_for_test()
+        .observe_branch_basis(application.relational_branch_identity_for_test())
+        .expect("Relational reports the committed branch basis")
+        .0
+}
+
 pub fn run(status: String, cancel: bool) -> Case {
     run_cancelled_by(status, cancel.then_some(1))
 }
 
 /// `canceller` names the rule that cancels the request on finding its
 /// violation; the other rule reports its violation as usual.
-pub fn run_cancelled_by(status: String, canceller: Option<u64>) -> Case {
+fn run_cancelled_by(status: String, canceller: Option<u64>) -> Case {
+    run_with_schedule(
+        status,
+        canceller,
+        WorthQueryReductionCourtSchedule::parallel(std::num::NonZeroUsize::new(2).unwrap()),
+    )
+}
+
+fn run_with_schedule(
+    status: String,
+    canceller: Option<u64>,
+    schedule: WorthQueryReductionCourtSchedule,
+) -> Case {
     let _isolation = worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::reconstruction_execution::isolated_request_owner();
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
@@ -130,6 +104,7 @@ pub fn run_cancelled_by(status: String, canceller: Option<u64>) -> Case {
     );
     let program = crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::program::prepare(&world, &scope, status);
     let before = checkpoint(&world);
+    let before_publication = published_basis(&world);
     let reservations = world
         .application
         .with_host_advancement(|phase| {
@@ -143,9 +118,7 @@ pub fn run_cancelled_by(status: String, canceller: Option<u64>) -> Case {
                 .unwrap()
         })
         .unwrap();
-    let _restore = RestorePlacement(place_managed_computations_on_this_thread_for_test(
-        WorthQueryReductionCourtSchedule::parallel(std::num::NonZeroUsize::new(2).unwrap()),
-    ));
+    let _restore = RestorePlacement(place_managed_computations_on_this_thread_for_test(schedule));
     let mut original = None;
     let _opening = world
         .application
@@ -170,6 +143,7 @@ worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     let reads = reads.lock().unwrap().clone();
     Case {
         denial,
+        publication_unchanged: published_basis(&world) == before_publication,
         before,
         after,
         reservations: reservations
@@ -261,6 +235,26 @@ fn first_installed_violation_wins_over_identity_and_group_sort_order() {
             .rule,
         1
     );
+}
+
+#[test]
+fn serial_commit_evaluates_installed_rules_in_order_before_publication() {
+    let case = run_with_schedule(
+        "closed".into(),
+        None,
+        WorthQueryReductionCourtSchedule::SERIAL,
+    );
+    assert_eq!(case.visits, [1, 2]);
+    assert_eq!(
+        case.denial
+            .decode_invariant_refusal::<RefusalBinding>()
+            .unwrap(),
+        Refusal {
+            rule: 1,
+            observed: "closed".into()
+        }
+    );
+    assert!(case.publication_unchanged);
 }
 
 #[test]

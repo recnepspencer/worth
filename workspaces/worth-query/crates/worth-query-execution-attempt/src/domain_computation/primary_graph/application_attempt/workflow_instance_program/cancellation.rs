@@ -3,14 +3,14 @@
 //! reports each one. A cancellation prepared before a step settles goes stale,
 //! and a step admitted before the cancellation commits goes stale in turn.
 
-use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
-
 pub mod publication;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 pub use publication::{
     PerformedWorkflowInstanceCancellation, PreparedWorkflowInstanceCancellation,
     WorkflowInstanceCancellationOutcome,
 };
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 
 pub mod close;
 pub mod recorded;
@@ -158,26 +158,13 @@ where
         intent_identity,
         cancellation_identity_locator: layout.instance.cancellation_identity.clone(),
         performed: performed.into_iter().map(|effect| effect.path).collect(),
-        program: WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-        authored_stages: Vec::new(),
-        producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            read_set: reads,
-            inbound_completion: None,
-
-            core: EffectProgramCore {
+        program: PreparedSpecialization::seal_specialized(
+            WorthQueryApplicationEffectProgram::from_specialized_effects(
+                reads,
+                WorthQueryApplicationEffectPosture::Platform,
                 effects,
-                conditional_definition: None,
-                effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-                persistent_names: Default::default(),
-                output_correspondence: Default::default(),
-                retain_output_demand_observation: false,
-                retain_client_observation: false,
-                producer_required_invariants: &[],
-                output_currentness_facts: None,
-            content_attachments: Default::default(),
-            },
-        },
+                None,
+            ),
+        ),
     })
 }

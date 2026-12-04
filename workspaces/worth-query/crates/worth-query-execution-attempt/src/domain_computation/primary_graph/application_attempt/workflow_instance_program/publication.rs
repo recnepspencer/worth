@@ -2,12 +2,14 @@ use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_declaration::facade::application_program::{
     ApplicationProgramRevision, ApplicationWorkflowDefinitionContentIdentity,
 };
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 
 use super::super::{WorthQueryApplicationEffectProgram, WorthQueryApplicationUncommitted};
 
 #[must_use = "prepared workflow instance start owns a live application attempt"]
 pub struct PreparedWorkflowInstanceStart<Schema, Operation, Input, Scope> {
-    pub(super) program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+    pub(super) program:
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
     pub(super) program_revision: ApplicationProgramRevision,
     pub(super) definition: worth_relational::facade::identity::EntityId,
     pub(super) definition_content_identity: ApplicationWorkflowDefinitionContentIdentity,
@@ -209,13 +211,14 @@ impl<Schema, Operation, Input, Scope>
     pub fn request_scope(
         &self,
     ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope {
-        self.program.request_scope()
+        self.program.read_set.admission.publication_request()
     }
 }
 
 #[doc(hidden)]
 pub struct PreparedWorkflowInstanceStartCommitParts<Schema, Operation, Input, Scope> {
-    pub program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+    pub program:
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
     pub program_revision: ApplicationProgramRevision,
     pub definition: worth_relational::facade::identity::EntityId,
     pub definition_content_identity: ApplicationWorkflowDefinitionContentIdentity,
