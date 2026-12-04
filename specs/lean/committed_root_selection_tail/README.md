@@ -55,7 +55,8 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 |---|---|
 | `checkpoint_writes_match_eager` | for every well-formed chain over a nonzero durable root and every retained root from the durable root to below the published one, the lazy checkpoint writes exactly the eager checkpoint's frames, tail artifacts, tail contents and order |
 | `last_tail_matches` | the published delta's eagerly staged tail, relinked when the retained root is not its source, is the lazily linked tail |
-| `lazy_checkpoint_refuses_unlinkable_retained`, `empty_chain_writes_nothing` | a zero or non-older retained generation, or an empty chain, writes nothing (Rust: `FrameWriteback`, `Ok(false)`) |
+| `lazy_checkpoint_refuses_unlinkable_retained` | a zero or non-older retained generation prevents publication (`FrameWriteback`), even if reader frames have already been written |
+| `empty_chain_writes_nothing` | an empty chain writes nothing (`Ok(false)`) |
 | `lazy_stage_has_no_tail` | a WAL-first commit stages no tail artifact |
 | `stage_steps_independent_of_chain` | a commit's staging work is `2 * dataFrames + readerFrames`, independent of the chain, total roots and catalog |
 | `lazy_stage_saves_tail_and_reader_digests` | against master it saves three tail retains and one digest per reader and tail frame |

@@ -21,7 +21,6 @@ jobs:
       CARGO_BUILD_JOBS: '8'
       WORTH_STORE_RETIREMENT_SEEDS: '1000'
       WORTH_STORE_RETIREMENT_SEED_OFFSET: ${{ matrix.offset }}
-      WORTH_STORE_RETIREMENT_ITF_DIR: ${{ runner.temp }}/store-retirement-itf
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.99.1
@@ -29,6 +28,8 @@ jobs:
         with:
           tool: cargo-nextest
       - name: Run seeded retirement cuts
+        env:
+          WORTH_STORE_RETIREMENT_ITF_DIR: ${{ runner.temp }}/store-retirement-itf
         working-directory: workspaces/worth-store
         run: >-
           cargo nextest run -j 4 --profile nightly --cargo-profile ci-test
@@ -36,6 +37,8 @@ jobs:
           --no-tests=fail
           -E 'test(superseded_inline_generations_settle_after_power_loss_cuts)'
       - name: Replay Directory observations against Quint
+        env:
+          WORTH_STORE_RETIREMENT_ITF_DIR: ${{ runner.temp }}/store-retirement-itf
         run: |
           npm install --global @informalsystems/quint@0.35.0
           python3 specs/quint/store/replay_retirement_itf.py "$WORTH_STORE_RETIREMENT_ITF_DIR"
