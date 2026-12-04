@@ -180,6 +180,7 @@ impl PersistedPhysicalRecoveryProjection {
             })
             .transpose()?
             .unwrap_or(0);
+        let mut remaining_gap_bytes = inline_page_gap::gap_budget(bytes.len());
         let payload = match cursor.byte()? {
             0 => PersistedPhysicalRecoveryPayload::Frames(
                 read_sequence(&mut cursor, limits.frames, storage, |bytes, storage| {
@@ -188,6 +189,7 @@ impl PersistedPhysicalRecoveryProjection {
                         &record_identities,
                         records,
                         &mut remaining_slice_bytes,
+                        &mut remaining_gap_bytes,
                         storage,
                     )
                 })?

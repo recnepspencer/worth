@@ -18,6 +18,17 @@ pub(super) const MINIMUM_ELIDED_ZERO_BYTES: usize = 16;
 /// class. A gapped frame claiming more is refused before any allocation.
 pub(super) const MAXIMUM_GAPPED_FRAME_BYTES: usize = PhysicalPageSizeClass::KiB64.bytes() as usize;
 
+/// Base full-page slack in [`gap_budget`] so a small commit touching up to two
+/// newly allocated 64 KiB inline pages (or eight 16 KiB pages) always fits
+/// while multi-frame zero-gap amplification stays `O(encoded_bytes)`.
+pub(super) const MAXIMUM_BASE_GAPPED_PAGES: usize = 2;
+
+/// Upper bound on cumulative zero-gap bytes restored across all `ZeroGap`
+/// frames in one recovery projection of `encoded_bytes`.
+pub(super) fn gap_budget(encoded_bytes: usize) -> usize {
+    encoded_bytes.saturating_add(MAXIMUM_GAPPED_FRAME_BYTES * MAXIMUM_BASE_GAPPED_PAGES)
+}
+
 /// A frame's bytes before and after its elided zero run.
 pub(super) struct ZeroGap<'f> {
     pub(super) head: &'f [u8],
@@ -27,13 +38,13 @@ pub(super) struct ZeroGap<'f> {
 /// `frame` split around its leftmost longest zero run, when that run is long
 /// enough to elide and the frame is short enough to restore.
 pub(super) fn elide_zero_gap(frame: &[u8]) -> Option<ZeroGap<'_>> {
+    if frame.len() > MAXIMUM_GAPPED_FRAME_BYTES {
+        return None;
+    }
     let (start, length) = longest_zero_run(frame);
     let end = start.checked_add(length)?;
     let elided = frame.get(start..end)?;
-    (frame.len() <= MAXIMUM_GAPPED_FRAME_BYTES
-        && length >= MINIMUM_ELIDED_ZERO_BYTES
-        && elided.iter().all(|byte| *byte == 0))
-    .then(|| ZeroGap {
+    (length >= MINIMUM_ELIDED_ZERO_BYTES && elided.iter().all(|byte| *byte == 0)).then(|| ZeroGap {
         head: &frame[..start],
         tail: &frame[end..],
     })

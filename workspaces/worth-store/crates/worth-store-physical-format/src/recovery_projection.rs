@@ -22,7 +22,10 @@ mod released_directory_replacement;
 mod retained_storage;
 mod root_state;
 mod source_copy;
-pub use decode_storage::{PhysicalRecoveryDecodeFailure, PhysicalRecoveryDecodeStorage};
+pub use decode_storage::{
+    BoundedDecodeStorage, DecodeStorageBudgetExceeded, PhysicalRecoveryDecodeFailure,
+    PhysicalRecoveryDecodeStorage,
+};
 pub use head_effect::PersistedReleaseCustodyHeadEffectV1;
 pub use operation::{
     PersistedBlobSemanticRecordBinding, PersistedDerivedDirectoryRecordBinding,

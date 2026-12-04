@@ -60,29 +60,53 @@ pub(super) fn decode_metadata(
         total_entries: bounded.saturating_mul(3),
         inline_allocations: bounded,
     };
+    let mut storage = BoundedDecodeStorage::new(available_bytes);
     let (source_root_generation, successor_manifest_capacity, inserted_records, released_drop) =
         if domain == CANONICAL_REDO_V3_DOMAIN {
-            let (_, projection) = decode_canonical_redo_v3(
+            let (_, projection) = decode_canonical_redo_v3_with_storage(
             redo,
             range.start().get(),
             range.end_exclusive().get(),
             bounded,
-            None,
             limits,
             format,
+            &mut storage,
         )
-        .map_err(|denial| match denial {
-            worth_store_physical_format::CanonicalRedoWireDenial::TargetLimit { .. }
-            | worth_store_physical_format::CanonicalRedoWireDenial::ProjectionEntryLimit => {
+        .map_err(|failure| match failure {
+            PhysicalRecoveryDecodeFailure::Allocation(exceeded) => {
                 PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
-                    admitted: available_bytes,
-                    required: payload_copies
-                        .saturating_add(entry_envelope.saturating_mul(bounded.saturating_add(1))),
+                    admitted: exceeded.admitted,
+                    required: exceeded.required,
                 }
             }
-            worth_store_physical_format::CanonicalRedoWireDenial::UnsupportedRecoveryProjectionVersion(version) => {
-                PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version)
-            }
+            PhysicalRecoveryDecodeFailure::AllocationFailed { requested, .. }
+            | PhysicalRecoveryDecodeFailure::AllocatorExceededReservation {
+                actual: requested,
+                ..
+            } => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                admitted: available_bytes,
+                required: storage.used_bytes().saturating_add(requested),
+            },
+            PhysicalRecoveryDecodeFailure::SizeOverflow => PhysicalWalOpenFailure::CounterOverflow,
+            PhysicalRecoveryDecodeFailure::Canonical(
+                worth_store_physical_format::CanonicalRedoWireDenial::TargetLimit { .. }
+                | worth_store_physical_format::CanonicalRedoWireDenial::ProjectionEntryLimit,
+            )
+            | PhysicalRecoveryDecodeFailure::Projection(
+                worth_store_physical_format::PhysicalRecoveryProjectionDenial::EntryLimit,
+            ) => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                admitted: available_bytes,
+                required: payload_copies
+                    .saturating_add(entry_envelope.saturating_mul(bounded.saturating_add(1))),
+            },
+            PhysicalRecoveryDecodeFailure::Canonical(
+                worth_store_physical_format::CanonicalRedoWireDenial::UnsupportedRecoveryProjectionVersion(version),
+            )
+            | PhysicalRecoveryDecodeFailure::Projection(
+                worth_store_physical_format::PhysicalRecoveryProjectionDenial::UnsupportedVersion(
+                    version,
+                ),
+            ) => PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version),
             _ => PhysicalWalOpenFailure::MemberPayloadRejected,
         })?;
             if projection.operation().is_terminal_release_head_retired() {
@@ -133,19 +157,47 @@ pub(super) fn decode_metadata(
             {
                 return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
             }
-            let projection = PersistedPhysicalRecoveryProjection::decode(encoded, limits, format)
-            .map_err(|denial| match denial {
-                worth_store_physical_format::PhysicalRecoveryProjectionDenial::EntryLimit => {
+            let copy_limits = PhysicalRecoveryProjectionDecodeLimits {
+                frames: 0,
+                ..limits
+            };
+            let projection = PersistedPhysicalRecoveryProjection::decode_with_storage(
+                encoded,
+                copy_limits,
+                format,
+                &mut storage,
+            )
+            .map_err(|failure| match failure {
+                PhysicalRecoveryDecodeFailure::Allocation(exceeded) => {
                     PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
-                        admitted: available_bytes,
-                        required: payload_copies.saturating_add(
-                            entry_envelope.saturating_mul(bounded.saturating_add(1)),
-                        ),
+                        admitted: exceeded.admitted,
+                        required: exceeded.required,
                     }
                 }
-                worth_store_physical_format::PhysicalRecoveryProjectionDenial::UnsupportedVersion(version) => {
-                    PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version)
+                PhysicalRecoveryDecodeFailure::AllocationFailed { requested, .. }
+                | PhysicalRecoveryDecodeFailure::AllocatorExceededReservation {
+                    actual: requested,
+                    ..
+                } => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                    admitted: available_bytes,
+                    required: storage.used_bytes().saturating_add(requested),
+                },
+                PhysicalRecoveryDecodeFailure::SizeOverflow => {
+                    PhysicalWalOpenFailure::CounterOverflow
                 }
+                PhysicalRecoveryDecodeFailure::Projection(
+                    worth_store_physical_format::PhysicalRecoveryProjectionDenial::EntryLimit,
+                ) => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                    admitted: available_bytes,
+                    required: payload_copies.saturating_add(
+                        entry_envelope.saturating_mul(bounded.saturating_add(1)),
+                    ),
+                },
+                PhysicalRecoveryDecodeFailure::Projection(
+                    worth_store_physical_format::PhysicalRecoveryProjectionDenial::UnsupportedVersion(
+                        version,
+                    ),
+                ) => PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version),
                 _ => PhysicalWalOpenFailure::MemberPayloadRejected,
             })?;
             if !matches!(

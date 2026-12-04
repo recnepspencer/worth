@@ -40,12 +40,13 @@ The compiled codec replays the conformance vectors below in
 `inline_page_gap_tests.rs` (`zero_gap_matches_lean_conformance_vectors`).
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:13-51 sha256:57a12bb92bd4b1548ba3c76d2c865fcc9d32b51f364b7ccbde9bcbc647ed4586
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:53-100 sha256:1099cce635a5e3864df09b5d8160b0eefe64171ebead7f07c194385a1c2e4ef7
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-102 sha256:77ebde5a4e5a6d7a5b9937a06867c66e2e385bf080bb09145231b41478733034
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:104-148 sha256:e8f9bfab59e61370ae6a68507f98e0c75c83af35109f6d1b7a1546dd0f78844d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:13-62 sha256:efe87716526cfe294d57a36e1c84ed5c8de03de733958280a6a252f7a7544ff8
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:64-111 sha256:1099cce635a5e3864df09b5d8160b0eefe64171ebead7f07c194385a1c2e4ef7
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-91 sha256:fa0c66f7e340d48e48d4b149d913b0f89ee66c70b17cba1e0a548ee8740dd021
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:107-155 sha256:4c963ad995862af007b8b91329e3e90cf542bc1d62de696c0a89a0e1e30189ae
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:175-197 sha256:f79745a5e46da52ff65011376c79327f2c4980604ad9e98b3b4d6ce0a231e036
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_coordinate.rs:3-20 sha256:ad57387c71477020008f5b833c891967e082d7383dfc9ed0a559da083ba22851
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/decode_storage.rs:93-109 sha256:6daaf98335d2f6c35f50625137846d3e8fa437dccf386be4124bbc6fee552936
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/decode_storage.rs:139-155 sha256:6daaf98335d2f6c35f50625137846d3e8fa437dccf386be4124bbc6fee552936
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:25-46 sha256:097909a4e8f61d645403372ec083b56330fa92016af5e55de2a7bf520174d8bf
 namespace InlinePageZeroGap
 
@@ -330,6 +331,110 @@ def decodeGapAtEnd (length : Nat) : Wire → Option Bytes
 records on Vector 1. -/
 theorem mutant_gap_at_end_breaks_roundtrip :
     decodeGapAtEnd vecPage.length (encode vecPage) ≠ some vecPage := by
+  decide
+
+/-! ## Multi-frame cumulative gap budget (`codec.rs` + `frame_payload.rs`)
+
+Each `ZeroGap` frame subtracts its restored gap from `remaining_gap_bytes`
+before allocating, bounding cumulative zero-gap amplification across an entire
+recovery projection to `gap_budget(encoded_bytes)`. -/
+
+/-- `gap_budget(encoded_bytes) = encoded_bytes + 2 * maxFrame`. -/
+def gapBudget (encodedBytes : Nat) : Nat :=
+  encodedBytes + 2 * maxFrame
+
+/-- Decode one frame while enforcing the remaining cumulative zero-gap budget. -/
+def decodeBounded (length rem : Nat) : Wire → Option (Bytes × Nat)
+  | .literal bytes =>
+    if bytes.length = length then some (bytes, rem) else none
+  | .gap head tail =>
+    match restoredGap length head.length tail.length with
+    | none => none
+    | some g =>
+      if g ≤ rem then some (head ++ List.replicate g 0 ++ tail, rem - g) else none
+
+/-- Decode a sequence of frames threading `remaining_gap_bytes`. -/
+def decodeManyBounded : List (Nat × Wire) → Nat → Option (List Bytes × Nat)
+  | [], rem => some ([], rem)
+  | (length, w) :: rest, rem =>
+    match decodeBounded length rem w with
+    | none => none
+    | some (frame, rem1) =>
+      match decodeManyBounded rest rem1 with
+      | none => none
+      | some (frames, rem2) => some (frame :: frames, rem2)
+
+/-- Restored zero-gap bytes contributed by one wire frame. -/
+def restoredGapBytes (length : Nat) : Wire → Nat
+  | .literal _ => 0
+  | .gap head tail =>
+    match restoredGap length head.length tail.length with
+    | none => 0
+    | some g => g
+
+/-- Total restored zero-gap bytes across a frame sequence. -/
+def totalRestoredGap : List (Nat × Wire) → Nat
+  | [] => 0
+  | (length, w) :: rest => restoredGapBytes length w + totalRestoredGap rest
+
+/-- Cumulative restored zero-gap bytes across all frames in one projection
+never exceed the initial `remaining_gap_bytes` budget. -/
+theorem decodeManyBounded_le_budget :
+    ∀ (items : List (Nat × Wire)) (rem : Nat) (frames : List Bytes) (rem' : Nat),
+      decodeManyBounded items rem = some (frames, rem') →
+      totalRestoredGap items + rem' = rem := by
+  intro items
+  induction items with
+  | nil =>
+    intro rem frames rem' hd
+    simp [decodeManyBounded] at hd
+    rcases hd with ⟨_, rfl⟩
+    simp [totalRestoredGap]
+  | cons item rest ih =>
+    rcases item with ⟨length, w⟩
+    intro rem frames rem' hd
+    simp only [decodeManyBounded] at hd
+    cases h1 : decodeBounded length rem w with
+    | none => simp [h1] at hd
+    | some step =>
+      rcases step with ⟨frame, rem1⟩
+      simp only [h1] at hd
+      cases h2 : decodeManyBounded rest rem1 with
+      | none => simp [h2] at hd
+      | some tail =>
+        rcases tail with ⟨tailFrames, rem2⟩
+        simp only [h2, Option.some.injEq, Prod.mk.injEq] at hd
+        rcases hd with ⟨_, rfl⟩
+        have hTail := ih rem1 tailFrames rem2 h2
+        have hStep : restoredGapBytes length w + rem1 = rem := by
+          cases w with
+          | literal bs =>
+            simp only [decodeBounded] at h1
+            split at h1
+            · simp only [Option.some.injEq, Prod.mk.injEq] at h1
+              rcases h1 with ⟨_, rfl⟩
+              simp [restoredGapBytes]
+            · simp at h1
+          | gap head tailBytes =>
+            simp only [decodeBounded] at h1
+            cases hg : restoredGap length head.length tailBytes.length with
+            | none => simp [hg] at h1
+            | some g =>
+              simp only [hg] at h1
+              split at h1
+              · rename_i hle
+                simp only [Option.some.injEq, Prod.mk.injEq] at h1
+                rcases h1 with ⟨_, rfl⟩
+                simp only [restoredGapBytes, hg]
+                omega
+              · simp at h1
+        simp only [totalRestoredGap]
+        omega
+
+/-- Vector 5: two repeated `.gap` frames whose cumulative restored gap exceeds
+the budget refuse (`none`). -/
+theorem vector_repeated_gap_exceeding_budget_refuses :
+    decodeManyBounded [(20, .gap [] []), (20, .gap [] [])] 30 = none := by
   decide
 
 end InlinePageZeroGap

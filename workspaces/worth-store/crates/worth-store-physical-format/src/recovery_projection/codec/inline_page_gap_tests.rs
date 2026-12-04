@@ -93,14 +93,31 @@ fn gapped_wire(length: usize, head: &[u8], tail: &[u8]) -> Vec<u8> {
 }
 
 fn read(wire: &[u8]) -> Result<PersistedPhysicalRecoveryFrame, PhysicalRecoveryProjectionDenial> {
+    let mut remaining_gap = MAXIMUM_GAPPED_FRAME_BYTES;
     read_frame(
         wire,
         &[],
         None,
         &mut 0,
+        &mut remaining_gap,
         &mut decode_storage::UnrestrictedDecodeStorage,
     )
     .map_err(decode_storage::projection_denial)
+}
+
+#[derive(Default)]
+struct CountingStorage {
+    requests: usize,
+    total_bytes: u64,
+}
+
+impl PhysicalRecoveryDecodeStorage for CountingStorage {
+    type Denial = ();
+    fn admit_allocation(&mut self, bytes: u64) -> Result<(), ()> {
+        self.requests += 1;
+        self.total_bytes += bytes;
+        Ok(())
+    }
 }
 
 #[test]
@@ -151,20 +168,101 @@ fn a_gap_frame_that_no_encoder_writes_is_refused() {
     let tail = [8_u8; 4];
     let restored = read(&gapped_wire(4 + 16 + 4, &head, &tail)).unwrap();
     assert_eq!(restored.bytes(), [&head[..], &[0; 16], &tail[..]].concat());
-    for (length, why) in [
-        (4 + 15 + 4, "a gap below the elision minimum"),
-        (7, "parts longer than the frame"),
+    let mut with_trailing = gapped_wire(4 + 16 + 4, &head, &tail);
+    with_trailing.push(0);
+    for (wire, why) in [
         (
-            MAXIMUM_GAPPED_FRAME_BYTES + 1,
+            gapped_wire(4 + 15 + 4, &head, &tail),
+            "a gap below the elision minimum",
+        ),
+        (gapped_wire(7, &head, &tail), "parts longer than the frame"),
+        (
+            gapped_wire(MAXIMUM_GAPPED_FRAME_BYTES + 1, &head, &tail),
             "a frame larger than any inline page",
         ),
+        (with_trailing, "trailing bytes after tail"),
     ] {
-        assert_eq!(
-            read(&gapped_wire(length, &head, &tail)).map(|_| ()),
-            Err(PhysicalRecoveryProjectionDenial::InvalidFrame),
-            "{why}"
+        let mut storage = CountingStorage::default();
+        let mut remaining_gap = MAXIMUM_GAPPED_FRAME_BYTES;
+        let result = read_frame(&wire, &[], None, &mut 0, &mut remaining_gap, &mut storage);
+        assert!(
+            matches!(
+                result,
+                Err(PhysicalRecoveryDecodeFailure::Projection(
+                    PhysicalRecoveryProjectionDenial::InvalidFrame
+                        | PhysicalRecoveryProjectionDenial::Malformed
+                ))
+            ),
+            "{why}: {result:?}"
         );
+        assert_eq!(storage.requests, 0, "{why} must refuse before allocating");
     }
+}
+
+#[test]
+fn edge_case_frames_elide_and_restore_at_exact_boundaries() {
+    assert!(elide_zero_gap(&[]).is_none());
+    let all_zero = vec![0_u8; 32];
+    let gap = elide_zero_gap(&all_zero).unwrap();
+    assert_eq!((gap.head.len(), gap.tail.len()), (0, 0));
+    assert_eq!(
+        read(&gapped_wire(32, gap.head, gap.tail)).unwrap().bytes(),
+        all_zero.as_slice()
+    );
+    let at_start = [&vec![0_u8; 16][..], &[1, 2, 3]].concat();
+    let gap = elide_zero_gap(&at_start).unwrap();
+    assert_eq!((gap.head, gap.tail), (&[][..], &[1, 2, 3][..]));
+    let at_end = [&[1, 2, 3][..], &vec![0_u8; 16]].concat();
+    let gap = elide_zero_gap(&at_end).unwrap();
+    assert_eq!((gap.head, gap.tail), (&[1, 2, 3][..], &[][..]));
+    assert!(elide_zero_gap(&vec![0_u8; MAXIMUM_GAPPED_FRAME_BYTES]).is_some());
+    assert!(elide_zero_gap(&vec![0_u8; MAXIMUM_GAPPED_FRAME_BYTES + 1]).is_none());
+}
+
+#[test]
+fn repeated_zero_gap_frames_exceeding_gap_budget_refuse_before_amplifying() {
+    let root = PersistedPhysicalRecoveryRootState::new(4096, 1, 32, vec![], None, None).unwrap();
+    let frame_wire = gapped_wire(MAXIMUM_GAPPED_FRAME_BYTES, &[], &[]);
+    let frame_count: u64 = 16;
+    let mut encoded = Vec::new();
+    field(&mut encoded, CURRENT_RECOVERY_PROJECTION_DOMAIN);
+    encoded.extend_from_slice(&11_u64.to_le_bytes());
+    field(&mut encoded, &root.encode());
+    encoded.extend_from_slice(&0_u64.to_le_bytes());
+    encoded.push(0);
+    encoded.extend_from_slice(&frame_count.to_le_bytes());
+    for _ in 0..frame_count {
+        field(&mut encoded, &frame_wire);
+    }
+    for _ in 0..5 {
+        encoded.extend_from_slice(&0_u64.to_le_bytes());
+    }
+    encoded.push(0);
+    let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
+    let decode_limits = PhysicalRecoveryProjectionDecodeLimits {
+        frames: frame_count,
+        ..limits()
+    };
+    let mut storage = CountingStorage::default();
+    let result = PersistedPhysicalRecoveryProjection::decode_with_storage(
+        &encoded,
+        decode_limits,
+        format,
+        &mut storage,
+    );
+    assert!(matches!(
+        result,
+        Err(PhysicalRecoveryDecodeFailure::Projection(
+            PhysicalRecoveryProjectionDenial::InvalidFrame
+        ))
+    ));
+    let budget = inline_page_gap::gap_budget(encoded.len()) as u64;
+    assert!(
+        storage.total_bytes <= budget + 4096,
+        "allocated {} beyond gap budget {}",
+        storage.total_bytes,
+        budget
+    );
 }
 
 /// Replays the decided vectors of

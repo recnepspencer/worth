@@ -109,6 +109,7 @@ pub(super) fn read_frame<S: PhysicalRecoveryDecodeStorage>(
     roster: &[PersistedRecordIdentity],
     records: Option<RedoMemberRecords<'_>>,
     remaining_slice_bytes: &mut usize,
+    remaining_gap_bytes: &mut usize,
     storage: &mut S,
 ) -> Result<PersistedPhysicalRecoveryFrame, PhysicalRecoveryDecodeFailure<S::Denial>> {
     let mut cursor = Cursor::new(bytes);
@@ -138,6 +139,9 @@ pub(super) fn read_frame<S: PhysicalRecoveryDecodeStorage>(
         }
         FrameBytes::ZeroGap => {
             let gap = restored_gap(coordinate.length() as usize, written.len(), tail.len())
+                .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)?;
+            *remaining_gap_bytes = remaining_gap_bytes
+                .checked_sub(gap)
                 .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)?;
             PersistedPhysicalRecoveryFrame::joined_with_storage(
                 subject,

@@ -43,7 +43,8 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 | `decode_refuses_short_or_oversized_gaps` | a short gap, oversized parts or a frame over 64 KiB decode to nothing (Rust: `InvalidFrame`) |
 | `gap_saves_run_minus_prefix` | a gapped frame writes exactly `run - 8` fewer bytes, and at least 8 fewer |
 | `encode_steps_bounded`, `decode_steps_bounded` | encoder reads each frame byte at most twice; decoder restores at most one 64 KiB page |
-| `vector_*` | decided conformance vectors replayed by the Rust test `zero_gap_matches_lean_conformance_vectors` |
+| `decodeManyBounded_le_budget` | cumulative restored zero-gap bytes across all frames in one projection never exceed `remaining_gap_bytes` (`gap_budget(encoded_bytes)`) |
+| `vector_*` | decided conformance vectors (including multi-frame gap budget refusal) replayed by the Rust tests in `inline_page_gap_tests.rs` |
 | `mutant_unchecked_off_by_one_breaks_roundtrip` | an encoder trusting an off-by-one scan without the zero check loses a directory byte |
 | `mutant_gap_at_end_breaks_roundtrip` | a decoder restoring the gap after the tail misplaces the page's records |
 
