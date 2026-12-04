@@ -1,0 +1,5 @@
+name = "output_invalidation"
+defaultTargets = ["OutputInvalidation"]
+
+[[lean_lib]]
+name = "OutputInvalidation"

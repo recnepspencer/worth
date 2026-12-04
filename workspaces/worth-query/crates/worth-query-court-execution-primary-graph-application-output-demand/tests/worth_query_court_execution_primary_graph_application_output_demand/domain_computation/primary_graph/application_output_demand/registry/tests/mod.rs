@@ -334,3 +334,5 @@ pub mod supersession_refund;
 pub mod walk_bounds;
 #[path = "wave_admission/mod.rs"]
 pub mod wave_admission;
+
+mod protocol_trace;

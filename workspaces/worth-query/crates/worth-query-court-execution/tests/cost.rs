@@ -1,6 +1,7 @@
 //! Defined text symbols expose generic field-body fan-out in the actual probe archive.
 use std::{path::PathBuf, process::Command};
 mod budget;
+mod marking_allocations;
 
 #[test]
 fn native_field_instantiation_stays_within_the_shared_core_ceiling() {

@@ -39,3 +39,6 @@ mod naming_tracked_resolution;
 mod naming_tracked_world;
 
 mod query_obligations;
+
+#[global_allocator]
+static COUNTED: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
