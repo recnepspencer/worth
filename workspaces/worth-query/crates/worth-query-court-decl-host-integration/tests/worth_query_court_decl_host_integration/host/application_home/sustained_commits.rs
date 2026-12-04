@@ -1,11 +1,12 @@
 //! Allocation slope of plain commits on Directory Home across retained
 //! histories behind real checkpoints and a cold reopen.
 use super::pending_support::{balance, scope};
-use super::single_wal_member::{commit, open_at, reopen_at};
+use super::single_wal_member::commit;
 use super::*;
 use worth_query_host::facade::{
     storage::StoreCommitDurability, ApplicationHomeCheckpointDenial as Store,
     WorthQueryApplicationHomeCheckpoint, WorthQueryApplicationHomeCheckpointDenial as Checkpoint,
+    WorthQueryApplicationHomeCheckpointLimits, WorthQueryMaintenanceExecutionMode,
 };
 use worth_query_testkit_host::facade::host::commit_cost::{
     allocation_probe_is_installed, measure_allocations,
@@ -45,7 +46,7 @@ fn allocations_behind_checkpoints(checkpoints: u64, commits_per_checkpoint: u64)
     let location = fixture::location();
     let lease = checkpoint_capture::lease(256 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
-    let home = open_at(&location, StoreCommitDurability::StrictFullSync, execution);
+    let home = open(&location, execution, false);
     let mut next = 1;
     let mut previous = None;
     for _ in 0..checkpoints {
@@ -61,7 +62,7 @@ fn allocations_behind_checkpoints(checkpoints: u64, commits_per_checkpoint: u64)
         previous = Some((completed.generation(), completed.covered().0));
     }
     drop(home);
-    let home = reopen_at(&location, execution);
+    let home = open(&location, execution, true);
     let (_, live) = scope();
     assert_eq!(balance(home.runtime(), &live), next - 1);
     let allocations = fewest_commit_allocations(&home, next);
@@ -71,6 +72,33 @@ fn allocations_behind_checkpoints(checkpoints: u64, commits_per_checkpoint: u64)
         .unwrap_or_else(|refused| panic!("sustained Home closes: {refused:?}"))
         .reclaim();
     allocations
+}
+
+fn open(
+    location: &std::path::Path,
+    execution: worth_execution::ExecutionRequest<'_, '_>,
+    reopening: bool,
+) -> Home {
+    // Keep maintenance on the invoking thread so a measured checkpoint never
+    // races a second capture of the same Home. The normal due policy still runs.
+    let limits = WorthQueryApplicationHomeCheckpointLimits::default()
+        .with_maintenance_mode(WorthQueryMaintenanceExecutionMode::SynchronousOnCommit);
+    let request = fixture::request_with_initializer(
+        location.to_path_buf(),
+        ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
+        Arc::new(AtomicUsize::new(0)),
+        move |_, graph, schema| {
+            assert!(!reopening, "an existing Home never replays its initializer");
+            fixture::schema::seed(graph, schema)
+        },
+    )
+    .with_commit_durability(StoreCommitDurability::StrictFullSync)
+    .with_checkpoint_limits(limits);
+    with_bootstrap_advancement_from_request(execution, |phase| request.open_in_advancement(&phase))
+        .expect("the real bootstrap execution opens")
+        .unwrap_or_else(|refused| {
+            super::reopening::opening_failed("allocation slope Home", &refused)
+        })
 }
 
 fn checkpoint(
