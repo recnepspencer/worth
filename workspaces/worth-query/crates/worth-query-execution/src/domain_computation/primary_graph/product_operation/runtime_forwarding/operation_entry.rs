@@ -148,39 +148,17 @@ mod domain_computation_primary_graph_product_operation_operation {
 }
 
 #[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_product_operation_shared_query_basis {
-    use crate::basis::WorthQueryProductObservationLease;
-    use crate::domain_computation::primary_graph::application_query::resource_lifecycle::WorthQueryApplicationBasisLease;
-    use worth_relational::facade::mvcc::CompanionPreflightStop;
-    use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::shared_query_basis::SharedSelectedProductOperation;
+mod domain_computation_primary_graph_product_operation_query_retained {
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
-        pub(crate) fn prepare_shared_query_basis(
-            self,
-        ) -> Result<SharedSelectedProductOperation<'runtime, Schema>, (Self, CompanionPreflightStop)>
-        {
-            let application = self.application;
-            self.inner
-                .prepare_shared_query_basis()
-                .map_err(|(inner, stop)| (Self::from_inner(application, inner), stop))
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_product_operation_query_retained {
-    use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
-    use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::query::WorthQueryProductQueryControls;
     use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationQueryPlan;
     use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAccessContext;
     use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
+    use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
+    use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
+    use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
+    use worth_query_installation::facade::ApplicationSchema;
+    use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
     impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         #[allow(clippy::too_many_arguments)]
         pub fn admit_retained_governed_application_query<

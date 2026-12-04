@@ -1,6 +1,7 @@
 //! Drive the original typed successor checkpoint under fresh invocation authority.
 use super::*;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 impl<Schema, Family> TypedRequiredSuccessor<Schema, Family>
 where
     Schema: ApplicationSchema + 'static,
@@ -19,9 +20,8 @@ where
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         invocation: &worth_query_execution_lineage::facade::domain_computation::primary_graph::application_contribution::WorthQueryProducerCommitAuthority,
     ) -> Result<bool, WorthQueryOutputDemandDenial> {
-        let execution = phase
-            .execution_request_for(&runtime.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     super::super::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "required-checkpoint-phase",

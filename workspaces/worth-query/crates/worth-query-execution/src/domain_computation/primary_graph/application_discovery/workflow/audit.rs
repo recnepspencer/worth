@@ -4,7 +4,8 @@ use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRef
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
 /// Only evaluated permission outcomes may withhold audit. Technical causes remain errors.
@@ -160,9 +161,11 @@ where
     else {
         return Ok(WorthQueryWorkflowAudit::Withheld);
     };
-    let execution = phase
-        .execution_request_for(current.application().inner.runtime.product_runtime_ref())
-        .map_err(WorkflowReadAdmissionDenial::Phase)?;
+    let execution = execution_request_for(
+        phase,
+        current.application().inner.runtime.product_runtime_ref(),
+    )
+    .map_err(WorkflowReadAdmissionDenial::Phase)?;
     let graph = current
         .application()
         .inner
@@ -171,7 +174,7 @@ where
         .ok_or(WorkflowReadAdmissionDenial::BasisUnavailable)?;
     graph.integration_handle().with_runtime(&execution,|runtime| {
         crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::audit::observe(
-            &execution,runtime,target.data.application_basis().snapshot_handle(),graph.layout().workflow(),target.instance,history)
+            &execution,runtime,target.data.inner().request_basis().application_basis().snapshot_handle(),graph.layout().workflow(),target.instance,history)
     })
 }
 

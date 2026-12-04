@@ -49,10 +49,7 @@ mod reference;
 mod review;
 mod tags;
 mod watch;
-mod workspace_head;
-#[cfg(feature = "gestures-undo")]
 mod workspace_step;
-mod workspace_step_labels;
 
 pub use audit_trail::BranchAuditOperation;
 pub use authorization::{BranchAbility, BranchAuthorization};
@@ -70,20 +67,16 @@ pub use reference::{RefSpec, ResolvedRef};
 pub use review::{
     ApprovedMerge, BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused,
     FieldResolution, MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession,
-    NamingResolution, Open, ProposeOutcome, Resolved, ResumedReview, UnresolvedConflict,
-    BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
+    NamingResolution, Open, ProposeOutcome, Resolved, ResumedReview, ReviewArchive,
+    ReviewArchiveDigest, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
 };
-#[cfg(feature = "archives")]
-pub use review::{ReviewArchive, ReviewArchiveDigest};
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
-pub(crate) use workspace_head::admit_workspace_head_read;
-#[cfg(feature = "gestures-undo")]
+pub(crate) use workspace_step::labels::settle_commit;
 pub(crate) use workspace_step::{
-    cursor as workspace_cursor, step as workspace_step, step_to_cut as workspace_step_to_cut,
-    StepCut, StepWay,
+    admit_workspace_head_read, cursor as workspace_cursor, step as workspace_step,
+    step_to_cut as workspace_step_to_cut, StepCut, StepWay,
 };
-pub(crate) use workspace_step_labels::settle_commit;
 pub use worth_query_execution::facade::application_home_integration::{
     WorthQueryChangeCheckpoint, WorthQueryChangeStreamDenial, WorthQueryChangeStreamPage,
 };

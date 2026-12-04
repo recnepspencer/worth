@@ -1,3 +1,4 @@
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_execution_contracts::facade::WorkflowProposalBindingDenial;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
@@ -15,9 +16,11 @@ use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort a
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec};
+use worth_query_installation::facade::{
+    ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
+};
 
 use super::{PreparedWorkflowProposal, WorkflowProposalOutcome};
 use crate::domain_computation::primary_graph::{
@@ -198,7 +201,7 @@ impl WorthQueryWorkflowProposalAdapter {
         let runtime = runtime.runtime_inner();
 
         let idempotency = idempotency.bind_workflow_captured_inputs(captured.identity);
-        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
         };
@@ -259,7 +262,7 @@ impl WorthQueryWorkflowProposalAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match phase.execution_request_for(&selected.application().runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &selected.application().runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowProposalPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
@@ -304,7 +307,7 @@ impl WorthQueryWorkflowProposalAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
             Ok(request) => request,
             Err(cause) => {
                 return WorkflowProposalOutcome::Application(

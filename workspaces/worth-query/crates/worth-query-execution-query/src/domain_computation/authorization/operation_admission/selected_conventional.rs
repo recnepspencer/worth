@@ -1,5 +1,6 @@
 //! Public conventional mutation authority on one issued selected Product.
 
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
@@ -29,8 +30,8 @@ use crate::domain_computation::authorization::admission::WorthQueryRetainedMutat
 use crate::domain_computation::authorization::start_selected_operation_graph_work_admitted;
 use crate::domain_computation::authorization::SelectedOperationGraphWorkStop;
 use crate::domain_computation::primary_graph::bind_empty_mutation_preconditions_admitted;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::EmptyMutationPreconditionAdmissionStop;
-use crate::domain_computation::primary_graph::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryIssuedSelectedPrincipal;
 use crate::domain_computation::primary_graph::WorthQueryIssuedSelectedScope;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
@@ -62,7 +63,7 @@ pub enum SelectedConventionalAdmissionStop {
 fn authorize_mutation_products<Schema, Binding, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    shared: &SharedSelectedProductOperation<'_, Schema>,
+    shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     current: &WorthQueryCurrentRetainedMutationBinding<'_, Schema, Binding>,
     prepared: &WorthQueryPreparedApplicationOperationGraphWork,
     principal: &WorthQueryIssuedSelectedPrincipal<

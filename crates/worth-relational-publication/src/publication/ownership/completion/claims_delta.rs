@@ -316,6 +316,7 @@ pub(super) fn retire(
         }
     }
     if row_retired {
+        super::origin_entries::retire(writer, old)?;
         writer.delete_entity(old.entity)?;
     }
     Ok(())

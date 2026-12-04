@@ -2,7 +2,8 @@
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 pub struct WorthQueryWorkflowSuccessionAdapter;
 
 impl WorthQueryWorkflowSuccessionAdapter {
@@ -71,9 +72,9 @@ impl WorthQueryWorkflowSuccessionAdapter {
                 "succession requires its exact fresh capability and input",
             ));
         }
-        let execution = phase
-            .execution_request_for(&selected.application().runtime.product_runtime)
-            .map_err(|_| denied("foreign succession phase"))?;
+        let execution =
+            execution_request_for(phase, &selected.application().runtime.product_runtime)
+                .map_err(|_| denied("foreign succession phase"))?;
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read = selected.begin_instance_read_set(&execution, installed, admission)?;
         let support = selected

@@ -3,7 +3,8 @@ use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPo
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
 
@@ -106,7 +107,7 @@ where
         &mut self, phase: &WorthQueryAdvancementPhase<'_>, bridge: &BridgeConditionalExecutionView<'_>,
         runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>, truth: &WorthQueryConditionalTruthBasis,
     ) -> ErasedClockObservationOutcome {
-        let execution = match phase.execution_request_for(runtime.inner.runtime.product_runtime_ref()) {
+        let execution = match execution_request_for(phase, runtime.inner.runtime.product_runtime_ref()) {
             Ok(execution) => execution,
             Err(cause) => return ErasedClockObservationOutcome::Failed { kind: super::WorthQueryConditionalClockObservationFailureKind::ExecutionRequest(cause.into()), detail: "foreign conditional advancement phase".to_string() },
         };

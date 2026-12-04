@@ -3,6 +3,7 @@ mod authored_frame_refusal;
 mod authored_image;
 mod authored_readmission;
 mod bulk_read_currentness;
+mod runtime_read_settlement;
 mod durable_artifacts;
 #[allow(unused_imports)]
 use crate::branch_bases_example;

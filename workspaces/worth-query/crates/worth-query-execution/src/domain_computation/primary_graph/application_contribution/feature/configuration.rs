@@ -1,6 +1,6 @@
 //! Construction values fill required slots; missing configuration never changes meaning.
 use super::super::super::{
-    application_entry::mutation::OperationHandler, WorthQueryApplicationProjection,
+    handler::OperationHandler, WorthQueryApplicationProjection,
     WorthQueryPrimaryGraphInstallationDenial as Denial,
     WorthQueryPrimaryGraphInstallationDenialKind as Kind,
 };

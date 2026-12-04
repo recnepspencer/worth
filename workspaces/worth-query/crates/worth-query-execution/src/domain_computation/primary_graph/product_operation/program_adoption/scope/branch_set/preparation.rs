@@ -1,7 +1,8 @@
 //! Freshly prepare the ordered remaining branch targets.
 use super::*;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn prepare_branch_set_adoption(
         &self,
@@ -14,11 +15,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<WorthQueryPreparedBranchSetAdoption, WorthQueryBranchSetAdoptionPreparationDenial>
     {
         self.with_application_advancement(request, |phase| {
-            let phase_request = phase
-                .execution_request_for(self.inner.runtime.product_runtime_ref())
-                .map_err(|cause| {
-                    WorthQueryBranchSetAdoptionPreparationDenial::ExecutionDenied(cause.into())
-                })?;
+            let phase_request =
+                execution_request_for(&phase, self.inner.runtime.product_runtime_ref()).map_err(
+                    |cause| {
+                        WorthQueryBranchSetAdoptionPreparationDenial::ExecutionDenied(cause.into())
+                    },
+                )?;
             let execution = &phase_request;
             let (pending, total_selection_work_units) = self.prepare_branch_set_targets(
                 execution,

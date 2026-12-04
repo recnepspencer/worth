@@ -13,7 +13,7 @@ use crate::publication::patch::data::PatchStreamPosition;
 
 pub(super) const MAGIC: [u8; 8] = *b"WRTHRCCA";
 /// Version 14 carries one normalized commit value table.
-pub const FORMAT_VERSION: u16 = 14;
+pub const FORMAT_VERSION: u16 = 15;
 use crate::durability::positioned_frame::{
     PositionedFrameHeader, PositionedFrameRefusal, PositionedFrameSpec,
 };
@@ -175,7 +175,7 @@ fn large_declared_payload_requires_the_actual_bytes() {
 
 #[test]
 fn only_readable_artifact_versions_are_admitted_before_payload_checks() {
-    for version in [10, 11, 12, 13, FORMAT_VERSION + 1] {
+    for version in [10, 11, 12, 13, 14, FORMAT_VERSION + 1] {
         let mut frame = MAGIC.to_vec();
         frame.extend(version.to_le_bytes());
         assert!(matches!(

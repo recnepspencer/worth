@@ -15,7 +15,8 @@ use worth_query_declaration::facade::{
     application_schema::{ApplicationScalarValueBinding, ApplicationSchema},
 };
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use {
@@ -115,8 +116,7 @@ where
     {
         return Err(Denial::TargetIncarnationChanged);
     }
-    let execution = phase
-        .execution_request_for(application.inner.runtime.product_runtime_ref())
+    let execution = execution_request_for(phase, application.inner.runtime.product_runtime_ref())
         .map_err(|_| Denial::ForeignPhase)?;
     let ancestry = application
         .inner

@@ -31,7 +31,8 @@ pub struct CurrentPublicationRoster {
 pub struct PublicationRow {
     pub entity: EntityId,
     pub value: record::Publication,
-    pub(in crate::internal_port::publication::ownership) digest: [u8; 32],
+    pub entry_locations: record::origin_readback::EntryLocations,
+    pub digest: [u8; 32],
 }
 #[derive(Debug)]
 pub struct LinkRow {

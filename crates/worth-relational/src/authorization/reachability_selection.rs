@@ -1,4 +1,5 @@
-//! Select the maintained reachability closures an authorization read names,
+//! Select the maintained reachability closures and path materializations an
+//! authorization read names,
 //! at the read's exact snapshot.
 //!
 //! Selection pins the exact generation through the ordinary pinned-read door,
@@ -31,6 +32,7 @@ impl RelationalRuntime {
                     matches!(
                         definition.kind,
                         DerivedIndexKind::RelationReachability { .. }
+                            | DerivedIndexKind::AuthorizationPathMaterialization(_)
                     )
                 })
             })
@@ -45,9 +47,8 @@ impl RelationalRuntime {
             .read_truth()
             .pin_read_capability(snapshot, &installed, execution)?;
         for index in installed {
-            if let Some((relation_kind, entity_kind, generation)) = pin.reachability_closure(index)
-            {
-                selected.select(index, relation_kind, entity_kind, generation);
+            if let Some((kind, generation)) = pin.reachability_generation(index) {
+                selected.select(index, kind, generation);
             }
         }
         Ok(selected)
@@ -91,10 +92,17 @@ impl RelationalRuntime {
 pub(super) fn plan_indexes(
     plan: &RelationalAuthorizationObservationPlan,
 ) -> impl Iterator<Item = DerivedIndexId> + '_ {
-    plan.paths()
+    plan.paths().iter().flat_map(path_indexes)
+}
+
+/// The closures a path's steps name, and the materialization it names.
+fn path_indexes(
+    path: &super::RelationalAuthorizationPathPlan,
+) -> impl Iterator<Item = DerivedIndexId> + '_ {
+    path.traversals()
         .iter()
-        .flat_map(|path| path.traversals().iter())
         .filter_map(|traversal| traversal.reachability_index())
+        .chain(path.materialization())
 }
 
 pub(super) fn reach_plan_indexes(
@@ -103,8 +111,7 @@ pub(super) fn reach_plan_indexes(
     plan.allow_paths()
         .iter()
         .chain(plan.deny_paths())
-        .flat_map(|path| path.traversals().iter())
-        .filter_map(|traversal| traversal.reachability_index())
+        .flat_map(path_indexes)
 }
 
 impl RelationalAuthorizationReachabilitySelection for RelationalRuntime {

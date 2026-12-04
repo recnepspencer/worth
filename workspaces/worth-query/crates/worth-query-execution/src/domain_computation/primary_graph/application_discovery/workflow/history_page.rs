@@ -1,8 +1,9 @@
 //! Fresh disclosure and selected native ordered pages at the retained data basis.
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 use super::WorthQueryWorkflowIndexRead;
 use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
@@ -115,9 +116,11 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         {
             return Err(Denial::ContinuationMismatch);
         }
-        let execution = phase
-            .execution_request_for(self.application().inner.runtime.product_runtime_ref())
-            .map_err(Denial::Phase)?;
+        let execution = execution_request_for(
+            phase,
+            self.application().inner.runtime.product_runtime_ref(),
+        )
+        .map_err(Denial::Phase)?;
         let graph = self
             .application()
             .inner
@@ -132,7 +135,11 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         let (rows, native) = graph
             .integration_handle()
             .with_runtime(&execution, |runtime| {
-                let snapshot = data.application_basis().snapshot_handle();
+                let snapshot = data
+                    .inner()
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle();
                 let layout = graph.layout().workflow();
                 enumeration::currency::prepare(
                     runtime,

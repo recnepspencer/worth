@@ -8,6 +8,7 @@ use worth_query_declaration::facade::application_operation::{
 };
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
 use worth_query_execution_lineage::facade::ports::IdempotencyBindingInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 type Program<S, B> = WorthQueryApplicationEffectProgram<
     S,
     <Operation<S, B> as ApplicationMutationBinding<S>>::Operation,
@@ -41,8 +42,7 @@ where
         >,
 {
     let mut program = complete()?;
-    let identity_execution = phase
-        .execution_request_for(&runtime.runtime.product_runtime)
+    let identity_execution = execution_request_for(phase, &runtime.runtime.product_runtime)
         .map_err(|cause| {
             denial(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),

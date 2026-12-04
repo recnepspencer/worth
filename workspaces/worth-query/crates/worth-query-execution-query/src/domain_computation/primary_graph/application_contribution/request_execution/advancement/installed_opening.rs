@@ -1,7 +1,8 @@
 //! Installed runtime owners lend one branded request for each public call.
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use {
@@ -190,9 +191,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<(), WorthQueryForeignAdvancementPhase> {
-        phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map(|_| ())
+        execution_request_for(phase, &self.runtime.product_runtime).map(|_| ())
     }
 
     /// The higher-ranked callback prevents a phase from escaping in its result.

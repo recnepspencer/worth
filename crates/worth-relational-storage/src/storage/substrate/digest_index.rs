@@ -14,6 +14,7 @@ pub mod aligned;
 pub mod append_frontier;
 pub mod carrier;
 pub mod construction;
+mod edit;
 use construction::{build_sorted, poll};
 #[cfg(test)]
 mod carrier_tests;
@@ -101,17 +102,7 @@ impl DigestIndex {
     }
 
     pub fn set(&mut self, key: u128, value: Option<[u8; 32]>) -> Result<(), DigestIndexError> {
-        let changed = match value {
-            Some(digest) => insert(self.root.take(), key, digest).map(Some),
-            None => remove(self.root.take(), key),
-        };
-        match changed {
-            Ok(root) => self.root = root,
-            Err(root) => {
-                self.root = Some(root);
-                return Err(DigestIndexError::OpaqueBranch);
-            }
-        }
+        edit::apply(&mut self.root, key, value, None)?;
         if self
             .history_last_value
             .as_ref()
@@ -122,6 +113,19 @@ impl DigestIndex {
         Ok(())
     }
 
+    /// Path-copy a current authenticated index under the request paying for new nodes.
+    pub fn set_for_request(
+        &mut self,
+        key: u128,
+        value: Option<[u8; 32]>,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<(), DigestIndexError> {
+        if self.history_last_value.is_some() {
+            return Err(DigestIndexError::OpaqueBranch);
+        }
+        edit::apply(&mut self.root, key, value, Some(request))
+    }
+
     pub fn allocation_bytes(&self) -> u64 {
         self.root
             .as_ref()
@@ -130,87 +134,6 @@ impl DigestIndex {
                 .history_last_value
                 .as_ref()
                 .map_or(0, |_| Arc::<HistoryLastValue>::layout_bytes())
-    }
-}
-
-// An Err retains the original root. Opaque checkpoint siblings may be carried,
-// but only an admitted Full image can expose their contents for edits.
-fn insert(root: Option<Arc<Node>>, key: u128, digest: [u8; 32]) -> Result<Arc<Node>, Arc<Node>> {
-    let leaf = || {
-        Arc::new(Node {
-            key,
-            bit: 128,
-            digest: OnceLock::from(hash(1, &[&key.to_be_bytes(), &digest])),
-            children: None,
-            nodes: 1,
-            _memory: None,
-        })
-    };
-    let Some(mut root) = root else {
-        return Ok(leaf());
-    };
-    let differing_bit = (root.key ^ key).leading_zeros();
-    if differing_bit < root.bit {
-        let next = leaf();
-        let children = if direction(key, differing_bit) == 0 {
-            [next, root]
-        } else {
-            [root, next]
-        };
-        return Ok(Arc::new(Node::branch(differing_bit, children)));
-    }
-    if root.bit == 128 {
-        return Ok(leaf());
-    }
-    let Some(children) = &root.children else {
-        return Err(root);
-    };
-    let side = direction(key, root.bit);
-    let changed = match insert(Some(children[side].clone()), key, digest) {
-        Ok(changed) => changed,
-        Err(_) => return Err(root),
-    };
-    let node = Arc::make_mut(&mut root);
-    let Some(children) = &mut node.children else {
-        return Err(root);
-    };
-    children[side] = changed;
-    node.key = children[0].key;
-    node.nodes = 1 + children[0].nodes + children[1].nodes;
-    node.digest = OnceLock::new();
-    Ok(root)
-}
-
-fn remove(root: Option<Arc<Node>>, key: u128) -> Result<Option<Arc<Node>>, Arc<Node>> {
-    let Some(mut root) = root else {
-        return Ok(None);
-    };
-    if (root.key ^ key).leading_zeros() < root.bit {
-        return Ok(Some(root));
-    }
-    if root.bit == 128 {
-        return Ok(None);
-    }
-    let Some(children) = &root.children else {
-        return Err(root);
-    };
-    let side = direction(key, root.bit);
-    let changed = match remove(Some(children[side].clone()), key) {
-        Ok(changed) => changed,
-        Err(_) => return Err(root),
-    };
-    if let Some(changed) = changed {
-        let node = Arc::make_mut(&mut root);
-        let Some(children) = &mut node.children else {
-            return Err(root);
-        };
-        children[side] = changed;
-        node.key = children[0].key;
-        node.nodes = 1 + children[0].nodes + children[1].nodes;
-        node.digest = OnceLock::new();
-        Ok(Some(root))
-    } else {
-        Ok(Some(children[1 - side].clone()))
     }
 }
 

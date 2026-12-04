@@ -335,6 +335,9 @@ pub(super) fn validate_member_identifiers(
                     validate_authorization_path(path)?;
                 }
             }
+            ApplicationSchemaMember::AbilityMaterialization { ability, .. } => {
+                validate_identifiers([ability])?
+            }
             ApplicationSchemaMember::Unit { unit } => validate_simple_identifier(unit)?,
             ApplicationSchemaMember::Effect {
                 effect,

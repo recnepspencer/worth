@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::{
@@ -18,7 +19,7 @@ use worth_query_execution_attempt::facade::domain_computation::authorization::su
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
+    ProductBranchLeaseInternalPort as _,
 };
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
 use worth_relational::facade::authorization::{
@@ -100,9 +101,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Field: RecordSelection,
     {
         let ability = question.ability();
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
                     ability.ability(),
                     cause,
@@ -175,7 +175,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(Denial::Authorization)?;
         self.validate_installed_reach_policy(installed, requirement)?;
         let subject = requirement.policy();
-        let snapshot = selected.application_basis().snapshot_handle().clone();
+        let snapshot = selected
+            .request_basis()
+            .application_basis()
+            .snapshot_handle()
+            .clone();
         let commit_id = selected
             .product()
             .observation()

@@ -17,6 +17,9 @@ mod authorization_conditions;
 mod decision_read_budgets;
 mod member_collections;
 mod principal_binding;
+pub(in crate::application_schema) mod materialized_abilities;
+#[cfg(test)]
+mod materialized_abilities_tests;
 pub(in crate::application_schema) mod recursive_steps;
 #[cfg(test)]
 mod recursive_steps_tests;
@@ -47,6 +50,7 @@ pub(super) fn validate_member_closure(
         index.validate(member)?;
     }
     recursive_steps::validate(members)?;
+    materialized_abilities::validate(members)?;
     super::mutation_description_validation::validate_dependencies(members)?;
     super::operation_definition::validate_operation_bodies(members)?;
     super::correction_coverage::validate(members)?;

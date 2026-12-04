@@ -2,7 +2,6 @@
 use super::read_request::{checkpoint, corrupt, damaged, request};
 use super::record::Route;
 use crate::history::data::{CanonicalRequiredOutputOrigin, CommitId};
-use crate::identity::data::EntityId;
 use crate::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use crate::transactions::data::primitives::RecordRef;
 use serde::de::{DeserializeOwned, DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
@@ -159,13 +158,10 @@ impl<'de> Visitor<'de> for Probe<'_, '_, '_, '_> {
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         while let Some(key) = map.next_key::<&str>()? {
-            use crate::history::data::{CanonicalOutputMember, CanonicalRequiredOutputRelation};
             // These are all growable sequences in this closed grammar; digest
             // arrays and identifier tuples are inline and carry zero backing.
             let element = match key {
-                "members" => std::mem::size_of::<CanonicalOutputMember>(),
-                "relations" => std::mem::size_of::<CanonicalRequiredOutputRelation>(),
-                "outputs" => std::mem::size_of::<EntityId>(),
+                "inputs" => std::mem::size_of::<crate::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaning>(),
                 "routes" => std::mem::size_of::<Route>(),
                 "parents" | "parent_commit_ids" => std::mem::size_of::<CommitId>(),
                 _ => 0,
@@ -193,7 +189,7 @@ impl std::io::Write for CanonicalBytes<'_> {
         Ok(())
     }
 }
-fn grow(
+pub(super) fn grow(
     funding: &mut ExecutionMemoryReservation,
     bytes: u64,
 ) -> Result<(), TransactionCommitError> {

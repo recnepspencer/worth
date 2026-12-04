@@ -2,7 +2,7 @@
 
 use std::num::NonZeroUsize;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use super::receive::WorthQueryInboundAdmissionDenial as Denial;
 use super::{WorthQueryInboundVerifierHandle, WorthQueryPrimaryGraphApplicationRuntime};
@@ -51,8 +51,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         maximum_work: NonZeroUsize,
     ) -> Result<WorthQueryInboundCleanupReport, Denial> {
         self.with_host_advancement(|phase| {
-            let execution = phase
-                .execution_request_for(&self.runtime.product_runtime)
+            let execution = execution_request_for(&phase, &self.runtime.product_runtime)
                 .map_err(|cause| Denial::advancement(cause.into()))?;
             self.cleanup_completed_inbound_in_request(&execution, handle, maximum_work)
         })

@@ -208,6 +208,11 @@ pub struct AbilityPolicyDescriptor {
     /// The compiled plan of each path, one entry per step
     /// (`closure:<index>`, `live:forward`, `live:backward` or `live:probe`).
     pub step_plans: Vec<Vec<String>>,
+    /// The declared materialization index when the ability is opted in to
+    /// full materialization: its single path then reads one stored pair per
+    /// check (and walks the steps above while the materialization is over
+    /// budget).
+    pub materialization: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

@@ -146,7 +146,7 @@ where
         Binding: worth_query_declaration::facade::application_operation::ApplicationMutationBinding<
             Schema,
         >,
-        Handler: super::application_entry::mutation::OperationHandler<Schema, Binding>,
+        Handler: super::handler::OperationHandler<Schema, Binding>,
     {
         self.mutation_handlers
             .register(self.graph.binding_identity(), installed, handler)

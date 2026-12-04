@@ -101,6 +101,14 @@ pub(super) fn authorization(members: &[Member]) -> AuthorizationCatalog {
                         .iter()
                         .map(|path| super::step_plans::describe(members, path))
                         .collect(),
+                    materialization: members.iter().find_map(|member| match member {
+                        Member::AbilityMaterialization {
+                            ability: declared,
+                            index,
+                            ..
+                        } if declared == ability => Some(index.clone()),
+                        _ => None,
+                    }),
                 });
             }
             Member::PrincipalBinding {

@@ -2,7 +2,8 @@ use super::*;
 use crate::domain_computation::primary_graph::resolution_denial::principal_index_currency_denial;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 #[path = "selected_product/admitted.rs"]
@@ -42,16 +43,13 @@ where
         PrincipalIdentityBinding: ApplicationIdentityScalarValueBinding<Value = PrincipalIdentity>,
         PrincipalIdentity: 'static,
     {
-        let execution = phase
-            .execution_request_for(&self.application().runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
             .map_err(|_| {
-                resolution_denial(
-                    WorthQueryPrincipalResolutionDenialKind::Refused(
-                        PrincipalRefusal::ForeignPhase,
-                    ),
-                    installed_binding.binding(),
-                )
-            })?;
+            resolution_denial(
+                WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::ForeignPhase),
+                installed_binding.binding(),
+            )
+        })?;
         self.resolve_authenticated_principal_with_request(
             &execution,
             installed_binding,
@@ -138,7 +136,7 @@ where
             let evidence = resolve_at_snapshot(
                 relational,
                 execution,
-                self.application_basis().snapshot_handle(),
+                self.request_basis().application_basis().snapshot_handle(),
                 &WorthQueryPrincipalSnapshotResolution {
                     binding: installed_binding.binding(),
                     layout,
@@ -174,16 +172,13 @@ where
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         scope: &WorthQueryRequestScope,
     ) -> Result<(), WorthQueryPrincipalResolutionDenial> {
-        let execution = phase
-            .execution_request_for(&self.application().runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
             .map_err(|_| {
-                resolution_denial(
-                    WorthQueryPrincipalResolutionDenialKind::Refused(
-                        PrincipalRefusal::ForeignPhase,
-                    ),
-                    principal.binding(),
-                )
-            })?;
+            resolution_denial(
+                WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::ForeignPhase),
+                principal.binding(),
+            )
+        })?;
         self.validate_authenticated_principal_with_request(&execution, principal, scope)
     }
 
@@ -236,7 +231,7 @@ where
             validate_freshness_at_snapshot(
                 execution,
                 relational,
-                self.application_basis().snapshot_handle(),
+                self.request_basis().application_basis().snapshot_handle(),
                 principal,
                 layout,
                 &expected_identity,

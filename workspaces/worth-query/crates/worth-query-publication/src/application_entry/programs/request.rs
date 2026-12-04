@@ -2,6 +2,9 @@ use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
+use worth_query_execution::facade::primary_graph::{
+    BranchAdoption, Recovery, RecoveryFailure, RecoveryOutcome,
+};
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryProgramAdoptionRequirements};
 
 use super::{
@@ -24,10 +27,10 @@ pub enum WorthQueryApplicationProgramAdoptionRecoveryFailure {
     ProductSelection {
         denial:
             worth_query_execution::facade::primary_graph::WorthQueryProductBranchAdmissionDenial,
-        recovery: worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecovery,
+        recovery: Recovery<BranchAdoption>,
     },
-    DryRunRequired(worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecovery),
-    Recovery(worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecoveryFailure),
+    DryRunRequired(Recovery<BranchAdoption>),
+    Recovery(RecoveryFailure<BranchAdoption>),
 }
 
 /// Why the branch's adopted program could not be inspected.
@@ -46,9 +49,7 @@ pub enum WorthQueryApplicationProgramInspectionDenial {
 }
 
 impl WorthQueryApplicationProgramAdoptionRecoveryFailure {
-    pub fn into_recovery(
-        self,
-    ) -> worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecovery {
+    pub fn into_recovery(self) -> Recovery<BranchAdoption> {
         match self {
             Self::ProductSelection { recovery, .. } => recovery,
             Self::DryRunRequired(recovery) => recovery,
@@ -222,11 +223,9 @@ where
     /// ```
     pub fn recover(
         self,
-        recovery: worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecovery,
-    ) -> Result<
-        worth_query_execution::facade::primary_graph::WorthQueryBranchAdoptionRecoveryOutcome,
-        WorthQueryApplicationProgramAdoptionRecoveryFailure,
-    > {
+        recovery: Recovery<BranchAdoption>,
+    ) -> Result<RecoveryOutcome<BranchAdoption>, WorthQueryApplicationProgramAdoptionRecoveryFailure>
+    {
         if !self.adoption_allowed {
             return Err(
                 WorthQueryApplicationProgramAdoptionRecoveryFailure::DryRunRequired(recovery),

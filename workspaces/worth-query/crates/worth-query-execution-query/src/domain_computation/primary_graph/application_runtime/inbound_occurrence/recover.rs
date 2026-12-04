@@ -7,7 +7,8 @@ use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRet
 use crate::domain_computation::execution_runtime::product_world::ProductPublicationBindingPrimaryExt;
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
@@ -138,8 +139,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
     ) -> Result<Posture, Denial> {
         let mut retirements = OwnerCleanupRetirements::default();
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| Denial::ExecutionDenied(cause.into()))?;
         let state = self
             .runtime

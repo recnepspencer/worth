@@ -1,7 +1,8 @@
 //! Original admitted projection, with an optional real source-query loan.
 use super::admitted::SourceAccess;
 use super::*;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
@@ -51,8 +52,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
     where
         A: crate::ports::TypedAdmittedOperationPort<Schema>,
     {
-        let execution = phase
-            .request_for_source(self.graph.relational_runtime_instance_id())
+        let execution = request_for_source(phase, self.graph.relational_runtime_instance_id())
             .map_err(|_| {
                 WorthQueryOperationProjectionDenial::from_invariant(
                     WorthQueryInvariantProjectionDenial::from_kind(

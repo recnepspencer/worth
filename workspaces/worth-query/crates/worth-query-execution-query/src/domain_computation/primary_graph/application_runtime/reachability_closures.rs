@@ -13,8 +13,12 @@ use worth_relational::facade::indexes::ReachabilityOverBudget;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryReachabilityClosureState {
-    /// The recursive relation that declares the closure.
+    /// The recursive relation that declares the closure, or the ability a
+    /// materialization answers (`materialized`).
     pub relation: String,
+    /// Whether this is a fully materialized ability rather than a relation's
+    /// closure.
+    pub materialized: bool,
     /// The closure's declared index name.
     pub index: String,
     /// Pairs the closure holds (none while over budget).
@@ -33,13 +37,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let execution = phase
             .checked_execution_request_for(&self.runtime.product_runtime)
             .map_err(Denial::Advancement)?;
-        let declared: Vec<(String, String, _)> = self
-            .runtime
-            .primary_provider
-            .graph_ref()
-            .layout_ref()
+        let layout = self.runtime.primary_provider.graph_ref().layout_ref();
+        let declared: Vec<(String, String, _, bool)> = layout
             .reachability_closures()
-            .map(|(relation, index, id)| (relation.to_owned(), index.to_owned(), id))
+            .map(|(relation, index, id)| (relation.to_owned(), index.to_owned(), id, false))
+            .chain(
+                layout
+                    .path_materializations()
+                    .map(|(ability, index, id)| (ability.to_owned(), index.to_owned(), id, true)),
+            )
             .collect();
         if declared.is_empty() {
             return Ok(Vec::new());
@@ -61,7 +67,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         .map_err(|_| Denial::InventoryUnavailable)?;
                     let states = runtime.reachability_index_states(
                         &snapshot,
-                        declared.iter().map(|(_, _, id)| *id),
+                        declared.iter().map(|(_, _, id, _)| *id),
                         &execution,
                     );
                     runtime
@@ -72,10 +78,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 })?;
         Ok(declared
             .into_iter()
-            .filter_map(|(relation, index, id)| {
+            .filter_map(|(relation, index, id, materialized)| {
                 let state = states.iter().find(|state| state.index == id)?;
                 Some(WorthQueryReachabilityClosureState {
                     relation,
+                    materialized,
                     index,
                     pairs: state.pairs,
                     over_budget: state.over_budget,

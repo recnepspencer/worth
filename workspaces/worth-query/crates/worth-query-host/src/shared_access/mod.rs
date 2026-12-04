@@ -16,6 +16,7 @@ mod field_codec;
 mod framing;
 mod grant_vocabulary;
 mod hmac;
+pub(crate) use hmac::{constant_time_eq_32, hmac_sha256};
 mod home_ops;
 mod program_macro;
 mod scope_access_action_macro;

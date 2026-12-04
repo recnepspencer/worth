@@ -1,9 +1,10 @@
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_runtime_bridge::facade::{TruthBranchIdentity, TruthSnapshotIdentity};
 
 use crate::domain_computation::primary_graph::primary_truth_branch_identity;
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 
 /// Bridge projections minted from the Product already selected for a required
 /// wave. Construction stays in the existing truth owner; scheduling cannot
@@ -16,7 +17,7 @@ pub struct WorthQuerySelectedSignalProjections {
 
 impl WorthQuerySelectedSignalProjections {
     pub(in crate::domain_computation::primary_graph) fn prepare<Schema>(
-        selected: &SharedSelectedProductOperation<'_, Schema>,
+        selected: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     ) -> Result<Self, CompanionPreflightStop> {
         Ok(Self {
             owner_identity: selected

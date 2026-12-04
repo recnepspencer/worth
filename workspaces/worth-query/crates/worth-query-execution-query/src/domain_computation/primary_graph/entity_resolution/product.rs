@@ -1,6 +1,7 @@
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionRefusalKind as ResolutionRefusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod record;
 mod retained_scope;
@@ -40,14 +41,13 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             Value = Value,
         >,
     {
-        let execution = phase
-            .execution_request_for(&self.application().runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
             .map_err(|_| {
-                entity_denial(
-                    WorthQueryEntityResolutionDenialKind::Refused(ResolutionRefusal::ForeignPhase),
-                    field.field(),
-                )
-            })?;
+            entity_denial(
+                WorthQueryEntityResolutionDenialKind::Refused(ResolutionRefusal::ForeignPhase),
+                field.field(),
+            )
+        })?;
         self.resolve_entity_with_request(&execution, field, value, request, mode)
     }
 
@@ -137,7 +137,7 @@ use worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenia
                         entity_denial(kind, field)
                     })?;
             installed
-                .at_snapshot(relational, self.application_basis().snapshot_handle(), mode)
+                .at_snapshot(relational, self.request_basis().application_basis().snapshot_handle(), mode)
                 .map(|truth| truth.resolve_with_work(execution, entity, aspect, field, encoded))
         })?;
 

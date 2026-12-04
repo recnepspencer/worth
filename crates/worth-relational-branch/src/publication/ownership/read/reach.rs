@@ -106,7 +106,16 @@ impl Reach<'_, '_, '_, '_, '_> {
             .entity_metadata(id)
             .map(|row| row.kind_id)
             .ok_or_else(|| damaged(&RecordRef::Entity(id)))?;
-        entity::load(self.roster, self.view, id, kind, self.storage, self.context)
+        entity::load(
+            self.execution,
+            self.basis,
+            self.roster,
+            self.view,
+            id,
+            kind,
+            self.storage,
+            self.context,
+        )
     }
     fn incidence(
         &mut self,

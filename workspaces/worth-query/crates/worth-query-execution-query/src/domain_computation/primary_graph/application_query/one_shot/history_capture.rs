@@ -2,7 +2,7 @@
 use worth_query_declaration::facade::{
     application_query::ApplicationHistoryQueryBinding, application_schema::ApplicationSchema,
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use super::{
     admit_request, denial, map_authorized_read_denial, refresh_governed_authorization,
@@ -72,7 +72,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         SubjectResult<Schema, History>:
             WorthQueryApplicationProjection<Schema, SubjectQuery<Schema, History>>,
     {
-        let request = phase.execution_request_for(&self.runtime.product_runtime).map_err(|_| {
+        let request = execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
             Denial::Read(super::authorization_denial(
                 worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(

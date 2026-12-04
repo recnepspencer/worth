@@ -5,7 +5,8 @@ use worth_query_declaration::facade::application_program::{
     ApplicationOutputLeaf, ApplicationRequiredOutputRoot,
 };
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 impl<Schema: ApplicationSchema + 'static, Program: ApplicationProgramDefinition<Schema>>
     WorthQueryProgramApplicationRuntime<Schema, Program>
 {
@@ -74,8 +75,7 @@ pub fn admit_unavailable_completion<'scope>(
     runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
     owns_demand: impl FnOnce() -> bool,
 ) -> Result<worth_execution::ExecutionRequest<'scope, 'scope>, WorthQueryOutputDemandDenial> {
-    let request = phase
-        .execution_request_for(runtime)
+    let request = execution_request_for(phase, runtime)
         .map_err(|cause| {
         WorthQueryOutputDemandDenial::new(
             crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),

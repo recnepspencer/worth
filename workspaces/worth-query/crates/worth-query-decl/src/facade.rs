@@ -99,7 +99,6 @@ pub use worth_query_declaration::facade::{
 /// `ApplicationNameDiscriminator` each name both the trait and its derive.
 pub mod application_naming {
     pub use worth_query_declaration::facade::application_naming::*;
-    #[cfg(feature = "persistent-naming")]
     pub use worth_query_macros::{ApplicationNameDiscriminator, WorthQueryNameRole};
 }
 pub use worth_query_declaration::{

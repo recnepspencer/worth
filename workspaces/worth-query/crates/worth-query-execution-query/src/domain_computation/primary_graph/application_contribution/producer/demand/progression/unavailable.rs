@@ -5,7 +5,8 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn finish_unavailable_output_demand<Family>(
         &self,
@@ -24,14 +25,12 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
-                denial(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "foreign advancement phase",
-                )
-            })?;
+        execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
+            denial(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "foreign advancement phase",
+            )
+        })?;
         if demand.runtime_authority != self.runtime.authority_identity().as_u64()
             || demand.schema_binding != self.installed_schema.binding_identity()
             || demand.settled

@@ -176,7 +176,8 @@ fn index_packet_result_checked(
             )?)
         }
         DerivedIndexKind::IncomingRelationFieldAggregate { .. }
-        | DerivedIndexKind::RelationReachability { .. } => {
+        | DerivedIndexKind::RelationReachability { .. }
+        | DerivedIndexKind::AuthorizationPathMaterialization(_) => {
             super::maintenance::relation_derived_reconstruction::packet(
                 lane,
                 execution,
@@ -244,7 +245,8 @@ fn index_packet_result(
             .into(),
         ),
         DerivedIndexKind::IncomingRelationFieldAggregate { .. }
-        | DerivedIndexKind::RelationReachability { .. } => {
+        | DerivedIndexKind::RelationReachability { .. }
+        | DerivedIndexKind::AuthorizationPathMaterialization(_) => {
             super::maintenance::relation_derived_reconstruction::serial(
                 lane,
                 execution,

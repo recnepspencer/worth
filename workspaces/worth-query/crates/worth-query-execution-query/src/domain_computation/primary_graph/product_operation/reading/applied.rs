@@ -11,9 +11,8 @@ use crate::domain_computation::primary_graph::application_contribution::authored
     AuthoredEditStageContext, AuthoredStageImage,
 };
 use crate::domain_computation::primary_graph::ordinary_read::reading_execution::AppliedReadingImage;
-use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
-};
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 
 impl<S: ApplicationSchema> AuthoredEditStageContext<'_, '_, '_, S> {
     pub fn read_edit_image<R>(
@@ -63,20 +62,20 @@ impl<S: ApplicationSchema> AuthoredEditStageContext<'_, '_, '_, S> {
                 R::root().field(),
             )));
         }
-        let execution = phase
-            .request_for_source(
-                product
-                    .relational_basis()
-                    .observation()
-                    .identity()
-                    .runtime_instance_id(),
-            )
-            .map_err(|_| {
-                Denial::Root(WorthQueryEntityResolutionDenial::new(
-                    Refused(RootRefusal::ForeignPhase),
-                    R::root().field(),
-                ))
-            })?;
+        let execution = request_for_source(
+            phase,
+            product
+                .relational_basis()
+                .observation()
+                .identity()
+                .runtime_instance_id(),
+        )
+        .map_err(|_| {
+            Denial::Root(WorthQueryEntityResolutionDenial::new(
+                Refused(RootRefusal::ForeignPhase),
+                R::root().field(),
+            ))
+        })?;
         let principal = selected
             .resolve_authenticated_principal(
                 phase,

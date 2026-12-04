@@ -1,5 +1,6 @@
 //! Consume an admitted Running phase after its preparation frame has unwound.
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use super::*;
 use crate::domain_computation::primary_graph::application_contribution::producer::execution;
 use crate::domain_computation::primary_graph::application_contribution::producer::execution::prepared_plan::OwnerPlan;
@@ -34,9 +35,8 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "advancement phase",

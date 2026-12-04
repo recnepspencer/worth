@@ -55,7 +55,7 @@ pub(super) fn complete(
                         working,
                         identities,
                         canonical,
-                        &current.positions,
+                        current,
                         positions,
                         context,
                     )?;

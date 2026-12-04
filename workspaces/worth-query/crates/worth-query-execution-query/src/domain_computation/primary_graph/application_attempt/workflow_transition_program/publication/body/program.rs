@@ -4,13 +4,14 @@ use std::cell::Cell;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::CompleteReadSetProjectedInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ApplicationInvariantProjectionExecutionInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::{
+    execution_for, execution_request_for, settle_admitted_at,
+};
+
 use {
     crate::domain_computation::primary_graph::{
-        application_entry::mutation::{
-            build_handler_candidate, DecisionReader, HandlerInterruption,
-        },
-        DecisionContextUse,
+        application_entry::mutation::build_handler_candidate, DecisionContextUse, DecisionReader,
+        HandlerInterruption,
     },
     worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
 };
@@ -35,16 +36,13 @@ where
     let handler = runtime
         .mutation_body_for_approval::<Binding>()
         .map_err(WorkflowApprovalBodyDenial::Handler)?;
-    let execution = phase
-        .execution_for(&runtime.runtime.product_runtime)
-        .map_err(|cause| {
-            WorkflowApprovalBodyDenial::Handler(
-                MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
-            )
-        })?;
-    let request = phase
-        .execution_request_for(&runtime.runtime.product_runtime)
-        .map_err(|cause| {
+    let execution = execution_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+        WorkflowApprovalBodyDenial::Handler(
+            MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
+        )
+    })?;
+    let request =
+        execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
             WorkflowApprovalBodyDenial::Handler(
                 MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
             )
@@ -88,7 +86,7 @@ where
     }
     let context = Cell::new(DecisionContextUse::default());
     let interruption = Cell::new(None);
-    let admitted_at = phase.settle_admitted_at(|| read_set.admission().admitted_at());
+    let admitted_at = settle_admitted_at(phase, || read_set.admission().admitted_at());
     read_set.admission_mut().inherit_admitted_at(admitted_at);
     let operation_scope = read_set.admission().operation_scope_binding().clone();
     let (plan, projection, _) = runtime

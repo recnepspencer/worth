@@ -44,6 +44,11 @@ impl VisibilityProjectionView {
             execution,
             |context| {
                 let mut revisions = [None; N];
+                let selected = if N == 0 {
+                    None
+                } else {
+                    self.select_entity_revision_record(execution, entity)?
+                };
                 for (revision, locator) in revisions.iter_mut().zip(locators) {
                     worth_relational_contracts::internal_port::query::data::collection_read_observation::record(
                         |work| {
@@ -53,9 +58,13 @@ impl VisibilityProjectionView {
                         },
                     );
                     let value = self
-                        .entity_field_revision_admitted(execution, entity, locator, |units| {
-                            context.checkpoint(units)
-                        })?
+                        .read_entity_field_revision_admitted(
+                            execution,
+                            entity,
+                            selected.as_ref(),
+                            locator,
+                            |units| context.checkpoint(units),
+                        )?
                         .map_err(crate::execution::denial::kernel_stop)?;
                     let Some(value) = value else {
                         return Ok(None);

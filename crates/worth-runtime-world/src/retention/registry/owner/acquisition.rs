@@ -15,11 +15,11 @@ use super::super::super::unique_component_pin::{
 };
 use super::super::super::ComponentClaimKind;
 use super::super::RetentionObligationDenial;
-#[cfg(test)]
-use super::OwnerReleaseFailure;
 use super::{
     ComponentOwnerLease, FlightCompletion, PinEntry, PinFlight, RuntimeWorldRetentionOwner,
 };
+#[cfg(test)]
+use super::{ComponentPinRegistry, OwnerReleaseFailure};
 
 impl<D, I, T> RuntimeWorldRetentionOwner<D, I, T>
 where
@@ -48,8 +48,15 @@ where
                 .map_err(RetentionObligationDenial::Signal),
         }
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl<D, I, T> ComponentPinRegistry<D, I, T>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
     pub(super) fn release_component(
         &self,
         lease: ComponentOwnerLease,
@@ -77,7 +84,14 @@ where
             },
         }
     }
+}
 
+impl<D, I, T> RuntimeWorldRetentionOwner<D, I, T>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
     #[cfg(test)]
     pub(crate) fn issue_component(
         &self,
@@ -92,7 +106,7 @@ where
         }
         let key = request.key();
         let dependency = request.dependency();
-        let control: Arc<dyn RetentionControlSurface> = Arc::new(self.clone());
+        let control: Arc<dyn RetentionControlSurface> = self.pins.clone();
         self.acquire(request, key, dependency, control)
             .map(ComponentBasisPinObligation::new)
     }

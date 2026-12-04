@@ -46,7 +46,11 @@ pub(in super::super) fn quote(
                 add(&mut bytes, leg(value.field("outgoing", request)?, request)?)?;
                 bytes
             }
-            "RelationReachability" => reachability(value, request)?,
+            "RelationReachability" => reachability::<RelationId, EntityId>(value, request)?,
+            // The product-graph closure, plus its scalar step count.
+            "AuthorizationPathMaterialization" => {
+                reachability::<PathEdgeKey, PathVertex>(value.field("graph", request)?, request)?
+            }
             _ => return Err(malformed()),
         };
         add(&mut bytes, addition)
@@ -132,7 +136,9 @@ fn leg(value: BorrowedPayload<'_>, request: &dyn PayloadCheckpoint) -> Result<u6
 }
 /// A reachability closure: both edge adjacency orders with their relation
 /// sets, the relation coordinates, and both pair orders.
-fn reachability(
+/// A closure graph over edge keys `K` and vertices `V`: both adjacency
+/// orders, the key coordinates and both pair orders.
+fn reachability<K, V>(
     value: BorrowedPayload<'_>,
     request: &dyn PayloadCheckpoint,
 ) -> Result<u64, Refusal> {
@@ -142,16 +148,16 @@ fn reachability(
         let outer = edges.field(order, request)?.pairs(request, |_, far| {
             let inner = far.pairs(request, |_, relations| {
                 let count = relations.elements(request, |_| Ok(()))?;
-                add(&mut bytes, container::<RelationId, ()>(count)?)
+                add(&mut bytes, container::<K, ()>(count)?)
             })?;
             add(
                 &mut bytes,
-                container::<EntityId, im::OrdSet<RelationId>>(inner)?,
+                container::<V, im::OrdSet<K>>(inner)?,
             )
         })?;
         add(
             &mut bytes,
-            container::<EntityId, im::OrdMap<EntityId, im::OrdSet<RelationId>>>(outer)?,
+            container::<V, im::OrdMap<V, im::OrdSet<K>>>(outer)?,
         )?;
     }
     let coordinates = edges
@@ -159,16 +165,16 @@ fn reachability(
         .pairs(request, |_, _| Ok(()))?;
     add(
         &mut bytes,
-        container::<RelationId, (EntityId, EntityId)>(coordinates)?,
+        container::<K, (V, V)>(coordinates)?,
     )?;
     for order in ["descendants", "ancestors"] {
         let outer = value.field(order, request)?.pairs(request, |_, row| {
             let inner = row.pairs(request, |_, _| Ok(()))?;
-            add(&mut bytes, container::<EntityId, u32>(inner)?)
+            add(&mut bytes, container::<V, u32>(inner)?)
         })?;
         add(
             &mut bytes,
-            container::<EntityId, im::OrdMap<EntityId, u32>>(outer)?,
+            container::<V, im::OrdMap<V, u32>>(outer)?,
         )?;
     }
     Ok(bytes)

@@ -1,8 +1,4 @@
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::{
-    security_basis,
-    shared_query_basis,
-};
-pub(in crate::domain_computation) use shared_query_basis::SharedSelectedProductOperation;
+pub use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::security_basis;
 pub(crate) mod branch_merge;
 mod branches;
 mod cleanup;
@@ -19,8 +15,13 @@ pub use correction_source::{
 };
 pub(crate) mod generated_materialization;
 mod history;
+pub(crate) mod operation_recovery;
 pub(crate) mod program_adoption;
 pub(crate) mod query;
+pub use operation_recovery::{
+    RecoverableOperation, Recovery, RecoveryFailure, RecoveryOutcome, RecoveryRelease,
+    RecoveryReleaseFailure, RecoveryStage,
+};
 mod relational_change_delivery;
 mod transaction;
 mod workspace_undo;
@@ -48,42 +49,35 @@ pub use conditional_definition::{
 };
 pub use context::{WorthQueryProductEntry, WorthQuerySelectedProductOperation};
 pub use generated_materialization::{
+    GeneratedOutputRestoration, GeneratedOutputSuspension,
     WorthQueryCompletedGeneratedOutputReconstruction, WorthQueryGeneratedEntity,
     WorthQueryGeneratedOutputInvariantAdmissionDenial,
     WorthQueryGeneratedOutputPublicationNoEffect,
     WorthQueryGeneratedOutputPublicationNoEffectCause, WorthQueryGeneratedOutputReconstruction,
     WorthQueryGeneratedOutputReconstructionDenial, WorthQueryGeneratedOutputReconstructionFailure,
     WorthQueryGeneratedOutputRestorationFailure, WorthQueryGeneratedOutputRestorationFailureCause,
-    WorthQueryGeneratedOutputRestorationReceipt, WorthQueryGeneratedOutputRestorationRecovery,
-    WorthQueryGeneratedOutputRestorationRecoveryFailure,
-    WorthQueryGeneratedOutputRestorationRecoveryStage, WorthQueryGeneratedOutputSuspensionDenial,
-    WorthQueryGeneratedOutputSuspensionFailure, WorthQueryGeneratedOutputSuspensionRecovery,
-    WorthQueryGeneratedOutputSuspensionRecoveryFailure,
-    WorthQueryGeneratedOutputSuspensionRecoveryStage, WorthQueryReconstructedOutputEntity,
+    WorthQueryGeneratedOutputRestorationReceipt, WorthQueryGeneratedOutputSuspensionDenial,
+    WorthQueryGeneratedOutputSuspensionFailure, WorthQueryReconstructedOutputEntity,
     WorthQueryRestoredGeneratedOutput, WorthQueryRetainedGeneratedOutputEntity,
     WorthQuerySuspendedGeneratedOutput, WorthQueryUnpublishedGeneratedOutputRestoration,
 };
 pub use history::{WorthQueryProductHistory, WorthQueryProductHistoryEntry};
 pub use program_adoption::{
+    BranchAdoption, BranchAdoptionDenial, BranchSetAdoption, BranchSetAdoptionDenial,
     WorthQueryAdmittedProgramMigration, WorthQueryBranchAdoptionActivationDenial,
     WorthQueryBranchAdoptionPreparationDenial, WorthQueryBranchAdoptionPublicationOutcome,
-    WorthQueryBranchAdoptionReadmissionDenial, WorthQueryBranchAdoptionRecovery,
-    WorthQueryBranchAdoptionRecoveryDenial, WorthQueryBranchAdoptionRecoveryFailure,
-    WorthQueryBranchAdoptionRecoveryOutcome, WorthQueryBranchAdoptionRecoveryReleaseFailure,
-    WorthQueryBranchSetAdoptionAdvanceDenial, WorthQueryBranchSetAdoptionCancellation,
-    WorthQueryBranchSetAdoptionCloseDenial, WorthQueryBranchSetAdoptionPreparationDenial,
-    WorthQueryBranchSetAdoptionProgress, WorthQueryBranchSetAdoptionRecovery,
-    WorthQueryBranchSetAdoptionRecoveryFailure, WorthQueryBranchSetAdoptionRecoveryOutcome,
-    WorthQueryBranchSetAdoptionRecoveryReleaseFailure, WorthQueryBranchSetAdoptionResumeDenial,
-    WorthQueryBranchSetAdoptionResumeFailure, WorthQueryClosedBranchSetAdoption,
-    WorthQueryOrderedProgramAdoptionCoverage, WorthQueryPerformedBranchAdoption,
-    WorthQueryPreparedBranchAdoption, WorthQueryPreparedBranchSetAdoption,
-    WorthQueryPreparedProgramMigration, WorthQueryProgramAdoptionAuthorizationDenial,
-    WorthQueryProgramAdoptionCoverage, WorthQueryProgramAdoptionCoverageDenial,
-    WorthQueryProgramCustodyDisposition, WorthQueryProgramCustodyDispositionInventory,
-    WorthQueryProgramCustodyDispositionKind, WorthQueryProgramMigrationDescription,
-    WorthQueryProgramMigrationPreparationDenial, WorthQueryStoppedBranchSetAdoption,
-    WorthQueryUnpublishedBranchAdoption,
+    WorthQueryBranchAdoptionReadmissionDenial, WorthQueryBranchSetAdoptionAdvanceDenial,
+    WorthQueryBranchSetAdoptionCancellation, WorthQueryBranchSetAdoptionCloseDenial,
+    WorthQueryBranchSetAdoptionPreparationDenial, WorthQueryBranchSetAdoptionProgress,
+    WorthQueryBranchSetAdoptionResumeDenial, WorthQueryBranchSetAdoptionResumeFailure,
+    WorthQueryClosedBranchSetAdoption, WorthQueryOrderedProgramAdoptionCoverage,
+    WorthQueryPerformedBranchAdoption, WorthQueryPreparedBranchAdoption,
+    WorthQueryPreparedBranchSetAdoption, WorthQueryPreparedProgramMigration,
+    WorthQueryProgramAdoptionAuthorizationDenial, WorthQueryProgramAdoptionCoverage,
+    WorthQueryProgramAdoptionCoverageDenial, WorthQueryProgramCustodyDisposition,
+    WorthQueryProgramCustodyDispositionInventory, WorthQueryProgramCustodyDispositionKind,
+    WorthQueryProgramMigrationDescription, WorthQueryProgramMigrationPreparationDenial,
+    WorthQueryStoppedBranchSetAdoption, WorthQueryUnpublishedBranchAdoption,
 };
 pub use query::WorthQueryProductQueryControls;
 pub use query::WorthQueryRetainedBatchQueryAdmissionDenial;

@@ -4,7 +4,7 @@ impl WorkflowIteratingEpochAssociation {
     pub fn fixture_phase<'scope>(
         &self,
         host: &crate::domain_computation::primary_graph::TestHostRequest<'scope>,
-    ) -> crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'scope>{
+    ) -> crate::advancement_phase::WorthQueryAdvancementPhase<'scope> {
         host.phase_for_workflow(&self.managed_run)
     }
 }
@@ -15,7 +15,7 @@ impl
     pub fn fixture_phase<'scope>(
         &self,
         host: &crate::domain_computation::primary_graph::TestHostRequest<'scope>,
-    ) -> crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'scope>{
+    ) -> crate::advancement_phase::WorthQueryAdvancementPhase<'scope> {
         self.managed.fixture_phase(host)
     }
 }
@@ -26,7 +26,7 @@ impl
     pub fn fixture_phase<'scope>(
         &self,
         host: &crate::domain_computation::primary_graph::TestHostRequest<'scope>,
-    ) -> crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'scope>{
+    ) -> crate::advancement_phase::WorthQueryAdvancementPhase<'scope> {
         self.managed.fixture_phase(host)
     }
 }
@@ -35,7 +35,7 @@ impl WorkflowIterationAssociation<crate::domain_computation::WorthQueryYieldedWo
     pub fn fixture_phase<'scope>(
         &self,
         host: &crate::domain_computation::primary_graph::TestHostRequest<'scope>,
-    ) -> crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'scope>{
+    ) -> crate::advancement_phase::WorthQueryAdvancementPhase<'scope> {
         self.managed.fixture_phase(host)
     }
 }

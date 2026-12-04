@@ -18,6 +18,55 @@ pub(crate) fn declaration() -> ErasedApplicationSchemaDeclaration {
     graph::extend(&mut members);
     history::extend(&mut members);
     operation::extend(&mut members);
+    // A materialized ability: one unconditional allow path, one single step
+    // over a declared relation.
+    let (relation, from, to) = members
+        .iter()
+        .find_map(|member| match member {
+            ApplicationSchemaMember::Relation { relation, from, to, .. } => {
+                Some((relation.clone(), from.clone(), to.clone()))
+            }
+            _ => None,
+        })
+        .expect("the complete fixture declares relations");
+    let path = ApplicationAuthorizationPath::from_untrusted_parts(
+        ARCHIVE_DECODE,
+        WorthQueryPortableApplicationAuthorizationPathParts {
+            effect: ApplicationAuthorizationPathEffect::Allow,
+            principal_entity: from.clone(),
+            scope_entity: to.clone(),
+            traversals: vec![ApplicationAuthorizationTraversal::from_untrusted_parts(
+                ARCHIVE_DECODE,
+                WorthQueryPortableApplicationAuthorizationTraversalParts {
+                    relation,
+                    from,
+                    to: to.clone(),
+                    direction: ApplicationAuthorizationTraversalDirection::Forward,
+                    mode: ApplicationAuthorizationTraversalMode::Single,
+                },
+            )],
+            predicates: Vec::new(),
+            field_constraints: Vec::new(),
+        },
+    );
+    members.push(ApplicationSchemaMember::Ability {
+        ability: "BudgetMaterialized".into(),
+        scope_entity: to.clone(),
+    });
+    members.push(ApplicationSchemaMember::Policy {
+        policy: "BudgetMaterializedPolicy".into(),
+    });
+    members.push(ApplicationSchemaMember::AbilityPolicy {
+        ability: "BudgetMaterialized".into(),
+        scope_entity: to,
+        policy: "BudgetMaterializedPolicy".into(),
+        paths: vec![path],
+    });
+    members.push(ApplicationSchemaMember::AbilityMaterialization {
+        ability: "BudgetMaterialized".into(),
+        index: "budget_materialization".into(),
+        max_pairs: 1_000,
+    });
     let entity = members
         .iter()
         .find_map(|member| match member {

@@ -4,7 +4,8 @@ use crate::basis::{
 };
 use crate::domain_computation::primary_graph::OriginalSettledProducerObservationExt;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
@@ -12,16 +13,18 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as 
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::ProductBranchIdentity;
 
-pub use worth_query_execution_lineage::facade::primary_graph::product_operation::SelectedQueryOrigin;
+use worth_query_execution_lineage::facade::primary_graph::request_context::{
+    SelectedQueryOrigin, SelectedRequestBasis,
+};
 
 /// Shared application entry bound to one retained World occurrence. Selecting
 /// another occurrence requires a new admission; this context never resolves latest.
 pub struct WorthQuerySelectedProductOperation<'runtime, Schema> {
     application: &'runtime WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    selection_origin: SelectedQueryOrigin,
     product: WorthQueryProductBranchLease,
-    application_basis:
+    basis: SelectedRequestBasis<
         super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease,
+    >,
     selected_program: Result<
         super::super::WorthQuerySelectedProgramInspection,
         worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
@@ -91,7 +94,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         WorthQueryProductBranchAdmissionDenial,
     > {
         let mut selected = self.on_product(execution, lease.product().retained_clone())?;
-        selected.selection_origin = lease.selection_origin();
+        selected.basis.set_origin(lease.selection_origin());
         Ok(selected)
     }
 
@@ -130,9 +133,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         Ok(WorthQuerySelectedProductOperation {
             application: self,
-            selection_origin: SelectedQueryOrigin::default(),
             product,
-            application_basis,
+            basis: SelectedRequestBasis::new(application_basis),
             selected_program,
             producer: None,
         })
@@ -171,9 +173,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         Ok(WorthQuerySelectedProductOperation {
             application: self,
-            selection_origin: SelectedQueryOrigin::default(),
             product,
-            application_basis,
+            basis: SelectedRequestBasis::new(application_basis),
             selected_program,
             producer: None,
         })
@@ -185,7 +186,7 @@ where
     Schema: ApplicationSchema,
 {
     /// Internal managed receiver hook at the actual retained Query basis owner.
-    pub(crate) fn select_for_managed_index<Stop: From<WorthQueryProductBranchAdmissionDenial>>(
+    pub fn select_for_managed_index<Stop: From<WorthQueryProductBranchAdmissionDenial>>(
         self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         before_basis: impl FnOnce(
@@ -201,7 +202,9 @@ where
         })?;
         let mut selected =
             application.on_product_with_basis_admission(request, product, before_basis)?;
-        selected.selection_origin = SelectedQueryOrigin::current_at_selection();
+        selected
+            .basis
+            .set_origin(SelectedQueryOrigin::current_at_selection());
         Ok(selected)
     }
 
@@ -224,10 +227,7 @@ where
                 .product_runtime
                 .admit_retained_product_observation(pinned)
         })?;
-        let mut selected =
-            application.on_product_with_basis_admission(request, product, before_basis)?;
-        selected.selection_origin = SelectedQueryOrigin::default();
-        Ok(selected)
+        application.on_product_with_basis_admission(request, product, before_basis)
     }
 
     pub fn select(
@@ -237,15 +237,14 @@ where
         WorthQuerySelectedProductOperation<'runtime, Schema>,
         WorthQueryProductBranchAdmissionDenial,
     > {
-        let request = phase
-            .execution_request_for(&self.application.runtime.product_runtime)
+        let request = execution_request_for(phase, &self.application.runtime.product_runtime)
             .map_err(|_| {
                 WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
             })?;
         self.select_with_request(&request)
     }
 
-    pub(crate) fn select_with_request(
+    pub fn select_with_request(
         self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
@@ -262,7 +261,9 @@ where
                     .admit_product_occurrence(self.branch.occurrence())
             })?,
         )?;
-        selected.selection_origin = SelectedQueryOrigin::current_at_selection();
+        selected
+            .basis
+            .set_origin(SelectedQueryOrigin::current_at_selection());
         Ok(selected)
     }
 }
@@ -281,10 +282,6 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         self.selected_program.clone()
     }
 
-    pub fn selection_origin(&self) -> SelectedQueryOrigin {
-        self.selection_origin
-    }
-
     pub fn product(&self) -> &WorthQueryProductBranchLease {
         &self.product
     }
@@ -293,10 +290,12 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         self.application
     }
 
-    pub fn application_basis(
+    pub fn request_basis(
         &self,
-    ) -> &super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease {
-        &self.application_basis
+    ) -> &SelectedRequestBasis<
+        super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease,
+    > {
+        &self.basis
     }
 
     pub fn original_settled_producer(
@@ -309,13 +308,6 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         self.producer.as_ref()
     }
 
-    pub fn application_basis_mut(
-        &mut self,
-    ) -> &mut super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease
-    {
-        &mut self.application_basis
-    }
-
     pub fn into_parts(
         self,
     ) -> (
@@ -323,7 +315,7 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         WorthQueryProductBranchLease,
         super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease,
     ) {
-        (self.application, self.product, self.application_basis)
+        (self.application, self.product, self.basis.into_basis())
     }
 }
 
@@ -348,7 +340,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         self.application
             .on_product(execution, self.product.retained_clone())
             .map(|mut selected| {
-                selected.selection_origin = self.selection_origin;
+                selected.basis.set_origin(self.basis.origin());
                 selected.with_original_settled_producer(self.producer.clone())
             })
     }
@@ -358,15 +350,17 @@ mod court_doors_for_test;
 #[cfg(test)]
 #[path = "context_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+mod sharing;
 
 #[cfg(test)]
 fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census) {
     {
         let mut owner = census.owner::<WorthQuerySelectedProductOperation<'static, ()>>("workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/context.rs", "WorthQuerySelectedProductOperation", 128 * 1024);
         owner.field::<&'static WorthQueryPrimaryGraphApplicationRuntime<()>>("application");
-        owner.field::<SelectedQueryOrigin>("selection_origin");
         owner.field::<WorthQueryProductBranchLease>("product");
-        owner.field::<super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease>("application_basis");
+        owner.field::<SelectedRequestBasis<
+            super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease,
+        >>("basis");
         owner.field::<Result<
             super::super::WorthQuerySelectedProgramInspection,
             worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,

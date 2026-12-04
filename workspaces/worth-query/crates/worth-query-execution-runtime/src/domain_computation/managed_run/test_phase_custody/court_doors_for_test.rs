@@ -1,6 +1,6 @@
 //! Sealed test doors over this module's private members.
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 use super::*;
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 
 impl WorthQueryActiveDirectGraphExecution {
     #[doc(hidden)]

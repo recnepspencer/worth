@@ -1,9 +1,9 @@
-use super::RuntimeWorldRetentionOwner;
+use super::ComponentPinRegistry;
 use crate::retention::unique_component_pin::ComponentBasisPinClaim;
 use crate::retention::{ComponentClaimKind, RetentionTransferDenial};
 use std::sync::Arc;
 
-impl<D, I, T> RuntimeWorldRetentionOwner<D, I, T>
+impl<D, I, T> ComponentPinRegistry<D, I, T>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
     I: Copy + Ord + Send + Sync + 'static,

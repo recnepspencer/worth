@@ -5,10 +5,8 @@ use super::{Form, QueryRequestExecution, Resource};
 use crate::domain_computation::primary_graph::WorthQueryManagedComputationInterruption;
 use worth_execution::{ExecutionRequest, ExecutionWorkCeiling};
 
-pub(crate) mod phase_custody;
 pub mod runner;
-pub use phase_custody::WorthQueryForeignAdvancementPhase;
-pub use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 mod bootstrap_opening;
 pub use bootstrap_opening::with_bootstrap_advancement_from_request;
 mod bootstrap_custody;

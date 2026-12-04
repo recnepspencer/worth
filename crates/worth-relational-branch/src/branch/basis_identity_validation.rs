@@ -42,7 +42,7 @@ pub fn require_local_retained_basis(
     if basis
         .inner
         .retention
-        .owner_relationship(&history.retention_binding())
+        .owner_relationship(&history.retention_owner)
         != RelationalRetentionOwnerRelationship::SameOwner
     {
         return Err(RelationalBranchBasisDenial::UnavailableRetainedTarget);

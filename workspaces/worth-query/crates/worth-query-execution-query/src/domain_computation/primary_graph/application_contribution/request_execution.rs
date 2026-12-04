@@ -34,8 +34,8 @@ pub mod advancement {
         advancement_requests_on_this_thread_for_test, opening_custody, runner,
         WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
         WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
-        WorthQueryForeignAdvancementPhase,
     };
+    pub use worth_query_execution_runtime::facade::request_execution::WorthQueryForeignAdvancementPhase;
 
     pub mod test_host_policy {
         pub use super::TestHostRequest;

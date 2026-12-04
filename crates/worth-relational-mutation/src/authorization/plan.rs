@@ -194,6 +194,7 @@ pub struct RelationalAuthorizationPathPlan {
     complete_transitive_required: bool,
     related_entities: Vec<RelationalAuthorizationRelatedEntityConstraint>,
     exact_adjacencies: Vec<RelationalAuthorizationExactAdjacencyConstraint>,
+    materialization: Option<DerivedIndexId>,
 }
 
 impl RelationalAuthorizationPathPlan {
@@ -210,7 +211,20 @@ impl RelationalAuthorizationPathPlan {
             complete_transitive_required: false,
             related_entities: Vec::new(),
             exact_adjacencies: Vec::new(),
+            materialization: None,
         }
+    }
+
+    /// Answer this whole path from a maintained materialization of it: a
+    /// point check is one stored pair, a listing one ordered range. Plan
+    /// validation refuses it on a path that is not a plain chain.
+    pub fn reading_materialization(mut self, index: DerivedIndexId) -> Self {
+        self.materialization = Some(index);
+        self
+    }
+
+    pub const fn materialization(&self) -> Option<DerivedIndexId> {
+        self.materialization
     }
 
     /// Treat a transitive depth limit as an execution ceiling. A prohibition

@@ -1,7 +1,8 @@
 //! Readonly contacts and warm current-fact readmission probes.
 use super::*;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
     #[doc(hidden)]
@@ -11,7 +12,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         request: &WorthQueryRequestScope,
     ) -> Result<Vec<EntityId>, WorthQueryAdvancementDenial> {
         self.with_application_advancement(request, |phase| {
-            let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
             let (_, product, _) = self
                 .on_branch(self.current_world())
                 .select(&phase)
@@ -43,7 +44,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         WorthQueryAdvancementDenial,
     > {
         self.with_application_advancement(request, |phase| {
-            let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
             let (_, product, _) = self
                 .on_branch(self.current_world())
                 .select(&phase)
@@ -72,7 +73,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         request: &WorthQueryRequestScope,
     ) -> Result<Vec<EntityId>, WorthQueryAdvancementDenial> {
         self.with_application_advancement(request, |phase| {
-            let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
             let (_, product, _) = self
                 .on_branch(self.current_world())
                 .select(&phase)
@@ -102,7 +103,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         observer: impl Fn(worth_relational::facade::runtime::CurrentOwnershipContactsForTest) + 'static,
     ) -> Result<impl Sized, WorthQueryAdvancementDenial> {
         self.with_application_advancement(request, |phase| {
-            let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
             let graph = self.runtime.primary_graph().expect("actual Query graph");
             Ok(graph
                 .integration_handle()

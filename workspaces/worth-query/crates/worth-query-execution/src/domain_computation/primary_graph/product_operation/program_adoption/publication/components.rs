@@ -3,7 +3,8 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_owner;
+
 use worth_runtime_world::facade::NoEffectCompositePublication;
 
 use super::{WorthQueryPerformedBranchAdoption, WorthQueryUnpublishedBranchAdoption};
@@ -90,8 +91,7 @@ impl WorthQueryPreparedBranchAdoption {
         if let Err(cause) = admission.validate_current_authority() {
             return WorthQueryBranchAdoptionPublicationOutcome::AuthorizationDenied { cause: super::super::authorization::WorthQueryProgramAdoptionAuthorizationDenial::Authorization(cause), prepared: self };
         }
-        let execution = phase
-            .request_for_owner(self.owner_identity)
+        let execution = request_for_owner(phase, self.owner_identity)
             .expect("the adoption call opened on its retained owner identity");
         let durable = self.publication.durable_attempt();
         let Self {

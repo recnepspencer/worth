@@ -1,8 +1,8 @@
 //! Prepare on the owner, compute through its sealed request, complete on the owner.
 use super::*;
 use {
-    crate::domain_computation::primary_graph::application_entry::mutation::WorthQueryDecisionPlan,
     worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
+    worth_query_execution_lineage::facade::primary_graph::handler::WorthQueryDecisionPlan,
 };
 
 impl<Schema, Feature, Computation, Owner>

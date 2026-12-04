@@ -1,7 +1,7 @@
 //! Fixture phases use the retained state's actual installed observation.
 use super::*;
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::TestHostRequest;
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 
 impl WorthQueryRunningDirectRun {
     pub(crate) fn fixture_phase<'scope>(

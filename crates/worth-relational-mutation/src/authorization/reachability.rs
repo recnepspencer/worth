@@ -11,7 +11,7 @@ use worth_relational_contracts::internal_port::schema::data::aspect_contracts::l
 
 use super::admission::{self, ObservationResult};
 use super::evidence::RelationalAuthorizationPathDependencies;
-use super::path_evaluation::admitted::reach;
+use super::path_evaluation::admitted::{materialized, reach};
 use super::path_evaluation::admitted::state::{Context, State};
 use super::plan_validation::validate_path_for_kinds;
 use super::{
@@ -230,10 +230,20 @@ fn reached_scopes<A: RelationalAuthorizationObservationAdmission>(
 ) -> ObservationResult<BTreeSet<EntityId>, A> {
     let mut scopes = BTreeSet::new();
     for path in paths {
-        let frontier = reach(execution, context, plan.principal(), path, state)?;
-        for witness in &frontier {
+        let reached = match materialized::scopes(execution, context, plan.principal(), path, state)? {
+            Some(scopes) => scopes,
+            None => {
+                let frontier = reach(execution, context, plan.principal(), path, state)?;
+                let mut scopes = BTreeSet::new();
+                for witness in &frontier {
+                    admission::ordered_insert::<A, EntityId>(state.admission, scopes.len(), 1, 0)?;
+                    scopes.insert(witness.current());
+                }
+                scopes
+            }
+        };
+        for scope in reached {
             admission::prepare(state.admission, 1, 0)?;
-            let scope = witness.current();
             if within.is_none_or(|within| within.contains(&scope)) && !scopes.contains(&scope) {
                 admission::ordered_insert::<A, EntityId>(state.admission, scopes.len(), 1, 0)?;
                 scopes.insert(scope);

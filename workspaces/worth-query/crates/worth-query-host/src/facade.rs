@@ -1,5 +1,4 @@
 #![doc = include_str!("facade/contract.md")]
-#![doc = include_str!("facade/primary_graph_authority.md")]
 
 pub use worth_execution::report::{
     DenialClass, DiagnosticDetail, Disposition, OperatorReport, ReportCode, ReportProjection,
@@ -32,11 +31,9 @@ pub mod checkpoint_recovery {
     };
 }
 pub mod application_naming;
-#[cfg(feature = "schedules")]
 pub mod local_calendar;
 pub mod ordered_index;
 /// Shared scope access grants and authenticated single-owner remote transport.
-#[cfg(feature = "remote-sessions")]
 pub mod shared_access;
 pub use crate::application_home::{
     discard_home, ApplicationHomeQueryRootDenial, GestureRecoveryDenial, HomeBranches,
@@ -61,8 +58,8 @@ pub use crate::application_home::{
     WorthQueryHomeRetirementDenialCause, WorthQueryHomeRetirementStop,
     WorthQueryMaintenanceExecutionMode, WorthQueryPreviewAdoptDenial,
     WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure,
-    WorthQueryPreviewFork, WorthQueryPreviewForkDenial, DEFAULT_HOST_EXECUTION_POLICY,
-    DEFAULT_HOST_EXECUTION_WORK_CEILING,
+    WorthQueryPreviewFork, WorthQueryPreviewForkDenial, WorthQueryWorkflowHomeBindingRefused,
+    DEFAULT_HOST_EXECUTION_POLICY, DEFAULT_HOST_EXECUTION_WORK_CEILING,
 };
 /// Non-blocking owned-session calls and push commit notification for a Home.
 pub use crate::background::{
@@ -84,8 +81,6 @@ pub use worth_runtime_bridge::facade::{
     BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
 };
 pub mod writeback;
-#[cfg(feature = "workflows")]
-pub use crate::application_home::WorthQueryWorkflowHomeBindingRefused;
 pub use crate::session::compute::{
     ComputeBudget, ComputeProgress, ManagedComputeDenial, ManagedComputeHandle, ManagedComputeJob,
     ManagedComputeStep, SessionCompute, WorthQueryDryRunReceipt,
@@ -103,30 +98,19 @@ pub use crate::session::{
     WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
 };
 pub use crate::session::{
-    OperationWorkLedger, OwnedSessionWorkspace, PrincipalModel, RecoveryProgression, SessionAudit,
-    SessionAuditDenial, SessionAuthority, SessionBatch, SessionCollection, SessionLive,
-    SessionLiveObservation, SessionRecovery, SessionResourceCloseDenial, SessionResources,
-    SessionWorkLedger,
-};
-#[cfg(feature = "gestures-undo")]
-pub use crate::session::{
-    OwnedPreviewSubscription, OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial,
-};
-#[cfg(feature = "schedules")]
-pub use crate::session::{
-    SessionLiveCause, SessionLiveClock, SessionLiveClockDenial, SessionSchedule,
-    SessionScheduleDenial,
-};
-#[cfg(feature = "persistent-naming")]
-pub use crate::session::{SessionNaming, SessionNamingReadDenial};
-#[cfg(feature = "workflows")]
-pub use crate::session::{
-    SessionWorkflows, WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
+    OperationWorkLedger, OwnedPreviewSubscription, OwnedSessionWorkspace, OwnedWorkspaceGesture,
+    PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority,
+    SessionBatch, SessionCollection, SessionLive, SessionLiveCause, SessionLiveClock,
+    SessionLiveClockDenial, SessionLiveObservation, SessionNaming, SessionNamingReadDenial,
+    SessionRecovery, SessionResourceCloseDenial, SessionResources, SessionSchedule,
+    SessionScheduleDenial, SessionWorkLedger, SessionWorkflows, WorkspaceGestureAdoptDenial,
+    WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
     WorthQuerySessionWorkflowOperationDenial,
 };
-pub use crate::worth_query_principal_registry;
-#[cfg(feature = "remote-sessions")]
-pub use crate::{worth_query_remote_codec, worth_query_scope_access, worth_query_shared_access};
+pub use crate::{
+    worth_query_principal_registry, worth_query_remote_codec, worth_query_scope_access,
+    worth_query_shared_access,
+};
 /// Read-only observations for facade-only certification; these reports grant no authority.
 pub use worth_query_execution::facade::{
     certification, convergence_epoch, installed, primary_graph, product, runtime,
@@ -147,28 +131,8 @@ pub use worth_query_installation::facade::{
     WorthQueryInstalledApplicationSchemaDenial, WorthQueryInstalledApplicationSchemaDenialKind,
 };
 pub use worth_query_installation::worth_query_conditional_node;
-#[doc(hidden)]
-pub use worth_query_macros::__worth_query_access_write_markers;
-#[cfg(feature = "schedules")]
-pub use worth_query_macros::WorthQueryRecurringRule;
-#[cfg(feature = "persistent-naming")]
-pub use worth_query_macros::{ApplicationNameDiscriminator, WorthQueryNameRole};
-pub use worth_query_macros::{
-    WorthBinaryValue, WorthManagedIndex, WorthQuery, WorthQueryAbilities, WorthQueryAction,
-    WorthQueryComponentSet, WorthQueryContext, WorthQueryDerived, WorthQueryDerivedRelation,
-    WorthQueryEdit, WorthQueryFeature, WorthQueryFeatureDependsOn, WorthQueryFiniteCase,
-    WorthQueryInvariant, WorthQueryOneOf, WorthQueryProducer, WorthQueryProgram,
-    WorthQueryProjectedDomain, WorthQueryProjection, WorthQueryReading, WorthQueryRecord,
-    WorthQueryRelation, WorthQueryResource, WorthQueryRow, WorthQueryScalar, WorthQuerySchema,
-    WorthQueryVocabulary,
-};
-#[cfg(feature = "archives")]
+pub use worth_query_macros::*;
 /// Store-neutral release archive codecs and untrusted package descriptors.
-///
-/// ```
-/// use worth_query_host::packages::{decode_package_archive, WorthQueryPackageArchiveLimits};
-/// assert!(decode_package_archive(&[], WorthQueryPackageArchiveLimits::DEFAULT).is_err());
-/// ```
 pub use worth_query_package_archive::facade as packages;
 pub mod publication;
 /// Whole-Home forks and what they may reach.
@@ -226,7 +190,6 @@ pub use crate::source_custody::{
     WorthQueryAnyTerminalSourceEvidence, WorthQuerySourceCustody, WorthQuerySourceCustodyPending,
     WorthQuerySourceCustodyPhase, WorthQuerySourceCustodyStep, WorthQuerySourceCustodyWithdrawal,
 };
-#[cfg(feature = "schedules")]
 pub mod temporal_contribution;
 pub mod undo;
 pub mod world_management;
@@ -253,14 +216,14 @@ pub use worth_runtime_bridge::facade::{
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
 pub mod workspace {
-    #[cfg(feature = "gestures-undo")]
     pub use crate::session::feature_refresh::{
         WorthQueryFeatureRefreshDenial, WorthQueryFeatureRefreshFailure,
         WorthQueryFeaturesRefreshed, WorthQuerySessionIntent,
     };
-    pub use crate::session::workspace::{ProductRef, SessionWorkspace, SessionWorkspaceDenial};
-    #[cfg(feature = "gestures-undo")]
-    pub use crate::session::{workspace::PersonalWorkspacePermit, WorkspaceHeadReceipt};
+    pub use crate::session::workspace::{
+        PersonalWorkspacePermit, ProductRef, SessionWorkspace, SessionWorkspaceDenial,
+    };
+    pub use crate::session::WorkspaceHeadReceipt;
 }
 
 pub mod connectivity {

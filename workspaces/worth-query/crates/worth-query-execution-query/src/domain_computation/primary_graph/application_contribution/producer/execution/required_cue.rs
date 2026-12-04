@@ -1,5 +1,6 @@
 //! Exact per-cue result for a required-work wave on one selected Product.
 
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use std::sync::Arc;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -66,7 +67,7 @@ pub struct FrozenInspection<'basis, 'call, Schema: ApplicationSchema> {
     pub runtime: &'call crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     pub principal: &'call worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
     pub request: &'call worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
-    pub shared: &'basis crate::domain_computation::primary_graph::SharedSelectedProductOperation<'call, Schema>,
+    pub shared: &'basis crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'call, Schema>>,
     pub positioned: &'basis worth_relational::facade::runtime::PositionedRelationalSnapshot,
     pub selected: &'call crate::domain_computation::primary_graph::application_output_demand::SelectedReadyReadmission,
     pub candidate: Option<&'basis crate::domain_computation::primary_graph::output_lineage::AcceptedCurrentCandidate>,

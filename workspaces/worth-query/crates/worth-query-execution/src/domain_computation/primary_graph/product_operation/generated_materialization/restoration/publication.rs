@@ -5,7 +5,8 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
 };
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -29,7 +30,7 @@ where
         use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
         use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
         let publication_execution =
-            match phase.execution_request_for(self.inner.runtime.product_runtime_ref()) {
+            match execution_request_for(phase, self.inner.runtime.product_runtime_ref()) {
                 Ok(execution) => execution,
                 Err(cause) => {
                     return Err(restoration_failure(
@@ -289,7 +290,7 @@ Err(PublicationDenial::Stopped(stop)) => Err(restoration_failure(
                     WorthQueryGeneratedOutputRestorationFailure::ProductUnpublished(
                         WorthQueryUnpublishedGeneratedOutputRestoration {
                             product,
-                            retry: recovery::RestorationRetry {
+                            retry: GeneratedOutputRestoration {
                                 publication,
                                 branch,
                                 correspondence,

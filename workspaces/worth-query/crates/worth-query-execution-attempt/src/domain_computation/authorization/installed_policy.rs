@@ -19,7 +19,7 @@ use super::capability_registry::{
     WorthQueryCapabilityPlanCompilationEvidence, WorthQueryElevationLifecycleOperationRole,
     WorthQueryInstalledCapabilityPlan, WorthQueryInstalledCapabilityRegistry,
 };
-use super::lowering::lower_authorization_path;
+use super::lowering::lower_ability_path;
 use super::subject_reach_cache::SubjectReachCache;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
@@ -292,7 +292,7 @@ where
     let compiled_bridge = compile_bridge_policy(installed_paths.policy_paths());
     let relational_paths = paths
         .iter()
-        .map(|path| lower_authorization_path(layout, path))
+        .map(|path| lower_ability_path(layout, &key.ability, path))
         .collect::<Result<Vec<_>, _>>()?;
     let correspondence = bridge_installation
         .add(BridgeAuthorizationInstallationRequest::new(

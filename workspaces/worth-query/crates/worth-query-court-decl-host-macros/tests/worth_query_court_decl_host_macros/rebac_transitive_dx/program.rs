@@ -78,6 +78,14 @@ impl Registration<TransitiveSchema> for TransitiveAccess {
         let uncertain_rule = ApplicationAuthorizationRule::new()
             .path(allowed)
             .path(blocked(shallow_depth));
+        let closure_depth = ApplicationAuthorizationTransitiveDepth::new(4).unwrap();
+        let through_closure = || {
+            Path::from_principal(User::reference())
+                .forward(MemberOf::reference())
+                .transitive_forward(Subfolder::reference(), closure_depth)
+                .forward(FolderDoc::reference())
+                .allow(Document::reference())
+        };
         let admin_graph = Path::from_principal(User::reference())
             .forward(MemberOf::reference())
             .allow(Folder::reference());
@@ -121,7 +129,18 @@ impl Registration<TransitiveSchema> for TransitiveAccess {
                 AdminGraph::reference(),
                 AdminPolicy::reference(),
                 [admin_graph],
-            ))
+            )
+            .ability(ReadMaterialized::reference())
+            .ability(ReadTwin::reference())
+            .policy(MaterializedPolicy::reference())
+            .policy(TwinPolicy::reference())
+            .ability_policy(
+                ReadMaterialized::reference(),
+                MaterializedPolicy::reference(),
+                [through_closure()],
+            )
+            .ability_policy(ReadTwin::reference(), TwinPolicy::reference(), [through_closure()])
+            .materialized_ability(ReadMaterialized::reference(), "read_materialized", 4_096))
     }
 }
 

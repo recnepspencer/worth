@@ -76,7 +76,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 let view = relational
                     .read_truth()
                     .project_snapshot_in_request(
-                        self.application_basis().snapshot_handle(),
+                        self.request_basis().application_basis().snapshot_handle(),
                         execution,
                     )
                     .map_err(|cause| {

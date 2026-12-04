@@ -125,7 +125,11 @@ pub(super) fn start<'a, 'storage, Schema: ApplicationSchema, Scope>(
         .ok_or(InspectionAdmissionDenial::MissingGraph)?;
     let plan = plan::admit(runtime, execution, target.contract(), memory)
         .map_err(InspectionAdmissionDenial::Plan)?;
-    let basis_ref = selected.application_basis().identity();
+    let basis_ref = selected
+        .inner()
+        .request_basis()
+        .application_basis()
+        .identity();
     let (basis, session) = run_retained_stage(execution, memory, |context, memory| {
         checkpoint(context, 1).map_err(MapKernelFailure::Stop)?;
         let bytes = basis_ref

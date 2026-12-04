@@ -3,7 +3,8 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use std::num::NonZeroUsize;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 
 use worth_query_installation::facade::ApplicationSchema;
@@ -37,11 +38,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
         maximum: Option<NonZeroUsize>,
     ) -> Result<WorthQueryProductHistory<'runtime, Schema>, WorthQueryProductBranchAdmissionDenial>
     {
-        let execution = phase
-            .execution_request_for(self.application.inner.runtime.product_runtime_ref())
-            .map_err(|_| {
-                WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
-            })?;
+        let execution =
+            execution_request_for(phase, self.application.inner.runtime.product_runtime_ref())
+                .map_err(|_| {
+                    WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
+                })?;
         let history = self
             .application
             .inner
@@ -80,11 +81,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryProductHistory<'runtime, Sch
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         maximum: Option<NonZeroUsize>,
     ) -> Result<Self, WorthQueryProductBranchAdmissionDenial> {
-        let execution = phase
-            .execution_request_for(self.application.inner.runtime.product_runtime_ref())
-            .map_err(|_| {
-                WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
-            })?;
+        let execution =
+            execution_request_for(phase, self.application.inner.runtime.product_runtime_ref())
+                .map_err(|_| {
+                    WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
+                })?;
         let history = self
             .application
             .inner
@@ -105,9 +106,10 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryProductHistory<'runtime, Sch
         WorthQuerySelectedProductOperation<'runtime, Schema>,
         WorthQueryProductBranchAdmissionDenial,
     > {
-        let phase_request = match phase
-            .execution_request_for(self.application.inner.runtime.product_runtime_ref())
-        {
+        let phase_request = match execution_request_for(
+            phase,
+            self.application.inner.runtime.product_runtime_ref(),
+        ) {
             Ok(request) => request,
             Err(_) => {
                 return Err(WorthQueryProductBranchAdmissionDenial::Refused(

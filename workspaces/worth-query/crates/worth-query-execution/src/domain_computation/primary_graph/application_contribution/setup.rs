@@ -22,8 +22,8 @@ use worth_query_installation::facade::{
     WorthQueryInstalledApplicationSchema,
 };
 
-use super::super::application_entry::mutation::OperationHandler;
 use super::super::application_invariant::WorthQueryApplicationInvariantRule;
+use super::super::handler::OperationHandler;
 use super::super::handler::PendingMutationHandlerRegistry;
 use super::super::{
     WorthQueryApplicationInvariantFactories, WorthQueryApplicationInvariantSchemaResolver,

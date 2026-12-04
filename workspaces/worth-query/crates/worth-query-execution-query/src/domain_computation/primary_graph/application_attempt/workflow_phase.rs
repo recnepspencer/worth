@@ -9,7 +9,8 @@ use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRef
 use worth_query_execution_contracts::facade::{
     WorthQueryApplicationAttemptDenialKind, WorthQueryOperationAuthorizationDenialKind,
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryForeignAdvancementPhase;
 use worth_query_execution_runtime::facade::{
@@ -22,9 +23,7 @@ pub(super) fn request<'scope, Schema, Denial>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     denial: impl FnOnce(WorthQueryForeignAdvancementPhase) -> Denial,
 ) -> Result<ExecutionRequest<'scope, 'scope>, Denial> {
-    phase
-        .execution_request_for(&runtime.runtime.product_runtime)
-        .map_err(denial)
+    execution_request_for(phase, &runtime.runtime.product_runtime).map_err(denial)
 }
 
 pub(super) fn commit_denial(

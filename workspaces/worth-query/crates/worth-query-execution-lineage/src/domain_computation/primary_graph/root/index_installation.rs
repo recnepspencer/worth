@@ -78,9 +78,14 @@ pub fn register_primary_graph_indexes(
             "recovered runtime omitted Query index definition '{name}'"
         ));
     }
-    // A declared closure is part of the schema identity: a Home installed
-    // with it holds its definition.
+    // A declared closure or materialized ability is part of the schema
+    // identity: a Home installed with it holds its definition.
     layout.register_reachability_indexes(|definition| {
+        installation
+            .install(definition)
+            .map(|installed| Some(installed.index_id))
+    })?;
+    layout.register_path_materializations(|definition| {
         installation
             .install(definition)
             .map(|installed| Some(installed.index_id))
@@ -97,6 +102,9 @@ pub fn install_primary_graph_indexes(
         install(definition).map(|installed| Some(installed.index_id))
     })?;
     layout.register_reachability_indexes(|definition| {
+        install(definition).map(|installed| Some(installed.index_id))
+    })?;
+    layout.register_path_materializations(|definition| {
         install(definition).map(|installed| Some(installed.index_id))
     })
 }
@@ -232,6 +240,7 @@ pub fn primary_index_inventory(
         .chain(layout.relation_equality_index_ids())
         .chain(layout.incoming_sum_index_ids())
         .chain(layout.reachability_index_ids())
+        .chain(layout.path_materializations().map(|(_, _, index)| index))
         .chain(layout.continuation_ordering_index_ids())
         .chain(layout.owned_children_index_ids())
         .chain(layout.capability_grant_join_index_ids())

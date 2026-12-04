@@ -2,9 +2,8 @@
 use super::*;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
-};
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_relational::facade::transactions::RecordRef;
 use worth_runtime_bridge::facade::{
     BridgeAspectRegistration, BridgeAspectRegistrationId, BridgeCommittedPatchItem,
@@ -24,9 +23,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 let observation = selected.product().relational_basis().observation();
                 let commit = observation.commit_id().unwrap();
                 let runtime = &self.inner.runtime;
-                let execution = phase
-                    .execution_request_for(runtime.product_runtime_ref())
-                    .unwrap();
+                let execution =
+                    execution_request_for(&phase, runtime.product_runtime_ref()).unwrap();
                 let bridge = runtime.bridge_ref().ordinary();
                 let request = TruthCommitIdentity::relational(commit);
                 let patch = bridge

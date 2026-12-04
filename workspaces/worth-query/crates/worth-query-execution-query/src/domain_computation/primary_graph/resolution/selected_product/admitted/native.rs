@@ -90,7 +90,7 @@ impl<'runtime, Schema: ApplicationSchema>
         ), |relational| {
             let view = relational
                 .read_truth()
-                .project_snapshot_in_request(self.application_basis().snapshot_handle(), execution)
+                .project_snapshot_in_request(self.request_basis().application_basis().snapshot_handle(), execution)
                 .map_err(|cause| entity_lookup_resolution_denial(worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind::Execution(cause), binding))?
                 .ok_or_else(|| {
                     resolution_denial(

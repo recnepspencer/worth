@@ -36,7 +36,7 @@ where
         WorthQueryApplicationQueryAdmissionDenial,
     > {
         let application = self.application();
-        let basis_identity = self.application_basis().identity().clone();
+        let basis_identity = self.request_basis().application_basis().identity().clone();
         let schema_binding = application.installed_schema().binding_identity();
         let basis_token = basis_token(
             &application.runtime.application_readiness_schema_token,

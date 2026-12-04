@@ -122,7 +122,10 @@ impl<'runtime, Schema: ApplicationSchema>
     > {
         relational
             .read_truth()
-            .project_snapshot_in_request(self.application_basis().snapshot_handle(), execution)
+            .project_snapshot_in_request(
+                self.request_basis().application_basis().snapshot_handle(),
+                execution,
+            )
             .map_err(|cause| {
                 entity_lookup_resolution_denial(
                     BoundedEntityFieldLookupDenialKind::Execution(cause),

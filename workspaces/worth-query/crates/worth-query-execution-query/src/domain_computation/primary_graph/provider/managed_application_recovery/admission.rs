@@ -1,8 +1,9 @@
 //! Fresh admission and consuming handoff for one retained original publication.
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use super::*;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryRecoveredProgramOutputSource;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
@@ -26,8 +27,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Input: Clone + Send + Sync + 'static,
     {
         use WorthQueryManagedApplicationRecoveryDenial as Denial;
-        let request = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let request = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| Denial::ExecutionDenied(cause.into()))?;
         {
             admission

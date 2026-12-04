@@ -4,9 +4,8 @@ use std::sync::Arc;
 use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
 };
-use worth_query_execution_runtime::facade::ports::{
-    mark_recovery_terminal, AdvancementPhaseInternalPort as _,
-};
+use worth_query_execution_runtime::facade::ports::mark_recovery_terminal;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_owner;
 
 use worth_proof::LinearResource;
 use worth_query_installation::facade::WorthQueryCanonicalWorkPhases;
@@ -205,15 +204,11 @@ impl WorthQueryRecoveryHandle {
             if self.home_owner().durable().is_none() {
                 return Ok(());
             }
-            let request = phase
-                .request_for_owner(self.home_owner())
-                .map_err(|cause| {
-                    WorthQueryRecoveryHandleDenial::new(
-                        WorthQueryRecoveryHandleDenialKind::CompletionExecutionRequest(
-                            cause.into(),
-                        ),
-                    )
-                })?;
+            let request = request_for_owner(phase, self.home_owner()).map_err(|cause| {
+                WorthQueryRecoveryHandleDenial::new(
+                    WorthQueryRecoveryHandleDenialKind::CompletionExecutionRequest(cause.into()),
+                )
+            })?;
             request.consult().map_err(|cause| WorthQueryRecoveryHandleDenial::journal(crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial::Execution(cause)))?;
             self.registry
                 .publish_terminal(self.slot, terminal, &request)

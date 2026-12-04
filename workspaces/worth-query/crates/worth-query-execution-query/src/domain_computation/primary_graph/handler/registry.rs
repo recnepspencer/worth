@@ -11,6 +11,7 @@ pub use retirement::HandlerRetirementCursor;
 
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_declaration::facade::application_program::DeterminismContract;
+use worth_query_execution_lineage::facade::primary_graph::handler::WorthQueryOperationDurableCapability;
 use worth_query_installation::facade::{
     ApplicationSchema, ApplicationSchemaBindingIdentity,
     WorthQueryInstalledApplicationMutationBinding, WorthQueryInstalledApplicationSchema,
@@ -21,7 +22,7 @@ mod computations;
 use computations::InstalledManagedComputationOwner;
 
 use super::super::{
-    application_entry::mutation::{MutationHandlerExecutionDenial, OperationHandler},
+    application_entry::mutation::MutationHandlerExecutionDenial, OperationHandler,
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrimaryGraphInstallationDenial,
     WorthQueryPrimaryGraphInstallationDenialKind as DenialKind,
 };
@@ -30,7 +31,7 @@ use super::super::{
 pub struct PendingMutationHandler {
     candidate_planning: bool,
     origin: HandlerOrigin,
-    durable_capabilities: Option<&'static [super::super::application_entry::mutation::WorthQueryOperationDurableCapability]>,
+    durable_capabilities: Option<&'static [WorthQueryOperationDurableCapability]>,
     identity: &'static str,
     handler_identity: String,
     decision_type: TypeId,
@@ -45,7 +46,24 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationMutationBinding<Schema>,
 {
-    handler: Arc<dyn OperationHandler<Schema, Binding>>,
+    handler: Arc<dyn RegisteredOperationHandler<Schema, Binding>>,
+}
+
+// The heterogeneous installation table can recover the original configured
+// owner for a producer prelude. Handler execution only uses its contract.
+trait RegisteredOperationHandler<Schema, Binding>: OperationHandler<Schema, Binding> + Any
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationMutationBinding<Schema>,
+{
+}
+
+impl<Schema, Binding, Handler> RegisteredOperationHandler<Schema, Binding> for Handler
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationMutationBinding<Schema>,
+    Handler: OperationHandler<Schema, Binding>,
+{
 }
 
 pub struct PendingMutationHandlerRegistry<Schema> {
@@ -163,12 +181,12 @@ where
     pub fn declared_durable_capabilities<Binding>(
         &self,
     ) -> Result<
-        Option<&'static [super::super::application_entry::mutation::WorthQueryOperationDurableCapability]>,
+        Option<&'static [WorthQueryOperationDurableCapability]>,
         MutationHandlerExecutionDenial,
     >
     where
         Binding: ApplicationMutationBinding<Schema>,
-{
+    {
         self.entries
             .get(Binding::IDENTITY)
             .map(|entry| entry.durable_capabilities)
@@ -186,7 +204,7 @@ where
                 entry
                     .value
                     .downcast_ref::<TypedHandlerSlot<Schema, Binding>>()
-                    .map(|slot| Arc::clone(&slot.handler))
+                    .map(|slot| slot.handler.clone() as Arc<dyn OperationHandler<Schema, Binding>>)
             })
     }
 }
@@ -283,7 +301,7 @@ mod court_doors_for_test {
         Binding: ApplicationMutationBinding<Schema>,
     {
         #[doc(hidden)]
-        pub fn new_for_test(handler: Arc<dyn OperationHandler<Schema, Binding>>) -> Self {
+        pub fn new_for_test(handler: Arc<impl OperationHandler<Schema, Binding>>) -> Self {
             Self { handler }
         }
     }

@@ -144,7 +144,7 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
 
     pub fn create(
         self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryProductBranch, WorthQueryProductBranchCreateError> {
         self.create_retaining_source(phase)
             .map(|(branch, _)| branch)
@@ -152,18 +152,19 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
 
     pub fn create_retaining_source(
         self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         (WorthQueryProductBranch, super::WorthQueryProductBranchLease),
         WorthQueryProductBranchCreateError,
     > {
-        let phase_request = phase.execution_request_for(self.runtime).map_err(|_| {
-            WorthQueryProductBranchCreateError::SourceAdmission(
-                super::WorthQueryProductBranchAdmissionDenial::Refused(
-                    AdmissionRefusal::ForeignPhase,
-                ),
-            )
-        })?;
+        let phase_request = crate::advancement_phase::execution_request_for(phase, self.runtime)
+            .map_err(|_| {
+                WorthQueryProductBranchCreateError::SourceAdmission(
+                    super::WorthQueryProductBranchAdmissionDenial::Refused(
+                        AdmissionRefusal::ForeignPhase,
+                    ),
+                )
+            })?;
         let execution = &phase_request;
         let Self {
             runtime,

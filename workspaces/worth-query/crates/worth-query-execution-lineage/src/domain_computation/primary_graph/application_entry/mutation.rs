@@ -1,10 +1,6 @@
-pub use super::super::handler::HandlerInterruption;
-pub mod decision_plan;
-pub mod durable_capability;
-pub use decision_plan::WorthQueryDecisionPlan;
-pub use durable_capability::WorthQueryOperationDurableCapability;
-pub mod home_retirement;
-pub use home_retirement::{
+#[cfg(test)]
+mod home_retirement;
+pub use worth_query_execution_contracts::facade::{
     WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
 };
 pub mod execution;

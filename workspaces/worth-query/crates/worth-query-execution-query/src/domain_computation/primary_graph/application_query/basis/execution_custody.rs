@@ -2,6 +2,7 @@ use super::super::resource_lifecycle::{
     WorthQueryApplicationBasisIdentity, WorthQueryApplicationBasisLease,
     WorthQueryApplicationBasisReleaseReceipt,
 };
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 
 /// The basis admitted by the query pipeline owns the exact selected World
@@ -14,7 +15,7 @@ pub struct WorthQueryApplicationQueryBasisCustody {
 impl WorthQueryApplicationQueryBasisCustody {
     pub fn from_selected<Schema>(
         runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        shared: &crate::domain_computation::primary_graph::SharedSelectedProductOperation<'_, Schema>,
+        shared: &crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     ) -> Result<Self, worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop>{
         let (product, application_basis) = runtime.retain_selected_query_basis_admitted(shared)?;
         Ok(Self::new(product, application_basis))

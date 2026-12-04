@@ -1,8 +1,8 @@
 //! Fixture host custody is distinct from an installed runtime's phase.
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
-use super::{
-    phase_custody::{ActiveAdvancement, AdvancementSource},
-    *,
+use super::*;
+use crate::advancement_phase::WorthQueryAdvancementPhase;
+use crate::advancement_phase::{
+    ActiveAdvancement, AdvancementSource, WorthQueryForeignAdvancementPhase,
 };
 
 #[derive(Clone, Copy)]
@@ -37,8 +37,7 @@ impl<'scope> TestHostRequest<'scope> {
         &self,
         runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
     ) -> Result<ExecutionRequest<'_, '_>, WorthQueryForeignAdvancementPhase> {
-        self.phase_for_product(runtime)
-            .execution_request_for(runtime)?;
+        crate::advancement_phase::execution_request_for(&self.phase_for_product(runtime), runtime)?;
         Ok(self.borrowed_request_for_test())
     }
 
@@ -53,7 +52,7 @@ impl<'scope> TestHostRequest<'scope> {
         self.phase_for_product(runtime.product_runtime())
     }
 
-    pub(super) fn from_installed(phase: &WorthQueryAdvancementPhase<'scope>) -> Self {
+    pub(crate) fn from_installed(phase: &WorthQueryAdvancementPhase<'scope>) -> Self {
         match phase.source {
             AdvancementSource::Bootstrap => Self::new(phase.active),
             AdvancementSource::Relational(_) | AdvancementSource::ProductOwner(_) => Self {

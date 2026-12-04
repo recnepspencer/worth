@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::output_reuse::retained_output_sett
 use crate::domain_computation::primary_graph::output_reuse::OutputDependencySelection;
 use crate::domain_computation::primary_graph::WorthQueryApplicationBasisSelectionIdentity;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 type SelectedWithEntry<'a, Schema> = (
     WorthQuerySelectedApplicationProducer,
@@ -44,8 +44,7 @@ where
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| WorthQueryOutputDemandDenial::request_admission(cause.into()))?;
         self.select_output_producer_with_remaining_core::<Family>(
             &execution,

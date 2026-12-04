@@ -172,6 +172,11 @@ fn without_identities(text: &str) -> String {
     let text = without(text, "RecordId {", "RecordId");
     let text = without(&text, "detail: DenseBitset(", "detail");
     let text = without(&text, r#"digest\":["#, "digest");
+    // Origin roots and leaf keys are derived from the very same identities.
+    let text = without_hex(&text, r#"members\":\""#, 64, r#"\""#);
+    let text = without_hex(&text, r#"relations\":\""#, 64, r#"\""#);
+    let text = without_hex(&text, r#"Raw("m"#, 32, r#"{\"Member\""#);
+    let text = without_hex(&text, r#"Raw("r"#, 32, r#"{\"Relation\""#);
     // Identities embedded in canonical JSON payloads.
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
@@ -183,6 +188,24 @@ fn without_identities(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+fn without_hex(text: &str, opening: &str, width: usize, closing: &str) -> String {
+    let mut pieces = text.split(opening);
+    let mut result = pieces.next().unwrap_or_default().to_owned();
+    for piece in pieces {
+        result.push_str(opening);
+        if let Some((hex, rest)) = piece.split_at_checked(width)
+            && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && rest.starts_with(closing)
+        {
+            result.push('_');
+            result.push_str(rest);
+        } else {
+            result.push_str(piece);
+        }
+    }
+    result
 }
 
 fn without(text: &str, opening: &str, label: &str) -> String {

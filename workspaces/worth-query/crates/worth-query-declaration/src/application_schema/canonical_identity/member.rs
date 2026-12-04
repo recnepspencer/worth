@@ -121,7 +121,8 @@ pub(super) fn append_member(
         | ApplicationSchemaMember::Ability { .. }
         | ApplicationSchemaMember::OperationPrincipalOnly { .. }
         | ApplicationSchemaMember::OperationAbility { .. }
-        | ApplicationSchemaMember::AbilityPolicy { .. } => {
+        | ApplicationSchemaMember::AbilityPolicy { .. }
+        | ApplicationSchemaMember::AbilityMaterialization { .. } => {
             authorization::append_authorization_member(basis, &prefix, member)
         }
         ApplicationSchemaMember::Unit { .. } | ApplicationSchemaMember::Effect { .. } => {

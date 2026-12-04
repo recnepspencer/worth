@@ -64,7 +64,7 @@ impl Code {
             Self::Reconstruction => "tools/boundary-check/config/reconstruction-callers.txt; only exact trust-boundary files may mint reconstruction lanes",
             Self::DocumentRegion => "tools/boundary-check/config/consumer-docs.toml; restore exact marker grammar and byte agreement with the named source",
             Self::DocumentLink => "tools/boundary-check/config/consumer-docs.toml; repair the relative destination or GitHub heading fragment in the named document",
-            Self::OneBuild => "tools/boundary-check/src/cargo_features.rs; use an approved product feature or an owned inert test control",
+            Self::OneBuild => "tools/boundary-check/src/graph_rules.rs; remove the build predicate or feature declaration and use an owned inert control",
             Self::Topology => "docs/coding-guidelines/iteration_laws.md; plans/database-foundation/test-convention.md; tools/boundary-check/config/test-workspaces.txt; src-court-baseline.json records existing source courts",
             Self::InputFailure => "tools/boundary-check/src/inputs.rs; restore readable Git inputs and offline Cargo metadata before judging boundaries",
             Self::DomainValue => "tools/boundary-check/config/domain-values.toml; domain bindings require a closed source type without references, keys or names",
@@ -308,7 +308,7 @@ mod tests {
             (
                 Code::OneBuild,
                 "BC9001_ONE_BUILD",
-                "tools/boundary-check/src/cargo_features.rs",
+                "tools/boundary-check/src/graph_rules.rs",
             ),
             (
                 Code::Topology,

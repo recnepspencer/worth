@@ -3,8 +3,8 @@ pub mod fixture;
 mod reopen;
 pub use reopen::{verify_restoration_reopen, verify_suspension_reopen};
 
-use fixture::*;
 pub use fixture::OutputProducer;
+use fixture::*;
 use std::path::Path;
 use std::time::Duration;
 use worth_query_decl::facade::application_program::ApplicationProgramAuthoring;
@@ -13,8 +13,8 @@ use worth_query_decl::facade::authentication::WorthQueryExternalPrincipalIdentit
 use worth_query_host::facade::admission::authenticated_principal::{
     admit_authentication_adapter, WorthQueryAdmissionClock,
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryAuthenticationAdapterAdmission,
-    WorthQueryAuthenticationAudience, WorthQueryAuthenticationMethod,
-    WorthQueryCancellationSource, WorthQueryLocalProcessPrincipal, WorthQueryRequestScope,
+    WorthQueryAuthenticationAudience, WorthQueryAuthenticationMethod, WorthQueryCancellationSource,
+    WorthQueryLocalProcessPrincipal, WorthQueryRequestScope,
 };
 use worth_query_host::facade::application_entry::{
     WorthQueryApplicationProgramOutputProgress, WorthQueryApplicationRequestExt,
@@ -26,8 +26,7 @@ use worth_query_host::facade::application_installation::{
 use worth_query_host::facade::primary_graph::*;
 use worth_query_host::facade::product::WorthQueryProductBranch;
 use worth_query_host::facade::{
-    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation,
-    WorthQueryApplicationHomeRequest,
+    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 use worth_runtime_world::facade::ProductUnpublishedNextAction;
 use worth_store::physical_runtime::certification::CertificationPhysicalMutationPauseGate;
@@ -69,7 +68,8 @@ pub fn authenticate(
     scope: &WorthQueryRequestScope,
 ) -> WorthQueryAuthenticatedExternalPrincipal<Catalog> {
     let local = WorthQueryLocalProcessPrincipal::new(
-        WorthQueryExternalPrincipalIdentity::new(fixture::GeneratedMaterializationIssuer, "reader").unwrap(),
+        WorthQueryExternalPrincipalIdentity::new(fixture::GeneratedMaterializationIssuer, "reader")
+            .unwrap(),
         fixture::GeneratedMaterializationAudience,
         fixture::LocalProcessMethod,
         Duration::from_secs(600),
@@ -101,7 +101,10 @@ pub fn produce_artifact(
     home: &Home,
     principal: &WorthQueryAuthenticatedExternalPrincipal<Catalog>,
     scope: &WorthQueryRequestScope,
-) -> (WorthQueryProductBranch, WorthQueryObservedSource<SourceQuery>) {
+) -> (
+    WorthQueryProductBranch,
+    WorthQueryObservedSource<SourceQuery>,
+) {
     let request = home.runtime().runtime().request(principal, scope);
     let mut demand = request
         .advanced()
@@ -217,7 +220,9 @@ pub fn run_interrupted_suspension(
                 recovery
             }
             Err(other) => {
-                panic!("interrupted durable suspension must return ProductUnpublished, got {other:?}")
+                panic!(
+                    "interrupted durable suspension must return ProductUnpublished, got {other:?}"
+                )
             }
             Ok(_) => panic!("cancelled durable suspension cannot succeed while WAL is paused"),
         }
@@ -236,7 +241,7 @@ pub fn run_interrupted_suspension(
         .expect("fenced durable suspension cannot adopt on live owner");
     assert_eq!(
         failed.stage(),
-        WorthQueryGeneratedOutputSuspensionRecoveryStage::ReopenRequired,
+        &RecoveryStage::ReopenRequired,
         "durable suspension recovery must report ReopenRequired, never stall in AdoptionPreparation"
     );
     let failed = rt
@@ -246,12 +251,9 @@ pub fn run_interrupted_suspension(
         )
         .err()
         .expect("World-state durable suspension must keep reporting ReopenRequired");
-    assert_eq!(
-        failed.stage(),
-        WorthQueryGeneratedOutputSuspensionRecoveryStage::ReopenRequired
-    );
+    assert_eq!(failed.stage(), &RecoveryStage::ReopenRequired);
     assert!(
-        failed.into_recovery().into_world_recovery().is_ok(),
+        failed.into_recovery().release().is_ok(),
         "caller must be able to extract World's retained recovery handle"
     );
 }
@@ -332,19 +334,16 @@ pub fn run_interrupted_restoration(
         .expect("fenced durable restoration cannot adopt on live owner");
     assert_eq!(
         failed.stage(),
-        WorthQueryGeneratedOutputRestorationRecoveryStage::ReopenRequired,
+        &RecoveryStage::ReopenRequired,
         "durable restoration recovery must report ReopenRequired, never stall in AdoptionPreparation"
     );
     let failed = rt
         .continue_generated_output_restoration_recovery(failed.into_recovery(), &fresh_scope)
         .err()
         .expect("World-state durable restoration must keep reporting ReopenRequired");
-    assert_eq!(
-        failed.stage(),
-        WorthQueryGeneratedOutputRestorationRecoveryStage::ReopenRequired
-    );
+    assert_eq!(failed.stage(), &RecoveryStage::ReopenRequired);
     assert!(
-        failed.into_recovery().into_world_recovery().is_ok(),
+        failed.into_recovery().release().is_ok(),
         "caller must be able to extract World's retained recovery handle"
     );
 }

@@ -210,17 +210,14 @@ impl RelationalRetentionGuard {
         clippy::disallowed_methods,
         reason = "Addresses serve live allocation lookup and custody; canonical order uses declared identity"
     )]
-    pub fn owner_relationship(
+    pub(super) fn owner_relationship(
         &self,
-        binding: &RelationalBranchRetentionBinding,
+        candidate: &super::RelationalBranchRetentionOwner,
     ) -> RelationalRetentionOwnerRelationship {
         let Some(owner) = self.owner.upgrade() else {
             return RelationalRetentionOwnerRelationship::OwnerUnavailable;
         };
-        let Some(binding_owner) = binding.owner.upgrade() else {
-            return RelationalRetentionOwnerRelationship::OwnerUnavailable;
-        };
-        if Arc::ptr_eq(&owner, &binding_owner)
+        if Arc::ptr_eq(&owner, &candidate.inner)
             && Arc::as_ptr(&owner).cast::<()>() as usize == self.owner_identity
         {
             RelationalRetentionOwnerRelationship::SameOwner

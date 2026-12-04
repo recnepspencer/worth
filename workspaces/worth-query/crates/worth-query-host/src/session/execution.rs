@@ -229,7 +229,7 @@ where
                             <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey::derive_auto_key(
                                 seed, probe,
                             );
-                        let staged = request
+                        let mut staged = request
                             .advanced()
                             .mutate(intent.clone())
                             .without_source()

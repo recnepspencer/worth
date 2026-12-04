@@ -37,7 +37,7 @@ fn readmit_retained_branch_basis_inner(
             actual_runtime_instance_id: descriptor.runtime_instance_id(),
         });
     }
-    if lease.owner_relationship(&history.retention_binding())
+    if lease.owner_relationship(&history.retention_owner)
         != crate::history::retention::RelationalRetentionOwnerRelationship::SameOwner
     {
         return Err(RelationalBranchBasisDenial::UnavailableRetainedTarget);
@@ -78,7 +78,6 @@ pub fn release_component_basis(
     runtime_id: u64,
     lease: RelationalBranchRetentionLease,
 ) -> Result<RelationalBranchRetentionReleaseReceipt, RelationalBranchRetentionReleaseDenial> {
-    let retention_binding = history.retention_binding();
     if lease.descriptor().runtime_instance_id() != runtime_id {
         let denial = RelationalBranchBasisDenial::ForeignRuntime {
             expected_runtime_instance_id: runtime_id,
@@ -86,7 +85,7 @@ pub fn release_component_basis(
         };
         return Err(RelationalBranchRetentionReleaseDenial::new(denial, lease));
     }
-    match lease.owner_relationship(&retention_binding) {
+    match lease.owner_relationship(&history.retention_owner) {
         crate::history::retention::RelationalRetentionOwnerRelationship::SameOwner
         | crate::history::retention::RelationalRetentionOwnerRelationship::OwnerUnavailable => {
             Ok(lease.release())

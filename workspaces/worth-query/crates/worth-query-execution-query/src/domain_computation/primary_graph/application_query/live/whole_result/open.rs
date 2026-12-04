@@ -2,6 +2,7 @@
 //! open, initial authorized whole-result read, footprint capture, and managed
 //! bridge basis admission.
 use std::marker::PhantomData;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
@@ -10,8 +11,7 @@ use worth_query_declaration::facade::{
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
-    ProductRuntimeBranchLifecycleInternalPort as _,
+    ProductBranchLeaseInternalPort as _, ProductRuntimeBranchLifecycleInternalPort as _,
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 
@@ -237,9 +237,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         QueryResult: WorthQueryApplicationProjection<Schema, Query>,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
                 open_denial(
                     WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
                     request.query.name(),

@@ -65,7 +65,7 @@ pub struct WorthQueryApplicationSnapshotLease {
     >,
     custody: Option<SnapshotCustody>,
     product: crate::basis::WorthQueryProductBranchLease,
-    selection_origin: super::super::product_operation::SelectedQueryOrigin,
+    selection_origin: super::super::request_context::SelectedQueryOrigin,
     pub layout: std::sync::Arc<super::super::schema_layout::WorthQueryPrimaryGraphLayout>,
 }
 
@@ -237,7 +237,7 @@ impl WorthQueryApplicationSnapshotLease {
     pub fn from_shared_basis(
         basis: Box<dyn BasisLeasePort>,
         product: crate::basis::WorthQueryProductBranchLease,
-        selection_origin: super::super::product_operation::SelectedQueryOrigin,
+        selection_origin: super::super::request_context::SelectedQueryOrigin,
         layout: std::sync::Arc<super::super::schema_layout::WorthQueryPrimaryGraphLayout>,
     ) -> Self {
         Self {
@@ -253,7 +253,7 @@ impl WorthQueryApplicationSnapshotLease {
     pub fn set_selection_origin(
         &mut self,
         selected_product: &crate::basis::WorthQueryProductBranchLease,
-        selection_origin: super::super::product_operation::SelectedQueryOrigin,
+        selection_origin: super::super::request_context::SelectedQueryOrigin,
     ) -> bool {
         if !self
             .product
@@ -265,7 +265,7 @@ impl WorthQueryApplicationSnapshotLease {
         true
     }
 
-    pub fn selection_origin(&self) -> super::super::product_operation::SelectedQueryOrigin {
+    pub fn selection_origin(&self) -> super::super::request_context::SelectedQueryOrigin {
         self.selection_origin
     }
 

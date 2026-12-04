@@ -352,7 +352,7 @@ fn recorded_component_checkpoint_refuses_chk15_before_source_admission() {
         expect_durability_failure(stop).class,
         crate::durability::data::RecoveryFailureClass::UnsupportedCheckpointVersion {
             found: 15,
-            supported: 29,
+            supported: 31,
         }
     );
 }

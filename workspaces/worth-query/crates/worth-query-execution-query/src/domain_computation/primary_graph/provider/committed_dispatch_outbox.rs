@@ -1,7 +1,8 @@
 //! Fresh Relational owner reads for committed dispatch-outbox rows.
 
 use crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::committed_dispatch_outbox::correlation;
@@ -45,8 +46,7 @@ where
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|_| Denial::ForeignPhase)?;
         self.observe_committed_dispatch_outbox_for_correlation(&execution, correlation)
     }
@@ -57,8 +57,7 @@ where
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Result<Option<WorthQueryCommittedDispatchOutboxObservation>, Denial> {
-        let phase_request = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let phase_request = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|_| Denial::ForeignPhase)?;
         self.observe_committed_dispatch_outbox_with_request(&phase_request, receipt)
     }
