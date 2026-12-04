@@ -3,8 +3,6 @@
 //! Derived from canonical lineage events installed in publication order; a
 //! refused batch marks that branch unavailable until canonical rebuild.
 
-use std::collections::BTreeSet;
-
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use crate::contracts::lineage::data::events::LineageEventRecord;
 use crate::lineage::index::{
@@ -119,7 +117,12 @@ impl LineageSubsystem {
 impl LineageState {
     /// Ingests the events installed at positions `from..` (one commit) into
     /// their branch indexes.
-    pub(super) fn ingest_installed_name_events(&mut self, from: usize, from_group: usize) {
+    pub(super) fn ingest_installed_name_events(
+        &mut self,
+        from: usize,
+        from_group: usize,
+        publication_commit: CommitId,
+    ) {
         let mut name_indexes = std::mem::take(&mut self.name_indexes);
         let groups: Vec<_> = (from_group..self.published_group_lineage.len())
             .map(|position| &self.published_group_lineage[position])
@@ -131,7 +134,11 @@ impl LineageState {
             self.bump_branch_generation(branch_id);
             name_indexes.ingest(branch_id, batch);
         }
-        for fork in self.forks_inheriting(&batches) {
+        let touched = batches.iter().map(|(branch, _)| branch);
+        for fork in self
+            .fork_ancestry
+            .forks_inheriting(touched, publication_commit)
+        {
             self.bump_branch_generation(&fork);
             let rebuilt = match self.full_history.as_ref() {
                 Some(full) => self.rebuild_branch_name_index(full, &fork, CommitId(u64::MAX)),
@@ -142,41 +149,6 @@ impl LineageState {
             name_indexes.by_branch.insert(fork, rebuilt);
         }
         self.name_indexes = name_indexes;
-    }
-
-    /// Forked branches whose inherited history reaches one of `batches`,
-    /// queried via cutoff-indexed `fork_children` (`O(log C + inheriting)`).
-    fn forks_inheriting(
-        &self,
-        batches: &[(BranchId, PersistentNameCommittedBatch)],
-    ) -> Vec<BranchId> {
-        if self.fork_children.is_empty() || batches.is_empty() {
-            return Vec::new();
-        }
-        let mut affected = BTreeSet::new();
-        let mut stack: Vec<(&BranchId, CommitId, CommitId)> = Vec::new();
-        for (branch, batch) in batches {
-            if self.fork_children.contains_key(branch) {
-                stack.push((branch, batch.commit(), CommitId(u64::MAX)));
-            }
-        }
-        while let Some((parent, batch_commit, inherited_bound)) = stack.pop() {
-            let Some(by_cutoff) = self.fork_children.get(parent) else {
-                continue;
-            };
-            for (&fork_commit, children) in by_cutoff.iter_from(&batch_commit) {
-                let bound = inherited_bound.min(fork_commit);
-                if bound < batch_commit {
-                    continue;
-                }
-                for child in children {
-                    if affected.insert(child.clone()) {
-                        stack.push((child, batch_commit, bound));
-                    }
-                }
-            }
-        }
-        affected.into_iter().collect()
     }
 
     /// Ingests readmitted events that arrived in canonical order.
@@ -231,13 +203,14 @@ impl LineageState {
 
     /// Whether `branch` has events of its own or a fork ancestry to rebuild from.
     fn has_recorded_lineage(&self, branch: &BranchId) -> bool {
-        self.resolution_indexes.has_branch_events(branch) || self.branch_forks.contains_key(branch)
+        self.resolution_indexes.has_branch_events(branch)
+            || self.fork_ancestry.parents().contains_key(branch)
     }
 
     /// Rebuilds every branch index from the installed canonical events.
     pub(crate) fn rebuild_name_indexes(&mut self, full: &FullLineageRecoveryToken) {
         full.assert_owner(self.state_id);
-        let mut branches: Vec<BranchId> = self.branch_forks.keys().cloned().collect();
+        let mut branches: Vec<BranchId> = self.fork_ancestry.parents().keys().cloned().collect();
         branches.extend(
             self.published_events
                 .iter()
@@ -262,25 +235,23 @@ impl LineageState {
         branch: &BranchId,
         cutoff: CommitId,
     ) -> BranchNameIndex {
-        let ancestry = self.ancestry(branch, cutoff);
+        let ancestry: Vec<_> = self.fork_ancestry.ancestors(branch, cutoff).collect();
         let mut index: Option<PersistentNameBranchIndex> = None;
-        for (ancestor, bound) in ancestry.iter().rev() {
+        for (ancestor, bound) in ancestry.into_iter().rev() {
             let mut current = match index.take() {
                 Some(inherited) => inherited.rebranched(ancestor.clone()),
                 None => PersistentNameBranchIndex::new(ancestor.clone(), None),
             };
-            let own: Vec<_> = self
-                .published_events
-                .iter()
+            let own = self
+                .resolution_indexes
+                .branch_event_positions(ancestor)
+                .map(|position| &self.published_events[position])
                 .filter(|p| {
-                    p.event.branch_id() == ancestor
-                        && p.publication_commit_id <= *bound
-                        && !self.navigation_hides(ancestor, p.publication_commit_id, *bound)
-                })
-                .cloned()
-                .collect();
-            let groups = self.own_group_lineage(ancestor, *bound);
-            for (_, batch) in self.name_batches(&own, &groups) {
+                    p.publication_commit_id <= bound
+                        && !self.navigation_hides(ancestor, p.publication_commit_id, bound)
+                });
+            let groups = self.own_group_lineage(ancestor, bound);
+            for (_, batch) in self.name_batches(own, &groups) {
                 if let Err(denial) = current.apply(&batch) {
                     return BranchNameIndex::Unavailable(denial);
                 }
@@ -288,27 +259,6 @@ impl LineageState {
             index = Some(current);
         }
         BranchNameIndex::Current(index.expect("the ancestry always holds the branch itself"))
-    }
-
-    /// `branch` and its fork ancestors, nearest first, with inherited cutoffs.
-    pub(super) fn ancestry(
-        &self,
-        branch: &BranchId,
-        cutoff: CommitId,
-    ) -> Vec<(BranchId, CommitId)> {
-        let mut ancestry = vec![(branch.clone(), cutoff)];
-        let mut visited = BTreeSet::from([branch.clone()]);
-        while let Some((parent, fork_commit)) = ancestry
-            .last()
-            .and_then(|(child, _)| self.branch_forks.get(child))
-        {
-            if !visited.insert(parent.clone()) {
-                break;
-            }
-            let inherited = ancestry.last().map_or(cutoff, |(_, bound)| *bound);
-            ancestry.push((parent.clone(), inherited.min(*fork_commit)));
-        }
-        ancestry
     }
 
     /// Groups consecutive events by branch and commit into committed batches.
@@ -354,7 +304,3 @@ impl LineageState {
             .collect()
     }
 }
-
-#[cfg(test)]
-#[path = "fork_children_conformance_trace.rs"]
-mod fork_children_conformance_trace;

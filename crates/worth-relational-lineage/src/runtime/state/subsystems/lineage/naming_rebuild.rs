@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::contracts::history::data::coordinates::{BranchId, CommitId};
+use crate::contracts::history::data::coordinates::BranchId;
 use crate::contracts::identity::data::primitives::LineageId;
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
 use crate::contracts::lineage::data::events::{
@@ -51,34 +51,6 @@ impl LineageState {
             .iter()
             .map(|(&r, &l)| (r, l))
             .collect()
-    }
-
-    pub fn record_fork_ancestry_metadata(
-        &mut self,
-        target: BranchId,
-        source: BranchId,
-        fork_commit_id: CommitId,
-    ) {
-        let replaced = self.branch_forks.get(&target).cloned();
-        self.branch_forks
-            .insert(target.clone(), (source.clone(), fork_commit_id));
-        if let Some((old_source, old_cutoff)) = replaced
-            && let Some(by_cutoff) = self.fork_children.get_mut(&old_source)
-        {
-            if let Some(children) = by_cutoff.get_mut(&old_cutoff) {
-                children.remove(&target);
-                if children.is_empty() {
-                    by_cutoff.remove(&old_cutoff);
-                }
-            }
-            if by_cutoff.is_empty() {
-                self.fork_children.remove(&old_source);
-            }
-        }
-        self.fork_children
-            .get_or_default(&source)
-            .get_or_default(&fork_commit_id)
-            .insert(target);
     }
 
     pub(crate) fn holder_and_name_for_lineage(

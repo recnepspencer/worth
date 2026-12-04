@@ -127,7 +127,7 @@ fn consolidate_locked(
             |cursor| {
                 Ok(if let Some(root) = naming.root(&cursor) {
                     Break(Some(root))
-                } else if let Some((parent, _)) = state.branch_forks.get(&cursor) {
+                } else if let Some((parent, _)) = state.fork_ancestry.parents().get(&cursor) {
                     Continue(parent.clone())
                 } else {
                     Break(None)
@@ -253,11 +253,13 @@ impl LineageSubsystem {
                 state.group_states.by_branch.insert(branch, groups);
             }
         }
+        // The manifest validates these origins against the live branch cells.
         for edge in &naming.retired_forks {
-            if !state.branch_forks.contains_key(&edge.branch) {
-                let origin = (edge.parent.clone(), CommitId(edge.fork_commit));
-                state.branch_forks.insert(edge.branch.clone(), origin);
-            }
+            state.record_fork_ancestry_metadata(
+                edge.branch.clone(),
+                edge.parent.clone(),
+                CommitId(edge.fork_commit),
+            );
         }
         state.cold_naming = Some(source);
         state.cold_base_moves += 1;

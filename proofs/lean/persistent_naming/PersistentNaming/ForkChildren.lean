@@ -1,15 +1,15 @@
 import PersistentNaming.TimeM
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/name_indexes.rs:147-180 sha256:208fbedc8d4a5235ac41de62e1aa31f59df1f17b0a774a61e7d11e80506a6bc2
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/naming_rebuild.rs:56-82 sha256:fdeda8363711c0951a945ee4009cc47f253a5dee523fe4bbbf8a70897b33fe27
--- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/state.rs:27-27 sha256:c8c35e6cb7eeda3f945d4d1db42838ed08f90bbb1c2675601de154318d276d6a
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/fork_ancestry.rs:52-86 sha256:abf71a3254d8fd9ccf5f317741bd6f8ab7b9ef91720ae40af492ddc90b86120e
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/fork_ancestry.rs:21-50 sha256:f21ae69b845d2b5d3b2b2b2095ef292b20479a8e319d030d5ff11684f0879f60
+-- proof-mirror: crates/worth-relational-lineage/src/runtime/state/subsystems/lineage/fork_ancestry.rs:12-12 sha256:0292491bf1e4ada04c35ce7f60f601944922943977f80ff14b58c17e61a4141b
 
 /-!
 # Forks inheriting a commit: the walk (public #461)
 
-The model of `LineageState::forks_inheriting` over the cutoff-indexed
-`fork_children`, its independence of older forks and the bookkeeping of
+The model of `ForkAncestry::forks_inheriting` over the cutoff-indexed
+`children_by_cutoff`, its independence of older forks and the bookkeeping of
 its two nested visits. `ForkChildrenCost` states what the whole walk finds
 and what it costs; its header describes the Rust and the cost model.
 -/
@@ -18,7 +18,7 @@ namespace PersistentNaming.ForkChildren
 /-- One branch's forks: `(cutoff, children)` rows. -/
 abbrev ByCutoff := List (Nat × List Nat)
 
-/-- `fork_children`: each branch's rows, `[]` for a branch without forks. -/
+/-- `children_by_cutoff`: each branch's rows, `[]` for a branch without forks. -/
 abbrev Forks := Nat → ByCutoff
 
 /-- The rows `by_cutoff.iter_from(c)` yields. -/
