@@ -701,10 +701,12 @@ pub struct Contains;
   closure larger than `max_pairs`, is refused with
   `ReachabilityCapacityExceeded`; the refused commit leaves the closure as
   it was.
-- Transitive authorization steps over the relation read the closure. A
-  transitive step deeper than 8 hops over a relation without a closure is
-  refused at declaration with `RecursiveAuthorizationRelationRequiresIndex`,
-  which names the declaration to add.
+- Transitive authorization steps over the relation read the closure, in
+  ability paths, capability graph rules and capability resource paths
+  alike. A transitive step deeper than 8 hops over a relation without a
+  closure, in any of them, is refused at declaration with
+  `RecursiveAuthorizationRelationRequiresIndex`, which names the rule and
+  the declaration to add.
 - The closure lives on the ordinary derived-index lifecycle: branches and
   forks, historical snapshots, checkpoints, cold residency, recovery and
   merges see the closure of their own commit.

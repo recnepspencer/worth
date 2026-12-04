@@ -17,7 +17,7 @@ mod authorization_conditions;
 mod decision_read_budgets;
 mod member_collections;
 mod principal_binding;
-mod recursive_steps;
+pub(in crate::application_schema) mod recursive_steps;
 #[cfg(test)]
 mod recursive_steps_tests;
 mod shared_scopes;

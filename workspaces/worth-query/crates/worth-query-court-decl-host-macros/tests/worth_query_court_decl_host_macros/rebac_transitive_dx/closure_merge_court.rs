@@ -21,18 +21,26 @@ fn verdicts(
     let alice = home
         .session(principal(home, clock, "alice"))
         .on_branch(branch);
-    docs.iter()
-        .map(|doc| {
-            alice
-                .eligibility(&WorthQueryEligibilityQuestion::new(
-                    Desktop,
-                    ReadViaFolder::reference(),
-                    DocumentFacts::doc_id(),
-                    (*doc).to_owned(),
-                ))
-                .unwrap()
-        })
-        .collect()
+    let (verdicts, ledger) = alice.with_work_ledger().record(|alice| {
+        docs.iter()
+            .map(|doc| {
+                alice
+                    .eligibility(&WorthQueryEligibilityQuestion::new(
+                        Desktop,
+                        ReadViaFolder::reference(),
+                        DocumentFacts::doc_id(),
+                        (*doc).to_owned(),
+                    ))
+                    .unwrap()
+            })
+            .collect::<Vec<_>>()
+    });
+    // Every answer on either branch comes from that branch's closure.
+    assert!(
+        ledger.authorization_index_entries_read() > 0,
+        "the folder recursion reads the closure"
+    );
+    verdicts
 }
 
 fn edit(home: &TransitiveHome, clock: &WorthQueryAdmissionClock, branch: Branch, edit: GraphEdit) {

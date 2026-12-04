@@ -1,5 +1,5 @@
 //! Deep recursion over a relation without a declared closure is refused at
-//! schema validation, naming the relation and the ability with the fix; the
+//! schema validation, naming the relation and the rule with the fix; the
 //! same rule over a declared closure installs, and shallow recursion keeps
 //! walking live.
 use crate::application_schema::{
@@ -79,7 +79,7 @@ fn deep_recursion_over_an_undeclared_relation_is_refused_with_the_fix() {
         refused,
         ApplicationSchemaDeclarationDenial::RecursiveAuthorizationRelationRequiresIndex {
             relation: "Contains".into(),
-            ability: "ReadFolder".into(),
+            rule: "ability `ReadFolder`".into(),
             max_depth: 12,
         }
     );

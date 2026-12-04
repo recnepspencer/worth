@@ -213,13 +213,15 @@ pub enum ApplicationSchemaDeclarationDenial {
     MissingAbilityDependency,
     MissingAbilityPolicyDependency,
     InvalidAbilityPolicy,
-    /// An ability recurses deeper than a live walk is planned for over a
-    /// relation that declares no maintained closure. The fix is to declare
-    /// one on the relation:
+    /// An authorization rule (an ability path, a capability graph clause or
+    /// a capability resource path) recurses deeper than a live walk is
+    /// planned for over a relation that declares no maintained closure.
+    /// `rule` names it (``ability `X` ``, ``capability `Y` ``). The fix is to
+    /// declare a closure on the relation:
     /// `#[worth_query(relation, recursive(index = "<name>", max_depth = <n>, max_pairs = <m>))]`.
     RecursiveAuthorizationRelationRequiresIndex {
         relation: String,
-        ability: String,
+        rule: String,
         max_depth: u32,
     },
     /// A ReBAC rule could not lower; the cause names the authored path or condition.
@@ -238,20 +240,20 @@ impl std::fmt::Display for ApplicationSchemaDeclarationDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if let Self::RecursiveAuthorizationRelationRequiresIndex {
             relation,
-            ability,
+            rule,
             max_depth,
         } = self
         {
             return write!(
                 formatter,
                 concat!(
-                    "application schema declaration denied: ability `{ability}` recurses up to ",
+                    "application schema declaration denied: {rule} recurses up to ",
                     "{max_depth} hops over relation `{relation}`, deeper than the {ceiling} hops a ",
                     "live walk is planned for, and `{relation}` declares no reachability closure; ",
                     "declare one: #[worth_query(relation, recursive(index = \"{relation}_closure\", ",
                     "max_depth = {max_depth}, max_pairs = <ceiling>))]",
                 ),
-                ability = ability,
+                rule = rule,
                 max_depth = max_depth,
                 relation = relation,
                 ceiling = super::UNINDEXED_TRANSITIVE_DEPTH_CEILING,
