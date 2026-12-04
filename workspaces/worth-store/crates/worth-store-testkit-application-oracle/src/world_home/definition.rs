@@ -36,22 +36,6 @@ pub(super) fn authored_with_signal(
     limit: u64,
     signal: Box<SignalRuntime<(), (), (), (), ()>>,
 ) -> ApplicationWorldDefinition<(), (), (), (), ()> {
-    let bridge = RuntimeBridgeBuilder::new()
-        .with_signal_sink(UnboundDelivery)
-        .register_mapping(BridgeMappingRegistration::new(
-            BridgeMappingId::from_stable_name("application-home-profile"),
-            TruthPatchScope::for_target(
-                MappingSelector::exact("application-home-profile"),
-                AspectKey::new("profile").unwrap(),
-                TruthPatchTargetSelector::authoritative_aspect(),
-            ),
-            SnapshotReadContract::scalar(
-                AspectKey::new("profile").unwrap(),
-                ScalarAspectType::String,
-            ),
-            SignalInvalidationScope::from_stable_name("application-home-profile"),
-            CoarseRoutingMode::Direct,
-        ));
     let world = RuntimeWorldOwner::builder()
         .with_budgets(budgets(limit))
         .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
@@ -73,12 +57,31 @@ pub(super) fn authored_with_signal(
         signal,
         worth_signal::facade::durability::SignalDurableTierVocabulary::declare([((), "base")])
             .unwrap(),
-        bridge,
+        bridge(),
         "application-world-home",
     )
 }
 
-fn budgets(limit: u64) -> RuntimeWorldBudgets {
+pub(super) fn bridge() -> UnattachedRelationalBridgeBuilder {
+    RuntimeBridgeBuilder::new()
+        .with_signal_sink(UnboundDelivery)
+        .register_mapping(BridgeMappingRegistration::new(
+            BridgeMappingId::from_stable_name("application-home-profile"),
+            TruthPatchScope::for_target(
+                MappingSelector::exact("application-home-profile"),
+                AspectKey::new("profile").unwrap(),
+                TruthPatchTargetSelector::authoritative_aspect(),
+            ),
+            SnapshotReadContract::scalar(
+                AspectKey::new("profile").unwrap(),
+                ScalarAspectType::String,
+            ),
+            SignalInvalidationScope::from_stable_name("application-home-profile"),
+            CoarseRoutingMode::Direct,
+        ))
+}
+
+pub(super) fn budgets(limit: u64) -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
         branches: RuntimeWorldBranchBudgetInstallation {
             live_product_branches: 4,

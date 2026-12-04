@@ -55,6 +55,7 @@ pub(crate) struct RecoveredWorldPublicationRecord {
     pub(crate) signal: Option<Arc<worth_signal::facade::durability::SignalReadmittedSourcePoint>>,
     /// Present exactly for a mixed original with Native durable and Signal not.
     pub(crate) planned_signal: Option<RecoveredSignalLeg>,
+    pub(crate) recorded_signal_plan: Option<crate::durability::AdmittedWorldPlannedSignalLeg>,
     pub(crate) expected: ProductBranchObservation,
     pub(crate) binding: Arc<WorldDurableMediumBinding>,
     pub(crate) native: Mutex<RecoveredNativeCustody>,
@@ -269,6 +270,7 @@ pub(crate) struct RecoveredWorldPublicationInputs {
     pub(crate) native_identity: Option<worth_relational::facade::history::RelationalCommitIdentity>,
     pub(crate) signal: Option<Arc<worth_signal::facade::durability::SignalReadmittedSourcePoint>>,
     pub(crate) planned_signal: Option<crate::durability::AdmittedWorldPlannedSignalLeg>,
+    pub(crate) recorded_signal_plan: Option<crate::durability::AdmittedWorldPlannedSignalLeg>,
     pub(crate) expected: ProductBranchObservation,
     pub(crate) binding: Arc<WorldDurableMediumBinding>,
     pub(crate) native:
@@ -297,6 +299,7 @@ impl RecoveredWorldPublicationRecord {
             native_identity: input.native_identity,
             signal: input.signal,
             planned_signal: input.planned_signal.map(RecoveredSignalLeg::new),
+            recorded_signal_plan: input.recorded_signal_plan,
             expected: input.expected,
             binding: input.binding,
             native: Mutex::new(

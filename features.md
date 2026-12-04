@@ -50,6 +50,13 @@ Closing a database refuses cleanly if active sessions, live watches, gestures, o
 WORTH bans ambient system clocks (`now()`) inside core code and threads a single controlled clock plus explicit work, memory, and cancellation budgets through every operation. It also includes a full local civil calendar engine (supporting TZif, POSIX rules, Windows time zones, and fixed UTC offsets without silently falling back to UTC) that travels with the Home's trusted clock so capability windows and business-day schedules evaluate deterministically.
 - **Tie in when:** Adding deadlines, expiries, business-day rules, retries, or loops — always use the platform clock/calendar and check the caller's budget and cancellation token.
 
+### WAL Group Commit
+
+Directory Store coalesces concurrent ordered-journal bundles into one WAL write
+and barrier under a configurable policy. The cohort waits for the strongest
+barrier requested by its admitted bundles. Pinned physical journal readers can
+keep reading their selected root during an in-flight WAL sync.
+
 ### Resumable Exact History Cursors & Publication Journal
 Beyond reading the current head, apps can open resumable exact-history cursors against any retained basis and page through the canonical performed-publication journal without scanning the whole database or risking lost positions across calls.
 - **Tie in when:** Changing commit formats, branch retention, or disclosure rules — keep historical cursors fail-closed on pruned history and disclosure-safe on every page.

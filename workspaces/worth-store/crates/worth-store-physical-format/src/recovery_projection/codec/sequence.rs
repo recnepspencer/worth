@@ -7,9 +7,7 @@ pub(super) fn write_sequence<T>(
 ) {
     target.extend_from_slice(&(values.len() as u64).to_le_bytes());
     for value in values {
-        let mut encoded = Vec::new();
-        write(&mut encoded, value);
-        field(target, &encoded);
+        write_delimited(target, |target| write(target, value));
     }
 }
 

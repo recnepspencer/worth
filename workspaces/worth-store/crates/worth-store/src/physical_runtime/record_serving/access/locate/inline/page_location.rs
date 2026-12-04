@@ -26,7 +26,7 @@ pub(super) fn locate_inline_page(
         reader.residency.clone(),
         reader.format,
         reader.access,
-        reader.current_root.clone(),
+        reader.current_root.manifest().clone(),
     )
     .locate(
         allocation,

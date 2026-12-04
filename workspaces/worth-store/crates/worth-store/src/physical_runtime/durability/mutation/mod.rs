@@ -49,17 +49,16 @@ pub(in crate::physical_runtime) use admission::AdmittedPhysicalMutation;
 pub(in crate::physical_runtime) use idempotency::PhysicalBindingDecodingContext;
 pub(in crate::physical_runtime::durability) use idempotency::PhysicalMutationIdempotencyRegistry;
 pub(in crate::physical_runtime) use idempotency::{
-    AllocatedPhysicalMutationAttemptBinding, PersistedPhysicalMutationAttemptBinding,
-    PhysicalMutationBindingCompactionCutover, PhysicalMutationBindingCompactionRuntimeAuthority,
-    PhysicalMutationGroupSealingBinding, PhysicalMutationIdempotencyGroupSealDenial,
-    PhysicalMutationIdempotencyRegistryAdmission,
+    rebuild_idempotency, AllocatedPhysicalMutationAttemptBinding,
+    PersistedPhysicalMutationAttemptBinding, PhysicalMutationBindingCompactionCutover,
+    PhysicalMutationBindingCompactionRuntimeAuthority, PhysicalMutationGroupSealingBinding,
+    PhysicalMutationIdempotencyGroupSealDenial, PhysicalMutationIdempotencyRegistryAdmission,
     PhysicalMutationIdempotencyRegistryAdmissionError, PhysicalMutationIdempotencyRegistryDenial,
     PhysicalMutationIdempotencyRuntimeAuthority, PhysicalMutationIdempotencyRuntimeOwner,
     PhysicalMutationPreSealCancellationDenial, PhysicalMutationTerminalizationDenial,
     PhysicalMutationUnresolvedBindingObservation, PhysicalOriginalDropCompleted,
     PhysicalOriginalDropNoEffect, PhysicalRecoveredOriginalDropNoDurableEffect,
     RebuiltPhysicalMutationIdempotency, UnallocatedPhysicalMutationAttemptBinding,
-    rebuild_idempotency,
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use idempotency::{
@@ -69,7 +68,9 @@ pub(in crate::physical_runtime) use idempotency::{
 pub(in crate::physical_runtime) use idempotency::{
     TerminalHeadNoRetryClaim, TerminalHeadRetryClaimDenial,
 };
-pub(in crate::physical_runtime) use request::PhysicalMutationDurabilityRequest;
+pub(in crate::physical_runtime) use request::{
+    PhysicalMutationDurabilityRequest, WalCommitRequirement,
+};
 pub(in crate::physical_runtime) use request_fingerprint::{
     PhysicalMutationFingerprintInput, PhysicalMutationOperationFamily,
     PhysicalMutationPayloadDigest, PhysicalMutationRequestScope, PhysicalMutationSecurityBasis,

@@ -94,9 +94,11 @@ impl BridgeReadmittedAuthoredAssembly {
             return Err(D::FreshSignalProgramme);
         }
         let bridge: &crate::facade::RuntimeBridge = &builder.runtime.bridge;
-        if bridge.authoritative_source_profile()
-            != self.program.bridge.authoritative_source_profile()
-            || bridge.signal_runtime_key != self.program.bridge.signal_runtime_key
+        let incumbent = &self.program.bridge;
+        if !matches!(
+            (&bridge.source_adapter, &incumbent.source_adapter),
+            (Some(candidate), Some(current)) if Arc::ptr_eq(candidate, current)
+        ) || bridge.authoritative_source_profile() != incumbent.authoritative_source_profile()
         {
             return Err(D::SourceProfileMismatch);
         }
@@ -152,6 +154,11 @@ impl BridgeReadmittedAuthoredAssembly {
             .bridge
             .take()
             .expect("validated original programme template");
+        // The prepared template's graph is empty and will be discarded. Keep
+        // the live Signal owner's key and lowering authority with its graph.
+        template.signal_runtime_key = incumbent.signal_runtime_key;
+        template.signal_runtime_custody = incumbent.signal_runtime_custody.clone();
+        template.signal_aspect_lowering_owner = incumbent.signal_aspect_lowering_owner.clone();
         template.diagnostics = template.diagnostics.for_authored_installation();
         template.semantic_dependency_registry = Default::default();
         template.correspondence_allocations = Default::default();

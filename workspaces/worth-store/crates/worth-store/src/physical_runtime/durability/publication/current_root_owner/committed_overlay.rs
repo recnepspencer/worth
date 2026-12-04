@@ -9,6 +9,9 @@
 
 use std::collections::VecDeque;
 
+mod chain;
+pub(super) use chain::CommittedOverlay;
+
 use worth_proof::NonEmpty;
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
@@ -132,7 +135,7 @@ impl PhysicalCurrentRootState {
     /// waits in the chain and none was taken by a publication that has not
     /// (or never) advanced the durable root.
     pub(super) fn committed_root_published(&self) -> bool {
-        self.committed.is_empty() && self.current_root == self.durable_root
+        self.committed.pending_is_empty() && self.current_root == self.durable_root
     }
 
     /// The current root, only when no WAL-first delta is unpublished.
@@ -148,16 +151,8 @@ impl PhysicalCurrentRootState {
 
     /// Resident bytes of every unpublished delta, a taken chain included.
     pub(super) fn committed_chain_bytes(&self) -> u64 {
-        self.taken_bytes + chain_bytes(&self.committed)
+        self.committed.resident_bytes()
     }
-}
-
-fn chain_bytes(chain: &VecDeque<CommittedRootDelta>) -> u64 {
-    chain
-        .iter()
-        .flat_map(|delta| delta.frames.iter())
-        .map(StagedCandidateFrame::byte_count)
-        .sum()
 }
 
 /// Keeps a taken chain's bytes charged until its publication ends, however
@@ -166,7 +161,7 @@ pub(in crate::physical_runtime) struct TakenChainCharge<'a>(&'a PhysicalCurrentR
 
 impl Drop for TakenChainCharge<'_> {
     fn drop(&mut self) {
-        self.0.lock_publication_state().taken_bytes = 0;
+        self.0.lock_publication_state().committed.finish_take();
     }
 }
 
@@ -209,7 +204,8 @@ impl PhysicalCurrentRootOwner {
             transition,
         } = installation;
         state.select_committed(delta.root.clone(), free_space);
-        state.committed.push_back(delta);
+        state.committed.push(delta);
+        state.publish_committed_snapshot();
         drop(state);
         transition.release();
         Ok(())
@@ -225,12 +221,10 @@ impl PhysicalCurrentRootOwner {
         &self,
     ) -> Result<Option<(VecDeque<CommittedRootDelta>, TakenChainCharge<'_>)>, ()> {
         let mut state = self.lock_publication_state();
-        match state.committed.front() {
+        match state.committed.pending_front() {
             None if state.current_root == state.durable_root => Ok(None),
             Some(first) if first.source_root == state.durable_root => {
-                let chain = std::mem::take(&mut state.committed);
-                state.taken_bytes = chain_bytes(&chain);
-                Ok(Some((chain, TakenChainCharge(self))))
+                Ok(Some((state.committed.take(), TakenChainCharge(self))))
             }
             _ => Err(()),
         }
@@ -240,12 +234,9 @@ impl PhysicalCurrentRootOwner {
     /// delta installed since it was taken (each such delta builds on it).
     pub(in crate::physical_runtime) fn restore_committed_chain(
         &self,
-        mut chain: VecDeque<CommittedRootDelta>,
+        chain: VecDeque<CommittedRootDelta>,
     ) {
-        let mut state = self.lock_publication_state();
-        chain.append(&mut state.committed);
-        state.committed = chain;
-        state.taken_bytes = 0;
+        self.lock_publication_state().committed.restore(chain);
     }
 
     /// Records that `published` (the last taken delta's root) is now on media,
@@ -260,7 +251,7 @@ impl PhysicalCurrentRootOwner {
         state.durable_root = published;
         state.previous_root = Some(RetainedPhysicalRoot::from_manifest(retained));
         state.namespace_evidence = evidence;
-        state.taken_bytes = 0;
+        state.committed.finish_take();
     }
 
     /// Held across chain publication and checkpoint capture: no WAL-first
@@ -347,7 +338,7 @@ impl PhysicalCurrentRootOwner {
     /// publication in flight), alongside their total resident bytes.
     pub(in crate::physical_runtime) fn committed_backlog_state(&self) -> (bool, u64) {
         let state = self.lock_publication_state();
-        let has_backlog = !state.committed.is_empty() || state.taken_bytes > 0;
+        let has_backlog = state.committed.has_backlog();
         (has_backlog, state.committed_chain_bytes())
     }
 

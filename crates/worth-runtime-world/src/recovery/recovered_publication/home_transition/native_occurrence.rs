@@ -36,10 +36,7 @@ impl SubmittedContinuationWork {
             .filter(|row| row.open().association == open.association);
         let occurrence = matches.next().ok_or(Denial::NativeEffectMismatch)?;
         let relational = owners.relational().ok_or(Denial::NativeEffectMismatch)?;
-        if matches.next().is_some()
-            || occurrence.open() != open
-            || occurrence.relational() != Some(relational)
-        {
+        if matches.next().is_some() || occurrence.open() != open || occurrence.owners() != owners {
             return Err(Denial::NativeEffectMismatch);
         }
         let actual = self.work.native.custody().effect().subject();
@@ -60,16 +57,27 @@ impl SubmittedContinuationWork {
             common,
             native,
             record_backing,
+            signal,
         } = self.work;
-        let record = crate::history::ReadmittedPublicationRecord::new_native(
+        use crate::history::RecoveredWorldOwnerEvidence as Owners;
+        let owners = match signal {
+            Some(signal) => Owners::RelationalAndSignal {
+                relational: native,
+                signal,
+            },
+            None => Owners::RelationalOnly(native),
+        };
+        let record = crate::history::ReadmittedPublicationRecord::new(
             record_backing,
             common.before.snapshot().clone(),
             common.after.clone(),
             common.attempt.clone(),
             occurrence.location().clone(),
             occurrence.publishing_incarnation(),
-            native,
-        );
+            owners,
+        )
+        .native_view()
+        .expect("a positioned step always carries its original Native effect");
         MaterializedContinuationWork {
             common,
             record,

@@ -6,6 +6,10 @@ pub(super) fn write_operation(
     target: &mut Vec<u8>,
     operation: &PersistedPhysicalRecoveryOperation,
 ) {
+    if let PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(anchored) = operation {
+        super::anchor_advance::write_operation(target, anchored);
+        return;
+    }
     let mut binding_bytes = Vec::with_capacity(160);
     let binding = match operation {
         PersistedPhysicalRecoveryOperation::None => {
@@ -72,13 +76,7 @@ pub(super) fn write_operation(
             binding_bytes.push(8);
             *binding
         }
-        PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(anchored) => {
-            binding_bytes.push(11);
-            super::anchor_advance::write_anchor_advances(&mut binding_bytes, anchored);
-            field(target, &binding_bytes);
-            super::anchor_advance::write_released(target, anchored);
-            return;
-        }
+        PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(_) => unreachable!(),
         PersistedPhysicalRecoveryOperation::TerminalReleaseHeadRetired(retirement) => {
             binding_bytes.push(9);
             write_record(&mut binding_bytes, retirement.declaration_record());

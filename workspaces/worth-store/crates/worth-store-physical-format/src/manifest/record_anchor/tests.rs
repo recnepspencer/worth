@@ -75,6 +75,20 @@ fn tables_stay_sorted_and_bounded() {
 }
 
 #[test]
+fn a_new_last_anchor_fills_the_final_free_slot() {
+    let mut table = RecordAnchorTable::EMPTY;
+    for index in 0..MAXIMUM_RECORD_ANCHORS - 1 {
+        table = table
+            .advanced(advance(&format!("a{index:02}"), 0, 1))
+            .unwrap();
+    }
+    let table = table.advanced(advance("z", 0, 2)).unwrap();
+    assert_eq!(table.iter().count(), MAXIMUM_RECORD_ANCHORS);
+    assert_eq!(table.get(name("z")).unwrap().record(), record(2));
+    assert_eq!(table.get(name("a00")).unwrap().record(), record(1));
+}
+
+#[test]
 fn encoding_round_trips_and_refuses_noncanonical_bytes() {
     let table = RecordAnchorTable::EMPTY
         .advanced(advance("b", 0, 2))

@@ -65,5 +65,6 @@ pub enum PhysicalReclaimPassEnd {
 pub struct PhysicalReclaimPass {
     pub retired_artifacts: u64,
     pub retired_bytes: u64,
+    pub discovered_superseded: u64,
     pub end: PhysicalReclaimPassEnd,
 }

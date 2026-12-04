@@ -18,6 +18,7 @@ use crate::{
 use std::sync::Arc;
 use worth_proof::RelationalPublicationReadmitted;
 use worth_relational::facade::durability::RelationalRecoveredPublicationCustody;
+use worth_signal::facade::durability::SignalReadmittedSourcePoint;
 
 pub(crate) struct ContinuationCommon {
     pub(crate) control: Option<Arc<crate::publication::HomeTransitionEffectControlState>>,
@@ -39,6 +40,7 @@ pub(crate) struct PreparedOriginalContinuation {
     pub(crate) association: [u8; 32],
     pub(crate) common: ContinuationCommon,
     pub(crate) record_backing: ReadmittedPublicationRecordBacking,
+    pub(crate) signal: Option<Arc<SignalReadmittedSourcePoint>>,
     pub(crate) operation: crate::lifecycle::owner::RuntimeWorldOperationReservation,
     pub(crate) publication_capacity: crate::lifecycle::owner::ReservedPublicationAttemptCapacity,
     pub(crate) memory: Option<worth_execution::ExecutionMemoryReservation>,
@@ -58,6 +60,7 @@ impl PreparedOriginalContinuation {
                     common: self.common,
                     native,
                     record_backing: self.record_backing,
+                    signal: self.signal,
                 },
             )),
             _operation: self.operation,
@@ -71,6 +74,7 @@ pub(super) struct NativeContinuationWork {
     pub(super) common: ContinuationCommon,
     pub(super) native: RelationalPublicationReadmitted<RelationalRecoveredPublicationCustody>,
     pub(super) record_backing: ReadmittedPublicationRecordBacking,
+    pub(super) signal: Option<Arc<SignalReadmittedSourcePoint>>,
 }
 pub(super) struct SubmittedContinuationWork {
     pub(super) work: NativeContinuationWork,

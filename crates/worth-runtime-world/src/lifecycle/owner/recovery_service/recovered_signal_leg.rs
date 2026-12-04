@@ -15,7 +15,7 @@ use std::sync::Arc;
 use worth_signal::facade::durability::SignalReadmittedSourcePoint;
 
 /// Whether the original now holds Signal's durable effect.
-pub(super) enum SignalLegProgress {
+pub(in crate::lifecycle::owner) enum SignalLegProgress {
     Durable,
     Pending,
 }
@@ -26,10 +26,11 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
-    pub(super) fn complete_recovered_signal_leg(
+    pub(in crate::lifecycle::owner) fn complete_recovered_signal_leg(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         record: &RecoveredWorldPublicationRecord,
+        cancellation: &crate::publication::RuntimeWorldCancellationToken,
     ) -> Result<SignalLegProgress, Denial> {
         let Some(leg) = &record.planned_signal else {
             return Ok(SignalLegProgress::Durable);
@@ -50,13 +51,12 @@ where
                     .map_err(Denial::SignalLeg)?;
                 // From here a lost fate must never begin a second leg.
                 *phase = Phase::ReopenRequired;
-                let cancellation = crate::publication::RuntimeWorldCancellationSource::new();
                 let task = prepared
                     .begin_recovered(
                         *execution,
                         record,
                         &attachment.issuer,
-                        cancellation.token().signal_token(),
+                        cancellation.signal_token(),
                     )
                     .map_err(|_| Denial::Admission(Recovery::ReopenRequired))?;
                 *phase = Phase::Driving(task);

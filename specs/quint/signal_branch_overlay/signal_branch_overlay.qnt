@@ -59,7 +59,7 @@ module signal_branch_overlay {
 
   pure def admissible(page: Page, branch: int, commit: int, schema: int, scope: int): bool =
     (MUTANT == 9 or page.branch == branch and page.commit == commit)
-    and page.schema == schema and page.scope == scope
+    and (MUTANT == 10 or page.schema == schema) and page.scope == scope
     and (MUTANT == 8 or page.checksum == modelChecksum(page.branch, page.commit, page.schema, page.scope, page.stored))
 
   action init = state' = {
@@ -211,7 +211,12 @@ module signal_branch_overlay {
     val input = state.authored.get(branch)
     val schema = state.schemas.get(branch)
     val cached = Map(overlayKey(1, input, 0, schema) -> (derived(input) + schema))
+    val commit = state.branches.get(branch)
+    val stored = derived(input) + schema
+    val page = { branch: branch, commit: commit, schema: schema, scope: 0,
+      stored: stored, checksum: modelChecksum(branch, commit, schema, 0, stored) }
     not(cached.keys().contains(overlayKey(1, input, 0, schema + 1)))
+      and not(admissible(page, branch, commit, schema + 1, 0))
   })
 
   val NoVolatilePersistence = state.pages.keys().forall(branch => {

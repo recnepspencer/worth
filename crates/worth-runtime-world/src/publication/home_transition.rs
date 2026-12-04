@@ -29,6 +29,22 @@ pub(crate) struct HomeTransitionOpenAssignment {
     pub(crate) original_program_revision: [u8; 32],
 }
 
+impl HomeTransitionOpenAssignment {
+    /// Every positioned step owns a Native effect. Only the target may advance Signal.
+    pub(crate) fn admit_component_intent(
+        plan: &HomeProgramTransitionPlanDescription,
+        step: u32,
+        intent: &super::CompositeComponentIntent,
+    ) -> Result<(), super::WorldOpenAttemptRefusal> {
+        if !intent.changes_relational()
+            || (intent.changes_signal() && step != plan.target_meaning().step())
+        {
+            return Err(super::WorldOpenAttemptRefusal::IdentityScope);
+        }
+        Ok(())
+    }
+}
+
 /// The Home intent may describe these assignments, but only World issues them.
 /// The actual operation keeps owner close from retiring a still-publishing plan.
 #[derive(Debug)]

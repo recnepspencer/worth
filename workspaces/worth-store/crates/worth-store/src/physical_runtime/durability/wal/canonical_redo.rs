@@ -44,7 +44,7 @@ impl PartialOrd for RedoRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalRedoRecords {
     records: CanonicalVec<RedoRecord>,
-    encoded: Vec<u8>,
+    encoded_bytes: usize,
     digest: [u8; 32],
 }
 
@@ -54,6 +54,7 @@ impl CanonicalRedoRecords {
         range: WalLsnRange,
         targets: &[CanonicalVec<PhysicalRedoTargetClaim>],
         projection: &PersistedPhysicalRecoveryProjection,
+        target: &mut Vec<u8>,
     ) -> Self {
         let nonempty = NonEmpty::try_from_vec(records)
             .expect("durable mutation preparation rejects an empty record batch");
@@ -94,13 +95,9 @@ impl CanonicalRedoRecords {
             .collect::<Vec<_>>();
         let records = CanonicalVec::try_from_sorted(ordered)
             .expect("monotonic ordinals establish canonical owner order");
-        let encoded = encode(records.as_slice(), projection);
-        let digest = Sha256::digest(&encoded).into();
-        Self {
-            records,
-            encoded,
-            digest,
-        }
+        let start = target.len();
+        write_redo(target, records.as_slice(), projection);
+        Self::sealed(records, &target[start..])
     }
 
     pub fn records(&self) -> &[RedoRecord] {
@@ -113,6 +110,7 @@ impl CanonicalRedoRecords {
     pub(in crate::physical_runtime) fn from_source_copy(
         range: WalLsnRange,
         projection: &PersistedPhysicalRecoveryProjection,
+        target: &mut Vec<u8>,
     ) -> Self {
         let worth_store_physical_format::PersistedPhysicalRecoveryPayload::SourceCopy(recipe) =
             projection.payload()
@@ -131,18 +129,18 @@ impl CanonicalRedoRecords {
             range.start().get(),
             projection,
         );
-        Self {
-            records: CanonicalVec::try_from_sorted(vec![record])
-                .expect("one copy record is canonical"),
-            digest: Sha256::digest(&encoded).into(),
-            encoded,
-        }
+        target.extend_from_slice(&encoded);
+        Self::sealed(
+            CanonicalVec::try_from_sorted(vec![record]).expect("one copy record is canonical"),
+            &encoded,
+        )
     }
 
     /// A root-only member carries no data record: its typed
     /// recovery operation is the whole redo.
     pub(in crate::physical_runtime) fn without_records(
         projection: &PersistedPhysicalRecoveryProjection,
+        target: &mut Vec<u8>,
     ) -> Self {
         assert!(
             projection.operation().is_record_less(),
@@ -150,26 +148,35 @@ impl CanonicalRedoRecords {
         );
         let records =
             CanonicalVec::try_from_sorted(Vec::new()).expect("an empty record set is canonical");
-        let encoded = encode(records.as_slice(), projection);
-        Self {
-            digest: Sha256::digest(&encoded).into(),
-            records,
-            encoded,
-        }
+        let start = target.len();
+        write_redo(target, records.as_slice(), projection);
+        Self::sealed(records, &target[start..])
     }
 
-    pub fn encoded(&self) -> &[u8] {
-        &self.encoded
+    pub(in crate::physical_runtime) fn replace_written_payload(
+        self,
+        replacement: &[u8],
+        target: &mut Vec<u8>,
+    ) -> Self {
+        target.truncate(target.len() - self.encoded_bytes);
+        target.extend_from_slice(replacement);
+        Self::sealed(self.records, replacement)
+    }
+
+    fn sealed(records: CanonicalVec<RedoRecord>, encoded: &[u8]) -> Self {
+        Self {
+            digest: Sha256::digest(encoded).into(),
+            records,
+            encoded_bytes: encoded.len(),
+        }
     }
 
     pub const fn digest(&self) -> [u8; 32] {
         self.digest
     }
 
-    pub(in crate::physical_runtime) fn with_encoded_payload(mut self, encoded: Vec<u8>) -> Self {
-        self.digest = Sha256::digest(&encoded).into();
-        self.encoded = encoded;
-        self
+    pub(in crate::physical_runtime) const fn encoded_bytes(&self) -> usize {
+        self.encoded_bytes
     }
 
     pub(in crate::physical_runtime) fn into_prepared_record_bytes(self) -> Vec<Vec<u8>> {
@@ -205,54 +212,41 @@ impl RedoRecord {
     }
 }
 
-fn encode(records: &[RedoRecord], projection: &PersistedPhysicalRecoveryProjection) -> Vec<u8> {
-    // Extent chunk frames refer to the record bytes this member carries.
-    let record_bytes = |index: usize| records.get(index).map(|record| record.bytes.as_slice());
-    let projection_bytes = projection.encode_in_redo_member(
-        worth_store_physical_format::RedoMemberRecords::new(&record_bytes),
-    );
-    let mut capacity = field_len(REDO_DOMAIN.len())
-        .and_then(|length| length.checked_add(8))
-        .expect("admitted redo domain and record count fit an addressable buffer");
-    for record in records {
-        capacity = capacity
-            .checked_add(4 + 8 + 8)
-            .and_then(|length| length.checked_add(field_len(record.bytes.len())?))
-            .expect("admitted redo record bytes fit an addressable buffer");
-        for claim in record.targets.as_slice() {
-            let mut target = Vec::with_capacity(96);
-            claim.target().write_canonical(&mut target);
-            capacity = capacity
-                .checked_add(field_len(target.len()).expect("canonical target length fits"))
-                .and_then(|length| length.checked_add(32))
-                .expect("admitted redo target bytes fit an addressable buffer");
-        }
-    }
-    capacity = capacity
-        .checked_add(field_len(projection_bytes.len()).expect("projection length fits"))
-        .expect("admitted recovery projection fits an addressable buffer");
-    let mut encoded = Vec::with_capacity(capacity);
-    write_field(&mut encoded, REDO_DOMAIN);
+fn write_redo(
+    encoded: &mut Vec<u8>,
+    records: &[RedoRecord],
+    projection: &PersistedPhysicalRecoveryProjection,
+) {
+    write_field(encoded, REDO_DOMAIN);
     encoded.extend_from_slice(&(records.len() as u64).to_le_bytes());
     for record in records {
         encoded.extend_from_slice(&record.ordinal.to_le_bytes());
         encoded.extend_from_slice(&record.lsn.get().to_le_bytes());
         encoded.extend_from_slice(&(record.targets.as_slice().len() as u64).to_le_bytes());
         for claim in record.targets.as_slice() {
-            let mut target = Vec::with_capacity(32);
-            claim.target().write_canonical(&mut target);
-            write_field(&mut encoded, &target);
+            let prefix = encoded.len();
+            encoded.extend_from_slice(&[0; 8]);
+            let start = encoded.len();
+            claim.target().write_canonical(encoded);
+            let length = (encoded.len() - start) as u64;
+            encoded[prefix..start].copy_from_slice(&length.to_le_bytes());
             encoded.extend_from_slice(&claim.resulting_payload_digest());
         }
-        write_field(&mut encoded, &record.bytes);
+        write_field(encoded, &record.bytes);
     }
-    write_field(&mut encoded, &projection_bytes);
-    debug_assert_eq!(encoded.len(), capacity);
-    encoded
+    // Extent chunk frames refer to the record bytes this member carries.
+    let record_bytes = |index: usize| records.get(index).map(|record| record.bytes.as_slice());
+    projection.append_delimited_in_redo_member(
+        encoded,
+        worth_store_physical_format::RedoMemberRecords::new(&record_bytes),
+    );
 }
 
-fn field_len(payload_len: usize) -> Option<usize> {
-    8_usize.checked_add(payload_len)
+#[cfg(test)]
+fn encode(records: &[RedoRecord], projection: &PersistedPhysicalRecoveryProjection) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    write_redo(&mut encoded, records, projection);
+    encoded
 }
 
 fn write_field(target: &mut Vec<u8>, bytes: &[u8]) {
@@ -270,7 +264,7 @@ mod inline_page_gap_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{encode, field_len, write_field, RedoRecord, REDO_DOMAIN};
+    use super::{encode, write_field, RedoRecord, REDO_DOMAIN};
     use crate::physical_runtime::durability::{PhysicalDataFrameIdentity, PhysicalRedoTargetClaim};
     use worth_proof::CanonicalVec;
     use worth_store_physical_format::{
@@ -283,7 +277,7 @@ mod tests {
     use worth_store_wal::LogSequenceNumber;
 
     #[test]
-    fn exact_reserved_redo_matches_previous_wire_bytes_with_target_and_large_frame() {
+    fn redo_preserves_wire_fields_for_targets_and_large_frames() {
         let record = PersistedRecordIdentity::new([7; 16], 9).unwrap();
         let extent = PhysicalGenerationAuthority::for_canonical_physical_format()
             .record_extent_cell(PhysicalExtentId::from_raw(3).unwrap())
@@ -351,12 +345,5 @@ mod tests {
         }
         write_field(&mut previous, &projection.encode());
         assert_eq!(encoded, previous);
-        assert_eq!(encoded.capacity(), encoded.len());
-    }
-
-    #[test]
-    fn field_length_rejects_address_space_overflow() {
-        assert_eq!(field_len(0), Some(8));
-        assert_eq!(field_len(usize::MAX), None);
     }
 }

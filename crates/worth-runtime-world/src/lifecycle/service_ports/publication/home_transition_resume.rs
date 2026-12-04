@@ -23,7 +23,7 @@ where
             worth_relational::facade::branch::RelationalBranchBasisAdmissionIdentity,
         >,
         claim: crate::recovery::WorldRecoveredUnpublishedEffects,
-        change: worth_relational::facade::mvcc::RelationalTransactionIntent,
+        change: crate::publication::CompositeComponentIntent,
         cancellation: &RuntimeWorldCancellationToken,
         deadline: Option<RuntimeWorldInstant>,
     ) -> Result<WorldOpenedPublicationAttempt, Refused> {

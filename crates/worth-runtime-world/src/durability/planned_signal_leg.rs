@@ -32,6 +32,13 @@ impl WorldDurableOpenCustody {
             open.component_intent,
             WorldOpenComponentIntent::RelationalAndSignal
         );
+        if let Some(recorded) = self.recorded_signal_leg() {
+            return if recorded.leg().as_bytes() == leg.as_bytes() {
+                Ok(())
+            } else {
+                Err(super::WorldDurableFrameDenial::DigestMismatch.into())
+            };
+        }
         let subject = WorldDurableArtifact::from_input(
             WorldArtifactInput::PlannedSignalLeg {
                 association: &open.association,

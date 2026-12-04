@@ -65,16 +65,16 @@ fn reclamation_consumes_only_the_exact_oldest_inventory_entry() {
     inventory
         .record_completed_append(identity(2, 7), range(3, 5), 90)
         .unwrap();
-    let oldest = inventory.entries()[0];
-    let successor = inventory.entries()[1];
+    let oldest = inventory.entries.as_slice()[0];
+    let successor = inventory.entries.as_slice()[1];
 
     assert_eq!(
         inventory.consume_reclaimed_head(successor),
         Err(PhysicalWalSegmentInventoryUpdateDenial::ArtifactOrder)
     );
-    assert_eq!(inventory.entries().len(), 2);
+    assert_eq!(inventory.entries.as_slice().len(), 2);
     assert_eq!(inventory.consume_reclaimed_head(oldest), Ok(oldest));
-    assert_eq!(inventory.entries(), &[successor]);
+    assert_eq!(inventory.entries.as_slice(), &[successor]);
 }
 
 #[test]

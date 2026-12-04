@@ -4,9 +4,35 @@ use worth_query_testkit_document_retention::facade::directory_home::{
 };
 
 #[test]
-fn checkpoint_transition_refuses_ordinary_reopen_and_guards_signal_programme_migration() {
+fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reopen() {
     let dir = unique_directory("temporal-program-transition");
     let predecessor = DirectoryHomeGuard::wrap(open_predecessor_directory(dir.clone()), dir);
+    let definition_commit = {
+        let conditional = predecessor.conditional::<TemporalConditional>().unwrap();
+        let installed = conditional.as_ref().as_ref().unwrap();
+        let selected = predecessor
+            .with_host_advancement(|phase| {
+                predecessor
+                    .on_branch(predecessor.current_world())
+                    .select(&phase)
+                    .unwrap()
+            })
+            .unwrap();
+        let published = selected
+            .publish_conditional_definition(
+                &installed.clock,
+                std::sync::Arc::clone(&installed.definition_predicate),
+                &worth_query_host::facade::runtime::RuntimeWorldCancellationSource::new().token(),
+            )
+            .unwrap();
+        let primary_graph::WorthQueryConditionalDefinitionPublicationOutcome::Performed(
+            publication,
+        ) = published
+        else {
+            panic!("the original Home must durably publish a runtime-authored definition");
+        };
+        *publication.product_commit()
+    };
     let dir = predecessor.checkpoint_and_close_for_reopen();
 
     let ordinary_refused =
@@ -50,10 +76,18 @@ fn checkpoint_transition_refuses_ordinary_reopen_and_guards_signal_programme_mig
 
     // Predecessor Directory Home remains completely intact after both refusals.
     let reopened = DirectoryHomeGuard::wrap(open_predecessor_directory(dir.clone()), dir);
-    assert!(reopened
-        .with_host_advancement(|host_phase| reopened
-            .on_branch(reopened.current_world())
-            .select(&host_phase)
-            .is_ok())
-        .expect("installed host call opens"));
+    let selected = reopened
+        .with_host_advancement(|phase| {
+            reopened
+                .on_branch(reopened.current_world())
+                .select(&phase)
+                .unwrap()
+        })
+        .expect("installed host call opens");
+    let reopened_commit = selected.product().selected_commit();
+    assert_eq!(reopened_commit.ordinal(), definition_commit.ordinal());
+    assert_eq!(
+        reopened_commit.owner_identity().durable(),
+        definition_commit.owner_identity().durable()
+    );
 }

@@ -204,26 +204,28 @@ fn stage_root_frames(
     plan: &mut PublicationPlan,
     residency: &mut StoreCandidateFramePublicationSession<'_>,
 ) -> Result<Vec<StagedCandidateFrame>, ()> {
-    let mut targets = Vec::with_capacity(plan.manifests.len() + 1);
-    for (target, bytes) in &mut plan.manifests {
+    let count = plan.manifests.len() + 1;
+    let manifests = plan.manifests.iter_mut().map(|(target, bytes)| {
         let role = if matches!(target.artifact(), RecordArtifactFile::ExtentArena { .. }) {
             CandidateFrameRole::ExtentManifest
         } else {
             CandidateFrameRole::ManifestBlock
         };
-        targets.push((
+        (
             role,
             CandidateFrameCoordinate::new(target.artifact(), target.offset()),
             std::mem::take(bytes),
-        ));
-    }
-    targets.push((
-        CandidateFrameRole::RootManifest,
-        CandidateFrameCoordinate::new(plan.root, 0),
-        std::mem::take(&mut plan.root_bytes),
-    ));
-    let mut frames = Vec::with_capacity(targets.len());
-    for (role, coordinate, bytes) in targets {
+        )
+    });
+    let root = std::iter::once_with(|| {
+        (
+            CandidateFrameRole::RootManifest,
+            CandidateFrameCoordinate::new(plan.root, 0),
+            std::mem::take(&mut plan.root_bytes),
+        )
+    });
+    let mut frames = Vec::with_capacity(count);
+    for (role, coordinate, bytes) in manifests.chain(root) {
         match residency.stage_frame(CandidateFrame::new(role, coordinate, bytes)) {
             Ok(staged) => frames.push(staged),
             Err(_) => return Err(discard(frames, ())),

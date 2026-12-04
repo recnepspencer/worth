@@ -52,7 +52,7 @@ pub(super) fn publish<
                 request,
                 source.clone(),
                 program_source,
-                steps.change(position),
+                CompositeComponentIntent::relational_only(steps.change(position)),
                 grant.plan(),
                 grant.original(),
                 reservation,

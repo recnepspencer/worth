@@ -33,3 +33,7 @@ module MissingPayloadChecksum {
 module MissingBranchBasis {
   import signal_branch_overlay(MUTANT = 9).* from "./signal_branch_overlay"
 }
+
+module MissingPageSchemaVersion {
+  import signal_branch_overlay(MUTANT = 10).* from "./signal_branch_overlay"
+}

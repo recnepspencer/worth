@@ -11,15 +11,15 @@ use super::{
 };
 use crate::physical_runtime::work::PhysicalWorkAdmissionAuthority;
 use crate::physical_runtime::{
+    instance::{
+        PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
+    },
+    record_serving::RecordWorkAdmission,
     PhysicalDurabilityObservation, PhysicalEffectRecoveryObligation, PhysicalExecutorCommand,
     PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
     PhysicalWorkExecution, PhysicalWorkReadiness, PhysicalWorkScheduler,
     PhysicalWorkSettlementEvidence, SealedPhysicalDurabilityGroupMembers,
     WalDurablePhysicalMutationMembers,
-    instance::{
-        PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
-    },
-    record_serving::RecordWorkAdmission,
 };
 
 #[derive(Clone)]
@@ -59,11 +59,12 @@ impl PhysicalWalGroupBarrierPort {
     pub(in crate::physical_runtime) fn synchronize_appended_group(
         &self,
         appended: SealedPhysicalDurabilityGroupMembers,
+        durability: crate::physical_runtime::durability::WalCommitRequirement,
     ) -> PhysicalWalGroupBarrierOutcome {
         let declaration = match PhysicalWalGroupBarrierDeclaration::for_appended_group(
             &appended,
             self.durability,
-            self.acknowledgement(),
+            self.acknowledgement(durability),
         ) {
             Ok(declaration) => declaration,
             Err(denial) => {

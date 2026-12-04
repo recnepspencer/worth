@@ -1,6 +1,7 @@
 //! Successor-owned native contribution for the additive B application.
 use super::schema::{
-    Account, AccountIdentity, HomeRecords, IdentityBinding, LaterRecords, SuccessorSchema,
+    Account, AccountIdentity, AccountOwner, HomeRecords, IdentityBinding, LaterRecords, Principal,
+    SuccessorSchema,
 };
 use super::{balance_query, native_mutation::*};
 use worth_query_decl::facade::application_schema::{
@@ -27,6 +28,8 @@ impl ApplicationSchemaContribution<SuccessorSchema> for ExtendedSurface {
         balance_query::AccountReadBinding,
     );
 }
+impl OperationRequiresAbility<SetBalance> for SetBalance {}
+
 impl Registration<SuccessorSchema> for SetBalance {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<SuccessorSchema>,
@@ -34,7 +37,30 @@ impl Registration<SuccessorSchema> for SetBalance {
         ApplicationSchemaDeclarationBuilder<SuccessorSchema>,
         ApplicationSchemaDeclarationDenial,
     > {
+        let principal: ApplicationEntityRef<SuccessorSchema, Principal> =
+            fragment::entity(HomeRecords, Principal);
+        let account: ApplicationEntityRef<SuccessorSchema, Account> =
+            fragment::entity(HomeRecords, Account);
+        let ability =
+            ApplicationAbilityRef::<SuccessorSchema, SetBalance, Account>::from_schema_identifiers(
+                "EditFixtureAccount",
+                account.name(),
+            );
+        let policy = ApplicationPolicyRef::<SuccessorSchema, SetBalance>::from_schema_identifier(
+            "FixtureAccountOwner",
+        );
         Ok(builder
+            .ability(ability)
+            .policy(policy)
+            .ability_policy(
+                ability,
+                policy,
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(principal)
+                        .forward(fragment::relation(HomeRecords, Principal, AccountOwner))
+                        .allow(account),
+                ],
+            )
             .operation(
                 SetBalance::reference()
                     .definition()
@@ -43,6 +69,7 @@ impl Registration<SuccessorSchema> for SetBalance {
                     .finish(),
             )
             .operation_projection_work_budget(SetBalance::reference(), 4)
+            .operation_requires_ability(SetBalance::reference(), ability)
             .operation_read_field(
                 SetBalance::reference(),
                 FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(

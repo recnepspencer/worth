@@ -14,12 +14,6 @@ impl PhysicalCurrentRootOwner {
         self.lock_publication_state().durable_root.clone()
     }
 
-    pub(in crate::physical_runtime) fn record_anchors(
-        &self,
-    ) -> std::sync::Arc<worth_store_physical_format::RecordAnchorTable> {
-        self.record_anchor_snapshot.load_full()
-    }
-
     pub(in crate::physical_runtime) fn into_recovery_root_basis(
         self,
     ) -> crate::physical_runtime::PhysicalRecoveryRootBasis {

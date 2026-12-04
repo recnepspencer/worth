@@ -12,10 +12,7 @@ use owner_evidence::{NativePublicationMeaning, ReadmittedOwnerMeaning};
 pub(crate) use owner_evidence::{RecoveredWorldOwnerEvidence, RecoveredWorldOwnerEvidenceRef};
 pub(crate) use retirement::ReadmittedPublicationRetirement;
 use std::sync::{Arc, OnceLock};
-use worth_proof::RelationalPublicationReadmitted;
-use worth_relational::facade::{
-    durability::RelationalRecoveredPublicationCustody, transactions::RelationalCommitSemanticResult,
-};
+use worth_relational::facade::transactions::RelationalCommitSemanticResult;
 
 #[derive(Debug)]
 pub(crate) struct ReadmittedPublicationRecord {
@@ -74,29 +71,6 @@ impl ReadmittedPublicationRecord {
                 owners: Some(owners),
             }),
         })
-    }
-    pub(crate) fn new_native(
-        prepared: ReadmittedPublicationRecordBacking,
-        before: ProductBranchReferenceSnapshot,
-        after: ProductBranchReferenceSnapshot,
-        attempt: CompositePublicationAttemptIdentity,
-        location: crate::durability::AdmittedWorldOccurrenceLocation,
-        incarnation: worth_foundational::facade::HomeIncarnation,
-        native: RelationalPublicationReadmitted<RelationalRecoveredPublicationCustody>,
-    ) -> NativeReadmittedPublicationRecord {
-        let native = Arc::new(NativePublicationMeaning::Recovered(
-            native.consume(|native| native),
-        ));
-        let record = Self::from_meaning(
-            prepared,
-            before,
-            after,
-            attempt,
-            location,
-            incarnation,
-            ReadmittedOwnerMeaning::RelationalOnly(native.clone()),
-        );
-        NativeReadmittedPublicationRecord { record, native }
     }
     pub(crate) fn new(
         prepared: ReadmittedPublicationRecordBacking,

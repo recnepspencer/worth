@@ -69,7 +69,12 @@ where
             .is_some();
         if !prepared {
             // A Native-only mixed original first performs its planned Signal leg.
-            match self.complete_recovered_signal_leg(execution, &effects.record) {
+            let cancellation = crate::publication::RuntimeWorldCancellationSource::new();
+            match self.complete_recovered_signal_leg(
+                execution,
+                &effects.record,
+                &cancellation.token(),
+            ) {
                 Ok(super::recovered_signal_leg::SignalLegProgress::Durable) => {}
                 Ok(super::recovered_signal_leg::SignalLegProgress::Pending) => {
                     return Outcome::Pending(effects)

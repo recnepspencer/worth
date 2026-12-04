@@ -24,7 +24,7 @@ pub(super) fn position_scan_start(
         reader.residency.clone(),
         reader.format,
         reader.access,
-        reader.current_root.clone(),
+        reader.current_root.manifest().clone(),
     );
     let mut cursor = ManifestRangeCursor::new(manifest);
     let positioned = cursor

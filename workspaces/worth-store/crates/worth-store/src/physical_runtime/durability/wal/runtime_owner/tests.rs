@@ -117,6 +117,7 @@ fn wal_state(lsn_start: u64, lsn_end: u64) -> PhysicalWalRuntimeState {
         )
         .unwrap();
     PhysicalWalRuntimeState {
+        frame_scratch: Default::default(),
         record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration::builder()
             .admit()
             .unwrap(),

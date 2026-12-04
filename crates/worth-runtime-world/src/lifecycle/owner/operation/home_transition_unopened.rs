@@ -22,7 +22,7 @@ where
         request: &worth_execution::ExecutionRequest<'_, '_>,
         expected: ProductBranchObservation,
         program_source: worth_proof::AdmittedBranchProgramSource,
-        change: worth_relational::facade::mvcc::RelationalTransactionIntent,
+        change: crate::publication::CompositeComponentIntent,
         plan: &HomeProgramTransitionPlanDescription,
         step: u32,
         original: &CompositeAttemptAssociation,
@@ -118,7 +118,11 @@ where
             let attempt =
                 crate::identity::readmission::readmit_attempt(self.owner_identity(), attempt)
                     .ok_or(Denial::Open(Open::IdentityScope))?;
-            self.prepare_durable_open_with_assignment(
+            crate::publication::HomeTransitionOpenAssignment::admit_component_intent(
+                plan, step, &change,
+            )
+            .map_err(Denial::Open)?;
+            self.prepare_component_durable_open(
                 request,
                 expected,
                 program_source,

@@ -1,10 +1,11 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:292-315 sha256:ce124801edaedabb47bd00fe65c34f5ea3f2f0617f8d5c511df756779c0d1060
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:334-341 sha256:72e93689ff368e5cd747ee72df5c518ff3e386fa65b3156440b09aa8236ea30c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:362-386 sha256:b01e534a56bb9472273bf028c62e974802ac2ff70ecc78797b1ba0c2e47517f8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:88-174 sha256:e9106f33c693d99ba8308a099e537383594099895d2201ff82c1280dc82416c8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:223-245 sha256:e02c30f763fd3ef008d742bc1779ebf52f76ab781489f1efed39d97403bebef8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:362-389 sha256:2f24479345217cb60a14c51cad96d6668c450e4171b33f957de0e98e121ac314
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:123-187 sha256:8d5b93640b5e22f5413975eeb848b2764c53bfce13dc4e5cdc87019e385d7411
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:241-255 sha256:d0b2dfbb4080735932a42d4387eb8e3cbb4e1e8033ab972c15dd5cc77b4371a6
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/plan.rs:147-162 sha256:05230314cb92749e9bfd6e3131c8a216289b4065056ed6a0895037af27f0ea98
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/grouping/wal_barrier/acknowledgement.rs:30-56 sha256:fb0eb68cc685c488161183eae33df7d1b7137c78d4963667bea00e092f751b16
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/grouping/wal_barrier/port/cadence.rs:19-34 sha256:139344904153dd51e7185c4df82d957708980a9b0e1cdb2a0e12abe857cca99c
 /-
 WAL group commit of concurrent ordered-journal bundles.
 
@@ -16,10 +17,12 @@ Mirrors
     ordered_journal/publication/group_commit/cohort.rs
         `admit_members`                    -> `admitAll`
         `settle_admitted`                  -> `report`
+    durability/grouping/wal_barrier/port/cadence.rs
+        full-sync override                 -> `cohortFlushes`
     ordered_journal/publication/bundle/plan.rs
         in-batch predecessor / durable successor in `add_bundle` -> `judge`
     durability/grouping/wal_barrier/acknowledgement.rs
-        `WalGroupAcknowledgement::select`  -> `groupFlushes`
+        `WalGroupAcknowledgement::select`  -> `acknowledgement`
 
 Members are one-entry bundles: a journal, a position and a payload digest.
 `judge` is `add_bundle` for one entry: a journal the batch already extends
@@ -40,13 +43,13 @@ re-judged in a later cohort against the durable state the cohort produced.
     the Rust court `a_racing_writer_in_a_cohort_is_refused_without_poisoning_its_peers`
     observes;
   * `strictest_durability_honored`, `uniform_cohort_durability`: the cohort
-    barrier is at least every member's request; with the Store's single
-    declared durability it is exactly that durability;
+    barrier is at least every admitted member's request; with uniform
+    durability it is exactly the Store's declared durability;
   * `members_report_shared_barrier`: every published member reports the
     achieved durability of the cohort's one WAL group;
-  * `take_bound`, `take_head`, `take_split`, `one_shared_sync`,
+  * `take_bound`, `take_head`, `take_split`, `one_shared_wal_member`,
     `admit_steps`: a cohort is a FIFO prefix of 1..maxBatch members, costs
-    one step per member and exactly one WAL sync when anything is admitted;
+    one step per member and one WAL member when anything is admitted;
   * `release_answers_every_taken_follower`, `release_never_strands`: a
     leader's release, normal or unwinding, answers every member it took and
     either empties the queue or promotes its head;
@@ -114,8 +117,7 @@ theorem foldl_replicate_self (n : Nat) (d : Durability) :
   | zero => rfl
   | succ n ih => simp [List.replicate_succ, List.foldl_cons, strictest_self, ih]
 
-/-- The Store declares one durability for every commit: a cohort of any
-size flushes at exactly that durability. -/
+/-- A uniform cohort of any size requests exactly its common durability. -/
 theorem uniform_cohort_durability (n : Nat) (d : Durability) :
     cohortDurability (List.replicate (n + 1) d) = d := by
   have first : strictest .checkpointSync d = d := by
@@ -130,36 +132,76 @@ theorem downgrade_mutant_violates :
     ∃ ds d, d ∈ ds ∧ durabilityRank (leaderDurability ds) < durabilityRank d :=
   ⟨[.checkpointSync, .strictFullSync], .strictFullSync, by decide, by decide⟩
 
-/-! ## The shared barrier's report under `CheckpointSync` -/
+/-! ## The shared barrier's report -/
 
 inductive Achieved where
   | processCrash
+  | orderedCrash
   | powerLoss
-deriving Repr, DecidableEq
+  deriving Repr, DecidableEq
 
-/-- `select` under `CheckpointSync { interval }`: the group with ordinal
-`ordinal` fully flushes exactly when the interval divides it. -/
+inductive Flush where
+  | none
+  | barrier
+  | full
+  deriving Repr, DecidableEq
+
 def groupFlushes (interval ordinal : Nat) : Bool :=
   ordinal % interval == 0
 
-def achievedOf (flushed : Bool) : Achieved :=
-  if flushed then .powerLoss else .processCrash
+/-- The Store floor selects both the actual flush and its reported durability. -/
+def acknowledgement (floor : Durability) (barrierWeaker : Bool)
+    (interval ordinal : Nat) : Flush × Achieved :=
+  match floor with
+  | .strictFullSync => (.full, .powerLoss)
+  | .barrierSync => (.barrier, if barrierWeaker then .orderedCrash else .powerLoss)
+  | .checkpointSync =>
+      if groupFlushes interval ordinal then (.full, .powerLoss) else (.none, .processCrash)
 
-/-- `settle_admitted`: every admitted member of the cohort whose one WAL
-group has `ordinal` reports that group's achieved durability. -/
-def report (interval ordinal : Nat) (members : List Nat) : List Achieved :=
-  members.map fun _ => achievedOf (groupFlushes interval ordinal)
+/-- A full request overrides the Store floor at the same group ordinal. -/
+def cohortAcknowledgement (floor : Durability) (barrierWeaker : Bool)
+    (interval ordinal : Nat) (requests : List Durability) : Flush × Achieved :=
+  if cohortDurability requests = .strictFullSync then (.full, .powerLoss)
+  else acknowledgement floor barrierWeaker interval ordinal
 
-theorem members_report_shared_barrier (interval ordinal : Nat) (members : List Nat)
-    (a : Achieved) (h : a ∈ report interval ordinal members) :
-    a = achievedOf (groupFlushes interval ordinal) := by
+def cohortFlushes (interval ordinal : Nat) (requests : List Durability) : Bool :=
+  (cohortAcknowledgement .checkpointSync false interval ordinal requests).1 == .full
+
+theorem strict_request_requires_a_full_barrier (floor : Durability) (barrierWeaker : Bool)
+    (interval ordinal : Nat) (requests : List Durability) (h : Durability.strictFullSync ∈ requests) :
+    cohortAcknowledgement floor barrierWeaker interval ordinal requests = (.full, .powerLoss) := by
+  have rank := strictest_durability_honored requests .strictFullSync h
+  cases hd : cohortDurability requests <;> simp_all [cohortAcknowledgement, durabilityRank]
+
+theorem strict_request_overrides_checkpoint_cadence (interval ordinal : Nat)
+    (requests : List Durability) (h : Durability.strictFullSync ∈ requests) :
+    cohortFlushes interval ordinal requests = true := by
+  simp [cohortFlushes, strict_request_requires_a_full_barrier _ _ _ _ _ h]
+
+theorem barrier_reports_power_loss_when_it_is_not_weaker (interval ordinal : Nat) :
+    acknowledgement .barrierSync false interval ordinal = (.barrier, .powerLoss) := by
+  rfl
+
+theorem weaker_barrier_reports_ordering (interval ordinal : Nat) :
+    acknowledgement .barrierSync true interval ordinal = (.barrier, .orderedCrash) := by
+  rfl
+
+/-- `settle_admitted`: every admitted member shares its group's achieved durability. -/
+def report (floor : Durability) (barrierWeaker : Bool) (interval ordinal : Nat)
+    (members : List Durability) : List Achieved :=
+  members.map fun _ => (cohortAcknowledgement floor barrierWeaker interval ordinal members).2
+
+theorem members_report_shared_barrier (floor : Durability) (barrierWeaker : Bool)
+    (interval ordinal : Nat) (members : List Durability) (a : Achieved)
+    (h : a ∈ report floor barrierWeaker interval ordinal members) :
+    a = (cohortAcknowledgement floor barrierWeaker interval ordinal members).2 := by
   unfold report at h
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
   rfl
 
 /-- Mutant: each member counts as its own WAL group. -/
 def reportPerMember (interval ordinal : Nat) (members : List Nat) : List Achieved :=
-  members.mapIdx fun i _ => achievedOf (groupFlushes interval (ordinal + i))
+  members.mapIdx fun i _ => (acknowledgement .checkpointSync false interval (ordinal + i)).2
 
 /-- The mutant reports power-loss durability for a member whose cohort was
 never flushed. -/
@@ -221,6 +263,40 @@ theorem take_bound (maxB maxBytes : Nat) (hB : 1 ≤ maxB) (ws : List Nat) :
 theorem take_head (maxB maxBytes b : Nat) (rest : List Nat) :
     (takeCohort maxB maxBytes 0 0 (b :: rest)).1.head? = some b := by
   simp [takeCohort]
+
+/-- After the head goes in, any further member must fit the remaining byte budget. -/
+theorem take_bytes_from (maxB maxBytes : Nat) (ws : List Nat) :
+    ∀ (count bytes : Nat), 0 < count →
+      bytes + (takeCohort maxB maxBytes count bytes ws).1.sum ≤ max bytes maxBytes := by
+  induction ws with
+  | nil => intro count bytes _; simpa [takeCohort] using Nat.le_max_left bytes maxBytes
+  | cons b rest ih =>
+    intro count bytes positive
+    unfold takeCohort
+    split
+    · simpa using Nat.le_max_left bytes maxBytes
+    · rename_i continues
+      have fits : bytes + b ≤ maxBytes := by
+        exact Nat.le_of_not_gt (fun exceeds => continues ⟨positive, Or.inr exceeds⟩)
+      have bound := ih (count + 1) (bytes + b) (by omega)
+      rw [Nat.max_eq_right fits] at bound
+      have limit := Nat.le_max_right bytes maxBytes
+      simp only [List.sum_cons]
+      omega
+
+/-- The byte cap holds except for the head, which must be able to lead alone. -/
+theorem take_byte_bound (maxB maxBytes b : Nat) (rest : List Nat) :
+    (takeCohort maxB maxBytes 0 0 (b :: rest)).1.sum ≤ max b maxBytes := by
+  simpa [takeCohort] using take_bytes_from maxB maxBytes rest 1 b (by decide)
+
+theorem an_oversized_head_rides_alone (maxB maxBytes b : Nat) (rest : List Nat)
+    (oversized : maxBytes < b) :
+    takeCohort maxB maxBytes 0 0 (b :: rest) = ([b], rest) := by
+  cases rest with
+  | nil => simp [takeCohort]
+  | cons next tail =>
+    have exceeds : maxBytes < b + next := by omega
+    simp [takeCohort, exceeds]
 
 /-! ## FIFO admission -/
 
@@ -408,12 +484,12 @@ structure TimeM (α : Type) where
   val : α
   steps : Nat
 
-/-- One cohort: one planning step per member, then one shared WAL sync when
+/-- One cohort: one planning step per member, then one shared WAL member when
 any member was admitted. -/
 def publishCohortM (d : Durable) (cohort : List Member) : TimeM Nat :=
   ⟨if admitted (admitAll d (fun _ => none) cohort) = [] then 0 else 1, cohort.length⟩
 
-theorem one_shared_sync (d : Durable) (cohort : List Member)
+theorem one_shared_wal_member (d : Durable) (cohort : List Member)
     (h : admitted (admitAll d (fun _ => none) cohort) ≠ []) :
     (publishCohortM d cohort).val = 1 := by
   simp [publishCohortM, h]
@@ -437,12 +513,27 @@ structure Queue where
 /-- `LeaderTenure::drop`: the leader's own unqueued member leaves, every
 taken follower without an answer receives a loss, and the head of the
 queue, if any, is promoted to lead. -/
-def release (q : Queue) (own : Nat) (taken : List Nat) : Queue :=
+def release (q : Queue) (own : Nat) (taken : List Nat) (unwinding : Bool := false) : Queue :=
   let waiting := q.waiting.filter (· ≠ own)
+  let answered := if unwinding then q.answered.filter (· ≠ own) else q.answered
   { waiting := waiting,
-    answered := q.answered ++ taken.filter (· ≠ own),
+    answered := answered ++ taken.filter (· ≠ own),
     leading := !waiting.isEmpty,
     promoted := waiting.head? }
+
+/-- Explicit settlement removes this ticket from the leader's unfinished
+list and makes its answer available under the same queue predicate. -/
+def settle (q : Queue) (taken : List Nat) (ticket : Nat) : Queue × List Nat :=
+  ({ q with answered := ticket :: q.answered }, taken.filter (· ≠ ticket))
+
+theorem settled_ticket_is_answered_and_needs_no_unwind_answer
+    (q : Queue) (taken : List Nat) (ticket : Nat) :
+    ticket ∈ (settle q taken ticket).1.answered ∧ ticket ∉ (settle q taken ticket).2 := by
+  simp [settle]
+
+theorem unwinding_leader_drops_its_own_answer (q : Queue) (own : Nat) (taken : List Nat) :
+    own ∉ (release q own taken true).answered := by
+  simp [release]
 
 theorem release_answers_every_taken_follower (q : Queue) (own t : Nat) (taken : List Nat)
     (ht : t ∈ taken) (hne : t ≠ own) :
@@ -528,6 +619,37 @@ theorem mutant_no_deferred_journal_tracking_violates_fifo :
         [.accept, .defer, .defer] ∧
       (admitBoundedWithoutDeferredTracking court false (fun _ => none) cohort).map Prod.snd =
         [.accept, .defer, .refuse] := by
+  decide
+
+/-! ## Terminal observation of the runtime conformance court -/
+
+def courtMember (id : Nat) : Member := ⟨if id = 2 then 1 else 0, 1, id⟩
+
+def courtRequest (id : Nat) : Durability :=
+  if id = 1 then .strictFullSync else .checkpointSync
+
+/-- Replays the cohort against a fresh relative anchor basis, including the
+deferred refusal, and checks the WAL's observed barrier and receipt order. -/
+def courtObservation (arrivals : List Nat) : List String × Nat × List Nat :=
+  let planned := admitAll court (fun _ => none) (arrivals.map courtMember)
+  let accepted := admitted planned
+  let durable := accepted.foldl commitOne court
+  let cohortFull := cohortFlushes 18446744073709551615 1
+    (accepted.map fun member => courtRequest member.payload)
+  let answers := [0, 1, 2].map fun id =>
+    match planned.find? (fun mv => mv.1.payload = id) with
+    | none => "pending"
+    | some (_, .accept) => if cohortFull then "full" else "written"
+    | some (member, _) =>
+      if judge durable (fun _ => none) member = .refuse then "conflict" else "unexpected"
+  (answers, if cohortFull then 1 else 0, accepted.map Member.payload)
+
+theorem mixed_court_reports_full_after_fifo_cas :
+    courtObservation [2, 1, 0] = (["conflict", "full", "full"], 1, [2, 1]) := by
+  decide
+
+theorem refused_strict_request_does_not_promote_other_writers :
+    courtObservation [0, 1, 2] = (["written", "conflict", "written"], 0, [0, 2]) := by
   decide
 
 end GroupCommitBounds

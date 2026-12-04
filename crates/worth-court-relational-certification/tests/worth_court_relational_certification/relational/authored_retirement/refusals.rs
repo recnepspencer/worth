@@ -1,6 +1,8 @@
 //! Every rejected roster reports its true native subject and leaves the head unchanged.
 use super::*;
-use worth_relational::facade::publication::AuthoredRetirementRefusal as Cause;
+use worth_relational::facade::{
+    branch::AdmittedRelationalBranchBasis, publication::AuthoredRetirementRefusal as Cause,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
@@ -98,6 +100,7 @@ pub(super) fn check(
         });
         refuse(anchor, &mixed, cause, extra);
     }
+    refuse_forward_producer_output(execution, runtime, installed, &basis, roles, independent);
     refuse(
         first_publication,
         roles,
@@ -139,5 +142,41 @@ pub(super) fn check(
             .1
             .descriptor(),
         basis.descriptor()
+    );
+}
+
+fn refuse_forward_producer_output(
+    execution: &ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    installed: &RelationalInstalledApplicationPublicationAuthority,
+    basis: &AdmittedRelationalBranchBasis,
+    roles: &[RequiredOutputRoleTarget],
+    independent: EntityId,
+) {
+    // An explicit Retire role is still only intent when its target was
+    // actually born as an independent producer output.
+    let mut forward_roles = roles.to_vec();
+    forward_roles.push(RequiredOutputRoleTarget {
+        role: "independent-output".into(),
+        target: EntityReference::Existing(independent),
+        ..roles[0].clone()
+    });
+    let anchors = runtime
+        .select_authored_retirement_anchors(execution, installed, basis, &forward_roles)
+        .unwrap()
+        .unwrap();
+    let refusal = runtime
+        .readmit_authored_source_retirement(execution, installed, basis, &anchors, &forward_roles)
+        .expect_err("a producer output has no authored anchor birth");
+    let TransactionCommitError::Publication { error, .. } = refusal else {
+        panic!("expected a typed custody refusal: {refusal:?}");
+    };
+    assert!(matches!(
+        error.authored_retirement_refusal(),
+        Some(Cause::UnrelatedPublication | Cause::InvalidAuthoredAnchor)
+    ));
+    assert_eq!(
+        error.context.affected_records,
+        [RecordRef::Entity(independent)]
     );
 }

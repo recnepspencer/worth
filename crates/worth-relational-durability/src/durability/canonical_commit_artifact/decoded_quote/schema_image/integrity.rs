@@ -113,31 +113,38 @@ fn current_publication_storage(
     value: BorrowedPayload<'_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<OwnerAllocation, Refusal> {
-    let mut total = OwnerAllocation::default();
-    value.fields(request, |name, raw| {
-        match name {
-            "entity_kinds" => add(
-                &mut total,
-                vector::<KindId>(raw, request, |_| Ok(OwnerAllocation::default()))?,
-            )?,
-            "catalog_kind"
-            | "publication_kind"
-            | "edge_kind"
-            | "position_kind"
-            | "position_link"
-            | "publication_link"
-            | "member_link"
-            | "edge_link"
-            | "scope_link"
-            | "input_link"
-            | "catalog_aspect"
-            | "publication_aspect"
-            | "edge_aspect"
-            | "position_aspect"
-            | "link_aspect" => {}
-            _ => return Err(malformed()),
-        }
-        Ok(())
-    })?;
-    Ok(total)
+    // Quote the named wire fields before Serde allocates. The same list must
+    // destructure the storage owner exhaustively and preserve its field types.
+    macro_rules! quote_fields {
+        (kinds: [$($kind:ident),+], aspects: [$($aspect:ident),+], roster: $roster:ident) => {{
+            const _: fn(CurrentPublicationStorage) =
+                |CurrentPublicationStorage { $($kind,)+ $($aspect,)+ $roster }| {
+                    $(let _: KindId = $kind;)+
+                    $(let _: worth_foundational::facade::AspectIdentity = $aspect;)+
+                    let _: Vec<KindId> = $roster;
+                };
+            let mut total = OwnerAllocation::default();
+            value.fields(request, |name, raw| match name {
+                stringify!($roster) => add(
+                    &mut total,
+                    vector::<KindId>(raw, request, |_| Ok(OwnerAllocation::default()))?,
+                ),
+                $(stringify!($kind))|+ | $(stringify!($aspect))|+ => Ok(()),
+                _ => Err(malformed()),
+            })?;
+            Ok(total)
+        }};
+    }
+    quote_fields! {
+        kinds: [
+            catalog_kind, publication_kind, edge_kind, position_kind, position_link,
+            publication_link, member_link, edge_link, scope_link, input_link,
+            origin_entry_kind, origin_entry_link
+        ],
+        aspects: [
+            catalog_aspect, publication_aspect, edge_aspect, position_aspect,
+            link_aspect, origin_entry_aspect
+        ],
+        roster: entity_kinds
+    }
 }

@@ -81,7 +81,7 @@ pub(super) fn resume<
                         request,
                         source.clone(),
                         program_source,
-                        steps.change(step),
+                        CompositeComponentIntent::relational_only(steps.change(step)),
                         grant.plan(),
                         step,
                         grant.original(),
@@ -126,7 +126,7 @@ pub(super) fn resume<
                             grant.original(),
                             grant.admission(),
                             claim,
-                            steps.change(step),
+                            CompositeComponentIntent::relational_only(steps.change(step)),
                             &cancellation.token(),
                             None,
                         )

@@ -42,7 +42,7 @@ pub(super) fn delta_scan(
         reader.residency.clone(),
         reader.format,
         reader.access,
-        reader.current_root.clone(),
+        reader.current_root.manifest().clone(),
     );
     let page_bytes = u64::from(reader.format.declaration().page_size().bytes());
     let allocation = reader

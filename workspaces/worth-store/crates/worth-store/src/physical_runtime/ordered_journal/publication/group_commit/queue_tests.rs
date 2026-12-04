@@ -195,9 +195,11 @@ fn a_leader_that_unwinds_answers_every_taken_member_and_promotes_the_queue() {
             }));
         }
         await_queued(&queue, 5);
+        let (allow_unwind, wait_to_unwind) = std::sync::mpsc::channel();
         let leader = threads.spawn(move || {
             let cohort = tenure.take_cohort();
             assert_eq!(cohort.len(), 5);
+            wait_to_unwind.recv().unwrap();
             tenure.begin_shared_write();
             panic!("the leader unwinds inside the shared write");
         });
@@ -206,6 +208,8 @@ fn a_leader_that_unwinds_answers_every_taken_member_and_promotes_the_queue() {
         await_queued(&queue, 0);
         let (queue_ref, syncs_ref, cohorts_ref) = (&queue, &syncs, &cohorts);
         let late = threads.spawn(move || settled_or_lead(queue_ref, 9, syncs_ref, cohorts_ref));
+        await_queued(&queue, 1);
+        allow_unwind.send(()).unwrap();
         assert!(
             leader.join().is_err(),
             "the leader's panic propagates to it"

@@ -210,7 +210,7 @@ impl PhysicalWalRuntimeOwner {
             state.in_flight = false;
             return Err(());
         }
-        state.segment_count = u32::try_from(state.segments.entries().len())
+        state.segment_count = u32::try_from(state.segments.len())
             .expect("the bounded WAL segment inventory fits its declared counter");
         state.frontier = planned.frontier;
         state.appended_frames = state.appended_frames.saturating_add(1);
