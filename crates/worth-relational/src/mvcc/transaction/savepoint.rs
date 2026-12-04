@@ -213,19 +213,19 @@ impl super::BranchBoundRelationalTransaction {
         });
         let mut revised = Vec::new();
         let transaction = &mut **self;
-        if let Some(first) = transaction.overlay.batches.first_mut() {
-            if batch_len != 0 {
-                revised.extend(first.intents.drain(intent_len..));
-                let last = displaced.unwrap_or(transaction.savepoints.len() - 1);
-                for point in transaction.savepoints[index..=last].iter_mut().rev() {
-                    for (slot, mut prior) in point.revisions.drain(..).rev() {
-                        if slot < intent_len {
-                            super::authoring_batch::restore_authored_fields(
-                                &mut first.intents[slot],
-                                &mut prior,
-                            );
-                            revised.push(prior);
-                        }
+        if let Some(first) = transaction.overlay.batches.first_mut()
+            && batch_len != 0
+        {
+            revised.extend(first.intents.drain(intent_len..));
+            let last = displaced.unwrap_or(transaction.savepoints.len() - 1);
+            for point in transaction.savepoints[index..=last].iter_mut().rev() {
+                for (slot, mut prior) in point.revisions.drain(..).rev() {
+                    if slot < intent_len {
+                        super::authoring_batch::restore_authored_fields(
+                            &mut first.intents[slot],
+                            &mut prior,
+                        );
+                        revised.push(prior);
                     }
                 }
             }

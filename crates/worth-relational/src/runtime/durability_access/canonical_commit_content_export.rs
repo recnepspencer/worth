@@ -62,12 +62,12 @@ fn collect_content_references(
     crate::content::control::run(execution, |control| {
         let mut visit = |value: &AspectValue| -> Result<(), Denial> {
             control.checkpoint(1)?;
-            if let AspectValue::ContentRef(id) = value {
-                if !identities.contains_key(id) {
-                    identities
-                        .insert_cloned_native_for_request(id, &(), *execution)
-                        .map_err(map_denial)?;
-                }
+            if let AspectValue::ContentRef(id) = value
+                && !identities.contains_key(id)
+            {
+                identities
+                    .insert_cloned_native_for_request(id, &(), *execution)
+                    .map_err(map_denial)?;
             }
             Ok(())
         };

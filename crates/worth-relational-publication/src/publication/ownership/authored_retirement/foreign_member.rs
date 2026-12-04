@@ -1,5 +1,4 @@
 //! Extra roster entries cannot expand closure; classify their actual provenance.
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use super::*;
 use worth_relational_branch::internal_port as branch;
 

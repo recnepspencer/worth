@@ -1,18 +1,21 @@
 //! Closed preflight of an external native-only verb against actual current custody.
-use worth_relational_contracts::internal_port as contracts;
-use worth_relational_branch::internal_port::publication::ownership::observation::{CurrentOwnershipContactsForTest, CurrentOwnershipContactsForTestOwnerPort as _};
-use worth_relational_branch::internal_port::branch::basis::{AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _};
-use contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
-use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
 use contracts::identity::data::record_ids::EntityId;
+use contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
 use contracts::transactions::data::intents::mutation_intent::MutationIntent;
 use contracts::transactions::data::intents::mutation_intent::RelationMutationIntent;
 use contracts::transactions::data::intents::mutation_intent::UpdateRelationEndpointsIntent;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
+use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
 use contracts::transactions::data::primitives::EntityReference;
 use contracts::transactions::data::primitives::RecordRef;
 use worth_execution::ExecutionRequest;
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
+use worth_relational_branch::internal_port::branch::basis::{
+    AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _,
+};
+use worth_relational_branch::internal_port::publication::ownership::observation::{
+    CurrentOwnershipContactsForTest, CurrentOwnershipContactsForTestOwnerPort as _,
+};
+use worth_relational_contracts::internal_port as contracts;
 pub fn probe_coherent_ownership_loss(
     execution: &ExecutionRequest<'_, '_>,
     basis: &AdmittedRelationalBranchBasis,
