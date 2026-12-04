@@ -13,25 +13,16 @@ use worth_testkit_relational::shared_relational_certification_test_execution_pol
 use super::fixture::{commit, connect, read, relation, scope, start};
 use super::schema::{self, COUPLING};
 use super::{disconnect, durable_runtime_with, snapshot_for_owner_branch};
-use crate::relational::relational_certification::cold_residency::selected_directory::NamingDirectory;
+use crate::relational::relational_certification::cold_residency::selected_directory::{
+    read_manifest, NamingDirectory,
+};
 
 fn group_bytes(checkpoint: &RelationalNativeCheckpoint) -> u64 {
-    use serde::Deserialize;
-
-    #[derive(Deserialize)]
-    struct Wire {
-        manifest: Manifest,
-    }
-    #[derive(Deserialize)]
+    #[derive(serde::Deserialize)]
     struct Manifest {
         naming: NamingDirectory,
     }
-    let frame = checkpoint
-        .bytes()
-        .strip_prefix(b"WORTH-REL-CHK28\n")
-        .unwrap();
-    let wire: Wire = rmp_serde::from_slice(frame).unwrap();
-    wire.manifest
+    read_manifest::<Manifest>(checkpoint)
         .naming
         .branches
         .iter()

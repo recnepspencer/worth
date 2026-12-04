@@ -38,10 +38,7 @@ fn borrowed_route_validation_matches_owned_exact_scope_and_placements() {
         borrowed.entries().unwrap().collect::<Vec<_>>().as_slice(),
         owned.entries().unwrap()
     );
-    assert_eq!(
-        borrowed.into_validation_record(),
-        owned.into_validation_record()
-    );
+    assert_eq!(borrowed.into_validation_record(), owned.into_parts().0);
     assert_eq!(counters.intact_frames(), 1);
 }
 
@@ -100,8 +97,5 @@ fn borrowed_route_accepts_schema_three_with_legacy_primary_metadata() {
         worth_store_physical_integrity::UntrustedPhysicalArtifact::from_bounded_bytes(&bytes),
         scope,
     );
-    assert_eq!(
-        validated.into_validation_record(),
-        owned.into_validation_record()
-    );
+    assert_eq!(validated.into_validation_record(), owned.into_parts().0);
 }

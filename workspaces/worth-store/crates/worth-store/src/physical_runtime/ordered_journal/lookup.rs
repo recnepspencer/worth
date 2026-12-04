@@ -237,7 +237,10 @@ impl OrderedJournal<'_> {
     }
 }
 
-fn entry(record: PersistedRecordIdentity, header: &JournalRecordHeader) -> OrderedJournalEntry {
+pub(super) fn entry(
+    record: PersistedRecordIdentity,
+    header: &JournalRecordHeader,
+) -> OrderedJournalEntry {
     OrderedJournalEntry {
         position: header.position,
         record: PhysicalRecordId::from_persisted(record),
@@ -316,7 +319,7 @@ fn hash_record(
     }
 }
 
-fn open(
+pub(super) fn open(
     reader: &PhysicalRecordReader,
     record: PersistedRecordIdentity,
 ) -> Result<crate::physical_runtime::RecordReadSession, OrderedJournalReadFailure> {

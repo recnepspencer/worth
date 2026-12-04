@@ -88,7 +88,9 @@ layer = 3
 # +460 for workspace undo's navigated branch naming (`naming_navigation.rs`):
 # the name index and group state move with a navigated head, through undo,
 # redo, checkpoint and recovery, reusing the historical-fork cut.
-cap = 28954
+# +125 for selecting replaced intervals at checkpoint and retaining the exact
+# branch naming roots and cold sources admitted by a pinned reader.
+cap = 29079
 floor = 7100
 depends = ["contracts", "storage", "branch"]
 

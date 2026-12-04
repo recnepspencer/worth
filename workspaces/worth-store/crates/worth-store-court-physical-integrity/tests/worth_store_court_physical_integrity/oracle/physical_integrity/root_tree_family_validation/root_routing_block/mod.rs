@@ -38,7 +38,7 @@ fn root_routing_literal_vector_has_independent_complete_child_crc_and_validates(
         scope,
     );
     assert_eq!(validated.entries().unwrap().len(), 1);
-    let record = validated.into_validation_record();
+    let record = validated.into_parts().0;
     assert_eq!(
         record.byte_range_digest(),
         worth_store_physical_integrity::PhysicalIntegrityValidationDigest::crc32c(

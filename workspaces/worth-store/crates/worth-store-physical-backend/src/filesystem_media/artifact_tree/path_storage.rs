@@ -1,6 +1,9 @@
 use super::ArtifactTreeMedia;
 #[cfg(feature = "recovery-runtime-owner")]
-use super::{path::validate_component, ArtifactTreeDirectory};
+use super::{
+    path::{validate_component, DirectoryComponents},
+    ArtifactTreeDirectory,
+};
 
 pub(super) fn qualified() -> bool {
     cfg!(any(windows, target_os = "macos", target_os = "linux"))
@@ -14,16 +17,16 @@ pub(super) fn child_bytes(directory: &ArtifactTreeDirectory, component: &str) ->
     if count >= 8 {
         return None;
     }
-    // Vec::clone reserves len slots. The subsequent push may retain those
-    // slots while requesting its doubled/minimum-four replacement.
-    let new = count.checked_mul(2)?.max(4);
+    // The builder moves its strings into a shared slice. Both slot arrays
+    // coexist until the Vec is released, while the strings only move.
+    let slots = count.checked_add(1)?.checked_mul(2)?;
     directory
         .components
         .iter()
         .try_fold(
-            count
-                .checked_add(new)?
+            slots
                 .checked_mul(std::mem::size_of::<String>())?
+                .checked_add(DirectoryComponents::SHARED_HEADER_BYTES)?
                 .checked_add(component.len())?,
             |bytes, value| bytes.checked_add(value.len()),
         )
@@ -33,18 +36,11 @@ pub(super) fn child_bytes(directory: &ArtifactTreeDirectory, component: &str) ->
 #[cfg(feature = "recovery-runtime-owner")]
 pub(super) fn file_bytes(directory: &ArtifactTreeDirectory, component: &str) -> Option<u64> {
     validate_component(component).ok()?;
+    // A file can outlive its directory handle, so its backing covers the
+    // shared path for the file's full lifetime.
     directory
-        .components
-        .iter()
-        .try_fold(
-            directory
-                .components
-                .len()
-                .checked_mul(std::mem::size_of::<String>())?
-                .checked_add(component.len())?,
-            |bytes, value| bytes.checked_add(value.len()),
-        )
-        .and_then(|bytes| u64::try_from(bytes).ok())
+        .owned_heap_bytes()?
+        .checked_add(u64::try_from(component.len()).ok()?)
 }
 
 #[cfg(feature = "recovery-runtime-owner")]

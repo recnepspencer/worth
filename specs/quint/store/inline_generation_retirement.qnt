@@ -1,11 +1,13 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/superseded_inline.rs:44-57 sha256:4a88e0eeed30cb04517cab06cf7c5e3f73e3d5d0942940f3984975bb15630732
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments.rs:37-95 sha256:74869c488cb3f9352e089887073c2031de84bdb64f3c34be9ba82ec3eb8bc22d
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments.rs:40-99 sha256:e67f42653aa2826ee0ef3ae52300e28ef37f2616284c55efa320441ef0864bbe
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments/membership_cache.rs:45-112 sha256:95ee2ff6d76dee843a40f8d239a93d9075380c4d3125d83527deb9f9689c8f08
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/displaced.rs:121-160 sha256:024e85f6a8a052e8f22fb8c56d8fbf452ff35e7b7103410e05d664daf61de8f6
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_scan.rs:48-57 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/binding_compaction/recovered_retirement.rs:35-88 sha256:ee01394abd7891e1d2b4a5284c3774a0f212f8f102797da957361d5cf20b96ae
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement.rs:101-158 sha256:77afc2fb8eecb13ac882f24b157ad0267beba526f61ad366601f3ae0042b5b18
 // Root publication retains the old membership basis. The runtime indexes
 // retirement work from that history and reconstructs it on a cold open.
+// A cache hit supplies the same scoped membership as a checked lookup.
 // WAL intent precedes removal and remains until completion is durable.
 module inline_generation_retirement {
   type File = { bytes: int, liveBytes: int, named: bool }

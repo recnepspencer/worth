@@ -23,6 +23,7 @@ use crate::physical_runtime::{
     ServingPhysicalRuntime,
 };
 
+mod bounded_prefix;
 mod chunks;
 mod frame;
 mod growth;

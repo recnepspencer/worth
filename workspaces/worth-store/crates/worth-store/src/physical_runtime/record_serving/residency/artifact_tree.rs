@@ -9,6 +9,9 @@ use worth_store_physical_backend::{
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 mod family_lifecycle;
+mod layout;
+
+use layout::RecordArtifactDirectories;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime::record_serving) enum RecordFamilyInventory {
@@ -25,15 +28,7 @@ pub(in crate::physical_runtime::record_serving) enum RecordFamilyCreationFailure
 
 pub(in crate::physical_runtime) struct PhysicalRecordArtifactTree<'media> {
     tree: ArtifactTreeMedia<'media>,
-    families: ArtifactTreeDirectory,
-    staging: ArtifactTreeDirectory,
-    record_family: ArtifactTreeDirectory,
-    root_manifests: ArtifactTreeDirectory,
-    page_segments: ArtifactTreeDirectory,
-    segment_manifests: ArtifactTreeDirectory,
-    arenas: ArtifactTreeDirectory,
-    free_space_manifests: ArtifactTreeDirectory,
-    record_staging: ArtifactTreeDirectory,
+    directories: &'static RecordArtifactDirectories,
 }
 
 impl<'media> PhysicalRecordArtifactTree<'media> {
@@ -55,34 +50,9 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         )
     }
     pub(in crate::physical_runtime) fn new(media: &'media QualifiedFilesystemMedia) -> Self {
-        let families = ArtifactTreeDirectory::families();
-        let staging = ArtifactTreeDirectory::staging();
-        let record_family = families.child("records").expect("portable Store layout");
-        let root_manifests = record_family.child("roots").expect("portable Store layout");
-        let page_segments = record_family
-            .child("segments")
-            .expect("portable Store layout");
-        let segment_manifests = record_family
-            .child("segment-manifests")
-            .expect("portable Store layout");
-        let arenas = record_family
-            .child("arenas")
-            .expect("portable Store layout");
-        let free_space_manifests = record_family
-            .child("free-space")
-            .expect("portable Store layout");
-        let record_staging = staging.child("records").expect("portable Store layout");
         Self {
             tree: media.artifact_tree(),
-            families,
-            staging,
-            record_family,
-            root_manifests,
-            page_segments,
-            segment_manifests,
-            arenas,
-            free_space_manifests,
-            record_staging,
+            directories: RecordArtifactDirectories::shared(),
         }
     }
 
@@ -108,13 +78,14 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         self.tree.file_exists(&self.artifact(artifact))
     }
 
-    /// Every file name in the root manifest directory, at most `limit`.
-    pub(in crate::physical_runtime::record_serving) fn root_directory_names(
+    /// Inspect each file in the root manifest directory, at most `limit`.
+    pub(in crate::physical_runtime::record_serving) fn visit_root_directory(
         &self,
         limit: usize,
-    ) -> Result<Box<[String]>, ArtifactTreeFailure> {
+        visit: impl FnMut(String),
+    ) -> Result<(), ArtifactTreeFailure> {
         self.tree
-            .list_file_names_bounded(&self.root_manifests, limit)
+            .visit_file_names_bounded(&self.directories.root_manifests, limit, visit)
     }
 
     pub(in crate::physical_runtime::record_serving) fn read_exact_at(
@@ -325,8 +296,11 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactTreePublicationEffectOutcome {
-        self.tree
-            .synchronize_scheduled_directory(&self.record_family, binding, adaptation)
+        self.tree.synchronize_scheduled_directory(
+            &self.directories.record_family,
+            binding,
+            adaptation,
+        )
     }
 
     pub(in crate::physical_runtime::record_serving) fn synchronize_artifact(
@@ -360,13 +334,15 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
     pub(in crate::physical_runtime::record_serving) fn synchronize_record_family(
         &self,
     ) -> Result<(), ArtifactTreeFailure> {
-        self.tree.synchronize_directory(&self.record_family)
+        self.tree
+            .synchronize_directory(&self.directories.record_family)
     }
 
     pub(in crate::physical_runtime::record_serving) fn has_staging_residue(
         &self,
     ) -> Result<bool, ArtifactTreeFailure> {
-        self.tree.directory_has_entries(&self.record_staging)
+        self.tree
+            .directory_has_entries(&self.directories.record_staging)
     }
 
     pub(in crate::physical_runtime) fn artifact(
@@ -374,7 +350,7 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         artifact: RecordArtifactFile,
     ) -> ArtifactTreeFile {
         self.artifact_directory(artifact)
-            .file(&artifact.file_name())
+            .file(artifact.file_name())
             .expect("encoded Store artifact names are portable")
     }
 
@@ -382,18 +358,24 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         match artifact {
             RecordArtifactFile::BootstrapCatalog
             | RecordArtifactFile::CurrentRootSelector
-            | RecordArtifactFile::PreviousRootSelector => &self.record_family,
+            | RecordArtifactFile::PreviousRootSelector => &self.directories.record_family,
             RecordArtifactFile::CatalogCandidate { .. }
-            | RecordArtifactFile::RootSelectorCandidate { .. } => &self.record_staging,
+            | RecordArtifactFile::RootSelectorCandidate { .. } => &self.directories.record_staging,
             RecordArtifactFile::RootManifest { .. }
             | RecordArtifactFile::RootRoutingBlock { .. }
-            | RecordArtifactFile::ReleaseCustodyHeadBlock { .. } => &self.root_manifests,
-            RecordArtifactFile::Segment { .. } => &self.page_segments,
+            | RecordArtifactFile::ReleaseCustodyHeadBlock { .. } => {
+                &self.directories.root_manifests
+            }
+            RecordArtifactFile::Segment { .. } => &self.directories.page_segments,
             RecordArtifactFile::SegmentManifest { .. }
-            | RecordArtifactFile::SegmentMembershipBlock { .. } => &self.segment_manifests,
-            RecordArtifactFile::ExtentArena { .. } => &self.arenas,
+            | RecordArtifactFile::SegmentMembershipBlock { .. } => {
+                &self.directories.segment_manifests
+            }
+            RecordArtifactFile::ExtentArena { .. } => &self.directories.arenas,
             RecordArtifactFile::FreeSpaceManifest { .. }
-            | RecordArtifactFile::FreeSpaceMembershipBlock { .. } => &self.free_space_manifests,
+            | RecordArtifactFile::FreeSpaceMembershipBlock { .. } => {
+                &self.directories.free_space_manifests
+            }
         }
     }
 }

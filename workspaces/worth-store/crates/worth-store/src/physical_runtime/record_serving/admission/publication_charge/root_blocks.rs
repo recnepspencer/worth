@@ -6,6 +6,7 @@ use worth_store_physical_format::{
     ManifestBlockReference, SegmentManifestBlockReference,
 };
 
+use super::super::transition_routes::{RouteRead, TransitionRoutes};
 use super::{damaged, metadata_pressure};
 use crate::physical_runtime::record_serving::{
     access::{
@@ -55,6 +56,7 @@ pub(super) fn new_generation_bytes(
     access: AdmittedRecordAccessPolicy,
     root: &DurablePhysicalRootManifest,
     free_space: &DurableFreeSpaceManifestHeader,
+    routes: &mut TransitionRoutes,
 ) -> Result<u64, BootstrapTransitionFailure> {
     let record_reader = ManifestReader::with_loader(
         admission.media,
@@ -65,6 +67,11 @@ pub(super) fn new_generation_bytes(
         Arc::clone(&admission.lifecycle),
         admission.resident_integrity_counters,
     );
+    let route = RouteRead {
+        root,
+        reader: &record_reader,
+        allocation: admission.allocation,
+    };
     let segment_reader = SegmentMembershipReader::with_loader(
         admission.media,
         admission.loader,
@@ -83,10 +90,11 @@ pub(super) fn new_generation_bytes(
         Arc::clone(&admission.lifecycle),
         admission.resident_integrity_counters,
     );
-    let max_blocks = routing_scratch_limit(
-        admission.allocation.bytes(),
-        u64::from(format.declaration().page_size().bytes()),
-    )?;
+    let bytes = admission.allocation.bytes();
+    let page = u64::from(format.declaration().page_size().bytes());
+    let max_blocks = routing_scratch_limit(bytes, page)?;
+    let cache_limit =
+        routing_scratch_limit(bytes.saturating_sub(routes.reserved()), page).unwrap_or(0);
     let mut pending = Vec::new();
     let mut seen = HashSet::new();
     for reference in root
@@ -102,6 +110,8 @@ pub(super) fn new_generation_bytes(
             max_blocks,
             &seen,
             &mut pending,
+            routes,
+            cache_limit,
         )?;
     }
     let mut counters = ManifestDiscoveryCounterSnapshot::default();
@@ -116,9 +126,7 @@ pub(super) fn new_generation_bytes(
         }
         let bytes = match reference {
             RoutingReference::Record(reference) => {
-                let (block, bytes) = record_reader
-                    .read_block_with_len(admission.allocation, reference, &mut counters)
-                    .map_err(classify_block)?;
+                let (block, bytes) = routes.block(reference, &route).map_err(classify_block)?;
                 if let Some(children) = block.children() {
                     for child in children {
                         if reference.level().checked_sub(1) != Some(child.level()) {
@@ -130,6 +138,8 @@ pub(super) fn new_generation_bytes(
                             max_blocks,
                             &seen,
                             &mut pending,
+                            routes,
+                            cache_limit,
                         )?;
                     }
                 }
@@ -150,6 +160,8 @@ pub(super) fn new_generation_bytes(
                             max_blocks,
                             &seen,
                             &mut pending,
+                            routes,
+                            cache_limit,
                         )?;
                     }
                 }
@@ -170,6 +182,8 @@ pub(super) fn new_generation_bytes(
                             max_blocks,
                             &seen,
                             &mut pending,
+                            routes,
+                            cache_limit,
                         )?;
                     }
                 }
@@ -187,6 +201,8 @@ fn push_new(
     max_blocks: u64,
     seen: &HashSet<(u8, u64)>,
     pending: &mut Vec<RoutingReference>,
+    routes: &mut TransitionRoutes,
+    cache_limit: u64,
 ) -> Result<(), BootstrapTransitionFailure> {
     if reference.generation() > generation {
         return Err(damaged());
@@ -199,6 +215,9 @@ fn push_new(
         .ok_or_else(metadata_pressure)?;
     if occupied >= max_blocks {
         return Err(metadata_pressure());
+    }
+    if occupied >= cache_limit && routes.reserved() != 0 {
+        routes.release();
     }
     pending.try_reserve(1).map_err(|_| metadata_pressure())?;
     pending.push(reference);

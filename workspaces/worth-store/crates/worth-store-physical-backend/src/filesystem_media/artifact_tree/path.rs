@@ -1,3 +1,5 @@
+use std::{mem::size_of, ops::Deref, sync::Arc};
+
 const MAX_ARTIFACT_TREE_DEPTH: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,7 +11,23 @@ pub(in crate::filesystem_media) enum ArtifactTreeRoot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactTreeDirectory {
     pub(in crate::filesystem_media) root: ArtifactTreeRoot,
-    pub(in crate::filesystem_media) components: Vec<String>,
+    pub(in crate::filesystem_media) components: DirectoryComponents,
+}
+
+/// Files cloned from an admitted directory share immutable path backing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(in crate::filesystem_media) struct DirectoryComponents(Option<Arc<[String]>>);
+
+impl DirectoryComponents {
+    pub(super) const SHARED_HEADER_BYTES: usize = 2 * size_of::<usize>();
+}
+
+impl Deref for DirectoryComponents {
+    type Target = [String];
+
+    fn deref(&self) -> &[String] {
+        self.0.as_deref().unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,10 +54,14 @@ impl ArtifactTreeDirectory {
     }
     /// Retained path backing, excluding the inline directory value.
     pub fn owned_heap_bytes(&self) -> Option<u64> {
+        if self.components.is_empty() {
+            return Some(0);
+        }
         let slots = self
             .components
-            .capacity()
-            .checked_mul(std::mem::size_of::<String>())?;
+            .len()
+            .checked_mul(size_of::<String>())?
+            .checked_add(DirectoryComponents::SHARED_HEADER_BYTES)?;
         self.components
             .iter()
             .try_fold(u64::try_from(slots).ok()?, |total, component| {
@@ -50,14 +72,14 @@ impl ArtifactTreeDirectory {
     pub fn families() -> Self {
         Self {
             root: ArtifactTreeRoot::Families,
-            components: Vec::new(),
+            components: DirectoryComponents::default(),
         }
     }
 
     pub fn staging() -> Self {
         Self {
             root: ArtifactTreeRoot::Staging,
-            components: Vec::new(),
+            components: DirectoryComponents::default(),
         }
     }
 
@@ -66,19 +88,23 @@ impl ArtifactTreeDirectory {
         if self.components.len() >= MAX_ARTIFACT_TREE_DEPTH {
             return Err(ArtifactTreePathDenial::ExcessiveDepth);
         }
-        let mut components = self.components.clone();
+        let mut components = Vec::with_capacity(self.components.len() + 1);
+        components.extend(self.components.iter().cloned());
         components.push(component.to_owned());
         Ok(Self {
             root: self.root,
-            components,
+            components: DirectoryComponents(Some(components.into())),
         })
     }
 
-    pub fn file(&self, component: &str) -> Result<ArtifactTreeFile, ArtifactTreePathDenial> {
-        validate_component(component)?;
+    pub fn file(
+        &self,
+        component: impl AsRef<str> + Into<String>,
+    ) -> Result<ArtifactTreeFile, ArtifactTreePathDenial> {
+        validate_component(component.as_ref())?;
         Ok(ArtifactTreeFile {
             directory: self.clone(),
-            file_name: component.to_owned(),
+            file_name: component.into(),
         })
     }
 

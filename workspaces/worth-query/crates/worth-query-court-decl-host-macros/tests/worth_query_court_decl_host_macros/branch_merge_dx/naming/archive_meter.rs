@@ -20,7 +20,7 @@ pub struct MeterRow {
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
     input = SetMeterInput, operation = SetMeterOp, binding = SetMeterBinding,
-    scope = OwnerId, scope_const = 1, delivery = MeterSet,
+    scope = OwnerRow::COL.owner_id, scope_const = 1, delivery = MeterSet,
     result = UnitApplicationValueBinding, decision = MeterDecision, program, principal_only,
     access(
         read_entities: [Meter];

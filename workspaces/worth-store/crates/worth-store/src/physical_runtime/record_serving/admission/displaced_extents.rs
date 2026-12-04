@@ -12,6 +12,8 @@ use super::bootstrap::{BootstrapTransitionFailure, RecordBootstrapDenial};
 use super::displaced_segments::membership_failure;
 use crate::physical_runtime::durability::{DisplacedArtifact, RetiredArtifact};
 
+use super::transition_routes::{RouteRead, TransitionRoutes};
+
 pub(super) fn range_was_published_free(
     admission: &super::open::CurrentRootAdmission<'_>,
     root: &DurablePhysicalRootManifest,
@@ -68,6 +70,7 @@ pub(super) fn retained_displaced_extents<'reader>(
         ExtentArenaRange,
         u64,
     ) -> Result<bool, BootstrapTransitionFailure>,
+    routes: &mut TransitionRoutes,
     allocation: &worth_store_buffer_pool::OperationAllocationGrant,
 ) -> Result<Vec<DisplacedArtifact>, BootstrapTransitionFailure> {
     let mut displaced = Vec::new();
@@ -77,11 +80,20 @@ pub(super) fn retained_displaced_extents<'reader>(
         if let Some(older) = before {
             let older_reader = reader(older);
             let newer_reader = reader(root);
-            let transition = RootTransition {
+            let mut transition = RootTransition {
                 older,
                 newer: root,
-                older_reader: &older_reader,
-                newer_reader: &newer_reader,
+                ancestry: RouteRead {
+                    root: older,
+                    reader: &older_reader,
+                    allocation,
+                },
+                successor: RouteRead {
+                    root,
+                    reader: &newer_reader,
+                    allocation,
+                },
+                routes,
                 allocation,
             };
             transition.reconstruct(prior, current, &released, &mut displaced, &mut by_artifact)?;
@@ -94,14 +106,15 @@ pub(super) fn retained_displaced_extents<'reader>(
 struct RootTransition<'a, 'reader> {
     older: &'reader DurablePhysicalRootManifest,
     newer: &'reader DurablePhysicalRootManifest,
-    older_reader: &'a ManifestReader<'reader>,
-    newer_reader: &'a ManifestReader<'reader>,
+    ancestry: RouteRead<'a, 'reader>,
+    successor: RouteRead<'a, 'reader>,
+    routes: &'a mut TransitionRoutes,
     allocation: &'a worth_store_buffer_pool::OperationAllocationGrant,
 }
 
 impl<'reader> RootTransition<'_, 'reader> {
     fn reconstruct(
-        &self,
+        &mut self,
         prior: &'reader [DurablePhysicalRootManifest],
         current: &'reader DurablePhysicalRootManifest,
         released: &impl Fn(
@@ -121,12 +134,16 @@ impl<'reader> RootTransition<'_, 'reader> {
             if self.shared_in_successor(reference)? {
                 continue;
             }
-            match self.read_older(reference)? {
+            let (older, _) = self
+                .routes
+                .block(reference, &self.ancestry)
+                .map_err(membership_failure)?;
+            match older.as_ref() {
                 PhysicalRootRoutingBlock::Leaf { entries, .. } => {
                     for entry in entries {
                         if let CurrentPhysicalRecordPlacement::Extent(source) = entry {
                             self.charge_if_displaced(
-                                source,
+                                *source,
                                 prior,
                                 current,
                                 released,
@@ -150,7 +167,7 @@ impl<'reader> RootTransition<'_, 'reader> {
                     pending
                         .try_reserve(children.len())
                         .map_err(|_| allocation_denial())?;
-                    pending.extend(children.into_iter().rev());
+                    pending.extend(children.iter().rev().copied());
                 }
             }
         }
@@ -158,61 +175,22 @@ impl<'reader> RootTransition<'_, 'reader> {
     }
 
     fn shared_in_successor(
-        &self,
+        &mut self,
         older: ManifestBlockReference,
     ) -> Result<bool, BootstrapTransitionFailure> {
         if self.older.tree_identity() != self.newer.tree_identity() {
             return Ok(false);
         }
-        let Some(mut candidate) = self.newer.routing_root() else {
+        let Some(candidate) = self.newer.routing_root() else {
             return Ok(false);
         };
-        loop {
-            if candidate == older {
-                return Ok(true);
-            }
-            if candidate.level() <= older.level()
-                || candidate.first() > older.first()
-                || candidate.last() < older.last()
-            {
-                return Ok(false);
-            }
-            let block = self
-                .newer_reader
-                .read_block(
-                    self.allocation,
-                    candidate,
-                    &mut ManifestDiscoveryCounterSnapshot::default(),
-                )
-                .map_err(membership_failure)?;
-            let PhysicalRootRoutingBlock::Branch { children, .. } = block else {
-                return Ok(false);
-            };
-            let Some(child) = children
-                .into_iter()
-                .find(|child| child.contains(older.first()))
-            else {
-                return Ok(false);
-            };
-            candidate = child;
-        }
-    }
-
-    fn read_older(
-        &self,
-        reference: ManifestBlockReference,
-    ) -> Result<PhysicalRootRoutingBlock, BootstrapTransitionFailure> {
-        self.older_reader
-            .read_block(
-                self.allocation,
-                reference,
-                &mut ManifestDiscoveryCounterSnapshot::default(),
-            )
+        self.routes
+            .contains_reference(candidate, older, &self.successor)
             .map_err(membership_failure)
     }
 
     fn charge_if_displaced(
-        &self,
+        &mut self,
         source: DurableExtentRecordPlacement,
         prior: &'reader [DurablePhysicalRootManifest],
         current: &'reader DurablePhysicalRootManifest,
@@ -225,14 +203,13 @@ impl<'reader> RootTransition<'_, 'reader> {
         by_artifact: &mut HashMap<RetiredArtifact, usize>,
         pending_capacity: usize,
     ) -> Result<(), BootstrapTransitionFailure> {
-        let successor = self
-            .newer_reader
-            .locate(
-                self.allocation,
-                source.record(),
-                &mut ManifestDiscoveryCounterSnapshot::default(),
-            )
-            .map_err(membership_failure)?;
+        let successor = match self.newer.routing_root() {
+            Some(root) => self
+                .routes
+                .locate(root, source.record(), &self.successor)
+                .map_err(membership_failure)?,
+            None => None,
+        };
         if let Some(CurrentPhysicalRecordPlacement::Extent(next)) = successor
             && next.extent_cell() == source.extent_cell()
         {
@@ -293,21 +270,38 @@ impl<'reader> RootTransition<'_, 'reader> {
     }
 
     fn admit_scratch(
-        &self,
+        &mut self,
         pending: usize,
         displaced: usize,
         indexed: usize,
     ) -> Result<(), BootstrapTransitionFailure> {
-        let page_bytes = self.older_reader.format_declaration().page_size().bytes() as usize;
+        let page_bytes = self
+            .ancestry
+            .reader
+            .format_declaration()
+            .page_size()
+            .bytes() as usize;
         let node_capacity = usize::from(self.older.node_capacity().max(self.newer.node_capacity()));
-        admit_scratch_limit(
-            self.allocation.bytes(),
-            pending,
-            displaced,
-            indexed,
-            page_bytes,
-            node_capacity,
-        )
+        let admit = |bytes| {
+            admit_scratch_limit(
+                bytes,
+                pending,
+                displaced,
+                indexed,
+                page_bytes,
+                node_capacity,
+            )
+        };
+        let bytes = self.allocation.bytes();
+        let reserved = self.routes.reserved();
+        let result = admit(bytes.saturating_sub(reserved));
+        if result.is_ok() || reserved == 0 {
+            return result;
+        }
+        // The cache is optional, so pressure may return its backing to the
+        // exact transition walk without changing admission of that work.
+        self.routes.release();
+        admit(bytes)
     }
 }
 
@@ -322,8 +316,8 @@ fn admit_scratch_limit(
     // Vec/HashMap growth can coexist with old storage. While one old leaf is
     // live, successor lookup or historical free-space lookup decodes another
     // block, and both readers may retain bounded frame-load buffers. Reserve
-    // four page transfers plus four max-width decoded nodes and all readers
-    // before allowing collection growth under the same operation grant.
+    // four page transfers, four max-width transient decoded nodes, and all
+    // readers before allowing collection growth.
     let decoded_entry = size_of::<CurrentPhysicalRecordPlacement>()
         .max(size_of::<ManifestBlockReference>())
         .max(size_of::<RecordFreeSpaceManifestEntry>())

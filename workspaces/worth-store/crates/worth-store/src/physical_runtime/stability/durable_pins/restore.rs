@@ -15,7 +15,7 @@ pub(in crate::physical_runtime) struct RootPinJournalDamaged;
 /// Replay entries `1..=head` in order through the same kernel transitions
 /// that recorded them. Reader loans are process-local and start at zero.
 ///
-/// Cost: O(journal entries); one bounded read each.
+/// Read one fixed window at a time and apply it oldest first.
 pub(in crate::physical_runtime) fn replay(
     journal: &OrderedJournal<'_>,
     prior_roots: Vec<DurablePhysicalRootManifest>,
@@ -29,40 +29,67 @@ pub(in crate::physical_runtime) fn replay(
         .map_err(|_| RootPinJournalDamaged)?
         .map_or(0, |entry| entry.position());
     let mut core = RootPinCore::default();
-    for position in 1..=head {
-        let entry = journal
-            .read(position, MAXIMUM_PIN_ENTRY_BYTES)
+    const WINDOW: usize = 32;
+    let mut scratch = [0; MAXIMUM_PIN_ENTRY_BYTES as usize];
+    let mut events = [const { None }; WINDOW];
+    for first in (1..=head).step_by(WINDOW) {
+        let last = first.saturating_add(WINDOW as u64 - 1).min(head);
+        let mut count = 0;
+        journal
+            .visit_payload_window(first..=last, &mut scratch, |bytes| {
+                use crate::physical_runtime::OrderedJournalReadFailure;
+                let event =
+                    RootPinEvent::decode(bytes).ok_or(OrderedJournalReadFailure::Damaged)?;
+                events[count] = Some(event);
+                count += 1;
+                Ok(())
+            })
             .map_err(|_| RootPinJournalDamaged)?;
-        match RootPinEvent::decode(entry.bytes()).ok_or(RootPinJournalDamaged)? {
-            RootPinEvent::Acquire {
-                pin,
-                root,
-                policy,
-                parent,
-                inline_tail,
-                payload,
-            } => {
-                let manifest = roots.get(&root).cloned();
-                core.acquire_exact(
-                    pin,
-                    root,
-                    parent,
-                    policy,
-                    PinnedPhysicalRoot::of(manifest, inline_tail, payload),
-                )
-                .map_err(|_| RootPinJournalDamaged)?;
-            }
-            RootPinEvent::Expiring { pin } => match core.state(pin).ok_or(RootPinJournalDamaged)? {
-                RootPinState::Active => {
-                    core.expire(pin).map_err(|_| RootPinJournalDamaged)?;
-                }
-                RootPinState::Expiring => {}
-                RootPinState::Expired => return Err(RootPinJournalDamaged),
-            },
-            RootPinEvent::Expired { pin } => complete(&mut core, pin)?,
+        for event in events[..count].iter_mut().rev() {
+            apply(
+                &mut core,
+                &roots,
+                event.take().expect("the window was read"),
+            )?;
         }
     }
     Ok(core)
+}
+
+fn apply(
+    core: &mut RootPinCore<PinnedPhysicalRoot>,
+    roots: &BTreeMap<u64, DurablePhysicalRootManifest>,
+    event: RootPinEvent,
+) -> Result<(), RootPinJournalDamaged> {
+    match event {
+        RootPinEvent::Acquire {
+            pin,
+            root,
+            policy,
+            parent,
+            inline_tail,
+            payload,
+        } => {
+            let manifest = roots.get(&root).cloned();
+            core.acquire_exact(
+                pin,
+                root,
+                parent,
+                policy,
+                PinnedPhysicalRoot::of(manifest, inline_tail, payload),
+            )
+            .map_err(|_| RootPinJournalDamaged)?;
+        }
+        RootPinEvent::Expiring { pin } => match core.state(pin).ok_or(RootPinJournalDamaged)? {
+            RootPinState::Active => {
+                core.expire(pin).map_err(|_| RootPinJournalDamaged)?;
+            }
+            RootPinState::Expiring => {}
+            RootPinState::Expired => return Err(RootPinJournalDamaged),
+        },
+        RootPinEvent::Expired { pin } => complete(core, pin)?,
+    }
+    Ok(())
 }
 
 /// Drive a recorded `Expired` pin to `Expired`; it was drained when recorded.

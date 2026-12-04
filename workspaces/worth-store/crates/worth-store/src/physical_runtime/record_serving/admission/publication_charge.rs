@@ -8,6 +8,7 @@ use super::super::{
 };
 use super::current_free_space::load_free_space_manifest_with_len;
 use super::open::CurrentRootAdmission;
+use super::transition_routes::TransitionRoutes;
 
 mod root_blocks;
 
@@ -21,21 +22,21 @@ pub(in crate::physical_runtime) struct ReconstructedPublicationMetadata {
 
 /// Exact metadata emitted by each authenticated publication root, oldest first.
 /// The WAL owner later selects the entries still represented by retained groups.
-pub(super) fn publication_overheads(
+pub(super) fn publication_overheads<'root>(
     admission: &CurrentRootAdmission<'_>,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
-    roots: &[DurablePhysicalRootManifest],
+    roots: impl DoubleEndedIterator<Item = &'root DurablePhysicalRootManifest>,
     root_lengths: &[u64],
+    routes: &mut TransitionRoutes,
 ) -> Result<Vec<ReconstructedPublicationMetadata>, BootstrapTransitionFailure> {
-    if roots.len() != root_lengths.len() {
-        return Err(damaged());
-    }
     let mut overheads = Vec::new();
     overheads
-        .try_reserve_exact(roots.len())
+        .try_reserve_exact(root_lengths.len())
         .map_err(|_| metadata_pressure())?;
-    for (root, root_length) in roots.iter().zip(root_lengths) {
+    // The displacement walk leaves the newest blocks resident. Account
+    // those first so older blocks do not evict them before reuse.
+    for (root, root_length) in roots.rev().zip(root_lengths.iter().rev()) {
         if root.generation() == 1 {
             overheads.push(ReconstructedPublicationMetadata {
                 generation: 1,
@@ -51,8 +52,14 @@ pub(super) fn publication_overheads(
             ..admission.clone()
         };
         let (free_space, free_space_length) = load_free_space_manifest_with_len(&historical, root)?;
-        let routing =
-            root_blocks::new_generation_bytes(&historical, format, access, root, &free_space)?;
+        let routing = root_blocks::new_generation_bytes(
+            &historical,
+            format,
+            access,
+            root,
+            &free_space,
+            routes,
+        )?;
         let fixed = root_length
             .checked_add(free_space_length)
             .and_then(|bytes| bytes.checked_add(2 * ROOT_SELECTOR_BYTES as u64))
@@ -66,6 +73,10 @@ pub(super) fn publication_overheads(
             bytes: total,
         });
     }
+    if overheads.len() != root_lengths.len() {
+        return Err(damaged());
+    }
+    overheads.reverse();
     Ok(overheads)
 }
 

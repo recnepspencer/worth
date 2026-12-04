@@ -12,13 +12,26 @@ impl ArtifactTreeMedia<'_> {
         directory: &ArtifactTreeDirectory,
         limit: usize,
     ) -> Result<Box<[String]>, ArtifactTreeFailure> {
+        let mut names = Vec::new();
+        self.visit_file_names_bounded(directory, limit, |name| names.push(name))?;
+        names.sort_unstable();
+        Ok(names.into_boxed_slice())
+    }
+
+    /// Inspect only confined, portable file names without staging a directory's
+    /// entire inventory. The breadth bound counts every entry.
+    pub fn visit_file_names_bounded(
+        &self,
+        directory: &ArtifactTreeDirectory,
+        limit: usize,
+        mut visit: impl FnMut(String),
+    ) -> Result<(), ArtifactTreeFailure> {
         let directory = self.open_directory(directory)?;
         let entries = directory.entries().map_err(|error| {
             ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
         })?;
-        let mut names = Vec::new();
-        for entry in entries {
-            if names.len() == limit {
+        for (index, entry) in entries.enumerate() {
+            if index == limit {
                 return Err(ArtifactTreeFailure::structural(
                     ArtifactTreeFailureKind::AccessLimitExceeded,
                 ));
@@ -26,10 +39,10 @@ impl ArtifactTreeMedia<'_> {
             let entry = entry.map_err(|error| {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::Damaged, &error)
             })?;
-            let metadata = entry.metadata().map_err(|error| {
+            let kind = entry.file_type().map_err(|error| {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::Damaged, &error)
             })?;
-            if !metadata.is_file() {
+            if !kind.is_file() {
                 return Err(ArtifactTreeFailure::structural(
                     ArtifactTreeFailureKind::Damaged,
                 ));
@@ -40,9 +53,8 @@ impl ArtifactTreeMedia<'_> {
                 .map_err(|_| ArtifactTreeFailure::structural(ArtifactTreeFailureKind::Damaged))?;
             super::path::validate_component(&name)
                 .map_err(|_| ArtifactTreeFailure::structural(ArtifactTreeFailureKind::Damaged))?;
-            names.push(name);
+            visit(name);
         }
-        names.sort_unstable();
-        Ok(names.into_boxed_slice())
+        Ok(())
     }
 }

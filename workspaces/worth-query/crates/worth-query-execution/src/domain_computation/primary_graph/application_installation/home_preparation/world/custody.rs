@@ -196,10 +196,13 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         // every release before returning. A repeated opening may advance it
         // after a terminal original disposition, never roll it back.
         self.program_support_admission = std::sync::OnceLock::from(admission);
+        // These readmission gates inspect the same World originals before any
+        // original custody is resumed or a recovered decision is settled.
         if let Err(cause) =
             crate::domain_computation::primary_graph::bootstrap::branch_activation_history::verify(
                 self.runtime.runtime(),
                 execution,
+                &originals,
                 self.metadata_readmission_authority.as_ref(),
             )
         {
@@ -217,6 +220,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
             execution,
             &unpublished.continuable,
             &unpublished.all,
+            Some(&originals),
             self.metadata_readmission_authority.as_ref(),
         ) {
             return Err(QueryHomeCustodyReadmissionRefused {
@@ -253,21 +257,14 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         if let Err(cause) = self.settle_indeterminate_decisions(execution) {
             return Err(QueryHomeCustodyReadmissionRefused { query: self, cause });
         }
-        let originals = match self
-            .runtime
-            .runtime()
-            .inner
-            .runtime
-            .product_runtime_ref()
-            .owner_ref()
-            .inspection_port()
-            .observe_program_activation_history(execution)
-        {
+        let originals = match originals.refresh(execution) {
             Ok(originals) => originals,
             Err(cause) => {
                 return Err(QueryHomeCustodyReadmissionRefused {
                     query: self,
-                    cause: QueryHomeCustodyReadmissionDenial::ProgramHistorySource(cause),
+                    cause: QueryHomeCustodyReadmissionDenial::ProgramHistorySource(
+                        RuntimeWorldServiceDenial::Denied(cause),
+                    ),
                 })
             }
         };

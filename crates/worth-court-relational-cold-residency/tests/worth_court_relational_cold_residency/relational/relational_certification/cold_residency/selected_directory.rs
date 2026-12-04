@@ -111,20 +111,26 @@ pub(super) fn read_native_with_members(
         >,
     >,
 ) -> Directory {
+    let mut directory: Directory = read_manifest(checkpoint);
+    directory.commits = commit_pages(checkpoint, &directory.commit_index, carried);
+    directory
+}
+
+pub(super) fn read_manifest<T: serde::de::DeserializeOwned>(
+    checkpoint: &RelationalNativeCheckpoint,
+) -> T {
     #[derive(Deserialize)]
-    struct Wire {
-        manifest: Directory,
+    struct Wire<T> {
+        manifest: T,
     }
-    let mut directory = rmp_serde::from_slice::<Wire>(
+    rmp_serde::from_slice::<Wire<T>>(
         checkpoint
             .bytes()
             .strip_prefix(b"WORTH-REL-CHK30\n")
             .unwrap(),
     )
     .unwrap()
-    .manifest;
-    directory.commits = commit_pages(checkpoint, &directory.commit_index, carried);
-    directory
+    .manifest
 }
 
 /// A commit page is a compact chunk-member frame: magic, kind tag 4, then

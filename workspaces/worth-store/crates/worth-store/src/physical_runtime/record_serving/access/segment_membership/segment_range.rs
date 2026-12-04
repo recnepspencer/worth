@@ -20,7 +20,11 @@ impl SegmentMembershipReader<'_> {
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Vec<RecordSegmentPageManifestEntry>, ManifestLookupFailure> {
         let mut entries = Vec::new();
-        let Some(root) = self.root.segment_root() else {
+        let Some(root) = self
+            .root
+            .segment_root()
+            .filter(|root| spans_segment(*root, segment))
+        else {
             return Ok(entries);
         };
         let mut pending = vec![root];
@@ -56,9 +60,8 @@ impl SegmentMembershipReader<'_> {
         minimum: u64,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Option<PhysicalSegmentId>, ManifestLookupFailure> {
-        let reaches = |reference: &SegmentManifestBlockReference| {
-            reference.last().segment().get() >= minimum
-        };
+        let reaches =
+            |reference: &SegmentManifestBlockReference| reference.last().segment().get() >= minimum;
         let Some(mut reference) = self.root.segment_root().filter(|root| reaches(root)) else {
             return Ok(None);
         };

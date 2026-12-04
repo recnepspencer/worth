@@ -11,7 +11,9 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::history::CommitId;
-use worth_runtime_world::facade::{RuntimeWorldInspectionPort, RuntimeWorldObservationPort};
+use worth_runtime_world::facade::{
+    RuntimeWorldInspectionPort, RuntimeWorldObservationPort, WorldProgramActivationHistory,
+};
 pub fn verify<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
@@ -24,6 +26,7 @@ pub fn verify<Schema: ApplicationSchema>(
         execution,
         &std::collections::BTreeMap::new(),
         &std::collections::BTreeSet::new(),
+        None,
         metadata_authority,
     )
 }
@@ -32,6 +35,7 @@ pub fn verify_with_unpublished<Schema: ApplicationSchema>(
     execution: &ExecutionRequest<'_, '_>,
     continuable: &std::collections::BTreeMap<CommitId, DurableCompositePublicationAttemptIdentity>,
     all_unpublished: &std::collections::BTreeSet<CommitId>,
+    originals: Option<&WorldProgramActivationHistory>,
     metadata_authority: Option<
         &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
     >,
@@ -47,6 +51,7 @@ pub fn verify_with_unpublished<Schema: ApplicationSchema>(
             &owner.observation_port(),
             Some(&application.runtime.primary_provider),
             (continuable, all_unpublished),
+            originals,
             metadata_authority,
         )
     })
@@ -69,6 +74,7 @@ pub fn verify_source(
         None,
         (&empty_map, &empty_set),
         None,
+        None,
     )
 }
 fn verify_with_material(
@@ -84,6 +90,7 @@ fn verify_with_material(
         &std::collections::BTreeMap<CommitId, DurableCompositePublicationAttemptIdentity>,
         &std::collections::BTreeSet<CommitId>,
     ),
+    originals: Option<&WorldProgramActivationHistory>,
     metadata_authority: Option<
         &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
     >,
@@ -102,15 +109,22 @@ fn verify_with_material(
     {
         return Err(Denial::ForeignWorldInventory);
     }
-    let originals = inspection
-        .observe_program_activation_history(execution)
-        .map_err(Denial::WorldSource)?;
+    let captured;
+    let originals = match originals {
+        Some(originals) => originals,
+        None => {
+            captured = inspection
+                .observe_program_activation_history(execution)
+                .map_err(Denial::WorldSource)?;
+            &captured
+        }
+    };
     let layout = layout.provider_aftermath_causality();
     let mut material = readmit_latest_with_unpublished(
         execution,
         native,
         layout,
-        &originals,
+        originals,
         selected.selected_commit(),
         material_owner,
         unpublished,
@@ -121,7 +135,7 @@ fn verify_with_material(
             execution,
             native,
             layout,
-            &originals,
+            originals,
             branch,
             material_owner,
             metadata_authority,

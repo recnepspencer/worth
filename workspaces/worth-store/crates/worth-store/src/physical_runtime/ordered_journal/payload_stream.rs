@@ -79,6 +79,22 @@ impl OrderedJournal<'_> {
             super::lookup::persisted(entry.record()),
             execution,
         )?;
+        self.open_resolved_payload(reader, execution, entry, header, maximum_payload_bytes)
+    }
+
+    pub(super) fn open_resolved_payload<'request, 'authority>(
+        &self,
+        reader: &crate::physical_runtime::PhysicalRecordReader,
+        execution: Option<&worth_execution::ExecutionRequest<'request, 'authority>>,
+        entry: OrderedJournalEntry,
+        header: JournalRecordHeader,
+        maximum_payload_bytes: u64,
+    ) -> Result<OrderedJournalPayloadStream<'request, 'authority>, Failure> {
+        if entry.payload_bytes() > maximum_payload_bytes {
+            return Err(Failure::LimitExceeded {
+                payload_bytes: entry.payload_bytes(),
+            });
+        }
         let limits = RecordReadLimits::new(RecordByteLimit::new(u32::MAX).expect("nonzero limit"));
         let mut session = reader.open(entry.record(), limits).map_err(Failure::Open)?;
         let mut scratch = [0; MAXIMUM_HEADER_BYTES];
@@ -104,7 +120,7 @@ impl OrderedJournal<'_> {
                 .map_err(|_| Failure::Damaged)?,
         };
         if actual != header
-            || header.position != position
+            || header.position != entry.position()
             || header.payload_bytes != entry.payload_bytes()
             || *header.payload_sha256.bytes() != entry.payload_sha256()
         {
@@ -112,7 +128,7 @@ impl OrderedJournal<'_> {
         }
         let expected_record_digest = self
             .head_anchor(reader)
-            .filter(|anchor| anchor.generation() == position)
+            .filter(|anchor| anchor.generation() == entry.position())
             .map(|anchor| anchor.record_payload_sha256());
         let chunks = (header.chunk_count != 0).then(|| {
             super::chunks::ChunkRead::new(
