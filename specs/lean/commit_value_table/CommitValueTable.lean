@@ -1,7 +1,7 @@
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:54-91 sha256:5e78fd3c4f81e9541b0ca9461f8476e8dcce987cdfb29097e164ce4201fb294e
--- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:113-163 sha256:8028cd5247078540bb415b886d7700c873461592af4919642c06936aa06f9e56
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:113-215 sha256:46d8163b4c6f9fc6af890dbac7cc4e4a8f4e5fcc1ae11ac4d983d5b869d4e987
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/bulk.rs:17-37 sha256:75b13098970560578b019bcbd9855bdccd21fdf9b453879f23213ab3b67e7fed
--- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/encode.rs:20-54 sha256:34a55b7ab2ebd525fe803e4ddf92cef0c4a0d2a3dfae34f95d1924d1bc21d928
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/encode.rs:20-59 sha256:30cd0d6a45f2715bedcae59ea3c8cdced9d10b7c3d7a4f91b5b680240d504c95
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/decode.rs:6-59 sha256:7c5a43964e52db2e2fc51ad634c1300f776c5aa3eb7b5f0277f5774e6d4111bb
 -- proof-mirror: crates/worth-relational-contracts/src/durability/canonical_commit_artifact/borrowed_payload/cursor.rs:198-235 sha256:13f0c3e7e0ffba29707ca0b0b0135862fb4017fe4988a3c6809b778c96ed64b8
 import Lean
@@ -51,6 +51,27 @@ def encodeFrom (table : Table) : List Token → List Wire
       | some index => .reference index :: encodeFrom table rest
       | none => .literal token :: encodeFrom (table ++ [token]) rest
     else .literal token :: encodeFrom table rest
+
+/-- A field boundary preserves the table left by the preceding tokens. -/
+def declarationsAfter (table : Table) : List Token → Table
+  | [] => table
+  | token :: rest =>
+    if eligible token then
+      match lookup token table with
+      | some _ => declarationsAfter table rest
+      | none => declarationsAfter (table ++ [token]) rest
+    else declarationsAfter table rest
+
+theorem encodeAcrossBoundary (table : Table) (before after : List Token) :
+    encodeFrom table (before ++ after) =
+      encodeFrom table before ++ encodeFrom (declarationsAfter table before) after := by
+  induction before generalizing table with
+  | nil => rfl
+  | cons token rest ih =>
+    by_cases canIntern : eligible token = true
+    · cases found : lookup token table <;>
+        simp [encodeFrom, declarationsAfter, canIntern, found, ih]
+    · simp [encodeFrom, declarationsAfter, canIntern, ih]
 
 def decodeFrom (table : Table) : List Wire → Option (List Token)
   | [] => some []

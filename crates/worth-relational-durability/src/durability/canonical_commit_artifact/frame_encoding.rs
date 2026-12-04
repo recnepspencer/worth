@@ -10,7 +10,7 @@ use super::{
 use contracts::durability::artifact_payload_emission::request::named_to;
 use contracts::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial as Denial;
 use contracts::durability::canonical_commit_artifact::frame::{
-    CanonicalCommitArtifactHeader, DIGEST_OFFSET, HEADER_LEN,
+    CanonicalCommitArtifactHeader, HEADER_LEN,
 };
 use contracts::durability::canonical_commit_artifact::payload_digest::{
     RelationalCanonicalCommitArtifactDigest as Digest,
@@ -37,7 +37,7 @@ pub(crate) fn encode_canonical_frame_for_request(
         digest: Digest::unsealed(),
     };
     in_stage(execution, |context| {
-        encode(header, None, execution, context, |context, output| {
+        encode(header, execution, context, |context, output| {
             emit(&payload, context, output)
         })
     })
@@ -57,23 +57,14 @@ pub(crate) fn encode_prepared_frame_for_request(
         commit_id: prepared.envelope().commit.commit_id,
         digest: prepared.at_position(position),
     };
-    let length = prepared
+    let logical_len = prepared
         .payload_len(position)
         .ok_or(Denial::FrameSizeOverflow)?;
     in_stage(execution, |context| {
-        encode(
-            header,
-            Some(length),
-            execution,
-            context,
-            |context, mut output| {
-                let mut count = 0;
-                prepared.emit_payload(position, |input| {
-                    append(&mut count, input, context, output.as_deref_mut())
-                })?;
-                Ok(count)
-            },
-        )
+        prepared.with_payload(position, |logical| {
+            let bytes = code(logical, logical_len, &header, execution, context)?;
+            Ok(VerifiedCanonicalCommitFrame { bytes, header })
+        })
     })
 }
 
@@ -99,11 +90,9 @@ fn in_stage(
     }
 }
 
-/// `prepared_length` and a sealed `header` come from a prepared owner; an
-/// unsealed header with no length is counted and hashed here.
+/// An unprepared envelope needs a counting pass and a logical digest.
 fn encode(
     header: CanonicalCommitArtifactHeader,
-    prepared_length: Option<usize>,
     execution: &ExecutionRequest<'_, '_>,
     context: &mut MapKernelContext<'_, '_>,
     mut emit: impl FnMut(
@@ -111,10 +100,7 @@ fn encode(
         Option<&mut ExecutionRequestArrayBuilder<'_, '_, u8>>,
     ) -> Result<usize, Denial>,
 ) -> Result<VerifiedCanonicalCommitFrame, Denial> {
-    let length = match prepared_length {
-        Some(length) => length,
-        None => emit(context, None)?,
-    };
+    let length = emit(context, None)?;
     let total = HEADER_LEN
         .checked_add(length)
         .ok_or(Denial::FrameSizeOverflow)?;
@@ -131,40 +117,36 @@ fn encode(
             emitted,
         });
     }
-    let header = match prepared_length {
-        Some(_) => header,
-        None => {
-            let digest = Digest::of_payload_for_request(
-                header.position.0,
-                header.commit_id.0,
-                &bytes.elements()[HEADER_LEN..],
-                context,
-            )
-            .map_err(encode_digest)?;
-            for (index, byte) in digest.as_bytes().iter().enumerate() {
-                bytes
-                    .replace_initialized(DIGEST_OFFSET + index, *byte)
-                    .map_err(allocation)?;
-            }
-            CanonicalCommitArtifactHeader { digest, ..header }
-        }
-    };
+    let digest = Digest::of_payload_for_request(
+        header.position.0,
+        header.commit_id.0,
+        &bytes.elements()[HEADER_LEN..],
+        context,
+    )
+    .map_err(encode_digest)?;
+    let header = CanonicalCommitArtifactHeader { digest, ..header };
     checkpoint(context, 0).map_err(|cause| Denial::Request(cause.into()))?;
     let logical = bytes.seal().map_err(allocation)?.into_immutable_bytes();
     Ok(VerifiedCanonicalCommitFrame {
-        bytes: code(logical, &header, execution, context)?,
+        bytes: code(
+            &[&logical.bytes()[HEADER_LEN..]],
+            length,
+            &header,
+            execution,
+            context,
+        )?,
         header,
     })
 }
 
 /// Normalize the frame body under the same request that produced it.
 fn code(
-    frame: ExecutionImmutableBytes,
+    logical: &[&[u8]],
+    logical_len: usize,
     header: &CanonicalCommitArtifactHeader,
     execution: &ExecutionRequest<'_, '_>,
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<ExecutionImmutableBytes, Denial> {
-    let logical = &frame.bytes()[HEADER_LEN..];
     let plan = Normalization::build(logical, |work| match work {
         Work::Scan(bytes) => checkpoint(context, bytes as u64)
             .map(|()| None)
@@ -174,7 +156,7 @@ fn code(
             .map_err(|cause| Denial::Request(cause.into())),
     })
     .map_err(normalization_denial)?;
-    let seal = normalized_frame::seal(&plan, logical, header, |bytes| {
+    let seal = normalized_frame::seal(&plan, logical, logical_len, header, |bytes| {
         checkpoint(context, bytes).map_err(|cause| Denial::Request(cause.into()))
     })?;
     let payload_len = normalized_frame::payload_len(&plan);
@@ -186,7 +168,7 @@ fn code(
     coded
         .extend_from_slice(&header.emit(payload_len as u64))
         .map_err(allocation)?;
-    normalized_frame::emit(&plan, logical, &seal, |bytes| {
+    normalized_frame::emit(&plan, logical, logical_len, &seal, |bytes| {
         for part in bytes.chunks(4096) {
             checkpoint(context, part.len() as u64)
                 .map_err(|cause| Denial::Request(cause.into()))?;

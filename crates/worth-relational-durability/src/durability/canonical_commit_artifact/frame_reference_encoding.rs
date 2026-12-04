@@ -59,20 +59,22 @@ pub(super) fn encode(
     )?;
     frame.overwrite(DIGEST_OFFSET, digest.as_bytes())?;
     let header = CanonicalCommitArtifactHeader { digest, ..unsealed };
-    let logical = &frame.bytes()[HEADER_LEN..];
+    let logical = &[&frame.bytes()[HEADER_LEN..]];
     let plan = Normalization::build(logical, |work| match work {
         Work::Scan(_) => policy.check_live().map(|()| None).map_err(Into::into),
         Work::Reserve(bytes) => policy.reserve_memory(bytes).map_err(Into::into),
     })
     .map_err(super::frame_encoding::normalization_denial)?;
-    let seal = normalized_frame::seal(&plan, logical, &header, |_| policy.check_live())?;
-    let payload_len = normalized_frame::payload_len(&plan);
+    let seal = normalized_frame::seal(&plan, logical, payload_len, &header, |_| {
+        policy.check_live()
+    })?;
+    let stored_len = normalized_frame::payload_len(&plan);
     let total = HEADER_LEN
-        .checked_add(payload_len)
+        .checked_add(stored_len)
         .ok_or(RelationalCanonicalCommitArtifactEncodeDenial::FrameSizeOverflow)?;
     let mut coded = ExecutionByteBuffer::allocate(total, policy)?;
-    coded.extend_from_slice(&header.emit(payload_len as u64))?;
-    normalized_frame::emit(&plan, logical, &seal, |bytes| {
+    coded.extend_from_slice(&header.emit(stored_len as u64))?;
+    normalized_frame::emit(&plan, logical, payload_len, &seal, |bytes| {
         coded.extend_from_slice(bytes)
     })?;
     Ok(VerifiedCanonicalCommitFrame {

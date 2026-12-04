@@ -9956,12 +9956,32 @@ bootstrap. A nonempty unrelated batch also consumes unused selection. A recovere
 bootstrap rejects initialization; an installed runtime has no initialization method.
 
 Each seed batch, and the final bootstrap publication, is one canonical commit
-whose artifact encodes exactly the rows that batch installs: its size grows with
-the batch, never with rows already committed. A single frame is capped at
-256 MiB, and an oversized batch refuses `RelationalCommitRejected` naming
-`CanonicalArtifactEncoding(SizeLimit)` with nothing installed. Install a large
-population in bounded `commit_seed_batch` calls; a relation seed must join
-endpoints seeded in its own batch.
+whose artifact encodes exactly the rows that batch installs. Open a desktop
+Memory or Directory Home with `WorthQueryHomeConfig::with_initial_state_rows`
+to declare its initial entity and relation count alongside `with_initial_state`.
+The opener adds 4,194,304 work units per declared row to its opening allowance.
+This sizes work for ordinary scalar rows. Installed invariants, indexes and
+large field values can use more work. For those imports, pass a separately
+funded opening request to `with_bootstrap_advancement_from_request`. The serving
+policy uses its installed work ceiling, which defaults to 2^32 units. Memory
+admission follows the installed allocation policy.
+
+Both Homes prepare one v14 canonical artifact. Encoding holds the prepared
+field bytes, normalization scratch, and the final frame. Scratch scales with
+the distinct values and repeated references in the commit. The Directory
+journal shares the final frame's backing and stages one chunk at a time. Each
+chunk is at most one quarter of the configured journal batch byte limit. One
+manifest selects the chunks together, so a crash during provisional writes
+leaves the previous journal position selected. Store checkpoints durable
+provisional records as needed during staging to reclaim their WAL. These
+checkpoints preserve the current journal selection.
+The 256 MiB bound only applies to journal providers that cannot supply a
+protected, length-declared read. Use Directory Home or a provider with
+protected owned reads for larger frames. The Directory medium can refuse a
+commit too large to represent with one journal manifest. Its refusal supplies
+the observed and maximum byte counts. If the import can tolerate independent
+atomic publications, split it with `commit_seed_batch` and keep both endpoints
+of each relation in its batch.
 
 Once that attempt ends, ordinary new/cold scopes still refuse under `Refuse`.
 A fresh public `rebuild_index` can refill an existing cold association after its

@@ -78,6 +78,7 @@ pub(super) fn bundle(failure: Bundle) -> Fate<Medium> {
             Fate::ProvenNoEffect { detail } | Fate::Indeterminate { detail } => no_effect(detail),
             Fate::Committed => unreachable!("failure cannot report commitment"),
         },
+        Bundle::ChunkCheckpoint => no_effect(Stop::CapacityExhausted),
         Bundle::OriginalRequestStopped(stop) => no_effect(Stop::Request(
             worth_execution::WorkCeilingDenial::Stopped(stop).into(),
         )),

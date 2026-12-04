@@ -21,6 +21,7 @@ use crate::physical_runtime::{
     RecordAppendDenial, ServingPhysicalRuntime,
 };
 
+mod checkpoint;
 mod read;
 pub(super) use read::ChunkRead;
 
@@ -93,27 +94,29 @@ pub(super) fn stage(
     // Keep a chunk within the existing WAL and prepared-mutation envelopes.
     let chunk_bytes = (limit / 4) as usize;
     let payload_bytes = publication.payload.len() as u64;
+    let maximum_chunks = (limit.saturating_sub(super::frame::MAXIMUM_HEADER_BYTES as u64)
+        / LOCATOR_BYTES as u64)
+        .min(u64::from(u32::MAX));
+    let maximum_bytes = maximum_chunks.saturating_mul(chunk_bytes as u64);
     let too_large = || {
         Bundle::Batch(RecordAppendDenial::BatchByteLimitExceeded {
             required_bytes: payload_bytes,
-            maximum_bytes: limit,
+            maximum_bytes,
         })
     };
-    if chunk_bytes == 0 {
+    if chunk_bytes == 0 || payload_bytes > maximum_bytes {
         return Err(too_large());
     }
     let count = publication.payload.len().div_ceil(chunk_bytes);
     let manifest_bytes = count.checked_mul(LOCATOR_BYTES).ok_or_else(too_large)?;
     let count = u32::try_from(count).map_err(|_| too_large())?;
-    if (manifest_bytes as u64).saturating_add(super::frame::MAXIMUM_HEADER_BYTES as u64) > limit {
-        return Err(too_large());
-    }
     let mut manifest = Vec::with_capacity(manifest_bytes);
     let mut identity = Sha256::new_with_prefix(b"worth.store.ordered-journal.chunk.v1\0");
     identity.update(runtime.runtime_identity().get().to_le_bytes());
     identity.update(journal.as_str().as_bytes());
     identity.update(publication.position.to_le_bytes());
     identity.update(digest);
+    checkpoint::reclaim_if_due(runtime, publication.deadline, interruption.as_ref())?;
     for (index, chunk) in publication.payload.chunks(chunk_bytes).enumerate() {
         let mut id = identity.clone();
         id.update((index as u64).to_le_bytes());
@@ -130,8 +133,12 @@ pub(super) fn stage(
             bytes: chunk.len() as u64,
         }
         .encode(&mut manifest);
+        // Chunks already have durable record receipts. A physical checkpoint
+        // can retire their redo while the journal head remains at its prior
+        // position. Keep one WAL window even if the entry spans several.
+        checkpoint::reclaim_if_due(runtime, publication.deadline, interruption.as_ref())?;
     }
-    publication.payload = manifest;
+    publication.payload = super::publication_input::JournalPublicationBytes::Owned(manifest);
     publication.chunked = Some(ChunkedPayload {
         count,
         payload_bytes,

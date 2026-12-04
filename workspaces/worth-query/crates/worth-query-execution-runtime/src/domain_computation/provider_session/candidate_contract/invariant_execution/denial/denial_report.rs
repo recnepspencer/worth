@@ -8,6 +8,10 @@ worth_query_admission::query_denial_report!(WorthQueryInvariantExecutionFailure,
         return describe!("query.runtime.invariant_execution", from cause, "Head-cell branch identity lookup failed during the invariant check.");
     }
     match &denial.kind {
+        Kind::ExecutionDenied(cause) =>
+            describe!("query.runtime.invariant_execution", from cause, "The execution owner refused invariant validation."),
+        Kind::ExecutionControlStopped(cause) =>
+            describe!("query.runtime.invariant_execution", from cause, "Invariant validation was interrupted."),
         Kind::ProducerRequirementNotAdmitted(cause) =>
             describe!("query.runtime.invariant_execution", from cause, "The producer invariant requirement was refused."),
         _ if denial.posture == WorthQueryInvariantExecutionFailurePosture::Exhausted =>

@@ -24,7 +24,7 @@ impl Artifact {
         let payload_len = prepared
             .payload_len(position)
             .ok_or(Denial::FrameSizeOverflow)?;
-        let frame_len = frame_len(payload_len)?;
+        frame_len(payload_len)?;
         request
             .consult()
             .map_err(MemoryFramePreparationDenial::Request)?;
@@ -33,28 +33,9 @@ impl Artifact {
             commit_id: envelope.commit.commit_id,
             digest: prepared.at_position(position),
         };
-        let mut buffer = ExecutionRequestArrayBuilder::<u8>::allocate(*request, frame_len)
-            .map_err(denial::allocation)?;
-        buffer
-            .extend_from_slice(
-                &header.emit(u64::try_from(payload_len).map_err(|_| Denial::FrameSizeOverflow)?),
-            )
-            .map_err(denial::allocation)?;
-        prepared.emit_payload(position, |bytes| {
-            buffer.extend_from_slice(bytes).map_err(denial::allocation)
+        let bytes = prepared.with_payload(position, |logical| {
+            code(logical, payload_len, &header, request)
         })?;
-        if buffer.len() != frame_len {
-            return Err(Denial::CountEmissionMismatch {
-                counted: payload_len,
-                emitted: buffer.len().saturating_sub(HEADER_LEN),
-            }
-            .into());
-        }
-        let bytes = code(
-            buffer.seal_immutable_bytes().map_err(denial::allocation)?,
-            &header,
-            request,
-        )?;
         // These bytes were deterministically emitted from the exact immutable
         // owner whose two leaves and field lengths were prepared, and their
         // emitted length agrees with that prepared count.
@@ -71,7 +52,8 @@ impl Artifact {
 }
 /// Normalize and seal the original memory publication under its request.
 fn code(
-    frame: worth_execution::ExecutionImmutableBytes,
+    logical: &[&[u8]],
+    logical_len: usize,
     header: &CanonicalCommitArtifactHeader,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<worth_execution::ExecutionImmutableBytes, MemoryFramePreparationDenial> {
@@ -79,7 +61,6 @@ fn code(
         normalized_frame,
         value_table::{Failure, Normalization, Work},
     };
-    let logical = &frame.bytes()[HEADER_LEN..];
     let poll = |_| {
         request
             .consult()
@@ -100,7 +81,7 @@ fn code(
             super::frame_encoding::normalization_denial(Failure::Allocation).into()
         }
     })?;
-    let seal = normalized_frame::seal(&plan, logical, header, poll)?;
+    let seal = normalized_frame::seal(&plan, logical, logical_len, header, poll)?;
     let payload_len = normalized_frame::payload_len(&plan);
     let total = frame_len(payload_len)?;
     let mut coded = ExecutionRequestArrayBuilder::<u8>::allocate(*request, total)
@@ -108,7 +89,7 @@ fn code(
     coded
         .extend_from_slice(&header.emit(payload_len as u64))
         .map_err(denial::allocation)?;
-    normalized_frame::emit(&plan, logical, &seal, |bytes| {
+    normalized_frame::emit(&plan, logical, logical_len, &seal, |bytes| {
         for part in bytes.chunks(4096) {
             poll(part.len() as u64)?;
             coded.extend_from_slice(part).map_err(denial::allocation)?;

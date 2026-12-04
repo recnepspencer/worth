@@ -262,6 +262,7 @@ pub(crate) mod reopening;
 
 mod recovered_custody;
 
+mod bulk_seed;
 mod close_admission;
 mod handler_retirement;
 mod request_controls;

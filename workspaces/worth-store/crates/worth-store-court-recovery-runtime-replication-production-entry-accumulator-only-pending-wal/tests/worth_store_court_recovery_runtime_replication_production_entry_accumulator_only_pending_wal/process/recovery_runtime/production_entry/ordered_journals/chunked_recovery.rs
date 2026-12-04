@@ -4,7 +4,9 @@
 
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroU64, path::Path};
-use worth_store::physical_runtime::certification::{MediaFaultDirective, MediaOperationRole};
+use worth_store::physical_runtime::certification::{
+    BarrierTraceScope, MediaFaultDirective, MediaOperationRole, PhysicalBarrierEvent,
+};
 use worth_store::physical_runtime::{
     OrderedJournalBundleFailure, OrderedJournalName, OrderedJournalPublication,
     OrderedJournalResolution, ServingPhysicalRuntime,
@@ -15,6 +17,8 @@ use worth_store_testkit_recovery_runtime::production_entry::{
         deadline, open_with_faults, placement, prepared_store, serve_with_request,
     },
 };
+
+mod checkpoint_overlap;
 
 const PAYLOAD_BYTES: usize = 42 << 20;
 const CHUNK_BYTES: usize = 2 << 20;
@@ -99,16 +103,35 @@ fn run_publication(payload: &[u8], fault: Option<FaultCut>, output: Option<&Path
         CHUNK_BYTES as u64
     );
     let before = observe(&serving);
+    let reclaimed_before = serving
+        .record_submission()
+        .wal_observation()
+        .unwrap()
+        .reclaimed_segments();
     let write_attempts = serving.media_counters().positioned_write_attempts();
     if let Some(activation) = activations.first() {
         activation.arm().unwrap();
     }
+    let barriers = output.map(|_| BarrierTraceScope::begin());
     let result = serving.publish_led(
         OrderedJournalName::relational_canonical_commits(),
         OrderedJournalPublication::new(2, payload.to_vec(), placement(), deadline()),
         (2, digest),
         None,
     );
+    let checkpoints = barriers.map_or_else(Vec::new, |scope| {
+        scope
+            .drain_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                PhysicalBarrierEvent::CheckpointSealed {
+                    root_generation,
+                    covered_end_lsn,
+                } => Some((root_generation, covered_end_lsn)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    });
     let write_attempts = serving.media_counters().positioned_write_attempts() - write_attempts;
     if let Some(activation) = activations.first() {
         assert!(
@@ -154,6 +177,15 @@ fn run_publication(payload: &[u8], fault: Option<FaultCut>, output: Option<&Path
     } else {
         assert_eq!(warm.journal_head, expected_head);
         assert_eq!(staged, required, "each chunk selected one physical root");
+        let reclaimed = serving
+            .record_submission()
+            .wal_observation()
+            .unwrap()
+            .reclaimed_segments();
+        assert!(
+            reclaimed > reclaimed_before,
+            "chunk staging recycled a WAL window"
+        );
     }
     let _ = serving.abort();
     let recovered = serve_with_request(
@@ -185,7 +217,15 @@ fn run_publication(payload: &[u8], fault: Option<FaultCut>, output: Option<&Path
         assert!(journal.read(2, payload.len() as u64).unwrap().bytes() == payload);
     }
     if let Some(output) = output {
-        write_trace(output, fault, before, warm, cold, staged);
+        if fault.is_none() {
+            assert!(
+                checkpoints.iter().any(
+                    |(root, _)| before.generation < *root && *root < before.generation + staged
+                ),
+                "a real checkpoint covered a proper durable chunk prefix"
+            );
+        }
+        write_trace(output, fault, before, warm, cold, staged, &checkpoints);
     }
     let _ = recovered.close();
     (write_attempts, staged)
@@ -232,25 +272,50 @@ fn write_trace(
     warm: ObservedRoot,
     cold: ObservedRoot,
     staged: u64,
+    checkpoint_sources: &[(u64, u64)],
 ) {
     use serde_json::json;
-    let state = |chunks: u64, head: u64, reopened: bool| {
+    let state = |chunks: u64, covered: u64, head: u64, reopened: bool| {
         json!({
             "earlyManifest": false,
+            "earlyCheckpoint": false,
             "state": {
                 "durableChunks": {"#bigint": chunks.to_string()},
+                "coveredChunks": {"#bigint": covered.to_string()},
+                "walChunks": {"#bigint": (chunks - covered).to_string()},
                 "head": {"#bigint": head.to_string()},
                 "reopened": reopened,
             }
         })
     };
-    let mut states: Vec<_> = (0..=staged)
-        .map(|chunks| state(chunks, before.journal_head, false))
-        .collect();
-    if warm.journal_head != before.journal_head {
-        states.push(state(staged, warm.journal_head, false));
+    let mut covered = 0;
+    let mut states = vec![state(0, covered, before.journal_head, false)];
+    let mut checkpoints = checkpoint_sources.iter().peekable();
+    for chunks in 1..=staged {
+        states.push(state(chunks, covered, before.journal_head, false));
+        while checkpoints
+            .next_if(|(root, lsn)| {
+                assert!(*lsn > 0, "sealed checkpoint reports a WAL cutoff");
+                *root == before.generation + chunks
+            })
+            .is_some()
+        {
+            assert!(
+                chunks > covered,
+                "checkpoint covers additional durable redo"
+            );
+            covered = chunks;
+            states.push(state(chunks, covered, before.journal_head, false));
+        }
     }
-    states.push(state(staged, cold.journal_head, true));
+    assert!(
+        checkpoints.peek().is_none(),
+        "checkpoint source was outside the durable prefix"
+    );
+    if warm.journal_head != before.journal_head {
+        states.push(state(staged, covered, warm.journal_head, false));
+    }
+    states.push(state(staged, covered, cold.journal_head, true));
     let (name, schedule) = fault.map_or_else(
         || ("directory_complete.itf.json".to_owned(), json!(null)),
         |cut| {
@@ -261,8 +326,12 @@ fn write_trace(
         },
     );
     let trace = json!({
-        "#meta": { "schedule": schedule, "physicalRoots": [before.generation, warm.generation, cold.generation] },
-        "vars": ["earlyManifest", "state"],
+        "#meta": {
+            "schedule": schedule,
+            "physicalRoots": [before.generation, warm.generation, cold.generation],
+            "physicalCheckpointSources": checkpoint_sources,
+        },
+        "vars": ["earlyManifest", "earlyCheckpoint", "state"],
         "states": states
     });
     std::fs::write(output.join(name), serde_json::to_vec(&trace).unwrap()).unwrap();
