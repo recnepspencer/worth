@@ -1,6 +1,8 @@
 //! Exact physical effect keys. Empty coordinate lists are not footprints.
 
 mod admission;
+#[cfg(test)]
+mod candidate_synchronization_tests;
 mod intersection;
 mod lowering;
 #[cfg(test)]
@@ -18,7 +20,18 @@ use worth_store_physical_format::{PhysicalWorkObligationIdentity, RecordArtifact
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum PhysicalEffectAccess {
     Read,
+    /// A durability barrier over bytes already written. It changes no byte a
+    /// reader observes, so it overlaps reads and other barriers, and still
+    /// excludes every writer and removal of the same artifact.
+    Synchronize,
     Write,
+}
+
+impl PhysicalEffectAccess {
+    /// Whether the access changes bytes another effect could observe.
+    pub(in crate::physical_runtime) const fn mutates(self) -> bool {
+        matches!(self, Self::Write)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +87,7 @@ pub(in crate::physical_runtime) struct PhysicalEffectFootprint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum PhysicalEffectRelation {
     Disjoint,
+    /// The effects overlap, but neither changes bytes the other observes.
     SharedRead,
     Conflict,
 }
