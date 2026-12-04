@@ -154,7 +154,7 @@ impl RequiredWorkMembership {
         }
     }
 
-    pub fn mark_local_required(
+    pub(crate) fn mark_local_required(
         self: &Arc<Self>,
         settlement: Arc<RecordedSettlementIdentity>,
     ) -> ReplacedRequiredWorkHint {

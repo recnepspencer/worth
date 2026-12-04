@@ -167,7 +167,7 @@ impl WorthQueryPrimaryGraphCommittedApplication {
         self.committed_product_publication = self.committed_product_publication.retired();
     }
 
-    pub fn retain_exact_output_settlement(
+    pub(crate) fn retain_exact_output_settlement(
         &mut self,
         identity: std::sync::Arc<
             crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,

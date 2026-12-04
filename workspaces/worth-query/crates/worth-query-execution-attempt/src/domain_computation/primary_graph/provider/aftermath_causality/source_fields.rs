@@ -30,7 +30,7 @@ pub(super) fn values(pending: &WorthQueryPendingAftermathCausality) -> [Option<A
     ]
 }
 
-pub(super) fn append(
+pub(crate) fn append(
     layout: &WorthQueryAftermathCausalityLayout,
     pending: &WorthQueryPendingAftermathCausality,
     fields: &mut BTreeMap<worth_foundational::facade::AspectFieldLocator, AspectValue>,

@@ -103,7 +103,7 @@ impl CancelledLineageSlot {
 }
 
 /// What filling a prepared slot hands its publication.
-pub struct RecordedLineageSlot {
+pub(super) struct RecordedLineageSlot {
     pub computation_registration: Option<super::invalidation::ComputationRegistration>,
     pub computation_source: super::ComputationSourceEvidence,
     pub identity: Arc<RecordedSettlementIdentity>,
@@ -176,7 +176,7 @@ impl PreparedOutputLineageSlot {
         &self.identity
     }
 
-    pub fn record(
+    pub(super) fn record(
         mut self,
         application: &WorthQueryPrimaryGraphCommittedApplication,
         consumed_outputs: Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>,

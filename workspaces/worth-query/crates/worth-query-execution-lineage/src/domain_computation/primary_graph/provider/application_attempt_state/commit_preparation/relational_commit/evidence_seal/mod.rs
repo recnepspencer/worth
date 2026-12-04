@@ -143,18 +143,6 @@ impl WorthQueryPrimaryGraphCommitEvidence {
         }
     }
 
-    pub fn posting_continuation(
-        &self,
-    ) -> Option<
-        crate::domain_computation::primary_graph::output_lineage::invalidation::PostingContinuation,
-    > {
-        self.observed_source_facts.posting_continuation()
-    }
-
-    pub fn source_payload_bytes(&self) -> Option<u64> {
-        self.observed_source_facts.payload_bytes()
-    }
-
     pub fn rebased_source_facts(
         &self,
     ) -> Result<

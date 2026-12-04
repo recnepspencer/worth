@@ -17,6 +17,7 @@ proof-mirror: crates/worth-relational-mutation/src/validation/engine/evaluator/r
 proof-mirror: crates/worth-relational-mutation/src/validation/engine/evaluator/relation_cardinality/maximum.rs:39-77 sha256:36bc333aeb306bb2759d774d39e3798959be1009294280d95f736af1b9dd5b9f
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/derived_view/registry/predicate/preparation.rs:58-73 sha256:b45068aaea0c1f287874746f84e8365977476f9969a7ba4933ac424e26185f7b
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/field_merge.rs:199-206 sha256:73ed7280297880add2361048c22cdc07127c0e6b48ac9f105814478505dc8f41
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-kernel/src/commit_effects/publication.rs:47-64 sha256:e3da889fc6c09f2ecb8136719f75e5f6373434f7ed68c2fb21b7009a0d89dfc8
 
 The structural gate retains an edge only when both identities are retained.
 The transfer's explicit cascade check refuses an incumbent child outside its
@@ -27,7 +28,8 @@ Because cascade edges decrease that order, their composition cannot cycle.
 
 Footprint actions describe the effective transition from the target parent.
 The publisher admits only a summary bound to that parent and incrementally
-applies it only to the exact successor returned by World. The merge's field
+applies it only to the exact successor returned by World. K2 borrows the
+canonical footprint when staging the derived marks. The merge's field
 update maps removal to an explicit clear from the target parent. Applying the actions
 pointwise agrees with scanning the merged image. The hosted conformance traces
 check restored edges and delivered rows against independently observed images.

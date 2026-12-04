@@ -1,6 +1,7 @@
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/source_publication.rs:36-75 sha256:fd21302048a20a98e26a4caf9d6206c4b93940c2789ec9f6f4b07b40670a84d7
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/delivery.rs:21-47 sha256:4d84240ca0a61c264a40d3166ab14153484bca42871828fc065d20990e66a4b7
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/delivery.rs:55-90 sha256:6e23b4dd099375adebb2df67795f9ffee6d83870151c14373e23659ae0558899
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-kernel/src/commit_effects/publication.rs:47-64 sha256:e3da889fc6c09f2ecb8136719f75e5f6373434f7ed68c2fb21b7009a0d89dfc8
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/source_publication.rs:39-88 sha256:f3ccbbb002c69da46c89264c8bd0eaaafeb1db82ceffbeb03a5ef184e4d4d377
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/delivery.rs:21-44 sha256:aa0853389253198a94ed4ee1818cf88b1634ac00d593cafa630751441c10b798
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/delivery.rs:52-87 sha256:6e23b4dd099375adebb2df67795f9ffee6d83870151c14373e23659ae0558899
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/delivery/affected.rs:20-52 sha256:1ae59d1684d922650720e5f005280fcb11254309bbc7b0ae9ba4ec8098de1a46
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/delivery/affected.rs:56-124 sha256:0f85bac79b5e2d4ee788fd3f04fabf72d3f3dfa70e771e8b8e8abb5a9e8e4892
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/delivery/affected.rs:126-181 sha256:a196d6907ace1555b64d7d82e53084e4f27ba4beddd355da4a751c987152966a
@@ -34,7 +35,7 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-189 sha256:fb1373356910e45a0a5d6fe462089206523af45f29cf4facaae0aaaa07846744
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-196 sha256:68873196eb33c04fa6d8ab61dedb11446950b387db407d717d0da51506df8314
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:46-66 sha256:cd3ebcde2f1b466152b19d35c8bfbe331f5fd0936c0e8d8433c685bcb65269b6
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/publication.rs:100-147 sha256:2c1b16f3b5b821975fe729bd71fdd70ae8a377c2aaf3af7eba79dd1975287d18
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/publication.rs:153-200 sha256:2c1b16f3b5b821975fe729bd71fdd70ae8a377c2aaf3af7eba79dd1975287d18
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/application_attempt_state/commit_preparation/relational_commit/evidence_seal/postcommit_currentness/resolution.rs:22-38 sha256:a87146007629e4029be9feeba80486c1666f136e7d7063cdfbaa996f773489be
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/candidate_verification.rs:146-190 sha256:7fa0e7112369837e3472b43a2b9de3fdce3be242849a57e8bafb492a47426777
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:203-255 sha256:b124b7948df867a4da6362bbf7b8e7c0e1f59efcdf57c3a7edf3ddcab8a9618d
@@ -117,6 +118,50 @@ def applyDelivery (settlements : Key → List Posting) (queries : Key → List (
     Delivery → MarkImage
   | .exact keys => { image with marks := markKeys settlements queries image.marks keys }
   | .unavailable => { image with deliveryEpoch := image.deliveryEpoch + 1 }
+
+/-- Each native touch and lineage event can lower to several posting keys.
+An absent exact footprint represents a delivery discontinuity. -/
+structure NativeCommitChange where
+  touches : Option (List (List Key))
+  lineage : List (List Key)
+
+def emitCommitChange (change : NativeCommitChange) : Delivery :=
+  match change.touches with
+  | some touches => .exact (touches.flatten ++ change.lineage.flatten)
+  | none => .unavailable
+
+def directCommitMarking (settlements : Key → List Posting)
+    (queries : Key → List (Option Posting)) (image : MarkImage)
+    (change : NativeCommitChange) : MarkImage :=
+  match change.touches with
+  | some touches =>
+    let add := markKeys settlements queries
+    let touched := touches.foldl add image.marks
+    { image with marks := change.lineage.foldl add touched }
+  | none => { image with deliveryEpoch := image.deliveryEpoch + 1 }
+
+private theorem foldMarking (settlements : Key → List Posting)
+    (queries : Key → List (Option Posting)) (groups : List (List Key)) (marks : Marks) :
+    groups.foldl (markKeys settlements queries) marks =
+      markKeys settlements queries marks groups.flatten := by
+  induction groups generalizing marks with
+  | nil => simp [markKeys]
+  | cons keys groups ih =>
+    simp [List.foldl_cons, ih, List.flatten_cons, markKeys, List.flatMap_append,
+      List.append_assoc]
+
+/-- K2 batches all exact native changes in their original order. Every
+settlement and query mark agrees with the direct traversal, including the
+epoch change for unavailable delivery and an exact empty footprint. -/
+theorem commitEffectMarksEqualDirect (settlements : Key → List Posting)
+    (queries : Key → List (Option Posting)) (image : MarkImage) (change : NativeCommitChange) :
+    applyDelivery settlements queries image (emitCommitChange change) =
+      directCommitMarking settlements queries image change := by
+  cases change with
+  | mk touches lineage =>
+    cases touches <;>
+      simp [emitCommitChange, directCommitMarking, applyDelivery, foldMarking, markKeys,
+        List.flatMap_append, List.append_assoc]
 
 theorem exactDeliveryMarksSettlement {groups : List SettlementGroup} {reads : List QueryRead}
     {group : SettlementGroup} {keys : List Key} {key : Key} {row : Row} {ordinal : Ordinal}

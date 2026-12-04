@@ -67,7 +67,6 @@ pub use derived::SourceSettlementCurrentness;
 
 pub use owner::SourceInvalidationOwner;
 pub use publication::collect_consumed_output_upstream;
-pub use publication::register_completed;
 pub use publication::register_republished;
 pub use settlement::PostingContinuation;
 pub use settlement::PostingRebaseBasis;

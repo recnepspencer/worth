@@ -54,6 +54,7 @@ fn warm_local_mutation_stays_under_its_allocation_ceiling() {
     commit(0x7761_726d, 8);
     commit(0x7761_726e, 9);
     let ((), warm) = measure_allocations(|| commit(0x7761_726f, 10));
+    println!("warm local mutation: {warm:?}");
     assert!(
         warm.alloc_count > 0,
         "the allocation window observed the commit"

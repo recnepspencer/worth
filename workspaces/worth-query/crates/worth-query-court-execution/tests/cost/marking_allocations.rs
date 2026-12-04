@@ -305,9 +305,10 @@ fn replay_marking(file: &mut File, rows: usize, marks: &[(usize, usize)]) {
     writeln!(
         file,
         "
-example : (markKeys
+example : (applyDelivery
   (settlementBucket ((List.range {rows}).map fun row => {{ basis := [(row, 0)], bound := [row] }}))
-  (queryBucket []) ⟨[], []⟩ [0]).settlements = [{marks}] := by decide"
+  (queryBucket []) ⟨⟨[], []⟩, 0⟩ (emitCommitChange ⟨some [[0]], []⟩)).marks.settlements =
+    [{marks}] := by decide"
     )
     .unwrap();
 }

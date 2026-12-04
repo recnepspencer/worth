@@ -819,7 +819,6 @@ worth_query_execution_attempt::domain_computation::primary_graph::application_at
 worth_query_execution_attempt::domain_computation::primary_graph::application_attempt::precondition_binding::court_doors_for_test
 worth_query_execution_attempt::domain_computation::primary_graph::application_attempt::provider_binding::court_doors_for_test
 worth_query_execution_attempt::domain_computation::primary_graph::application_attempt::provider_binding::effect_accumulator::WorthQueryRegisteredProviderEffects
-worth_query_execution_attempt::domain_computation::primary_graph::application_attempt::provider_binding::effect_accumulator::WorthQueryRegisteredProviderEffects::bind_registration_intents
 worth_query_execution_attempt::domain_computation::primary_graph::application_attempt::provider_binding::effect_accumulator::commit_projections
 worth_query_execution_attempt::domain_computation::primary_graph::application_attempt::provider_binding::effect_accumulator::court_doors_for_test
 worth_query_execution_attempt::domain_computation::primary_graph::application_attempt::provider_binding::effect_accumulator::expected_steps::WorthQueryExpectedEffectStepPreparationWork::duplicate_equalities
@@ -1195,8 +1194,6 @@ worth_query_execution_attempt::domain_computation::primary_graph::program_occurr
 worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::acknowledge_original_meaning
 worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::active_application_commit_causality_partitions
 worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::admit_correction_lineage_material
-worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::bind_application_aftermath_causality_intent
-worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::bind_application_dispatch_outbox
 worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::bind_application_idempotency_intent
 worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::bind_original_meaning_support
 worth_query_execution_attempt::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider::capture_application_read_set
@@ -1464,9 +1461,6 @@ worth_query_execution_attempt::domain_computation::primary_graph::provider::deci
 worth_query_execution_attempt::domain_computation::primary_graph::provider::decision_facts::comparison::court_doors_for_test
 worth_query_execution_attempt::domain_computation::primary_graph::provider::decision_facts::comparison::indexed::court_doors_for_test
 worth_query_execution_attempt::domain_computation::primary_graph::provider::decision_facts::storage_read_set_failure
-worth_query_execution_attempt::domain_computation::primary_graph::provider::dispatch_outbox
-worth_query_execution_attempt::domain_computation::primary_graph::provider::dispatch_outbox::WorthQueryDispatchOutboxBasis
-worth_query_execution_attempt::domain_computation::primary_graph::provider::dispatch_outbox::derive_dispatch_outbox_record
 worth_query_execution_attempt::domain_computation::primary_graph::provider::evidence_window
 worth_query_execution_attempt::domain_computation::primary_graph::provider::fault_port::cancellation
 worth_query_execution_attempt::domain_computation::primary_graph::provider::graph_participation
@@ -3804,7 +3798,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::output_lineage
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::invalidation::owner::SourceInvalidationOwner::selected_cell
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::invalidation::owner::SourceInvalidationOwner::vacant_root
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::invalidation::publication::collect_consumed_output_upstream
-worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::invalidation::publication::register_completed
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::invalidation::publication_cell
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::invalidation::publication_cell::SelectedPublicationCell
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::invalidation::query_coverage::CleanQueryFacts
@@ -3898,7 +3891,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::output_lineage
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::pending_coupled::PendingCoupledOutputRecord
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::pending_coupled::PendingCoupledOutputRecord::matches_exact
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::pending_coupled::PendingCoupledOutputRecord::matches_slot
-worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::prepared_slot::RecordedLineageSlot
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::prepared_slot::cancellation
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::prepared_slot::capacity
 worth_query_execution_lineage::domain_computation::primary_graph::output_lineage::prepared_slot::capacity::denial
@@ -3969,9 +3961,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::program_occurr
 worth_query_execution_lineage::domain_computation::primary_graph::program_occurrence::activation_cell::WorthQueryProgramActivationCell::confirm_checkpoint_candidate
 worth_query_execution_lineage::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::commit_execution::publication::committed_application::WorthQueryPrimaryGraphCommittedApplication::is_coupled_member
 worth_query_execution_lineage::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::commit_execution::publication::committed_application::WorthQueryPrimaryGraphCommittedApplication::take_fresh_product_change
-worth_query_execution_lineage::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::WorthQueryPrimaryGraphCommitEvidence::posting_continuation
-worth_query_execution_lineage::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::WorthQueryPrimaryGraphCommitEvidence::source_payload_bytes
-worth_query_execution_lineage::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::RebasedSourceFacts::posting_continuation
 worth_query_execution_lineage::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::failure::RebaseVerificationFailure::indexed_fact_denied
 worth_query_execution_lineage::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::failure::RebaseVerificationFailure::into_registration_requirement
 worth_query_execution_lineage::domain_computation::primary_graph::provider::branch_commit_coordination::contention::ContentionControl

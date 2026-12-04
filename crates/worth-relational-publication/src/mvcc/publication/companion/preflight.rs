@@ -128,7 +128,7 @@ impl<'a> PublicationCompanionPreflight<'a> {
         &self.sources
     }
 
-    pub fn canonical_commit(&self) -> &CanonicalCommitEnvelope {
+    pub fn canonical_commit(&self) -> &'a CanonicalCommitEnvelope {
         self.envelope
     }
     /// Borrow this publication's original execution for derived backing admission.

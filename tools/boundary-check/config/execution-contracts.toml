@@ -11,3 +11,15 @@ trait_path = "worth_query_execution_kernel::specialized_publication::Specialized
 owner = "worth-query-execution-kernel"
 implementation = "worth-query-execution-query"
 reason = "#773 K1: specialize admission and outcome mapping around the one candidate publication pipeline."
+
+[[contracts]]
+trait_path = "worth_query_execution_kernel::commit_effects::publication::CommitPublicationConsumer"
+owner = "worth-query-execution-kernel"
+implementation = "worth-query-execution-lineage"
+reason = "#773 K2: stage derived state from the canonical native change inside publication preflight."
+
+[[contracts]]
+trait_path = "worth_query_execution_kernel::commit_effects::records::CommitRecordContributor"
+owner = "worth-query-execution-kernel"
+implementation = "worth-query-execution-attempt"
+reason = "#773 K2: contribute owned records to the worker batch that carries the original mutation."

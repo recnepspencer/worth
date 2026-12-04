@@ -7,8 +7,9 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
-use crate::domain_computation::primary_graph::provider::dispatch_outbox::WorthQueryDispatchOutboxBasis;
+use crate::domain_computation::application_aftermath::commit_records::AftermathCommitRecords;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 #[path = "provider_registration/consumed_capacity.rs"]
 pub mod consumed_capacity;
@@ -302,7 +303,6 @@ impl WorthQueryPrimaryGraphProvider {
         let prepared = self.prepare_application_attempt(registration)?;
         let WorthQueryPreparedApplicationAttempt {
             attempt,
-
             dispatch_outbox,
         } = prepared;
         reservation.complete(attempt)?;
@@ -337,21 +337,24 @@ impl WorthQueryPrimaryGraphProvider {
         let emitted_effect_count = u64::try_from(effects.emissions().len())
             .map_err(|_| "application emission count exceeds provider representation")?;
         let external_payload = effects.emissions().external_payload(external_effect)?;
-        let (effects, dispatch_outbox) = effects.bind_registration_intents(
+        let mut contributor = AftermathCommitRecords::new(
+            self.graph.layout_ref(),
+            aftermath_causality.as_ref(),
+            &affinity,
+            external_effect,
+            external_payload.as_deref(),
+            idempotency,
+            outcome_identity,
+        );
+        let effects = effects.bind_registration_intents(
             self,
             affinity.product_publication().observation(),
             emitted_effect_count,
-            aftermath_causality.as_ref(),
-            WorthQueryDispatchOutboxBasis {
-                external_effect,
-                external_payload: external_payload.as_deref(),
-                operation_slot: affinity.operation(),
-                operation_version: affinity.installed_binding().generation(),
-                idempotency,
-                outcome_identity,
-                branch: affinity.branch(),
-            },
+            idempotency,
+            outcome_identity,
+            &mut contributor,
         )?;
+        let dispatch_outbox = contributor.into_pending_dispatch();
         decision_facts.validate_session(
             &affinity.graph_work_session(),
             retained_authorization_fact_count,
@@ -384,7 +387,6 @@ impl WorthQueryPrimaryGraphProvider {
                 source_fact_rebase: Some(source_fact_rebase),
                 consumed_outputs: std::sync::Arc::from(consumed_outputs),
             },
-
             dispatch_outbox: dispatch_outbox_record,
         })
     }
