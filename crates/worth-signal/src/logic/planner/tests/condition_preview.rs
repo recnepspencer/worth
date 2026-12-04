@@ -58,6 +58,7 @@ pub(super) fn preview_condition_action(
                 })
             }
         }
+        EvaluationCondition::VolatileInput(_) => Ok(TestConditionAction::RevertClean),
         EvaluationCondition::OnDemand => match request_mode {
             EvaluationRequestMode::Default => Ok(TestConditionAction::Defer {
                 on_demand: true,

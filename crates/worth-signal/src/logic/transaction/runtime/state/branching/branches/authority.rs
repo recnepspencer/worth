@@ -16,6 +16,7 @@ mod initial_empty;
 #[cfg(test)]
 #[path = "authority/replacement_test_observation.rs"]
 mod replacement_test_observation;
+mod volatile_input;
 
 pub(crate) struct SignalForkedBranchState<D, I, T>
 where

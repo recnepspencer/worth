@@ -14,6 +14,7 @@ impl RetainedStorageMeasurement for EvaluationCondition {
             Self::Always
             | Self::AspectFilter(_)
             | Self::DeltaThreshold(_)
+            | Self::VolatileInput(_)
             | Self::OnDemand
             | Self::Installed(_) => Ok(Charge::ZERO),
         }

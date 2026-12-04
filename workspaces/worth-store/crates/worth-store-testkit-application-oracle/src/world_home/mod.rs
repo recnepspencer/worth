@@ -4,7 +4,9 @@ mod derived_signal;
 pub use derived_signal::{open_with_derived_signal, reference_signal_value};
 mod publication;
 mod signal_input;
+mod volatile_signal;
 pub use signal_input::{signal_open_refusal, ChangedSignalAdvance, SignalOpenRefusal};
+pub use volatile_signal::VolatileSignalFixture;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 use worth_store_application::{
     admit_home, readmit_relational, readmit_world, recover_home, ApplicationHomeOpenRefusal,
@@ -84,7 +86,8 @@ impl WorldHomeFixture {
         use worth_runtime_world::facade::WorldDurableBootstrapOutcome as Outcome;
         let port = self.home.world().publication_port();
         let mut outcome = self.begin_bootstrap_root(execution);
-        let backstop = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
+        let backstop =
+            worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
         loop {
             match outcome {
                 Outcome::Performed(performed) => return performed,

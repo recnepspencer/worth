@@ -21,3 +21,5 @@ mod world_original_observation;
 mod world_original_state;
 
 mod query_original_membership;
+
+mod volatile_signal;

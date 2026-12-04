@@ -17,6 +17,7 @@ mod conditional_execution;
 mod conditional_owned_async;
 mod durable_advance;
 mod durable_coordinates;
+mod volatile_input;
 mod workspace;
 use conditional_capture::SignalPublishedConditionalExecutionBasis;
 

@@ -7,17 +7,34 @@ use worth_runtime_world::facade::{
     world_branch_program_source_commitment, ProductBranchObservation, RuntimeWorldBranchPort,
 };
 use worth_signal::facade::durability::{
-    DisclosureScopeKey, OverlayEntryKey, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
+    DisclosureScopeKey, OverlayEntryKey, SchemaVersionDigest, SignalDurableBranchSourcePort,
+    SignalOverlayBasis, SignalOverlayPage,
 };
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 
 /// A discardable sidecar for an admitted branch and program. The retained
 /// observation remains the authority for recomputing on a cache miss.
-pub struct DirectorySignalOverlay<'home> {
+pub struct DirectorySignalOverlay<'home, D = (), I = (), T = ()>
+where
+    D: Copy + Ord + std::fmt::Debug + 'static,
+    I: Copy + Ord + 'static,
+    T: Copy + Ord + 'static,
+{
     serving: &'home ServingPhysicalRuntime,
     basis: SignalOverlayBasis,
     branch: &'home ProductBranchObservation,
     branch_port: RuntimeWorldBranchPort,
+    graph: OverlayGraphSource<D, I, T>,
+}
+
+enum OverlayGraphSource<D, I, T>
+where
+    D: Copy + Ord + std::fmt::Debug + 'static,
+    I: Copy + Ord + 'static,
+    T: Copy + Ord + 'static,
+{
+    Standalone(SignalDurableBranchSourcePort<D, I, T>),
+    Bridge(SignalDurableBranchSourcePort<(), (), ()>),
 }
 
 impl<D, I, E, Ctx, T> WorldReadmittedApplicationHome<D, I, E, Ctx, T>
@@ -32,7 +49,7 @@ where
         &'home self,
         branch: &'home ProductBranchObservation,
         program: &AdmittedBranchProgramSource,
-    ) -> Option<DirectorySignalOverlay<'home>> {
+    ) -> Option<DirectorySignalOverlay<'home, D, I, T>> {
         self.home
             .incarnation()
             .fence()
@@ -51,16 +68,33 @@ where
         let schema = SchemaVersionDigest::from_program(native_schema, revision);
         let basis =
             SignalOverlayBasis::new(reference.incarnation(), reference.selected_commit(), schema)?;
+        let graph = match &self.standalone_signal {
+            Some(owner) => OverlayGraphSource::Standalone(owner.source_port()),
+            None => OverlayGraphSource::Bridge(
+                self.composition
+                    .as_ref()?
+                    .conditional
+                    .as_ref()?
+                    .signal_owner()
+                    .source_port(),
+            ),
+        };
         Some(DirectorySignalOverlay {
             serving: &self.home.context.serving,
             basis,
             branch,
             branch_port: self.world().branch_port(),
+            graph,
         })
     }
 }
 
-impl DirectorySignalOverlay<'_> {
+impl<D, I, T> DirectorySignalOverlay<'_, D, I, T>
+where
+    D: Copy + Ord + std::fmt::Debug + 'static,
+    I: Copy + Ord + 'static,
+    T: Copy + Ord + 'static,
+{
     pub const fn schema_version(&self) -> SchemaVersionDigest {
         self.basis.schema_version()
     }
@@ -100,8 +134,29 @@ impl DirectorySignalOverlay<'_> {
         entries: &[(OverlayEntryKey, &[u8])],
     ) -> Option<()> {
         let page = SignalOverlayPage::encode(self.basis, scope, entries, request).ok()?;
+        let nodes: Vec<_> = entries.iter().map(|(key, _)| key.node_id).collect();
+        if !self.nodes_are_persistable(request, &nodes) {
+            return None;
+        }
         self.serving
             .persist_signal_overlay_page(slot, request, &page, || self.branch_is_retained())
+    }
+
+    fn nodes_are_persistable(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        nodes: &[worth_signal::facade::NodeId],
+    ) -> bool {
+        let basis = self.branch.basis().signal_basis();
+        match &self.graph {
+            OverlayGraphSource::Standalone(source) => {
+                source.overlay_nodes_are_persistable(request, basis, nodes)
+            }
+            OverlayGraphSource::Bridge(source) => {
+                source.overlay_nodes_are_persistable(request, basis, nodes)
+            }
+        }
+        .unwrap_or(false)
     }
 
     fn branch_is_retained(&self) -> bool {

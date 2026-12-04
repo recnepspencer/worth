@@ -63,7 +63,7 @@ impl WorldHomeFixture {
                 execution,
                 |bytes| Some(u64::from_be_bytes(bytes.try_into().ok()?)),
                 |branch| {
-                    Ok::<_, std::convert::Infallible>(self.demand_signal_branch(
+                    Ok::<_, std::convert::Infallible>(self.demand_reference_signal_branch(
                         execution,
                         calls,
                         branch.clone(),

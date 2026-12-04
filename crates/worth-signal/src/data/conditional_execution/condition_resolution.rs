@@ -74,7 +74,9 @@ pub(super) fn resolve_condition(
             }
         }
         EvaluationCondition::OnDemand if request.force_on_demand => ConditionDisposition::Eligible,
-        EvaluationCondition::OnDemand => ConditionDisposition::DeferredOnDemand,
+        EvaluationCondition::VolatileInput(_) | EvaluationCondition::OnDemand => {
+            ConditionDisposition::DeferredOnDemand
+        }
         EvaluationCondition::Installed(identity) => {
             match (identity.role(), resolver.resolve(identity, &context)?) {
                 (_, InstalledSignalConditionDecision::Eligible) => ConditionDisposition::Eligible,

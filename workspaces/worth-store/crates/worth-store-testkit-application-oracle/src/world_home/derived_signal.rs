@@ -188,7 +188,7 @@ impl WorldHomeFixture {
         assert_eq!(branches.branches().len(), 3);
         let mut value = None;
         for expected in branches.branches() {
-            let actual = self.demand_signal_branch(execution, calls, expected.clone());
+            let actual = self.demand_reference_signal_branch(execution, calls, expected.clone());
             if let Some(previous) = value {
                 assert_eq!(previous, actual);
             } else {
@@ -197,13 +197,28 @@ impl WorldHomeFixture {
         }
         value.unwrap()
     }
-    fn demand_signal_branch(
+    fn demand_reference_signal_branch(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         calls: &AtomicUsize,
         expected: ProductBranchObservation,
     ) -> u64 {
         let (_, node) = program();
+        self.demand_signal_branch(execution, expected, node, &|_| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(AspectVersion::from_updates([(Aspect::new(0), 71)]))
+        })
+        .get(Aspect::new(0))
+    }
+
+    pub(super) fn demand_signal_branch(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        expected: ProductBranchObservation,
+        node: NodeId,
+        evaluate: &(impl Fn(&mut EvaluationContext<'_, ()>) -> Result<AspectVersion, SignalError>
+              + Sync),
+    ) -> AspectVersion {
         let port = self.home.world().publication_port();
         let cancellation = RuntimeWorldCancellationSource::new();
         let pending = port
@@ -243,12 +258,7 @@ impl WorldHomeFixture {
             &mut (),
             &cancellation.token(),
             |tx| {
-                value = Some(tx.target(node).read(
-                    &|_: &mut EvaluationContext<'_, ()>| -> Result<AspectVersion, SignalError> {
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        Ok(AspectVersion::from_updates([(Aspect::new(0), 71)]))
-                    },
-                )?);
+                value = Some(tx.target(node).read(evaluate)?);
                 Ok(())
             },
         );
@@ -265,6 +275,6 @@ impl WorldHomeFixture {
             drop(performed.consume());
             break;
         }
-        value.unwrap().get(Aspect::new(0))
+        value.unwrap()
     }
 }

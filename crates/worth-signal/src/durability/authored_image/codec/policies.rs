@@ -24,6 +24,10 @@ pub(super) fn write_condition(
             out.number(threshold.to_bits())
         }
         EvaluationCondition::OnDemand => out.byte(3),
+        EvaluationCondition::VolatileInput(stale_after) => {
+            out.byte(7)?;
+            out.number(stale_after.get())
+        }
         EvaluationCondition::Temporal(condition) => {
             out.byte(4)?;
             super::temporal::write(out, condition)
@@ -50,6 +54,10 @@ pub(super) fn read_condition(read: &mut Read<'_>) -> Result<EvaluationCondition,
         3 => EvaluationCondition::OnDemand,
         4 => EvaluationCondition::Temporal(super::temporal::read(read)?),
         5 => EvaluationCondition::Custom(read.text()?),
+        7 => EvaluationCondition::VolatileInput(
+            crate::data::temporal::TemporalDuration::temporal_duration(read.number()?)
+                .map_err(|_| Denial::Malformed)?,
+        ),
         6 => {
             let node = read.node_id()?;
             let role = match read.byte()? {

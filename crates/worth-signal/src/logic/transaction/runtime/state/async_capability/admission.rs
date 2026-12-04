@@ -270,7 +270,7 @@ where
                 Ok((!self.temporal_condition_ready(node, condition)?)
                     .then_some(AsyncNodeConditionBlockClass::TemporalConditionNotReady))
             }
-            EvaluationCondition::Custom(_) => Ok(Some(
+            EvaluationCondition::VolatileInput(_) | EvaluationCondition::Custom(_) => Ok(Some(
                 AsyncNodeConditionBlockClass::CustomConditionResolverRequired,
             )),
             EvaluationCondition::Installed(_) => Ok(Some(

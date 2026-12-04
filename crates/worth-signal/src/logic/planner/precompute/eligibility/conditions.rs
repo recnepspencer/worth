@@ -81,6 +81,13 @@ pub(super) fn prepare_condition_outcome_if_blocked(
     }
     match graph.node_eval_config(task.node)?.condition.clone() {
         EvaluationCondition::Always | EvaluationCondition::OnDemand => Ok(None),
+        EvaluationCondition::VolatileInput(_) => prepare_condition_blocked_result(
+            graph,
+            task.node,
+            PreparedEvaluation::reverted_clean_by_condition(),
+            work,
+            preparation,
+        ),
         EvaluationCondition::AspectFilter(mask) => {
             if !has_dependency_snapshot
                 || dirty_aspects.is_empty()
