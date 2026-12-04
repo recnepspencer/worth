@@ -1,10 +1,11 @@
 //! Park only after observing actual selected image/tail or interrupted ACK facts.
+use super::writer_progress::STAGE_PREFIX;
 use super::*;
 use worth_query_host::facade::WorthQueryApplicationHome;
 type Home = WorthQueryApplicationHome<fixture::schema::HomeIdentitySchema, fixture::HomeProgram>;
 
 pub(super) fn run(case: Case, path: std::path::PathBuf) -> ! {
-    eprintln!("restart stage: opening");
+    eprintln!("{STAGE_PREFIX}opening");
     let initialized = Arc::new(AtomicUsize::new(0));
     let contacts = Arc::new(AtomicUsize::new(0));
     let build = ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap();
@@ -25,16 +26,16 @@ pub(super) fn run(case: Case, path: std::path::PathBuf) -> ! {
     })
     .unwrap()
     .unwrap_or_else(|refused| opening_failed("restart writer", &refused));
-    eprintln!("restart stage: opened");
+    eprintln!("{STAGE_PREFIX}opened");
     let (_, live) = scope();
     let mut value = 8;
     assert_committed(set(home.runtime(), &live, 0x435000, value).unwrap());
-    eprintln!("restart stage: first mutation committed");
+    eprintln!("{STAGE_PREFIX}first mutation committed");
     let generation = match case {
         Case::JournalOnly => 0,
         Case::InterruptedAck => {
             let original = interrupt(&home, &execution);
-            eprintln!("restart stage: initial ack interrupted");
+            eprintln!("{STAGE_PREFIX}initial ack interrupted");
             let resumed = home.recover_checkpoint(&execution).unwrap();
             assert_eq!(resumed.generation(), original);
             assert!(home
@@ -48,28 +49,32 @@ pub(super) fn run(case: Case, path: std::path::PathBuf) -> ! {
             home.checkpoint(&execution).unwrap().generation()
         }
     };
-    eprintln!("restart stage: initial checkpoint settled");
+    eprintln!("{STAGE_PREFIX}initial checkpoint settled");
     let first_covered = home.inspect_checkpoint(&execution).unwrap().journals[0].covered;
     let additional = match case {
         Case::Image | Case::InterruptedAck => 0,
         Case::JournalOnly => 2,
         Case::ImageAndTail | Case::ColdRecapture => 3,
+        // Eight uncovered entries in any Home journal trigger automatic
+        // checkpointing. These 37 commits also take the Native canonical head
+        // from 4 to 41, the first head at which a full journal reread would
+        // exceed the reopen allowance of 8 + 32 reads.
         Case::BoundedTail => 37,
     };
     for offset in 0..additional {
-        eprintln!("restart stage: additional mutation {offset}/{additional} starting");
+        eprintln!("{STAGE_PREFIX}additional mutation {offset}/{additional} starting");
         // Each mutation is a distinct authenticated request. Checkpoint work
         // from earlier requests must not consume a later request's deadline.
         let (_, live) = scope();
         value += 1;
         assert_committed(set(home.runtime(), &live, 0x435100 + offset, value).unwrap());
     }
-    eprintln!("restart stage: all additional mutations committed");
+    eprintln!("{STAGE_PREFIX}all additional mutations committed");
     assert_eq!(initialized.load(Ordering::SeqCst), 1);
     assert_eq!(contacts.load(Ordering::SeqCst), 1 + additional as usize);
     let (_, live) = scope();
     assert_eq!(balance(home.runtime(), &live), value);
-    eprintln!("restart stage: final balance verified");
+    eprintln!("{STAGE_PREFIX}final balance verified");
     // An ordinary Query read resumes pending Home maintenance. Park the second
     // interruption after that read so the original unacked attempt reaches kill.
     let generation = if matches!(case, Case::InterruptedAck) {
@@ -79,8 +84,19 @@ pub(super) fn run(case: Case, path: std::path::PathBuf) -> ! {
     } else {
         generation
     };
-    eprintln!("restart stage: final checkpoint/ack boundary reached");
-    let observed = home.inspect_checkpoint(&execution).unwrap();
+    eprintln!("{STAGE_PREFIX}final checkpoint/ack boundary reached");
+    if matches!(case, Case::BoundedTail) {
+        eprintln!("{STAGE_PREFIX}waiting for automatic checkpoint to settle");
+    }
+    let observed = loop {
+        let observed = home.inspect_checkpoint(&execution).unwrap();
+        if !matches!(case, Case::BoundedTail) || (!observed.due && observed.pending.is_none()) {
+            break observed;
+        }
+        // The last read can return while background maintenance is catching
+        // up. Observe its outcome under the parent watchdog before parking.
+        std::thread::sleep(Duration::from_millis(20));
+    };
     let tail = observed
         .journals
         .iter()
@@ -124,7 +140,7 @@ pub(super) fn run(case: Case, path: std::path::PathBuf) -> ! {
         | Case::ColdRecapture
         | Case::BoundedTail => observed.journals[0].covered,
     };
-    eprintln!("restart stage: durable observations verified");
+    eprintln!("{STAGE_PREFIX}durable observations verified");
     let ready = path.with_extension("complete-home-ready");
     let pending = ready.with_extension("pending");
     std::fs::write(
