@@ -45,7 +45,7 @@ pub struct RecordedOutput {
 pub struct RecordedOutputMutable {
     pub verification_requirement: Option<FullVerificationReason>,
     observed_source_facts: Option<
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     >,
     stable_fact_spans: Option<super::input_cutoff::stable_publication::StableFactSpans>,
     /// What the partitioned computation of the attempt that published this
@@ -179,8 +179,9 @@ impl RecordedOutput {
     /// Fresh and consumes its upstreams again, never a stale reuse.
     pub fn checkpoint_source_facts(
         &self,
-    ) -> Option<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload>
-    {
+    ) -> Option<
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
+    > {
         self.consumed_outputs
             .is_empty()
             .then(|| self.observed_source_facts())
@@ -191,7 +192,7 @@ impl RecordedOutput {
 
     pub fn stable_fact_spans(
         &self,
-        body: &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        body: &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     ) -> Option<super::input_cutoff::stable_publication::StableFactSpans> {
         let row = self
             .mutable
@@ -208,7 +209,7 @@ impl RecordedOutput {
 
     pub fn restore(
         &self,
-        facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        facts: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         verified_witness: Option<Arc<OnceLock<super::SealedNativeOutputWitness>>>,
     ) {
         if self.native_output_witness.get().is_some() {

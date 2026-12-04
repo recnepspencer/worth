@@ -3,7 +3,7 @@ use worth_query_execution_lineage::facade::domain_computation::primary_graph::ap
 
 pub fn authentication_observation_identity(
     operation: [u8; 32],
-    facts: &(impl crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence
+    facts: &(impl crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence
           + ?Sized),
     request: &worth_execution::ExecutionRequest<'_, '_>,
     context: &mut worth_execution::MapKernelContext<'_, '_>,

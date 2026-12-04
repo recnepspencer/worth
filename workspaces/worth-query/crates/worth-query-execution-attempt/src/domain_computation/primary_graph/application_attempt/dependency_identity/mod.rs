@@ -100,7 +100,7 @@ impl<Schema, Operation, Input, Scope>
                 .map_err(WorthQueryProducerIdentityDenial::DependencyStorage)?,
         };
         let performed_inputs =
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload::copy_performed_field_reads(
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload::copy_performed_field_reads(
                 &self.read_set.core.facts,
                 control,
             )

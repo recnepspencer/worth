@@ -4,7 +4,7 @@ use super::{
     CanonicalBasisValue, CanonicalDigestId, WorthQueryApplicationObservedFact as Fact,
     INDEX_GUARD_RULE_VERSION, RULE_VERSION,
 };
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 
 pub fn basis<E>(
     operation: [u8; 32],

@@ -19,12 +19,11 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
+use super::performed_commit::PerformedOutputCommit;
 use super::ProductCoordinate;
 use super::RecordedOutput;
 use super::RecordedSettlementIdentity;
 use super::SemanticSource;
-use super::WorthQueryApplicationOutputLineage;
-use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphCommittedApplication;
 
 /// The identity stays invisible until the actual performed product head and
 /// sealed output source match this reservation. Drop removes only its vacancy.
@@ -178,7 +177,7 @@ impl PreparedOutputLineageSlot {
 
     pub(super) fn record(
         mut self,
-        application: &WorthQueryPrimaryGraphCommittedApplication,
+        commit: &PerformedOutputCommit<'_>,
         consumed_outputs: Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
     ) -> RecordedLineageSlot {
         if let Some(completion) = &self.coupled_completion {
@@ -204,15 +203,15 @@ impl PreparedOutputLineageSlot {
                     super::retained_computation::RecordedComputation::Absent(absence)
                 }
             };
-            let identity = lineage.record_prepared(
-                application,
+            let identity = lineage.record_inner(
+                computation,
+                commit,
                 consumed_outputs,
                 &self,
                 completed_handler_facts,
                 completed_decision_reuse,
                 prepared_input_reuse_key,
                 native_prior_checkpoint,
-                computation,
             );
             (identity, displaced)
         };
@@ -254,34 +253,6 @@ impl Drop for PreparedOutputLineageSlot {
         let mut cancellation = self.cancellation.take().expect("prepared cancellation cue");
         cancellation.next = lineage.cancelled_slots.take();
         lineage.cancelled_slots = Some(cancellation);
-    }
-}
-
-impl WorthQueryApplicationOutputLineage {
-    pub fn record_prepared(
-        &mut self,
-        application: &WorthQueryPrimaryGraphCommittedApplication,
-        consumed_outputs: Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
-        prepared: &PreparedOutputLineageSlot,
-        completed_handler_facts: Option<crate::domain_computation::primary_graph::application_attempt::CompletedHandlerFactBoundary>,
-        completed_decision_reuse: Option<super::CompletedDecisionReuseProof>,
-        prepared_input_reuse_key: Option<super::PreparedInputReuseKey>,
-        native_prior_checkpoint: Option<
-            super::native_prior_checkpoint::NativePriorCheckpointLocator,
-        >,
-        computation: super::retained_computation::RecordedComputation,
-    ) -> Arc<RecordedSettlementIdentity> {
-        self.record_inner(
-            computation,
-            application,
-            consumed_outputs,
-            Some(prepared),
-            completed_handler_facts,
-            completed_decision_reuse,
-            prepared_input_reuse_key,
-            native_prior_checkpoint,
-        )
-        .expect("a prepared output slot has a sealed output binding")
     }
 }
 

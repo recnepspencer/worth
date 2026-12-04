@@ -82,7 +82,8 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
 
     fn facts(
         &self,
-    ) -> &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+    ) -> &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload
+    {
         self.facts()
     }
 

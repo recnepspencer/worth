@@ -300,7 +300,11 @@ fn publish_with_snapshot(
             .output_lineage_ref()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _ = lineage.enqueue_coupled_outputs_from_committed(commit, branch, &completed);
+        let _ = lineage.enqueue_coupled_outputs_from_settlements(
+            commit,
+            branch,
+            completed.coupled_output_settlements(),
+        );
     }
     let mut indexed = completed.clone();
     drop(indexed.take_history());

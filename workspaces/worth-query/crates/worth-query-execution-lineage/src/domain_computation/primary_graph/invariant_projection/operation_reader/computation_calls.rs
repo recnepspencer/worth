@@ -12,12 +12,14 @@
 
 use std::sync::Arc;
 
-use worth_relational::facade::identity::EntityId;
-
 use super::decision_reads::DecisionReadOutcome;
 use super::WorthQueryApplicationOperationInvariantProjectionReader;
 use crate::domain_computation::primary_graph::application_attempt::{
     observe_admitted_fact, ComputationRead, ObservedRetained, WorthQueryApplicationFactKey,
+};
+use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::{
+    CallShapeTransition, CallSummary, ComputationCallAccounting, ComputationCallCharge,
+    ComputationCallSequence,
 };
 use crate::domain_computation::primary_graph::application_contribution::Comparator;
 use crate::domain_computation::primary_graph::invariant_projection::work::WorthQueryInvariantProjectionWorkBudget;
@@ -25,35 +27,6 @@ use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod issue_retained;
 pub mod ranges;
-pub mod sequence;
-pub use sequence::{
-    CallShape, CallShapeTransition, CallSummary, CallVisit, ComputationCallSequence,
-};
-
-/// The work one owner call charged and the entities it reached.
-#[derive(Clone, Debug)]
-pub struct ComputationCallCharge {
-    accounting: Option<ComputationCallAccounting>,
-    reached: Arc<[EntityId]>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ComputationCallAccounting {
-    /// The remaining work the call needed at its start to pass every
-    /// preflight it made.
-    demand: usize,
-    /// The work it consumed from the budget.
-    consumed: usize,
-}
-
-impl ComputationCallCharge {
-    /// The bytes retaining the charge holds beyond its inline size, or `None`
-    /// when the count overflows.
-    pub fn additional_bytes(&self) -> Option<u64> {
-        let bytes = self.reached.len().checked_mul(size_of::<EntityId>())?;
-        u64::try_from(bytes).ok()
-    }
-}
 
 /// The work the reader had charged when a computation's run began, so a run
 /// abandoned before any result can be made again from its start.
@@ -202,5 +175,3 @@ impl<Schema, Operation, const MUTABLE: bool>
         });
     }
 }
-
-mod court_doors_for_test;

@@ -1,15 +1,16 @@
 //! Original producer facts admitted under the checkpoint's exclusion contract.
 use super::facts;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::output_lineage::ComputationSourceEvidence;
 
 /// Only the checkpoint decoder can create this provenance. Current-version
 /// producer facts cannot originate from a known own-write-stale computation.
 pub struct CheckpointProducerFacts {
-    facts: facts::FactPayload,
+    facts: FactPayload,
 }
 
 impl CheckpointProducerFacts {
-    pub fn into_parts(self) -> (facts::FactPayload, ComputationSourceEvidence) {
+    pub fn into_parts(self) -> (FactPayload, ComputationSourceEvidence) {
         let evidence = ComputationSourceEvidence::from_checkpoint_facts(&self);
         (self.facts, evidence)
     }

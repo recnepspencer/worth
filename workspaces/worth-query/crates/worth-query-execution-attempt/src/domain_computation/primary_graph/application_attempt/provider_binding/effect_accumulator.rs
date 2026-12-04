@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::sync::Arc;
 

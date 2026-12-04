@@ -179,8 +179,9 @@ impl RecordedOutput {
     #[doc(hidden)]
     pub fn checkpoint_source_facts_for_test(
         &self,
-    ) -> Option<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload>
-    {
+    ) -> Option<
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
+    > {
         Self::checkpoint_source_facts(self)
     }
 }
@@ -216,7 +217,7 @@ impl RecordedOutput {
     #[doc(hidden)]
     pub fn restore_for_test(
         &self,
-        facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        facts: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         verified_witness: Option<Arc<OnceLock<super::super::SealedNativeOutputWitness>>>,
     ) {
         Self::restore(self, facts, verified_witness)

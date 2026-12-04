@@ -326,13 +326,14 @@ pub struct SealedComputationFacts {
         worth_execution::ExecutionOrderedMap<WorthQueryApplicationFactKey, SealedComputationFact>,
     >,
     pub original:
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     content: Option<super::super::FactContent>,
     projection: Option<std::sync::Arc<super::CompletedFactProjection>>,
     layout: layout::SealedReadLayout,
 }
 
 pub mod adjacency;
+pub mod call_sequence;
 pub mod charged;
 pub mod layout;
 pub mod ranges;

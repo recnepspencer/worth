@@ -132,7 +132,7 @@ impl WorthQueryApplicationOutputLineage {
         producer_dependency_identity: Option<[u8; 32]>,
         idempotency_key_identity: [u8; 32],
         observed_source_facts: impl Into<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         >,
 
         verified_witness: Option<Arc<OnceLock<super::SealedNativeOutputWitness>>>,

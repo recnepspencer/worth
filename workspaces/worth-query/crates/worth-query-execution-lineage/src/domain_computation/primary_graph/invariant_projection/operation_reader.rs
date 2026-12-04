@@ -60,9 +60,6 @@ pub use output_availability::{
 pub use shared_owner_scope::SharedOwnerRelation;
 pub mod prior_output;
 
-pub use computation_calls::{
-    CallShape, CallShapeTransition, CallVisit, ComputationCallCharge, ComputationCallSequence,
-};
 pub use current_output::{
     WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind,
     WorthQueryCurrentOutputSelection,

@@ -11,7 +11,7 @@ impl ConsumedOutputEvidence {
     pub fn retained_for_test(
         identity: Arc<RecordedSettlementIdentity>,
         source_facts: impl Into<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         >,
         upstream: Vec<Self>,
         requirement: Option<FullVerificationReason>,
@@ -36,7 +36,7 @@ impl ConsumedOutputEvidence {
     pub fn restored_with_witness_for_test(
         identity: Arc<RecordedSettlementIdentity>,
         source_facts: impl Into<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         >,
         selected: Arc<PositionedRelationalSnapshot>,
         witness: Arc<

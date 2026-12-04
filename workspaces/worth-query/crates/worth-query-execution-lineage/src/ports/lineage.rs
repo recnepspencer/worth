@@ -215,7 +215,7 @@ pub trait SourceReadClosurePort: Any + Send + Sync {
 
     fn facts(
         &self,
-    ) -> &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+    ) -> &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 
     fn authorization_facts(
         &self,

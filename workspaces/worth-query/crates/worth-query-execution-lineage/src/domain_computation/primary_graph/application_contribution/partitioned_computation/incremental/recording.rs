@@ -1,7 +1,8 @@
 //! What a full run under a producer records for the next run to carry.
 
 use crate::domain_computation::primary_graph::{
-    application_attempt::ComputationRead, invariant_projection::ComputationCallSequence,
+    application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence,
+    application_attempt::ComputationRead,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use super::retained::{
     WorthQueryPartitionedComputationFullCause, WorthQueryPartitionedComputationRunForTest,
 };
 use super::{CompletedComputationRetention, PriorAbsence, RetainedBasisToken};
-use crate::domain_computation::primary_graph::invariant_projection::ComputationCallCharge;
+use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallCharge;
 
 /// The calls, charges and partitions of one full run, recorded as it runs.
 /// A charge that did not measure leaves the run with nothing to retain.

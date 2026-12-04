@@ -1,5 +1,5 @@
 //! Immutable provenance of a computation's inputs across publication and recovery.
-use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphCommittedApplication;
+use super::performed_commit::PerformedOutputCommit;
 
 /// Rebased source facts cannot replace what the computation actually read.
 /// This evidence has no default and derived runtime records must copy it.
@@ -29,13 +29,9 @@ pub struct CurrentComputation {
 impl ComputationSourceEvidence {
     /// Only actual completed Native computation evidence originates a
     /// performed record; every derived record must carry the source evidence.
-    pub fn from_completed(application: &WorthQueryPrimaryGraphCommittedApplication) -> Self {
+    pub(super) fn from_performed(commit: &PerformedOutputCommit<'_>) -> Self {
         Self(Origin::Performed {
-            superseded_by_own_effect: application
-                .commit_evidence()
-                .source_facts_superseded_by_own_effect()
-                .next()
-                .is_some(),
+            superseded_by_own_effect: commit.rebased.superseded_by_own_effect().next().is_some(),
         })
     }
 
@@ -110,7 +106,7 @@ impl ComputationSourceEvidence {
     pub fn retain_facts(
         self,
         facts: impl Into<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         >,
     ) -> super::RetainedSourceFacts {
         super::RetainedSourceFacts::retain(self, facts)

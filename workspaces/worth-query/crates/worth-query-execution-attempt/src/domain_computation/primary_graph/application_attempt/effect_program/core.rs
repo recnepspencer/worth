@@ -53,7 +53,7 @@ pub(super) struct EffectCore<'a> {
     request: &'a worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     contracts: &'a WorthQueryCompiledApplicationOperationContracts,
     operation: &'a str,
-    facts: &'a crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts: &'a crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     routes: &'a super::super::CompletedFactRoutes,
     effects: &'a mut Vec<WorthQueryApplicationRealizedEffect>,
     savepoints: &'a mut super::savepoint::AuthoringSavepoints,
@@ -224,7 +224,7 @@ pub fn field_locator(
 }
 pub(super) fn require_field_observation(
     routes: &super::super::CompletedFactRoutes,
-    facts: &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts: &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     id: EntityId,
     locator: &AspectFieldLocator,
 ) -> Result<(), WorthQueryApplicationAttemptDenial> {

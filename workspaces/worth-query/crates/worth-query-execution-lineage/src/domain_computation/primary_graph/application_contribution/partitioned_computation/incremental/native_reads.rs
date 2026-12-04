@@ -18,7 +18,7 @@ impl NativeComputationReads {
     }
     pub fn call_binding(
         &self,
-        sequence:&crate::domain_computation::primary_graph::invariant_projection::ComputationCallSequence,
+        sequence:&crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence,
     ) -> Option<crate::domain_computation::primary_graph::application_attempt::CheckedCallShape>
     {
         self.prior

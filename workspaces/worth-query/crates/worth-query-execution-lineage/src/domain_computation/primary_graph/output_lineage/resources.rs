@@ -9,7 +9,7 @@ impl WorthQueryApplicationOutputLineage {
         &self,
         receipt: crate::domain_computation::primary_graph::application_output_demand::OutputPublicationView<'_>,
     ) -> Option<(
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         &super::SealedNativeOutputWitness,
     )> {
         let output_binding = receipt.output_correspondence().binding_type()?;

@@ -8,7 +8,7 @@ use super::super::{
 use super::next_tree::NextPartitioning;
 use super::retained::CarriedItems;
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::CallVisit;
+use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallVisit;
 use worth_query_declaration::facade::application_program::{
     ApplicationComputationPartition, ApplicationFeature, ApplicationManagedComputation,
 };

@@ -173,7 +173,7 @@ impl<S: ApplicationSchema> Reader<'_, S> {
 
     pub(crate) fn content_frame(
         &mut self,
-        identity: super::super::native_read::NativeIdentity<'_>,
+        identity: crate::domain_computation::primary_graph::operation_body::entity_identity::NativeIdentity<'_>,
         selection: ContentFieldSelection,
     ) -> Result<
         Option<worth_relational::facade::content::RelationalContentFrame>,

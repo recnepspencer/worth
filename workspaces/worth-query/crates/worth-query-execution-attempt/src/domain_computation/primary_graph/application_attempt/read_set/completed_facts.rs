@@ -1,7 +1,7 @@
 //! Admission of original, pre-effect facts into the shared native carrier.
 use super::super::retained_decision_facts::StorageControl;
 use super::WorthQueryApplicationObservedFact;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::{
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::{
     FactPayload, NativeFactPayloadBuilder,
 };
 use worth_execution::ExecutionAllocationPolicy;

@@ -21,7 +21,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
     ComputationRead, SealedComputationFacts,
 };
 use crate::domain_computation::primary_graph::application_contribution::InstalledProducerEdition;
-use crate::domain_computation::primary_graph::invariant_projection::ComputationCallCharge;
+use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallCharge;
 
 pub use worth_query_execution_contracts::facade::partitioned_tree_observation::{
     WorthQueryPartitionedComputationFullCause, WorthQueryPartitionedComputationRunForTest,
@@ -155,7 +155,7 @@ pub struct RetainedPartitions<Key, Item, Reduced> {
     pub membership: RetainedCall,
     pub item_keys: Arc<worth_execution::ExecutionOrderedMap<PartitionItemId, RetainedCall>>,
     pub call_sequence: Arc<
-        crate::domain_computation::primary_graph::invariant_projection::ComputationCallSequence,
+        crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence,
     >,
     /// Every item's partition: the one routing a partition's members are read
     /// from.
@@ -179,7 +179,8 @@ pub struct RetainedComputation {
 impl RetainedComputation {
     pub fn original_facts(
         &self,
-    ) -> crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+    ) -> crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload
+    {
         self.facts.original_payload()
     }
 }
@@ -251,7 +252,7 @@ pub struct CompletedComputationRun {
     pub typed: Arc<dyn Any + Send + Sync>,
     /// The canonical shape and receipts of the actual owner calls.
     pub call_sequence: Arc<
-        crate::domain_computation::primary_graph::invariant_projection::ComputationCallSequence,
+        crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence,
     >,
     pub carried: Option<CarriedCalls>,
     /// Actual fact-index allocation, grown by sealing before index creation.

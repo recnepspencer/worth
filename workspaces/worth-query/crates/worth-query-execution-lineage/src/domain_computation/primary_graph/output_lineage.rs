@@ -40,6 +40,7 @@ pub mod partition_index;
 pub mod pending_coupled;
 pub use pending_coupled::PendingCoupledOutputRecord;
 pub mod prepared_slot;
+pub mod rebased_source_facts;
 
 pub use input_cutoff::RetainedInputCutoffCandidate;
 pub mod coupled_completion;
@@ -103,7 +104,7 @@ pub use recorded_source_identity::RecordedSourceIdentity;
 use resolution::latest_output_matching;
 pub use settlement_identity::RecordedSettlementIdentity;
 
-use super::provider::WorthQueryPrimaryGraphCommittedApplication;
+pub(crate) mod performed_commit;
 use super::WorthQueryApplicationOutputCorrespondence;
 
 pub mod binding_inventory;
@@ -203,116 +204,44 @@ impl WorthQueryApplicationOutputLineage {
     fn record_inner(
         &mut self,
         computation: retained_computation::RecordedComputation,
-        application: &WorthQueryPrimaryGraphCommittedApplication,
+        commit: &performed_commit::PerformedOutputCommit<'_>,
         consumed_outputs: Arc<[consumed_output::ConsumedOutputEvidence]>,
-        prepared: Option<&PreparedOutputLineageSlot>,
+        prepared: &PreparedOutputLineageSlot,
         completed_handler_facts: Option<super::application_attempt::CompletedHandlerFactBoundary>,
         completed_decision_reuse: Option<CompletedDecisionReuseProof>,
         prepared_input_reuse_key: Option<PreparedInputReuseKey>,
         native_prior_checkpoint: Option<native_prior_checkpoint::NativePriorCheckpointLocator>,
-    ) -> Option<Arc<RecordedSettlementIdentity>> {
-        let evidence = application.commit_evidence();
-        let correspondence = evidence.output_correspondence();
-        let scope = evidence.operation_scope();
-        let publication = application.committed_product_publication();
-        let coordinate = ProductCoordinate {
-            occurrence: publication.product_incarnation(),
-            generation: publication.product_generation().get(),
-        };
-        let output_binding = correspondence.binding_type()?;
-        // The performed path borrows the pre-effect source. Constructing a
-        // fresh source here could allocate after World has moved.
-        let fallback_source = if prepared.is_none() {
-            Some(SemanticSource {
-                runtime_authority: scope.runtime_authority(),
-                schema: scope.binding_identity().clone(),
-                scope: scope.scope(),
-                output_binding: self.binding_identity(output_binding)?,
-            })
-        } else {
-            None
-        };
-        let source = prepared.map_or_else(
-            || {
-                fallback_source
-                    .as_ref()
-                    .expect("test-only record owns its source")
-            },
-            |prepared| &prepared.source,
+    ) -> Arc<RecordedSettlementIdentity> {
+        let source = &prepared.source;
+        let scope = commit.scope;
+        assert_eq!(source.runtime_authority, scope.runtime_authority());
+        assert_eq!(&source.schema, scope.binding_identity());
+        assert_eq!(source.scope, scope.scope());
+        assert_eq!(
+            Some(prepared.output_binding_type),
+            commit.correspondence.binding_type(),
+            "prepared slot carries the performed output binding"
         );
-        let partition = evidence.idempotency().source_partition_identity();
-        if let Some(prepared) = prepared {
-            assert_eq!(source.runtime_authority, scope.runtime_authority());
-            assert_eq!(&source.schema, scope.binding_identity());
-            assert_eq!(source.scope, scope.scope());
-            assert_eq!(prepared.output_binding_type, output_binding);
-            assert_eq!(
-                prepared.coordinate, coordinate,
-                "World performed the prepared product address"
-            );
-            assert_eq!(
-                prepared.partition, partition,
-                "prepared partition matches sealed commit evidence"
-            );
-        } else {
-            self.live_occurrences.insert(coordinate.occurrence);
-        }
-        if prepared.is_none()
-            && let Some(partition) = partition
-        {
-            assert!(
-                self.partition_index
-                    .at_generation(
-                        source,
-                        coordinate.occurrence,
-                        coordinate.generation,
-                        partition
-                    )
-                    .is_none(),
-                "one product generation may publish one output binding once"
-            );
-        }
-        let generation = prepared.is_none().then(|| {
-            self.by_source
-                .entry(source.clone())
-                .or_default()
-                .entry(coordinate.occurrence)
-                .or_default()
-                .entry(coordinate.generation)
-                .or_default()
-        });
-        if partition.is_none() {
-            assert!(
-                generation.as_ref().is_none_or(|generation| {
-                    generation.iter().all(|cell| {
-                        cell.get()
-                            .is_some_and(|recorded| recorded.source_partition_identity.is_some())
-                    })
-                }),
-                "one product generation may publish one output binding once"
-            );
-        }
-        let slot = prepared.map_or_else(
-            || generation.as_ref().unwrap().len(),
-            |slot| slot.identity.slot(),
+        assert_eq!(
+            prepared.coordinate, commit.coordinate,
+            "World performed the prepared product address"
         );
-        let settlement_identity = if let Some(prepared) = prepared {
-            assert!(prepared.record_cell.get().is_none());
-            Arc::clone(&prepared.identity)
-        } else {
-            RecordedSettlementIdentity::retain(source, coordinate, slot)
-        };
+        let partition = commit.idempotency.source_partition_identity();
+        assert_eq!(
+            prepared.partition, partition,
+            "prepared partition matches sealed commit evidence"
+        );
+        let settlement_identity = Arc::clone(&prepared.identity);
         // A commit whose rebase failed retains no fact, only the reason.
-        let (observed_source_facts, verification_requirement) =
-            match evidence.rebased_source_facts() {
-                Ok(facts) => (Some(facts), None),
-                Err(failed) => (None, Some(failed.reason.into())),
-            };
-        let computation_source = ComputationSourceEvidence::from_completed(application);
+        let (observed_source_facts, verification_requirement) = match commit.rebased.retained() {
+            Ok(facts) => (Some(facts), None),
+            Err(failed) => (None, Some(failed.reason.into())),
+        };
+        let computation_source = ComputationSourceEvidence::from_performed(commit);
         let recorded = RecordedOutput {
-            original_ready_key: prepared.and_then(|slot| slot.original_ready_key.clone()),
-            coupled_completion: prepared.and_then(|slot| slot.coupled_completion.clone()),
-            required_publication: prepared.and_then(|slot| slot.required_publication.clone()),
+            original_ready_key: prepared.original_ready_key.clone(),
+            coupled_completion: prepared.coupled_completion.clone(),
+            required_publication: prepared.required_publication.clone(),
             native_prior_checkpoint,
             computation_source,
             performed_origin: None,
@@ -321,7 +250,9 @@ impl WorthQueryApplicationOutputLineage {
             completed_decision_reuse,
             prepared_input_reuse_key,
             native_output_witness: prepared
-                .and_then(|slot| slot.native_output_witness.as_ref().map(Arc::clone))
+                .native_output_witness
+                .as_ref()
+                .map(Arc::clone)
                 .map(std::sync::OnceLock::from)
                 .unwrap_or_default(),
             mutable: std::sync::Mutex::new(RecordedOutputMutable::new(
@@ -330,41 +261,31 @@ impl WorthQueryApplicationOutputLineage {
                 computation,
             )),
             settlement_identity: Arc::clone(&settlement_identity),
-            correspondence: evidence.retain_output_correspondence(),
-            source_identity: evidence.idempotency().source_identity().map(|identity| {
+            correspondence: Arc::clone(commit.correspondence),
+            source_identity: commit.idempotency.source_identity().map(|identity| {
                 RecordedSourceIdentity::Runtime(
                     worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(
                         identity,
                     ),
                 )
             }),
-            source_partition_identity: evidence.idempotency().source_partition_identity(),
-            producer_dependency_identity: evidence.idempotency().producer_dependency_identity(),
-            producing_implementation: evidence.idempotency().producing_implementation(),
-            idempotency_key_identity: *evidence.idempotency().key_identity(),
+            source_partition_identity: partition,
+            producer_dependency_identity: commit.idempotency.producer_dependency_identity(),
+            producing_implementation: commit.idempotency.producing_implementation(),
+            idempotency_key_identity: *commit.idempotency.key_identity(),
         };
-        if let Some(prepared) = prepared {
-            assert!(
-                prepared.record_cell.set(recorded).is_ok(),
-                "prepared output fills once"
-            );
-            assert!(
-                prepared.partition_cell.set(slot).is_ok(),
-                "prepared partition fills once"
-            );
-        } else {
-            let cell = Arc::new(OnceLock::new());
-            assert!(cell.set(recorded).is_ok());
-            generation.unwrap().push(cell);
-            self.partition_index.insert(
-                source.clone(),
-                coordinate.occurrence,
-                coordinate.generation,
-                partition,
-                slot,
-            );
-        }
-        Some(settlement_identity)
+        assert!(
+            prepared.record_cell.set(recorded).is_ok(),
+            "prepared output fills once"
+        );
+        assert!(
+            prepared
+                .partition_cell
+                .set(settlement_identity.slot())
+                .is_ok(),
+            "prepared partition fills once"
+        );
+        settlement_identity
     }
 }
 

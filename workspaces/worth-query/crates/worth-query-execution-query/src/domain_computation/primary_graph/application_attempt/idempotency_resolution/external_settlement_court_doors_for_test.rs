@@ -1,5 +1,8 @@
 //! Sealed test doors over this module's private members.
 use super::*;
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt;
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
 
 impl<Schema: worth_query_installation::facade::ApplicationSchema>
     WorthQueryPrimaryGraphApplicationRuntime<Schema>

@@ -59,7 +59,7 @@ enum StableInstallation<'lane, 'selected> {
         retired_generation: Option<RecordedGeneration>,
         retired_locator: Option<Arc<OnceLock<usize>>>,
         address: super::PreparedStableLineageAddress<'lane, 'selected>,
-        facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        facts: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     },
     Stopped {
         prepared: PreparedStableCutover<'lane, 'selected>,

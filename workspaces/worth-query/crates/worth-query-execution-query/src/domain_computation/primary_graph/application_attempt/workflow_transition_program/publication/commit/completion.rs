@@ -1,5 +1,6 @@
 //! Finish projection only after the authoritative commit frame has returned.
 use super::*;
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::primary_graph::PrimaryGraphHandleWorkflowExt;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 

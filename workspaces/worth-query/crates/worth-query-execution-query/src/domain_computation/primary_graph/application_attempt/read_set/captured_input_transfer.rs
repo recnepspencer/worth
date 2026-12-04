@@ -1,7 +1,7 @@
 //! Consume completed capture custody without rebinding its original admission.
 use super::*;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::read_set::CompletedReadScopes;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::authorization::WorthQueryAdmittedOperation;
 use crate::domain_computation::authorization::WorthQueryInstalledAuthorizationRegistry;
 use crate::domain_computation::primary_graph::SourceReadAuthorizationRuntimeExt;

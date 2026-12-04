@@ -13,22 +13,8 @@ impl Drop for WorthQueryPreparedRequiredOutputSource {
     }
 }
 
-/// Crate-boundary internal port for `WorthQueryPreparedRequiredOutputSource`.
-/// Never exported on `worth-query-execution::facade` or Host.
-pub trait PreparedRequiredOutputSourceInternalPort: Sized {
-    fn from_parts(
-        runtime_authority: u64,
-        source_commit: worth_runtime_world::facade::CompositeCommitIdentity,
-        product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
-        owner: super::application_output_demand::WorthQueryOutputDemandRegistry,
-    ) -> Self;
-    fn runtime_authority(&self) -> u64;
-    fn source_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity;
-    fn product_occurrence(&self) -> worth_runtime_world::facade::ProductBranchIncarnation;
-}
-
-impl PreparedRequiredOutputSourceInternalPort for WorthQueryPreparedRequiredOutputSource {
-    fn from_parts(
+impl WorthQueryPreparedRequiredOutputSource {
+    pub fn from_parts(
         runtime_authority: u64,
         source_commit: worth_runtime_world::facade::CompositeCommitIdentity,
         product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
@@ -42,15 +28,15 @@ impl PreparedRequiredOutputSourceInternalPort for WorthQueryPreparedRequiredOutp
         }
     }
 
-    fn runtime_authority(&self) -> u64 {
+    pub fn runtime_authority(&self) -> u64 {
         self.runtime_authority
     }
 
-    fn source_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity {
+    pub fn source_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity {
         &self.source_commit
     }
 
-    fn product_occurrence(&self) -> worth_runtime_world::facade::ProductBranchIncarnation {
+    pub fn product_occurrence(&self) -> worth_runtime_world::facade::ProductBranchIncarnation {
         self.product_occurrence
     }
 }

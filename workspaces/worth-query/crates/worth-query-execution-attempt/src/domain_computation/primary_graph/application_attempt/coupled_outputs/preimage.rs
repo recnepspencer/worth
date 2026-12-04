@@ -4,7 +4,7 @@ use super::super::{
     read_set::{CompletedFactProjection, WorthQueryCompleteApplicationReadSet},
     WorthQueryApplicationObservedFact as Fact,
 };
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use worth_query_declaration::facade::{
     application_aftermath::{ApplicationCorrectionPreImage, DeclaredPreImageLocus},
     application_operation::ApplicationMutationOutputRoleDescriptor,

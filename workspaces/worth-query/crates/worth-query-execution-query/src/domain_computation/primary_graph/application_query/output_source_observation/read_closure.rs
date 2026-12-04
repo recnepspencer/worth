@@ -7,7 +7,7 @@ use super::*;
 use crate::domain_computation::authorization::{
     SourceReadSupport, WorthQueryRetainedAuthorizationDecisionFacts,
 };
-use {crate::domain_computation::primary_graph::{application_attempt::{Movement, WorthQueryApplicationObservedFact as Fact, WorthQuerySourceCurrentnessFailure as CurrentnessStop}, application_checkpoint::facts::FactPayload, application_runtime::WorthQueryApplicationAttemptOperationControl, source_facts::{map_source_authorization_currentness, SourceFactsAllocation}}, worth_query_execution_contracts::facade::ConsumedOutputVerificationStop};
+use {crate::domain_computation::primary_graph::{application_attempt::{Movement, WorthQueryApplicationObservedFact as Fact, WorthQuerySourceCurrentnessFailure as CurrentnessStop}, application_attempt::fact::payload::FactPayload, application_runtime::WorthQueryApplicationAttemptOperationControl, source_facts::{map_source_authorization_currentness, SourceFactsAllocation}}, worth_query_execution_contracts::facade::ConsumedOutputVerificationStop};
 use worth_relational::facade::{runtime::RelationalRuntime, snapshots::SnapshotHandle};
 
 use std::sync::Arc;

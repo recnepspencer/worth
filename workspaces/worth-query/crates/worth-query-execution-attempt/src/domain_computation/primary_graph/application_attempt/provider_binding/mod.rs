@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 pub mod effect_accumulator;
 pub use effect_accumulator::WorthQueryExpectedEffectStepPreparationWork;
 pub mod effect_lowering;

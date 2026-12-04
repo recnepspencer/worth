@@ -7,7 +7,7 @@ impl WorthQueryApplicationOutputLineage {
         &self,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Option<(
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         &super::super::SealedNativeOutputWitness,
     )> {
         Self::checkpoint_facts_for_publication(self, receipt.into())

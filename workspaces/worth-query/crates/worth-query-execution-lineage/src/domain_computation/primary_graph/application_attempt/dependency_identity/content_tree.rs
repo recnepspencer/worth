@@ -1,7 +1,7 @@
 //! Deterministic content over logical ordinals, paired with its exact body.
 use super::super::retained_decision_facts::StorageControl;
 use super::{content_rule as rule, output_postcondition::is_output_currentness_fact};
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use std::sync::Arc;
 use worth_execution::{
     CanonicalBits, ChargedBytes, ExecutionMemoryReservation, ReductionPlan, ReductionTree,

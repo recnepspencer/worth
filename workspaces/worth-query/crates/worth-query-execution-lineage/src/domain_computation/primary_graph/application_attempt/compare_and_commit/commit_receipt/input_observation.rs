@@ -1,6 +1,6 @@
 //! Immutable performed input custody is separate from rebased currentness facts.
 use super::WorthQueryApplicationCommitReceipt;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 impl WorthQueryApplicationCommitReceipt {
     pub(crate) fn performed_output_fields(&self)
     -> Option<&Result<FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>{

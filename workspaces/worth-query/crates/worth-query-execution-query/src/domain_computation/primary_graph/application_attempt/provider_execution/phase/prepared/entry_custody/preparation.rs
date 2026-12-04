@@ -249,7 +249,7 @@ fn expand_signing_and_readmit_basis<Schema, Operation, Input, Scope>(
         crate::domain_computation::primary_graph::application_attempt::signed_creation::SignedCreationState<Schema>,
     >,
     effects: &mut Vec<WorthQueryApplicationRealizedEffect>,
-    facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     effect_routes: crate::domain_computation::primary_graph::application_attempt::dependency_identity::content_tree::CompletedFactRoutes,
     content_attachments: worth_relational::facade::content::RelationalContentAttachments,
     idempotency: &WorthQueryApplicationIdempotencyBinding,

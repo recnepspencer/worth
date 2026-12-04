@@ -1,6 +1,6 @@
 //! Native posting projection of the actual retained producer closure.
 use super::*;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::output_lineage::consumed_output::EvidenceView;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::RegisteredOutputFacts;
 use im::OrdSet;

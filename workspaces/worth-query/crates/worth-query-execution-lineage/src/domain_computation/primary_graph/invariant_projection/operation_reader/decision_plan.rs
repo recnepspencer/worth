@@ -230,16 +230,14 @@ impl<Schema: ApplicationSchema, Operation>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
 {
     /// Issue a target and record the pre-images of its declared readable writes.
-    pub(in crate::domain_computation::primary_graph::invariant_projection) fn decision_write_target<
-        Entity,
-    >(
+    pub fn decision_write_target<Entity>(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<
         crate::domain_computation::primary_graph::WorthQueryInvariantMutationTarget<Schema, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        let target = self.admitted_mutation_target(identity)?;
+        let target = self.operation_mutation_target(identity)?;
         self.native_decision()
             .observe_declared_writes(identity.native_identity())
             .map_err(|denial| decision_traversal_denial(&denial))?;

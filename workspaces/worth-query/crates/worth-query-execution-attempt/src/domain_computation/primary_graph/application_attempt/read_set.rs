@@ -1,6 +1,6 @@
 pub use super::WorthQueryProjectedApplicationMutation;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::Arc;

@@ -1,6 +1,6 @@
 use super::WorthQueryCorrectionRestoredSupportDenial as Stop;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use worth_execution::{ExecutionArray, ExecutionRequest, ExecutionRequestArrayBuilder};
 use worth_foundational::facade::CanonicalFieldPath;
 use worth_relational::facade::history::{

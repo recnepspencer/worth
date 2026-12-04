@@ -1,8 +1,8 @@
 //! Fresh completed-handler support for a Native-judged no-effect adoption.
 use super::*;
 use crate::domain_computation::primary_graph::{
+    application_attempt::fact::payload::FactPayload,
     application_attempt::retained_decision_facts::StorageControl,
-    application_checkpoint::facts::FactPayload,
     output_lineage::{ComputationSourceEvidence, RecordedOutputMutable, RecordedSourceIdentity},
     PreparedPrerequisiteClaims,
 };

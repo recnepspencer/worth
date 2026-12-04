@@ -1,6 +1,6 @@
 //! Span boundaries cannot substitute for exact body or currentness custody.
 use super::*;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPayloadBuilder;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::NativeFactPayloadBuilder;
 use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
 use worth_execution::ExecutionAllocationPolicy;
 fn fact(ordinal: usize) -> Fact {

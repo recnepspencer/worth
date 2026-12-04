@@ -1,7 +1,7 @@
 //! Completed effect and normalization addresses, paired with the current body.
 use super::super::retained_decision_facts::StorageControl;
 use super::super::WorthQueryApplicationObservedFact as Fact;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_execution::ExecutionMemoryReservation;

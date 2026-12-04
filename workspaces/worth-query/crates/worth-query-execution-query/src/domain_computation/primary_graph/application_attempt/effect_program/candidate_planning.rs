@@ -9,7 +9,7 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
 use std::sync::Arc;
 use worth_foundational::facade::AspectFieldLocator;
 use super::*;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::{EntityId, KindId};

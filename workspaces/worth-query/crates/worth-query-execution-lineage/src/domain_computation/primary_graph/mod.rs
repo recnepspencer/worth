@@ -139,8 +139,6 @@ pub mod provider {
     pub mod unpublished_idempotency;
 
     pub use application_attempt_state::{
-        FactlessCurrentness, FailedRebase, OwnEffect, OwnEffectOnReads, PreparedRebaseDenial,
-        RebaseVerificationFailure, RebaseVerificationReason, RebasedSourceFacts,
         WorthQueryPrimaryGraphCommitEvidence, WorthQueryPrimaryGraphCommittedApplication,
     };
     pub use branch_commit_coordination::WorthQueryApplicationBranchCommitCoordination;

@@ -1,5 +1,5 @@
 #[cfg(test)]
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 #[cfg(test)]
 use worth_relational::facade::identity::EntityId;
 
@@ -14,9 +14,10 @@ use super::super::WorthQueryApplicationObservedFact;
 /// rebase marks those ordinals moved.
 #[derive(Clone, Debug)]
 pub struct OutputCurrentnessFacts {
-    facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts:
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     performed_inputs: Option<
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     >,
     moved_by_own_effect: std::sync::Arc<[usize]>,
     retain_output_field_evidence: bool,
@@ -36,15 +37,16 @@ impl OutputCurrentnessFacts {
     /// Captured from the completed pre-normalization producer read set.
     pub fn with_performed_inputs(
         mut self,
-        inputs: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        inputs: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     ) -> Self {
         self.performed_inputs = Some(inputs);
         self
     }
     pub fn performed_input_facts(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload>
-    {
+    ) -> Option<
+        &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
+    > {
         self.performed_inputs.as_ref()
     }
 
@@ -56,7 +58,7 @@ impl OutputCurrentnessFacts {
         facts: Vec<WorthQueryApplicationObservedFact>,
         control: super::super::retained_decision_facts::StorageControl<'_, '_>,
     ) -> Result<Self, worth_query_execution_runtime::facade::StoreDenial> {
-        use crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPayloadBuilder;
+        use crate::domain_computation::primary_graph::application_attempt::fact::payload::NativeFactPayloadBuilder;
         control.check_live()?;
         let mut builder = NativeFactPayloadBuilder::allocate_completed_read(facts.len(), control)?;
         for fact in facts {
@@ -89,7 +91,8 @@ impl OutputCurrentnessFacts {
     }
     pub const fn facts(
         &self,
-    ) -> &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+    ) -> &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload
+    {
         &self.facts
     }
 
@@ -117,7 +120,7 @@ impl From<crate::domain_computation::primary_graph::output_lineage::ComparableSo
 }
 
 pub fn complete_content_currentness_facts(
-    facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     moved: Vec<usize>,
     reusable: bool,
 ) -> OutputCurrentnessFacts {

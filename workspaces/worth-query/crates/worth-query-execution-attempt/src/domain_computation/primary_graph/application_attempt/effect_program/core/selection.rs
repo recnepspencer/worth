@@ -9,7 +9,7 @@ pub struct EffectSelection<'a> {
     layout:
         &'a crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
     program: &'a Arc<()>,
-    facts: &'a crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts: &'a crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     routes: &'a super::super::super::CompletedFactRoutes,
     runtime: WorthQueryRuntimeAuthorityIdentity,
     binding: &'a ApplicationSchemaBindingIdentity,

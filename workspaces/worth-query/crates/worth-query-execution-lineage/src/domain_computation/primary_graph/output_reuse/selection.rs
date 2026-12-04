@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as NativeReadStop;
 

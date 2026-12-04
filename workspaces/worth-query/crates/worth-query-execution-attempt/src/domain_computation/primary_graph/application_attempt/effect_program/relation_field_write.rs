@@ -4,10 +4,7 @@ use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::{
     fragment::RelationSelection, ApplicationEncodedScalarValue, OperationReads, OperationWrites,
 };
-use worth_query_execution_lineage::facade::{
-    ports::InvariantEntityIdentityInternalPort as _,
-    primary_graph::application_attempt::WorthQueryApplicationObservedRelation,
-};
+use worth_query_execution_lineage::facade::primary_graph::application_attempt::WorthQueryApplicationObservedRelation;
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog;
 
 impl<Schema, Operation, Input, Scope>

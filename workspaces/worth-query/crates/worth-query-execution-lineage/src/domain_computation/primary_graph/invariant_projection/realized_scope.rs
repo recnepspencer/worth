@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 
 use worth_relational::facade::identity::EntityId;
 
+use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence;
+
 pub mod retention_extent;
 
 /// Exact entity identities reached while one pinned invariant projection ran.
@@ -15,7 +17,7 @@ pub struct WorthQueryRealizedProjectionScope {
     /// already reached or not, while that call holds the reader.
     call: Option<BTreeSet<EntityId>>,
     carried: Vec<(
-        std::sync::Arc<super::ComputationCallSequence>,
+        std::sync::Arc<ComputationCallSequence>,
         std::ops::Range<usize>,
     )>,
     carried_memory: Option<
@@ -54,7 +56,7 @@ impl WorthQueryRealizedProjectionScope {
         self.entity_ids.extend(entities.iter().copied());
     }
 
-    pub fn carry_range(&mut self, sequence:&std::sync::Arc<super::ComputationCallSequence>, range:std::ops::Range<usize>, execution:&crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution<'_>)->Result<(),crate::domain_computation::primary_graph::application_contribution::WorthQueryManagedComputationResourceDenial>{
+    pub fn carry_range(&mut self, sequence:&std::sync::Arc<ComputationCallSequence>, range:std::ops::Range<usize>, execution:&crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution<'_>)->Result<(),crate::domain_computation::primary_graph::application_contribution::WorthQueryManagedComputationResourceDenial>{
         use crate::domain_computation::primary_graph::application_contribution::WorthQueryManagedComputationResourceDenial as Resource;
         if execution.has_accounting() {
             let bytes = self
@@ -64,7 +66,7 @@ impl WorthQueryRealizedProjectionScope {
                 .and_then(|n| {
                     n.checked_mul(
                         4 * std::mem::size_of::<(
-                            std::sync::Arc<super::ComputationCallSequence>,
+                            std::sync::Arc<ComputationCallSequence>,
                             std::ops::Range<usize>,
                         )>(),
                     )
@@ -82,7 +84,7 @@ impl WorthQueryRealizedProjectionScope {
             .checked_add(1)
             .ok_or(Resource::CapacityOverflow)?;
         std::alloc::Layout::array::<(
-            std::sync::Arc<super::ComputationCallSequence>,
+            std::sync::Arc<ComputationCallSequence>,
             std::ops::Range<usize>,
         )>(next)
         .map_err(|_| Resource::CapacityOverflow)?;

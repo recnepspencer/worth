@@ -49,7 +49,7 @@ fn growing_own_effect_preserves_original_and_publishes_a_distinct_funded_body() 
         // Production completion admits native chunks; opaque original/decoded
         // carriers cannot be relabelled as native patch storage.
         let original_heaps = control.policy().reserve_memory(values.iter().map(ChargedBytes::additional_charged_bytes).sum()).unwrap();
-        let mut author = crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPayloadBuilder::allocate_completed_read(values.len(), control).unwrap();
+        let mut author = crate::domain_computation::primary_graph::application_attempt::fact::payload::NativeFactPayloadBuilder::allocate_completed_read(values.len(), control).unwrap();
         for fact in &values { author.push(fact.clone()).unwrap(); }
         let body = author.seal().unwrap();
         let (original, _) = FactContent::build(body.clone(), control).unwrap();
@@ -122,7 +122,7 @@ fn own_parent_removal_normalizes_to_aspect_absence_without_erasing_original_read
             entity_id, kind, locator: locator.clone(), value: AspectValue::UInt64(value),
         }).collect();
         original.push(Fact::AspectPresence { entity_id, kind, aspect: aspect.clone(), present: true });
-        let mut builder = crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPayloadBuilder::allocate_completed_read(original.len(), control).unwrap();
+        let mut builder = crate::domain_computation::primary_graph::application_attempt::fact::payload::NativeFactPayloadBuilder::allocate_completed_read(original.len(), control).unwrap();
         for fact in &original { builder.push(fact.clone()).unwrap(); }
         let body = builder.seal().unwrap();
         let (content, _) = FactContent::build(body.clone(), control).unwrap();

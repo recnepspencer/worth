@@ -145,7 +145,7 @@ impl WorthQueryApplicationCommitReceipt {
     pub(crate) fn currentness_without_facts_at(
         &self,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
-    ) -> Option<crate::domain_computation::primary_graph::provider::FactlessCurrentness> {
+    ) -> Option<crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::FactlessCurrentness>{
         let own_effect = self.inner.unrebased_own_effect?;
         Some(
             own_effect.at_own_publication(

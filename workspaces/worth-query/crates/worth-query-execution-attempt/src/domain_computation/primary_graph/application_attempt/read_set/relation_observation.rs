@@ -50,7 +50,7 @@ impl<Schema, Operation, Input, Scope, Phase>
 }
 
 pub fn matching_relations(
-    facts: &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts: &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     name: &str,
     kind: KindId,
     from: EntityId,

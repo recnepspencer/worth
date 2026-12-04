@@ -17,7 +17,7 @@ pub fn storage_denial(
 /// Native JSON transport admission, with no actor, permission or policy choice.
 #[derive(Debug)]
 pub struct ActorCodecFunding {
-    _payload: std::sync::Arc<crate::domain_computation::primary_graph::application_checkpoint::facts::CodecPayloadReservation>,
+    _payload: std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::fact::payload::CodecPayloadReservation>,
 }
 pub fn fund_actor_codec(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -27,10 +27,13 @@ pub fn fund_actor_codec(
     worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 > {
     use crate::domain_computation::primary_graph::{
-        application_attempt::retained_decision_facts::StorageControl, application_checkpoint::facts,
+        application_attempt::{
+            fact::payload::CodecPayloadReservation, retained_decision_facts::StorageControl,
+        },
+        application_checkpoint::facts,
     };
     encoding::check_live(execution)?;
-    let payload = facts::CodecPayloadReservation::admit(
+    let payload = CodecPayloadReservation::admit(
         StorageControl::new(execution.allocation_policy(), None),
         bytes,
     )

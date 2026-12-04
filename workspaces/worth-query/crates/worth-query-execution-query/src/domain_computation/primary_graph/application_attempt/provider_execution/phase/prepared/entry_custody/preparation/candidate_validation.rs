@@ -7,7 +7,7 @@ use worth_query_execution_attempt::facade::domain_computation::primary_graph::ap
     workflow_transition_program::LocalActionSettlementProof,
 };
 use crate::domain_computation::primary_graph::application_attempt::CompletedFactRoutes;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use super::*;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;

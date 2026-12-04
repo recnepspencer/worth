@@ -85,7 +85,7 @@ pub(super) fn seal_on_runtime(
         use crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure as Failure;
         Some(match observed_source_facts.retained() {
             Err(cause) => Err(Failure::Rebase { reason: cause.reason.into_reason(), own_effect: cause.own_effect }),
-            Ok(facts) => crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload::copy_performed_field_reads(
+            Ok(facts) => crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload::copy_performed_field_reads(
                 &facts,
                 crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl::new(execution.allocation_policy(), Some(&request)),
             ).map_err(Failure::Retention),

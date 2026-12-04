@@ -1,5 +1,6 @@
 //! One concrete snapshot read path; typed callers lend identities and codec slots.
 use super::*;
+use crate::domain_computation::primary_graph::operation_body::entity_identity::NativeIdentity;
 pub mod entity;
 pub mod field_observation;
 pub mod relation_field;
@@ -15,14 +16,6 @@ use worth_relational::facade::{
     transactions::RelationalExecutionDenialCause,
 };
 
-#[derive(Clone, Copy)]
-pub struct NativeIdentity<'a> {
-    pub entity: &'a Arc<str>,
-    pub entity_id: EntityId,
-    pub kind: KindId,
-    pub authority: u64,
-    pub phase: Option<RelationalAppliedCandidateReadQualification>,
-}
 pub struct NativeRead<'a, 'r> {
     pub native: &'a mut super::read_basis::NativeProjectionRead<'r>,
     pub execution: &'r worth_execution::ExecutionRequest<'r, 'r>,
@@ -52,18 +45,6 @@ impl<'r, S> WorthQueryApplicationInvariantProjectionReader<'r, S> {
             scope: &mut self.realized_scope,
             decoder: self.value_decode,
             authority: self.authority_identity,
-        }
-    }
-}
-impl<S, E> WorthQueryInvariantEntityIdentity<S, E> {
-    #[inline(always)]
-    pub(crate) fn native_identity(&self) -> NativeIdentity<'_> {
-        NativeIdentity {
-            entity: &self.entity,
-            entity_id: self.entity_id,
-            kind: self.kind,
-            authority: self.authority_identity,
-            phase: self.phase,
         }
     }
 }
@@ -129,44 +110,6 @@ impl NativeRead<'_, '_> {
         if let Err(cause) = observed {
             self.stopped.get_or_insert(cause);
             decode.discard();
-        }
-    }
-}
-
-impl WorthQueryInvariantEntityIdentity<(), ()> {
-    #[inline(always)]
-    pub(crate) fn into_typed<S, E>(self) -> WorthQueryInvariantEntityIdentity<S, E> {
-        WorthQueryInvariantEntityIdentity {
-            entity_id: self.entity_id,
-            kind: self.kind,
-            entity: self.entity,
-            authority_identity: self.authority_identity,
-            phase: self.phase,
-            _marker: PhantomData,
-        }
-    }
-}
-impl NativeIdentity<'_> {
-    pub fn local_to(
-        self,
-        authority: u64,
-        phase: Option<RelationalAppliedCandidateReadQualification>,
-        entity: &str,
-    ) -> bool {
-        self.authority == authority
-            && self.entity.as_ref() == entity
-            && self
-                .phase
-                .is_none_or(|identity_phase| Some(identity_phase) == phase)
-    }
-    fn owned(self) -> WorthQueryInvariantEntityIdentity<(), ()> {
-        WorthQueryInvariantEntityIdentity {
-            entity_id: self.entity_id,
-            kind: self.kind,
-            entity: Arc::clone(self.entity),
-            authority_identity: self.authority,
-            phase: self.phase,
-            _marker: PhantomData,
         }
     }
 }

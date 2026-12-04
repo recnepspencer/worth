@@ -53,7 +53,8 @@ pub struct PreparedStableLineageAddress<'lane, 'selected> {
 pub struct PreparedStableLineagePublication<'lane, 'selected> {
     pub address: PreparedStableLineageAddress<'lane, 'selected>,
     pub recorded: RecordedOutput,
-    pub facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    pub facts:
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     pub(super) selection_publications:
         Option<super::super::invalidation::selection_publication::SelectionPublications>,
 }

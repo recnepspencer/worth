@@ -8,12 +8,12 @@ pub mod facts {
     }
     pub mod payload {
         pub mod native {
-            pub use crate::domain_computation::primary_graph::application_checkpoint::facts::payload::native::NativeFactPayloadBuilder;
+            pub use crate::domain_computation::primary_graph::application_attempt::fact::payload::native::NativeFactPayloadBuilder;
         }
         pub mod sequence {
-            pub use crate::domain_computation::primary_graph::application_checkpoint::facts::payload::sequence::FactSequence;
+            pub use crate::domain_computation::primary_graph::application_attempt::fact::payload::sequence::FactSequence;
         }
-        pub use crate::domain_computation::primary_graph::application_checkpoint::facts::payload::FactPayload;
+        pub use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
     }
     pub use crate::domain_computation::primary_graph::application_checkpoint::facts::decode;
     pub use crate::domain_computation::primary_graph::application_checkpoint::facts::encode;

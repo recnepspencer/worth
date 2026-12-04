@@ -22,7 +22,7 @@ mod signing;
 pub use guard::validate_incoming;
 pub use signing::capture_signing;
 
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 
 pub struct PreparedLifecycle {
     pub facts: FactPayload,

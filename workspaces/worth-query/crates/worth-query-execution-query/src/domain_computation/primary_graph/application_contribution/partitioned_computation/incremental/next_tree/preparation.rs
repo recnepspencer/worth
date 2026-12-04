@@ -30,7 +30,7 @@ where
     pub fn transition(
         &mut self,
         transition: Arc<
-            crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition,
+            crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShapeTransition,
         >,
     ) {
         self.transition = Some(transition);

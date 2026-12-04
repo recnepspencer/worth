@@ -6,7 +6,7 @@
 //! role's own aspect comparisons, never a rescan of every fact per role and
 //! per aspect.
 
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 
 use super::*;
 

@@ -5,14 +5,12 @@ pub use assessment_evidence::PerformedWorkflowAssessmentEvidence;
 #[path = "publication/performed.rs"]
 pub mod performed;
 pub use performed::{PerformedWorkflowApproval, PerformedWorkflowTransition};
-#[path = "publication/commit.rs"]
 mod commit;
 #[path = "publication/transition_replay.rs"]
 pub mod transition_replay;
 
 pub mod body;
 pub use body::{WorkflowApprovalBodyDenial, WorkflowApprovalBodyPreparation};
-#[path = "publication/deadline.rs"]
 pub(crate) mod deadline;
 pub use commit::project;
 pub use commit::transition_entity_in_receipt;

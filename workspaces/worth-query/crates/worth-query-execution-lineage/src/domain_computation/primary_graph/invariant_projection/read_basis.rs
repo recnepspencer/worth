@@ -1,6 +1,7 @@
 //! An operation reads one genuine Native phase. Applied rows do not borrow a
 //! mutable runtime or acquire the graph owner's lock during Native preparation.
 use super::*;
+use worth_relational::facade::identity::KindId;
 pub mod footprint;
 pub mod kept_answers;
 pub(in crate::domain_computation::primary_graph) mod reading_epochs;

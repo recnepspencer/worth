@@ -9,7 +9,7 @@ pub enum DenialCause {
     SigningLifecycleAttempt(
         worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     ),
-    SourceRebase(crate::domain_computation::primary_graph::provider::PreparedRebaseDenial),
+    SourceRebase(crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::PreparedRebaseDenial),
     InvariantExecution(crate::domain_computation::WorthQueryInvariantExecutionFailure),
     /// The operation's declared output names were refused against the
     /// commit basis before the transaction was staged.

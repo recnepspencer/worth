@@ -12,10 +12,10 @@ use super::{prepare_provider_attempt, WorthQueryApplicationRealizedEffect as Eff
 use crate::domain_computation::primary_graph::application_attempt::effect_program::{
     WorthQueryApplicationCreationPartition as Partition, WorthQueryApplicationOptionalFieldWrite,
 };
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_attempt::{
     CompletedFactRoutes, CompletedReadScopes, WorthQueryApplicationObservedFact as Fact,
 };
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use crate::domain_computation::primary_graph::StorageControl;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;

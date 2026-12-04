@@ -141,6 +141,10 @@ where
 impl<Schema: ApplicationSchema, Operation>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
 {
+    pub fn restrict_opaque_projection_to_reads(&mut self) {
+        self.opaque_read_only = true;
+    }
+
     /// Issues an admitted operation target. Opaque decision reads carry no target authority.
     #[inline(always)]
     pub fn mutation_target<Entity>(
@@ -163,7 +167,7 @@ impl<Schema: ApplicationSchema, Operation>
     }
 
     #[inline(always)]
-    pub(super) fn admitted_mutation_target<Entity>(
+    pub fn operation_mutation_target<Entity>(
         &self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<

@@ -1,7 +1,7 @@
 //! Descriptive ordinal routing established by completion, never read authority.
 use super::super::retained_decision_facts::StorageControl;
 use super::super::WorthQueryApplicationObservedFact as Fact;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use std::{collections::BTreeMap, sync::Arc};
 use worth_execution::ExecutionMemoryReservation;
 use worth_query_execution_runtime::facade::StoreDenial;

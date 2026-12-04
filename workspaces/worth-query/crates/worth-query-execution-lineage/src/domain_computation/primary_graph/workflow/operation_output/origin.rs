@@ -34,10 +34,10 @@ impl WorkflowOperationOrigin {
 
     pub fn semantic_facts(
         &self,
-        facts: &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        facts: &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         control: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl<'_, '_>,
     ) -> Result<
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         worth_query_execution_runtime::facade::StoreDenial,
     > {
         let authority = self.authority_fact_range.clone();

@@ -30,7 +30,7 @@ use crate::domain_computation::{
     authorization::application_disclosure::DiagnosticComparisonAdmission,
     primary_graph::{
         admitted_capture::{run_retained_stage, CaptureStop},
-        application_checkpoint::facts::FactPayload,
+        application_attempt::fact::payload::FactPayload,
         application_output_demand::OriginalSettledProducerSource,
         source_disclosure::OriginalSourceInspectionDisclosure,
         WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationCommitReceipt,

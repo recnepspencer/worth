@@ -16,7 +16,10 @@ use worth_relational::facade::runtime::RelationalFieldPresence;
 use worth_relational::facade::runtime::RelationalFieldRevision;
 
 use super::CheckpointCursor;
-use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
+use crate::domain_computation::primary_graph::application_attempt::{
+    fact::payload::{CodecPayloadReservation, FactPayload, FactSequence},
+    WorthQueryApplicationObservedFact as Fact,
+};
 pub mod fact_decode_denial;
 pub use fact_decode_denial::FactDecodeDenial;
 pub mod aspect_presence;
@@ -25,14 +28,9 @@ pub mod indexed_selection;
 pub mod owned_child;
 pub use encoding::encode_funded;
 use encoding::FactBytes;
-pub mod payload;
+mod parse_quote;
+mod payload_funding;
 pub mod record;
-
-pub use payload::CodecPayloadReservation;
-pub use payload::FactPayload;
-pub use payload::FactSequence;
-pub use payload::NativeFactPatchBuilder;
-pub use payload::NativeFactPayloadBuilder;
 
 pub mod stream;
 pub use stream::FactDecoder;

@@ -15,7 +15,6 @@ pub mod entity_resident;
 #[path = "invariant_projection/field_projection.rs"]
 pub mod field_projection;
 pub mod fragment_identity;
-pub mod identity_encoding;
 pub mod inventory;
 pub mod lineage;
 pub mod orbit;
@@ -48,7 +47,6 @@ pub use walk::{
     WorthQueryRelationWalkLimits,
 };
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -56,7 +54,7 @@ use std::sync::Arc;
 use worth_query_installation::facade::{
     ApplicationReadableScalarValueBinding, ApplicationSchema, ApplicationSchemaBindingIdentity,
 };
-use worth_relational::facade::identity::{EntityId, KindId, VersionId};
+use worth_relational::facade::identity::{EntityId, VersionId};
 
 use super::schema_layout::WorthQueryPrimaryGraphLayout;
 use super::{WorthQueryInstalledEntityResolutionContext, WorthQueryPrimaryGraphIntegrationHandle};
@@ -83,8 +81,7 @@ pub use operation_reader::naming::{
 };
 pub use operation_reader::WorthQueryPriorOutputRead;
 pub use operation_reader::{
-    AppliedOperationProjection, CallShape, CallShapeTransition, CallVisit, ComputationCallCharge,
-    ComputationCallSequence, DecisionReads, ExpectedFactKeys, ObservedComputationInputs,
+    AppliedOperationProjection, DecisionReads, ExpectedFactKeys, ObservedComputationInputs,
     PreparedCurrentInputs,
 };
 pub use operation_reader::{
@@ -126,27 +123,7 @@ pub struct WorthQueryApplicationInvariantProjectionSnapshot<Schema> {
     _schema: PhantomData<fn() -> Schema>,
 }
 
-/// An entity observed by an invariant projection, typed by its entity kind.
-///
-/// It is valid only with readers from the same projection authority; any other
-/// reader refuses it as foreign.
-pub use entity_identity::WorthQueryInvariantEntityIdentity;
-pub mod entity_identity;
-
-/// An exact projected entity admitted for the later application effect phase.
-/// It is minted only by the operation-typed invariant reader after validating
-/// the entity against that reader's authority.
-pub struct WorthQueryInvariantMutationTarget<Schema, Entity> {
-    pub(crate) entity_id: EntityId,
-    pub(crate) entity: Arc<str>,
-    pub(crate) runtime_authority: WorthQueryRuntimeAuthorityIdentity,
-    pub(crate) binding_identity: ApplicationSchemaBindingIdentity,
-    pub(crate) admission_identity:
-        crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity,
-    pub(crate) phase:
-        Option<worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification>,
-    _marker: PhantomData<fn() -> (Schema, Entity)>,
-}
+use super::operation_body::{WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget};
 
 impl<Schema> WorthQueryApplicationProjectionAuthority<Schema>
 where
@@ -274,69 +251,6 @@ where
         self.snapshot
             .as_ref()
             .expect("projection snapshot remains live until consumed")
-    }
-}
-
-impl<Schema, Entity> WorthQueryInvariantEntityIdentity<Schema, Entity> {
-    pub const fn entity_id(&self) -> EntityId {
-        self.entity_id
-    }
-
-    pub fn entity_name(&self) -> &str {
-        &self.entity
-    }
-}
-
-impl<Schema, Entity> PartialEq for WorthQueryInvariantEntityIdentity<Schema, Entity> {
-    fn eq(&self, other: &Self) -> bool {
-        self.authority_identity == other.authority_identity
-            && self.entity_id == other.entity_id
-            && self.kind == other.kind
-            && self.entity == other.entity
-    }
-}
-
-impl<Schema, Entity> Eq for WorthQueryInvariantEntityIdentity<Schema, Entity> {}
-
-impl<Schema, Entity> PartialOrd for WorthQueryInvariantEntityIdentity<Schema, Entity> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl<Schema, Entity> Ord for WorthQueryInvariantEntityIdentity<Schema, Entity> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        (
-            self.authority_identity,
-            self.entity_id,
-            self.kind,
-            self.entity.as_ref(),
-        )
-            .cmp(&(
-                other.authority_identity,
-                other.entity_id,
-                other.kind,
-                other.entity.as_ref(),
-            ))
-    }
-}
-
-/// An entity identity encodes exactly what its equality compares: the
-/// installation's projection authority, the entity, its kind and its entity
-/// name. Two identities from one installation encode alike exactly when they
-/// are equal; an identity issued by another installation never matches.
-impl<Schema, Entity> serde::Serialize for WorthQueryInvariantEntityIdentity<Schema, Entity> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        let mut identity = serializer.serialize_struct("WorthQueryInvariantEntityIdentity", 4)?;
-        identity.serialize_field(
-            "authority_identity",
-            &identity_encoding::ProjectionAuthorityEncoding(self.authority_identity),
-        )?;
-        identity.serialize_field("entity_id", &self.entity_id)?;
-        identity.serialize_field("kind", &self.kind)?;
-        identity.serialize_field("entity", self.entity.as_ref())?;
-        identity.end()
     }
 }
 

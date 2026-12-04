@@ -1,7 +1,7 @@
 //! Selected native revision resolution against a distinct normalized body.
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::NativeFactPatchBuilder;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPatchBuilder;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry;
 use worth_execution::ChargedBytes;
 use worth_execution::ExecutionArray;

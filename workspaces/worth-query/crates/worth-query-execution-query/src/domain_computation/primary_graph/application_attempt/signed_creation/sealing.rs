@@ -2,7 +2,7 @@
 use super::super::WorthQueryApplicationEffectProgram;
 use super::subject_binding::CapturedSubject;
 use super::{identity, SealedSigningContext};
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution;
 use std::collections::BTreeMap;
 use std::sync::Arc;

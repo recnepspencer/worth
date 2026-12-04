@@ -1,6 +1,6 @@
 //! Admission and tracked field facts are independent of application and member types.
-use super::super::super::native_read::NativeIdentity;
 use super::*;
+use crate::domain_computation::primary_graph::operation_body::entity_identity::NativeIdentity;
 use worth_foundational::facade::AspectFieldLocator;
 use worth_query_declaration::facade::application_schema::fragment::ColumnIdentity;
 use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;

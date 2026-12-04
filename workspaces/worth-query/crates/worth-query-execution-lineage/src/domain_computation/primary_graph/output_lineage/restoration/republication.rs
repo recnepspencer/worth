@@ -33,7 +33,8 @@ pub struct RepublishedOutput {
         Option<super::super::native_prior_checkpoint::NativePriorCheckpointLocator>,
     computation_source: super::super::ComputationSourceEvidence,
     predecessor: Arc<RecordedSettlementIdentity>,
-    facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts:
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     consumed_outputs: Arc<[ConsumedOutputEvidence]>,
     completed_handler_facts: CompletedHandlerFactBoundary,
     completed_decision_reuse: Option<CompletedDecisionReuseProof>,
@@ -54,7 +55,8 @@ pub struct RepublishedRecord {
 impl RepublishedOutput {
     pub fn facts(
         &self,
-    ) -> crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+    ) -> crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload
+    {
         self.facts.clone()
     }
 

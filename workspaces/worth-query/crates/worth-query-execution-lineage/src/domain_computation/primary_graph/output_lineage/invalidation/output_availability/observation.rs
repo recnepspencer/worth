@@ -186,7 +186,8 @@ impl ObservedSourcePublication {
 
     pub fn source_facts(
         &self,
-    ) -> &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+    ) -> &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload
+    {
         self.read_closure.facts()
     }
 

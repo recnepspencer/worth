@@ -271,8 +271,7 @@ pub use invariant_projection::{
     WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantDecisionPlanDenialKind,
     WorthQueryInvariantDerivedMemberRelation, WorthQueryInvariantDerivedRelation,
     WorthQueryInvariantDerivedWalk, WorthQueryInvariantDerivedWalkStep,
-    WorthQueryInvariantEntityIdentity, WorthQueryInvariantGraphComponent,
-    WorthQueryInvariantGraphMember, WorthQueryInvariantMutationTarget,
+    WorthQueryInvariantGraphComponent, WorthQueryInvariantGraphMember,
     WorthQueryInvariantProjectionComponent, WorthQueryInvariantProjectionDenial,
     WorthQueryInvariantProjectionDenialKind, WorthQueryInvariantProjectionOrbit,
     WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter,
@@ -307,6 +306,9 @@ pub use worth_query_execution_contracts::facade::{
     WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
 };
 pub use worth_query_execution_lineage::facade::ports::ErasedProducerFragmentReader;
+pub use worth_query_execution_lineage::facade::primary_graph::operation_body::{
+    WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
+};
 mod provider_exports;
 pub use provider_exports::*;
 pub use resolution::WorthQueryIssuedSelectedPrincipal;

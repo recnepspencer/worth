@@ -1,8 +1,8 @@
 //! Bind checked routing to the exact completed pre-effect carrier.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationObservedFact,
-    application_checkpoint::facts::FactPayload, fact_verification_observation,
+    application_attempt::fact::payload::FactPayload,
+    application_attempt::WorthQueryApplicationObservedFact, fact_verification_observation,
 };
 use std::sync::Arc;
 

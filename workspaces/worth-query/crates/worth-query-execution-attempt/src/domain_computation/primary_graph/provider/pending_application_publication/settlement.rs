@@ -68,13 +68,13 @@ pub(super) fn finish_writer(
     }
     pending.release_before(runtime);
     if let Some(slot) = prepared_lineage_slot {
-        slot.settle_published_output(
+        completed.settle_output(
+            slot,
             execution,
             &provider.graph.source_owner_ref().invalidation_owner,
             provider.graph.output_lineage_ref(),
             runtime,
             after,
-            &mut completed,
             consumed_outputs,
             required_prerequisites,
         );

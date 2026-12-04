@@ -23,8 +23,8 @@
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/universal.rs:18-124 sha256:8efbd4aa8a3487d349cc23869dec1131a9d9a715a09d47c1b49bb3c908c4f902
   proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:149-220 sha256:beb6d483cc6ef49183d8ccc8889caeee6729731d66450cf96f157e9a01efd419
   proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/authorization/lowering.rs:20-80 sha256:bf49a472ed2fb3d6c60db15467e7a15bd333c6534642e93fe12635a79adf956d
-  proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:80-99 sha256:583399aa7b3299808eb83fa8aa3700ef9d65a4480e375cce4be2e07c6d736da4
-  proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:212-283 sha256:27c85273f62bb63e66b973fd5ff0469fbb8e6dc5e1c59e6deb8092072345999b
+  proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:64-83 sha256:583399aa7b3299808eb83fa8aa3700ef9d65a4480e375cce4be2e07c6d736da4
+  proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:93-164 sha256:27c85273f62bb63e66b973fd5ff0469fbb8e6dc5e1c59e6deb8092072345999b
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/anchored/recorded.rs:1-278 sha256:ec17f612fc077e5fe658c535ad606d972ed6373ccc05f265b3fa0cfa761785f1
 -/
 

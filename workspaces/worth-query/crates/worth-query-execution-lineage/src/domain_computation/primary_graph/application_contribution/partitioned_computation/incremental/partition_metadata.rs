@@ -9,7 +9,7 @@ pub struct PartitionMetadata<Key> {
 }
 impl<Key> PartitionMetadata<Key> {
     pub fn from_recorded(
-        entries:BTreeMap<PartitionIdentity,(Arc<Key>,crate::domain_computation::primary_graph::invariant_projection::ComputationCallCharge)>,
+        entries:BTreeMap<PartitionIdentity,(Arc<Key>,crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallCharge)>,
         policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<Self, ExecutionOrderedMapDenial> {
         let mut result = Self {

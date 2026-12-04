@@ -17,11 +17,11 @@ pub(crate) struct CommitReceiptExtras {
         crate::domain_computation::execution_runtime::product_world::WorthQueryPerformedRelationalProductChange,
     >,
     pub(crate) performed_input_facts: Option<
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     >,
     pub(crate) performed_output_fields: Option<
         Result<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
             crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure,
         >,
     >,
@@ -33,7 +33,7 @@ pub(crate) struct CommitReceiptExtras {
     >,
     /// Set where the rebase of this commit failed, so it retains no fact.
     pub(crate) unrebased_own_effect:
-        Option<crate::domain_computation::primary_graph::provider::OwnEffectOnReads>,
+        Option<crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::OwnEffectOnReads>,
 }
 
 impl CommitReceiptExtras {

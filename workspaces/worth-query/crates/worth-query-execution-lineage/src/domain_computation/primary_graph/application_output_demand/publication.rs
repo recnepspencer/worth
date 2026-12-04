@@ -2,8 +2,8 @@
 use std::sync::Arc;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 pub mod join;
+use super::super::application_attempt::fact::payload::FactPayload;
 use super::super::application_attempt::OutputFieldCaptureFailure;
-use super::super::application_checkpoint::facts::FactPayload;
 use super::super::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitAuthorityBinding, WorthQueryApplicationCommitReceipt,
@@ -22,7 +22,8 @@ pub struct RecoveredProducerOutputFacts {
     pub authority: Arc<WorthQueryApplicationCommitAuthorityBinding>,
     pub inputs: Option<FactPayload>,
     pub fields: Option<Result<FactPayload, OutputFieldCaptureFailure>>,
-    pub unrebased_own_effect: Option<super::super::provider::OwnEffectOnReads>,
+    pub unrebased_own_effect:
+        Option<super::super::application_attempt::fact::postcommit_currentness::OwnEffectOnReads>,
     pub settlement: Option<Arc<RecordedSettlementIdentity>>,
     pub _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
@@ -138,7 +139,8 @@ impl<'a> OutputPublicationView<'a> {
     pub fn currentness_without_facts_at(
         self,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
-    ) -> Option<super::super::provider::FactlessCurrentness> {
+    ) -> Option<super::super::application_attempt::fact::postcommit_currentness::FactlessCurrentness>
+    {
         match self {
             Self::Fresh(v) => v.currentness_without_facts_at(observation),
             Self::Recovered(v) => Some(

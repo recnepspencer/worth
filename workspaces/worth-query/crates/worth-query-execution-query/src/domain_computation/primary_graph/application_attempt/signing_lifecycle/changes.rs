@@ -3,7 +3,7 @@ use super::{
     attempt, capacity, resource, unavailable, Effect, EntityId, Fact, Lease, Locus, Outcome,
     QueryRequestExecution, Rule,
 };
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout as Layout;
 use std::collections::BTreeMap;
 use worth_foundational::facade::{AspectKey, AspectValue, CanonicalFieldPath};

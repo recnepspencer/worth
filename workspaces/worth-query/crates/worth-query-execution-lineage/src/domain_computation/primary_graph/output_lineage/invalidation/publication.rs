@@ -4,8 +4,8 @@ use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
-use crate::domain_computation::primary_graph::provider::RebaseVerificationFailure;
-use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphCommittedApplication;
+use super::super::performed_commit::PerformedOutputCommit;
+use super::super::rebased_source_facts::RebasedSourceFacts;
 
 use super::super::RecordedSettlementIdentity;
 use super::super::WorthQueryApplicationOutputLineage;
@@ -32,20 +32,19 @@ pub fn collect_consumed_output_upstream<'a>(
 impl super::super::PreparedOutputLineageSlot {
     /// Record the performed output and install its postings before releasing
     /// the settlement it displaced.
-    pub fn settle_published_output(
+    pub(crate) fn settle_published_output(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         owner: &SourceInvalidationOwner,
         lineage: &super::super::SharedOutputLineage,
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
-        application: &mut WorthQueryPrimaryGraphCommittedApplication,
+        commit: &PerformedOutputCommit<'_>,
         consumed: Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
         prerequisites: Option<crate::domain_computation::primary_graph::application_output_demand::PreparedPrerequisiteClaims>,
-    ) {
-        let recorded = self.record(application, Arc::clone(&consumed));
+    ) -> Arc<RecordedSettlementIdentity> {
+        let recorded = self.record(commit, Arc::clone(&consumed));
         let identity = recorded.identity;
-        application.retain_exact_output_settlement(Arc::clone(&identity));
         let work_membership = prerequisites
             .as_ref()
             .and_then(|claims| claims.work_membership());
@@ -53,7 +52,7 @@ impl super::super::PreparedOutputLineageSlot {
         let result = register_completed(
             execution,
             owner,
-            application,
+            commit,
             recorded.computation_source,
             recorded.computation_registration,
             &consumed,
@@ -73,7 +72,7 @@ impl super::super::PreparedOutputLineageSlot {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .require_settlement_verification(&identity, reason);
             if let Some(membership) = work_membership {
-                drop(membership.mark_local_required(identity));
+                drop(membership.mark_local_required(Arc::clone(&identity)));
             }
         }
         match (superseded, recorded.displaced) {
@@ -81,6 +80,7 @@ impl super::super::PreparedOutputLineageSlot {
             (None, Some(displaced)) => drop(owner.retire_released([displaced])),
             (None, None) => {}
         }
+        identity
     }
 }
 
@@ -92,7 +92,7 @@ impl super::super::PreparedOutputLineageSlot {
 fn register_completed(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     owner: &SourceInvalidationOwner,
-    application: &WorthQueryPrimaryGraphCommittedApplication,
+    commit: &PerformedOutputCommit<'_>,
     computation_source: super::super::ComputationSourceEvidence,
     computation: Option<super::ComputationRegistration>,
     consumed_outputs: &[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence],
@@ -102,7 +102,7 @@ fn register_completed(
     work_membership: Option<Arc<crate::domain_computation::primary_graph::application_output_demand::RequiredWorkMembership>>,
     output_witness: Option<&super::super::SealedNativeOutputWitness>,
 ) -> Result<(), FullVerificationReason> {
-    let rebased = &application.commit_evidence().observed_source_facts;
+    let rebased = commit.rebased;
     let facts = rebased.retained().map_err(|failed| failed.reason)?;
     let facts = super::super::RetainedSourceFacts::retain(computation_source, facts)
         .with_payload_bytes(rebased.payload_bytes())
@@ -121,7 +121,7 @@ fn register_completed(
     // evidence remains authoritative: compare it after the effect, then
     // establish its missing rows upstream-first before posting this consumer.
     crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence::establish_missing(execution, owner, consumed_outputs, runtime, snapshot, &read_basis)?;
-    let stale_at_read_basis = own_effect_stale_ordinals(application).map_err(stopped)?;
+    let stale_at_read_basis = own_effect_stale_ordinals(rebased).map_err(stopped)?;
     owner
         .register_completed_settlement(
             SettlementRegistration {
@@ -135,10 +135,7 @@ fn register_completed(
                 requirement: None,
                 upstream,
             },
-            application
-                .commit_evidence()
-                .idempotency()
-                .source_partition_identity(),
+            commit.idempotency.source_partition_identity(),
         )
         .map_err(registration_reason)
 }
@@ -199,14 +196,6 @@ pub fn register_republished(
         .map_err(registration_reason)
 }
 
-/// Why the row of a commit that could not rebase its facts requires
-/// verification.
-impl From<RebaseVerificationFailure> for FullVerificationReason {
-    fn from(reason: RebaseVerificationFailure) -> Self {
-        reason.into_registration_requirement()
-    }
-}
-
 fn registration_reason(stop: SettlementRegistrationStop) -> FullVerificationReason {
     match stop {
         SettlementRegistrationStop::Alignment(reason) => reason,
@@ -227,13 +216,10 @@ fn stopped(stop: CompanionPreflightStop) -> FullVerificationReason {
 /// marks a source fact the effect itself moved. The row starts dirty there.
 /// Its set is created empty here and never shared while it grows.
 fn own_effect_stale_ordinals(
-    application: &WorthQueryPrimaryGraphCommittedApplication,
+    rebased: &RebasedSourceFacts,
 ) -> Result<im::OrdSet<usize>, worth_relational::facade::mvcc::CompanionPreflightStop> {
     let mut stale = im::OrdSet::new();
-    for ordinal in application
-        .commit_evidence()
-        .source_facts_superseded_by_own_effect()
-    {
+    for ordinal in rebased.superseded_by_own_effect() {
         stale.insert(ordinal);
     }
     Ok(stale)

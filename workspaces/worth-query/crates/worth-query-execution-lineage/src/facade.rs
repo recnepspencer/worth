@@ -24,7 +24,6 @@ pub mod ports {
         ComputationPartitionViewInternalPort,
     };
     pub use crate::domain_computation::primary_graph::application_contribution::producer::demand::denial::internal_port::OutputDemandDenialInternalPort;
-    pub use crate::domain_computation::primary_graph::application_program::PreparedRequiredOutputSourceInternalPort;
     pub use crate::domain_computation::primary_graph::application_query::observed_source::denial::SourceExpectationDenialInternalPort;
     pub use crate::domain_computation::primary_graph::bootstrap::publication::PrimaryGraphPublicationInternalPort;
     pub use crate::domain_computation::primary_graph::fragment_view::entity::{

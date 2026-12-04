@@ -5,9 +5,9 @@ use crate::domain_computation::application_aftermath::{
 };
 use crate::domain_computation::primary_graph::CommitAuthorityBindingExt;
 use crate::domain_computation::primary_graph::{
-    application_checkpoint::facts::FactPayload, retained_correction::RetainedCorrectionMaterial,
-    OriginalProgramMeaning, WorthQueryApplicationOutputCorrespondence,
-    WorthQueryObservedScopeSelector,
+    application_attempt::fact::payload::FactPayload,
+    retained_correction::RetainedCorrectionMaterial, OriginalProgramMeaning,
+    WorthQueryApplicationOutputCorrespondence, WorthQueryObservedScopeSelector,
 };
 use std::sync::Arc;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
@@ -331,7 +331,7 @@ impl CorrectionOccurrence {
                 .map_err(|_| ()),
                 RecordedSourceFacts::Empty => {
                     use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
-                    facts::NativeFactPayloadBuilder::allocate(
+                    worth_query_execution_lineage::facade::primary_graph::application_attempt::fact::payload::NativeFactPayloadBuilder::allocate(
                         0,
                         StorageControl::new(request.allocation_policy(), None),
                     )
