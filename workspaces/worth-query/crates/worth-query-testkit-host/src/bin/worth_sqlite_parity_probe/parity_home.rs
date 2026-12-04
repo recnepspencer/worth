@@ -193,6 +193,33 @@ pub(crate) fn update(home: &Home, scope: &WorthQueryRequestScope, key: u64, bala
     );
 }
 
+/// A warm Host session acting as the parity principal on the active branch.
+pub(crate) type Session<'home> = worth_query_host::facade::WorthQueryHostSession<
+    'home,
+    HomeIdentitySchema,
+    fixture::HomeProgram,
+>;
+
+/// Opens the reusable session `session_run_update` commits through.
+pub(crate) fn session<'home>(home: &'home Home, scope: &WorthQueryRequestScope) -> Session<'home> {
+    let principal = identity::inspection_authentication::authenticate(
+        home.runtime().runtime().installed_schema(),
+        scope,
+    );
+    home.session(principal)
+}
+
+/// Commits `balance` to row 1 through `session.run` and its automatic key.
+pub(crate) fn session_update(session: &Session<'_>, balance: u64) {
+    let committed = session
+        .run(fixture::native_mutation::SetAccountBalance {
+            account: label(1),
+            balance,
+        })
+        .unwrap_or_else(|refused| panic!("ordinary session commit: {refused:?}"));
+    assert_eq!(*committed.result(), balance, "one genuine ordinary commit");
+}
+
 /// Reads row `id`'s balance through the public point query.
 pub(crate) fn read(home: &Home, scope: &WorthQueryRequestScope, id: u64) -> u64 {
     let runtime = home.runtime();

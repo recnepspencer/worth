@@ -217,6 +217,18 @@ where
             .map(|inner| WorthQuerySelectedProductOperation::from_inner(self.application, inner))
     }
 
+    /// Admits only this occurrence's branch lease: the durable branch
+    /// coordinates, with no application basis or program binding.
+    pub fn admit_lease(
+        self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+    ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial> {
+        self.application
+            .inner
+            .on_branch(self.branch)
+            .admit_lease(phase)
+    }
+
     pub(crate) fn select_with_request(
         self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
