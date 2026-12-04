@@ -77,6 +77,33 @@ All 6 single-rule mutants in `ManagedMultikeyIndexMutants.qnt` violate their tar
 | `AcceptsAheadOfAuthorityOrWrongVersionIndex` | `VALIDATE_INDEX_STAMP_AND_DIGEST = false` | Violates `PersistedReopenExactAndArchLaw18` |
 | `SkipsWalDeltaOnReopen` | `REPLAY_WAL_DELTA_ON_REOPEN = false` | Violates `PersistedReopenExactAndArchLaw18` |
 
+## Exhaustive bounded Quint check
+
+`ManagedMultikeyIndexBounded.qnt` imports the same actions and invariants as
+simulation and ITF replay. It bounds an execution to seven transitions and
+uses two posting blocks, a small edit alphabet, and the real checkpoint,
+corruption, and reopen actions. TLC exhausted 121,566 distinct states and
+found zero violations. It found counterexamples for both lowered scoring
+bounds and admitting damaged persisted pages. The healthy model also
+reached a corrupt-root refusal.
+
+Run from a scratch directory inside the worktree. Set `model` to the absolute
+path of `specs/quint/managed_multikey_index/ManagedMultikeyIndexBounded.qnt`.
+
+```sh
+printf '%s\n' '{"workers":4}' > tlc-workers.json
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=ManagedMultikeyIndexBounded --invariant=safety
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=ManagedMultikeyIndexBounded --observation=discardedCorruptRoot
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=UnderestimatedPostingBound --invariant=exactRanking
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=AdmitsDamagedPostingPages --invariant=rejectsDamagedRoot
+```
+
+The final two commands must report invariant violations.
+
 ## Production mirror coverage
 
 `PostingTree.lean` proves that unioning intersecting summaries preserves
