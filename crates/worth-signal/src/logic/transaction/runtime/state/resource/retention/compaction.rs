@@ -2,9 +2,7 @@ use super::super::policy::replay::ResourceRetentionCompactionPolicyProvenanceDig
 use super::super::ResourceRuntimeState;
 use crate::data::resource::*;
 use crate::data::telemetry::ResourceTelemetry;
-use serde::Serialize;
-use sha2::{Digest, Sha256};
-use std::io::{self, Write};
+use crate::logic::transaction::runtime::state::canonical_digest;
 
 #[derive(Default)]
 pub(super) struct LifecycleCompactionCounts {
@@ -342,7 +340,7 @@ impl ResourceRuntimeState {
             .values()
             .map(|availability| availability.policy_decision_digest().as_str())
             .collect::<Vec<_>>();
-        streaming_policy_digest(&ResourceRetentionCompactionPolicyProvenanceDigestBasis {
+        canonical_digest(&ResourceRetentionCompactionPolicyProvenanceDigestBasis {
             schema_version: if self.expired_lifecycle_availability.is_empty()
                 && self.expired_retry_availability.is_empty()
             {
@@ -355,30 +353,6 @@ impl ResourceRuntimeState {
             expired_lifecycle: self.expired_lifecycle_availability,
             expired_retry: self.expired_retry_availability,
         })
-    }
-}
-
-fn streaming_policy_digest<T: Serialize>(value: &T) -> String {
-    let mut writer = PolicyDigestWriter(Sha256::new());
-    serde_json::to_writer(&mut writer, value).expect("retention policy provenance serialization");
-    writer
-        .0
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-struct PolicyDigestWriter(Sha256);
-
-impl Write for PolicyDigestWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.update(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
     }
 }
 

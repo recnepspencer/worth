@@ -1,4 +1,4 @@
-use super::{streaming_policy_digest, ResourceRetentionCompactionPolicyProvenanceDigestBasis};
+use super::{canonical_digest, ResourceRetentionCompactionPolicyProvenanceDigestBasis};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -37,6 +37,6 @@ fn streamed_policy_provenance_matches_canonical_json_for_empty_multiple_and_esca
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        assert_eq!(streaming_policy_digest(&basis), expected);
+        assert_eq!(canonical_digest(&basis), expected);
     }
 }
