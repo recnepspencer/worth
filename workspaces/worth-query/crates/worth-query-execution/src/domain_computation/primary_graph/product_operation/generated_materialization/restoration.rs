@@ -103,12 +103,6 @@ impl WorthQueryUnpublishedGeneratedOutputRestoration {
         self.product.next_actions()
     }
 
-    pub fn into_world_recovery(
-        self,
-    ) -> crate::domain_computation::WorthQueryProductUnpublishedRecovery {
-        self.product.into_recovery()
-    }
-
     pub fn into_recovery(self) -> Recovery<GeneratedOutputRestoration> {
         Recovery::new(
             self.retry,
