@@ -2,14 +2,14 @@
 use worth_query_host::facade::{
     branches::{
         AppliedPolicy, AspectValue, BranchDenial, ConflictKind, ConflictSubject, ConflictValues,
-        MergeConflict, MergeDenial, MergedEntity, ViolatedRule,
+        MergeDenial, MergePreviewConflict, MergedEntity, ViolatedRule,
     },
     Reportable,
 };
 
 use super::dto::{ConflictCard, PolicyBadge};
 
-pub fn conflict_card(index: usize, c: &MergeConflict) -> ConflictCard {
+pub fn conflict_card(index: usize, c: &MergePreviewConflict) -> ConflictCard {
     let (base, ours, theirs) = match c.values() {
         Some(ConflictValues::Field(vals)) => (
             vals.base().map(|v| fmt_value(Some(v))),
@@ -53,7 +53,7 @@ pub fn conflict_kind_label(kind: ConflictKind) -> &'static str {
     kind.code()
 }
 
-pub fn conflict_detail(c: &MergeConflict) -> String {
+pub fn conflict_detail(c: &MergePreviewConflict) -> String {
     format!("{} ({})", c.kind(), conflict_subject_label(c.subject()))
 }
 
@@ -62,13 +62,24 @@ fn conflict_subject_label(subject: &ConflictSubject) -> String {
         ConflictSubject::Field { entity, column } => format!("{entity} · {column}"),
         ConflictSubject::EntityLifecycle { entity } => entity.to_string(),
         ConflictSubject::Relation { kind, from, to, .. } => format!("{from} —{kind}→ {to}"),
-        ConflictSubject::RelationField { kind, from, to, column, .. } => {
+        ConflictSubject::RelationField {
+            kind,
+            from,
+            to,
+            column,
+            ..
+        } => {
             format!("{from} —{kind}.{column}→ {to}")
         }
-        ConflictSubject::Invariant { rule: ViolatedRule::Declared(r) } => format!("Invariant {r:?}"),
-        ConflictSubject::Invariant { rule: ViolatedRule::Schema } => {
-            "Installed Schema Law (e.g. Acyclicity)".into()
-        }
+        ConflictSubject::Invariant {
+            rule: ViolatedRule::Declared(r),
+        } => format!("Invariant {r:?}"),
+        ConflictSubject::Invariant {
+            rule: ViolatedRule::AcyclicityViolation,
+        } => "Acyclicity".to_owned(),
+        ConflictSubject::Invariant {
+            rule: ViolatedRule::Schema,
+        } => "Installed Schema Law (e.g. Acyclicity)".into(),
         ConflictSubject::Workflow { workflow, .. } => format!("Workflow {workflow}"),
         ConflictSubject::WorkflowEvidence { workflow, .. } => {
             format!("Workflow evidence {workflow}")

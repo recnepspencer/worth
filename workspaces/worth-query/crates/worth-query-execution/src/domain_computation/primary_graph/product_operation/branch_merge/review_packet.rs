@@ -10,15 +10,16 @@ use worth_foundational::Sha256Digest;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::archive_authoring::WorthQueryImportedRecords;
-use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
+use super::change::WorthQuerySemanticChange;
 use super::conflict::{WorthQueryMergedColumn, WorthQueryMergedEntity};
 use super::outcome::WorthQueryMergePreview;
-use super::resolution::WorthQueryResolvedSide;
-use crate::domain_computation::primary_graph::workflow::merge::WorkflowHistoryChange;
+use super::resolution_choice::WorthQueryRecordedResolution;
+
+mod change;
 
 /// The packet's encoding version. A packet of another version never equals one
 /// of this.
-pub const WORTH_QUERY_REVIEW_PACKET_VERSION: u16 = 1;
+pub const WORTH_QUERY_REVIEW_PACKET_VERSION: u16 = 2;
 
 /// What every packet's bytes begin with.
 pub(super) const PACKET_DOMAIN: &[u8] = b"worth.review-packet";
@@ -54,7 +55,7 @@ pub struct WorthQueryReviewPacket {
     heads: WorthQueryReviewHeads,
     bases: Vec<CompositeCommitIdentity>,
     changes: Vec<WorthQuerySemanticChange>,
-    resolved: Vec<(u32, WorthQueryResolvedSide)>,
+    resolved: Vec<(u32, WorthQueryRecordedResolution)>,
     digest: WorthQueryReviewDigest,
     canonical_len: usize,
     pub(super) authorization: Option<super::WorthQueryAuthorizationImpact>,
@@ -66,7 +67,7 @@ impl WorthQueryReviewPacket {
     pub fn seal(
         heads: WorthQueryReviewHeads,
         preview: &WorthQueryMergePreview,
-        resolved: impl IntoIterator<Item = (u32, WorthQueryResolvedSide)>,
+        resolved: impl IntoIterator<Item = (u32, WorthQueryRecordedResolution)>,
     ) -> Option<Self> {
         if preview.scope_filtered() || !preview.conflicts().is_empty() {
             return None;
@@ -75,18 +76,25 @@ impl WorthQueryReviewPacket {
         bases.sort_unstable_by_key(CompositeCommitIdentity::ordinal);
         let mut resolved: Vec<_> = resolved.into_iter().collect();
         resolved.sort_unstable_by_key(|(index, _)| *index);
-        let changes = preview.changes().to_vec();
-        let canonical = canonical_bytes(&heads, &bases, &changes, &resolved);
-        let digest = digest(&canonical);
-        Some(Self {
+        if (0_u32..)
+            .zip(&resolved)
+            .any(|(expected, (index, _))| expected != *index)
+        {
+            return None;
+        }
+        let mut packet = Self {
             heads,
             bases,
-            changes,
+            changes: preview.changes().to_vec(),
             resolved,
-            digest,
-            canonical_len: canonical.len(),
+            digest: WorthQueryReviewDigest([0; 32]),
+            canonical_len: 0,
             authorization: None,
-        })
+        };
+        let canonical = packet.canonical_bytes();
+        packet.digest = digest(&canonical);
+        packet.canonical_len = canonical.len();
+        Some(packet)
     }
 
     pub const fn schema_version(&self) -> u16 {
@@ -108,7 +116,7 @@ impl WorthQueryReviewPacket {
     }
 
     /// The side chosen for each conflict, by its index in the unresolved draft.
-    pub fn resolved_conflicts(&self) -> &[(u32, WorthQueryResolvedSide)] {
+    pub fn resolved_conflicts(&self) -> &[(u32, WorthQueryRecordedResolution)] {
         &self.resolved
     }
 
@@ -119,7 +127,16 @@ impl WorthQueryReviewPacket {
 
     /// The canonical bytes bound by the digest, before archive framing.
     pub fn canonical_bytes(&self) -> Vec<u8> {
-        canonical_bytes(&self.heads, &self.bases, &self.changes, &self.resolved)
+        let Self {
+            heads,
+            bases,
+            changes,
+            resolved,
+            digest: _,
+            canonical_len: _,
+            authorization: _,
+        } = self;
+        canonical_bytes(heads, bases, changes, resolved)
     }
 
     pub const fn canonical_len(&self) -> usize {
@@ -141,14 +158,21 @@ fn canonical_bytes(
     heads: &WorthQueryReviewHeads,
     bases: &[CompositeCommitIdentity],
     changes: &[WorthQuerySemanticChange],
-    resolved: &[(u32, WorthQueryResolvedSide)],
+    resolved: &[(u32, WorthQueryRecordedResolution)],
 ) -> Vec<u8> {
+    let WorthQueryReviewHeads {
+        target_branch,
+        target_revision,
+        target_head,
+        source_branch,
+        source_head,
+    } = *heads;
     let heads = [
-        heads.target_branch,
-        heads.target_revision,
-        heads.target_head.ordinal(),
-        heads.source_branch,
-        heads.source_head.ordinal(),
+        target_branch,
+        target_revision,
+        target_head.ordinal(),
+        source_branch,
+        source_head.ordinal(),
     ];
     let bases: Vec<_> = bases.iter().map(CompositeCommitIdentity::ordinal).collect();
     encoded_packet(heads, &bases, (changes, None), resolved)
@@ -163,7 +187,7 @@ pub(super) fn encoded_packet(
         &[WorthQuerySemanticChange],
         Option<&WorthQueryImportedRecords>,
     ),
-    resolved: &[(u32, WorthQueryResolvedSide)],
+    resolved: &[(u32, WorthQueryRecordedResolution)],
 ) -> Vec<u8> {
     let mut out = Canonical(Vec::new(), imported);
     out.bytes(PACKET_DOMAIN);
@@ -183,14 +207,19 @@ pub(super) fn encoded_packet(
     encoded.sort_unstable();
     out.count(encoded.len());
     encoded.iter().for_each(|change| out.bytes(change));
-    out.count(resolved.len());
-    for (index, side) in resolved {
-        out.u64(u64::from(*index));
-        out.tag(side.code());
-    }
+    write_resolutions(&mut out, resolved);
     // Packets are of whole products only.
     out.tag(0);
     out.0
+}
+
+/// Indexed, length-framed choices do not admit concatenation ambiguity.
+fn write_resolutions(out: &mut Canonical<'_>, resolved: &[(u32, WorthQueryRecordedResolution)]) {
+    out.count(resolved.len());
+    for (index, choice) in resolved {
+        out.u64(u64::from(*index));
+        out.bytes(choice.bytes());
+    }
 }
 
 /// Every part's length precedes it, so no two encodings share bytes.
@@ -267,134 +296,5 @@ impl Canonical<'_> {
             Key::Group(_) => 2,
         });
         self.bytes(name.digest());
-    }
-
-    pub(super) fn change(&mut self, change: &WorthQuerySemanticChange) {
-        let imported = self.1;
-        match change {
-            WorthQuerySemanticChange::Entity {
-                entity,
-                change,
-                values,
-            } => {
-                self.tag(0);
-                self.entity(entity);
-                self.tag(record_change(*change));
-                // A record's fields by their columns, whatever order it held them in.
-                let mut fields: Vec<Vec<u8>> = (values.iter())
-                    .map(|(column, value)| {
-                        let mut field = Canonical(Vec::new(), imported);
-                        field.column(column);
-                        field.value(Some(value));
-                        field.0
-                    })
-                    .collect();
-                fields.sort_unstable();
-                self.count(fields.len());
-                fields.iter().for_each(|field| self.bytes(field));
-            }
-            WorthQuerySemanticChange::Field {
-                entity,
-                column,
-                before,
-                after,
-                ..
-            } => {
-                self.tag(1);
-                self.entity(entity);
-                self.column(column);
-                self.value(before.as_ref());
-                self.value(after.as_ref());
-            }
-            WorthQuerySemanticChange::Relation {
-                relation,
-                from,
-                to,
-                change,
-                ..
-            } => {
-                self.tag(2);
-                self.bytes(relation.as_bytes());
-                self.entity(from);
-                self.entity(to);
-                self.tag(record_change(*change));
-            }
-            WorthQuerySemanticChange::RelationField {
-                relation,
-                kind,
-                from,
-                to,
-                column,
-                before,
-                after,
-                ..
-            } => {
-                self.tag(5);
-                self.tag(u8::from(relation.is_some()));
-                if let Some(id) = relation {
-                    self.u64(u64::from(id.partition_id.0));
-                    self.u64(id.local_slot_value());
-                    self.u64(u64::from(id.generation_value()));
-                }
-                self.bytes(kind.as_bytes());
-                self.entity(from);
-                self.entity(to);
-                self.column(column);
-                self.value(before.as_ref());
-                self.value(after.as_ref());
-            }
-            WorthQuerySemanticChange::Naming { name, change } => {
-                use super::change::WorthQueryNamingChange as Naming;
-                self.tag(4);
-                self.name_key(*name);
-                self.tag(match change {
-                    Naming::Bound => 0,
-                    Naming::Ended => 1,
-                    Naming::Rebound => 2,
-                    Naming::SplitInto { .. } => 3,
-                    Naming::MergedInto { .. } => 4,
-                    Naming::GroupRepartitioned => 5,
-                });
-                match change {
-                    Naming::SplitInto { successors } => {
-                        self.count(successors.len());
-                        successors.iter().for_each(|name| self.name_key(*name));
-                    }
-                    Naming::MergedInto { successor } => self.name_key(*successor),
-                    _ => {}
-                }
-            }
-            WorthQuerySemanticChange::Workflow {
-                workflow,
-                subject,
-                change,
-            } => {
-                self.tag(3);
-                self.bytes(workflow.as_bytes());
-                self.tag(u8::from(subject.is_some()));
-                if let Some(subject) = subject {
-                    self.entity(subject);
-                }
-                self.tag(workflow_change(*change));
-            }
-        }
-    }
-}
-
-const fn record_change(change: WorthQueryRecordChange) -> u8 {
-    match change {
-        WorthQueryRecordChange::Added => 0,
-        WorthQueryRecordChange::Removed => 1,
-        WorthQueryRecordChange::Moved => 2,
-    }
-}
-
-const fn workflow_change(change: WorkflowHistoryChange) -> u8 {
-    match change {
-        WorkflowHistoryChange::Enrolled => 0,
-        WorkflowHistoryChange::Progressed => 1,
-        WorkflowHistoryChange::Ended => 2,
-        WorkflowHistoryChange::Withdrawn => 3,
-        WorkflowHistoryChange::Redefined => 4,
     }
 }

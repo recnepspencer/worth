@@ -1,4 +1,6 @@
 //! One handler per edit of the stockroom.
+mod graph_relations;
+use graph_relations::GraphDecision;
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationEntityKey,
@@ -19,6 +21,7 @@ pub struct Decision {
     label: Option<Target<StockSchema, Label>>,
     pin: Option<WorthQueryInvariantRelation<StockSchema, Pinned, Item, Label>>,
     movement: Option<Target<StockSchema, Movement>>,
+    graph: Option<GraphDecision>,
     on_hand: i64,
     balance: i64,
 }
@@ -74,6 +77,7 @@ fn decide(
         label: None,
         pin: None,
         movement: None,
+        graph: None,
         on_hand: 0,
         balance: 0,
     };
@@ -161,6 +165,7 @@ fn decide(
         }
         _ => {}
     }
+    decision.graph = GraphDecision::read(&input.edit, &item, reader)?;
     decision.item = Some(reader.mutation_target(&item)?);
     Ok(decision)
 }
@@ -212,6 +217,13 @@ fn build(
         Edit::Retitle(title) => writer.write_field(&item, ItemRow::COL.title, title.clone()),
         Edit::Reshelve(shelf) => writer.write_field(&item, ItemRow::COL.shelf, shelf.clone()),
         Edit::Note(notes) => writer.write_field(&item, ItemRow::COL.notes, notes.clone()),
+        Edit::DependOn(..)
+        | Edit::ChangeDependency(..)
+        | Edit::RemoveDependency(..)
+        | Edit::AddComponent(..)
+        | Edit::RetitleComponent(..) => {
+            decision.graph.as_ref().unwrap().write(input, writer, &item)
+        }
         Edit::Discard => writer.delete_entity(Item::reference(), &item),
         Edit::Label(_) => writer.link(Labelled::reference(), edge(), &item, label.unwrap()),
         Edit::Unlabel(_) => writer.unlink(Labelled::reference(), &item, label.unwrap()),

@@ -39,6 +39,7 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::TagAlreadyExists => say(Conflict, "A tag with that name already exists. Tags never change."),
             Self::ServingBranch => say(Conflict, "The branch in use can't be deleted."),
             Self::Moved => say(Conflict, "The branch changed while this ran. Refresh and try again."),
+            Self::AcyclicityViolation => say(Conflict, "The chosen links would create a cycle."),
             Self::SourceMoved => {
                 say(Conflict, "The branch being merged has changed since it was reviewed. Review it again.")
             }
@@ -108,6 +109,7 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
     fn user_summary(&self) -> Summary {
         use Category::*;
         match self {
+            Self::OwnedParentMissing => say(Conflict, "The chosen child has no surviving owner."),
             Self::NamingHistoryUnavailable => say(Unsupported, "The persistent naming history for this change is unavailable."),
             Self::SettlementInFlight { .. } => say(Unavailable, "The persistent names are still settling. Try again shortly."),
             Self::DerivedOutputDependsOnHistory { .. } => say(

@@ -116,6 +116,7 @@ pub enum WorthQueryViolatedRule {
     Declared(CustomInvariantSemanticIdentity),
     /// A law of the installed schema: uniqueness, cardinality, acyclicity.
     Schema,
+    AcyclicityViolation,
 }
 
 /// How both sides disagree. A refusal is never one of these.

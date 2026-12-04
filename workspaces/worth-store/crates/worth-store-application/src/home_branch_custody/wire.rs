@@ -1,5 +1,5 @@
 //! Primitive canonical custody fields, shared by journal and checkpoint frames.
-use super::vocabulary::{HomeCustodyPrincipal, HomeReviewId, MAXIMUM_TEXT_BYTES};
+use super::vocabulary::{HomeCustodyPrincipal, HomeReviewChoice, HomeReviewId, MAXIMUM_TEXT_BYTES};
 use super::HomeBranchCustodyDenial as Denial;
 
 pub(super) enum Frame<'a> {
@@ -38,6 +38,12 @@ impl Frame<'_> {
     pub(super) fn text(&mut self, text: &str) {
         self.bytes(&(text.len() as u32).to_le_bytes());
         self.bytes(text.as_bytes());
+    }
+
+    pub(super) fn choice(&mut self, choice: &HomeReviewChoice) {
+        let bytes = choice.bytes();
+        self.bytes(&(bytes.len() as u16).to_le_bytes());
+        self.bytes(bytes);
     }
 
     pub(super) fn principal(&mut self, principal: &HomeCustodyPrincipal) {
@@ -113,6 +119,11 @@ impl<'a> Input<'a> {
         std::str::from_utf8(self.take(length)?)
             .map(str::to_owned)
             .map_err(|_| Denial::Malformed)
+    }
+
+    pub(super) fn choice(&mut self) -> Result<HomeReviewChoice, Denial> {
+        let length = usize::from(u16::from_le_bytes(self.array()?));
+        HomeReviewChoice::new(self.take(length)?).ok_or(Denial::Malformed)
     }
 
     pub(super) fn principal(&mut self) -> Result<HomeCustodyPrincipal, Denial> {

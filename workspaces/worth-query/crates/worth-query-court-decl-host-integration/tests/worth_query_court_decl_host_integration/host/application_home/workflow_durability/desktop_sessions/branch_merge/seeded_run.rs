@@ -170,15 +170,15 @@ impl Run {
             }
             MergeOutcome::Conflicted(preview) => {
                 let named =
-                    |conflict: &worth_query_host::facade::branches::MergeConflict| match conflict
-                        .kind()
-                    {
-                        ConflictKind::WorkflowDiverged => Conflict::Diverged,
-                        ConflictKind::WorkflowEvidenceStale | ConflictKind::RebacGrantStale => {
-                            Conflict::Stale
+                    |conflict: &worth_query_host::facade::branches::MergePreviewConflict| {
+                        match conflict.kind() {
+                            ConflictKind::WorkflowDiverged => Conflict::Diverged,
+                            ConflictKind::WorkflowEvidenceStale | ConflictKind::RebacGrantStale => {
+                                Conflict::Stale
+                            }
+                            ConflictKind::BothModified => Conflict::Field,
+                            other => panic!("a conflict no model names: {other:?}"),
                         }
-                        ConflictKind::BothModified => Conflict::Field,
-                        other => panic!("a conflict no model names: {other:?}"),
                     };
                 let conflicts: BTreeSet<_> = preview.conflicts().iter().map(named).collect();
                 assert_eq!(expected, Merge::Conflicted(conflicts.clone()));

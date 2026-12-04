@@ -32,10 +32,14 @@
 //!         ProposeOutcome::Proposed(proposal) => proposal,
 //!         ProposeOutcome::Conflicted(mut session) => {
 //!             while let Some(conflict) = session.next_unresolved(agent)? {
-//!                 session.resolve_field(agent, conflict.take_source()?)?;
+//!                 match conflict {
+//!                     MergeConflict::Value(field) => session.resolve_field(agent, field.take_source()?)?,
+//!                     MergeConflict::Relation(edge) => session.resolve_relation(agent, edge, RelationResolution::KeepSource)?,
+//!                     MergeConflict::Lifecycle(record) => session.resolve_lifecycle(agent, record, LifecycleResolution::AcceptDelete)?,
+//!                     MergeConflict::Naming(name) => session.resolve_naming(agent, name.naming(NamingResolutionPosture::KeepSourceLineage)?)?,
+//!                 }
 //!             }
-//!             let sealed = session.seal(agent).map_err(|(_, denial)| denial)?;
-//!             sealed.submit_proposal(agent).map_err(|(_, denial)| denial)?
+//!             session.seal_and_submit(agent)?
 //!         }
 //!     };
 //!     let packet = approver.branches().review_packet(proposal.id())?;
@@ -66,7 +70,10 @@ pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};
 pub use provenance::{CommitProvenance, CommitProvenanceKind, MergeOccurrenceState};
 pub use session::{MergeSession, Open, Resolved};
-pub use session_choice::{FieldResolution, NamingResolution, UnresolvedConflict};
+pub use session_choice::{
+    FieldResolution, LifecycleConflict, MergeConflict, NamingResolution, RelationConflict,
+    UnresolvedConflict,
+};
 
 use std::sync::{Arc, Weak};
 use worth_store_application::HomeReviewId;
