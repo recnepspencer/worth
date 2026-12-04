@@ -11,7 +11,7 @@ use crate::domain_computation::primary_graph::{
 use std::collections::BTreeMap;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue, InternedString};
 use worth_query_declaration::facade::application_operation::ApplicationMutationOutputPosture as Posture;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::RelationalRuntime,

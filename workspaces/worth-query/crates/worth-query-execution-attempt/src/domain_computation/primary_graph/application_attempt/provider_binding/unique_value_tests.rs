@@ -18,7 +18,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
 };
 use crate::domain_computation::primary_graph::StorageControl;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 const KIND: KindId = KindId(7);
 #[test]

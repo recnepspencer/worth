@@ -35,7 +35,7 @@ impl SealedComputationFacts {
         attribution: ComputationFactAttribution,
         ordered: impl Iterator<Item = &'a WorthQueryApplicationFactKey>,
         policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<PreparedComputationFacts, worth_query_execution_runtime::facade::StoreDenial> {
+    ) -> Result<PreparedComputationFacts, worth_query_execution_contracts::facade::StoreDenial> {
         let mut readers = attribution.readers;
         let mut handler = attribution.handler.map(|handler| {
             Arc::try_unwrap(handler)

@@ -114,7 +114,7 @@ fn request_for<'scope, Schema: ApplicationSchema>(
     >,
 ) -> Result<worth_execution::ExecutionRequest<'scope, 'scope>, Denial> {
     execution_request_for(phase, &application.product_runtime).map_err(|_| {
-        Denial::Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+        Denial::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
             worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                 worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::ForeignPhase,
             ), "history-phase",

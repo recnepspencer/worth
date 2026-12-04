@@ -6,7 +6,7 @@ impl<Schema, Operation, Input, Scope>
     pub(crate) fn refuse_stale_home_authority(
         &self,
         current: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         self.core.refuse_stale_home_authority(current)
     }
@@ -16,7 +16,7 @@ impl super::WorthQueryAdmittedOperation {
     pub fn refuse_stale_home_authority(
         &self,
         current: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         crate::domain_computation::authorization::refuse_stale_home_authority(
             current,

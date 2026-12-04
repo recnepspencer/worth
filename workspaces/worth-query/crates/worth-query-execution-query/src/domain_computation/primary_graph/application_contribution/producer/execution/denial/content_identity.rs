@@ -3,7 +3,7 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryProducerIdentityDenial as Identity;
 use worth_execution::ExecutionAllocationDenialClass;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use {
     crate::domain_computation::primary_graph::application_contribution::{
         execution_denial::advancement_scope_stop,

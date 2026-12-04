@@ -16,7 +16,7 @@ use crate::domain_computation::primary_graph::workflow::{
     instance::{WorkflowInstanceState, WorkflowPerformedEffect},
     schema::WorthQueryWorkflowLayout,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// What the recorded cancellation reports, or `None` when the instance
 /// records no cancellation under `identity`.

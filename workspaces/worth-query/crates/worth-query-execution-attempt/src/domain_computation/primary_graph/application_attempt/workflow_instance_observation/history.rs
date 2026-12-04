@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::workflow::{
     schema::WorthQueryWorkflowLayout,
 };
 use worth_foundational::facade::{AspectValue, InternedString};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryWorkflowHistoryReconstructionBudget;
 use worth_relational::facade::identity::EntityId;
 
@@ -128,7 +128,7 @@ pub(super) fn observe(
         }
         AdjacencyObservationDenial::WorkBudgetExceeded => budget::inventory_exhausted(),
         AdjacencyObservationDenial::Interrupted(event) => {
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                 match event.interruption() {
                     worth_relational::facade::mvcc::RelationalOperationInterruption::Cancelled => {
                         worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled

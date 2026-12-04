@@ -27,7 +27,7 @@ pub use selected_read::{
 pub enum WorthQueryAuthorizedApplicationReadDenial {
     StalePrincipal,
     ScopeFreshness(super::WorthQueryScopeFreshnessDiagnostic),
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
     Read(WorthQueryApplicationReadExecutionDenial),
     Session,
 }
@@ -212,7 +212,7 @@ where
                 WorthQueryAuthorizedApplicationReadDenial::StalePrincipal
             }
             kind => WorthQueryAuthorizedApplicationReadDenial::Authorization(
-                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                     kind,
                     plan.query.name(),
                 ),
@@ -223,7 +223,7 @@ where
             .validate_currentness_in(execution, runtime, current, application.authorization.bridge())
             .map_err(|kind| {
                 WorthQueryAuthorizedApplicationReadDenial::Authorization(
-                    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                         kind,
                         plan.query.name(),
                     ),
@@ -239,7 +239,7 @@ where
         plan.scope.entity_id(),
     ) {
         return Err(WorthQueryAuthorizedApplicationReadDenial::Authorization(
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::inconsistent(
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::inconsistent(
                 plan.query.name(),
             ),
         ));

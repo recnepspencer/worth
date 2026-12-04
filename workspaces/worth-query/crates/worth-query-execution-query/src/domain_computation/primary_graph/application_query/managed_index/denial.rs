@@ -82,7 +82,7 @@ mod tests {
             WorthQueryOperationAuthorizationDenialKind as Authorization,
             WorthQueryOperationAuthorizationRefusalKind as Refusal,
         };
-        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
         let authorization = Authorization::Refused(Refusal::CapabilityGrantMissing);
         for (stop, kind, posture) in [
             (

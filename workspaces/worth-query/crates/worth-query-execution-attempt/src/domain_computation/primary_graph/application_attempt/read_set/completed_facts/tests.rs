@@ -6,7 +6,7 @@ use worth_query_admission::facade::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::{EntityId, PartitionId};
 
 type Events = Rc<RefCell<Vec<&'static str>>>;

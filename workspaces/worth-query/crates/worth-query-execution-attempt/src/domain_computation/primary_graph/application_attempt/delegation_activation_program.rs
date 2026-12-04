@@ -5,7 +5,7 @@ use crate::domain_computation::authorization::WorthQueryDelegationActivationBind
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};
 use super::provider_execution::elevation_currentness::WorthQueryElevationCommitCurrentness;

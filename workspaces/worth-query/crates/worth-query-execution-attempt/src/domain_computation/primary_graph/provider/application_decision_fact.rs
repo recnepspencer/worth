@@ -8,7 +8,7 @@ pub use application_facts::{CompletedApplicationFacts, SharedObservedFact, Share
 pub use application_table::ApplicationFactTable;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as SelfDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as SelfDenial;
 
 use crate::domain_computation::authorization::WorthQueryPrincipalCurrentnessDependency;
 
@@ -132,7 +132,7 @@ impl WorthQueryPrimaryGraphApplicationDecisionFact {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         let _scope = super::super::application_attempt::consult_observation::ReadConsultScopeForTest::enter_for_test(
             super::super::application_attempt::consult_observation::Door::Equality,

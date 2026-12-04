@@ -1,7 +1,7 @@
 //! Checkpoint format and retention refusals retain their distinct causes.
 use super::{denial, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind as Kind};
 use crate::domain_computation::primary_graph::application_checkpoint::FactDecodeDenial;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub fn decode_denial(error: FactDecodeDenial) -> WorthQueryOutputDemandDenial {
     match error {

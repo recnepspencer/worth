@@ -5,7 +5,7 @@ use worth_query_admission::facade::{
 use worth_query_installation::facade::WorthQueryApplicationQueryInstallationDenialKind;
 
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 /// The specific reason a query read was refused at admission.
 ///

@@ -113,7 +113,7 @@ pub enum PreparedWorkflowAdvance<Schema, Operation, Input, Scope> {
         approval_identity: Option<[u8; 32]>,
         approval_authentication: Option<PreparedWorkflowApprovalAuthentication<Schema>>,
         replays: PreparedWorkflowTransitionReplays,
-        denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        denial: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
         deadline: Option<PreparedWorkflowDeadline>,
     },
 }

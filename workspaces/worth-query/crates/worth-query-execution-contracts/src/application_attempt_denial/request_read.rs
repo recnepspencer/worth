@@ -29,7 +29,7 @@ impl WorthQueryApplicationAttemptDenial {
             | AttemptDenialMeaning::NativeExecution(worth_relational::facade::transactions::RelationalExecutionDenialCause::StorageUnavailable(cause))
             | AttemptDenialMeaning::Authored {
                 kind: WorthQueryApplicationAttemptDenialKind::ExecutionRequest(
-                    worth_query_execution_contracts::facade::WorthQueryProviderSessionDenialKind::StorageUnavailable(cause),
+                    crate::facade::WorthQueryProviderSessionDenialKind::StorageUnavailable(cause),
                 ), ..
             } => Some(cause),
             _ => None,
@@ -47,16 +47,16 @@ impl WorthQueryApplicationAttemptDenial {
     }
 
     pub fn principal_read_stopped(
-        stop: worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial,
+        stop: crate::facade::WorthQueryPrincipalResolutionDenial,
         subject: &str,
     ) -> Self {
-        use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind as Principal;
+        use crate::facade::WorthQueryPrincipalResolutionDenialKind as Principal;
         let kind = match stop.kind() {
             Principal::Stopped(Err(
-                worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind::Cancelled,
+                crate::facade::WorthQueryProviderSessionControlStopKind::Cancelled,
             )) => WorthQueryApplicationAttemptDenialKind::Cancelled,
             Principal::Stopped(Err(
-                worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind::TimedOut,
+                crate::facade::WorthQueryProviderSessionControlStopKind::TimedOut,
             )) => WorthQueryApplicationAttemptDenialKind::DeadlineExceeded,
             Principal::Stopped(Ok(kind)) => {
                 WorthQueryApplicationAttemptDenialKind::ExecutionRequest(kind)
@@ -80,9 +80,9 @@ impl WorthQueryApplicationAttemptDenial {
         stop: worth_relational::facade::runtime::QueryReadExecutionStop,
         subject: &str,
     ) -> Self {
-        use worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind as Control;
+        use crate::facade::WorthQueryProviderSessionControlStopKind as Control;
         use WorthQueryApplicationAttemptDenialKind as Kind;
-        let kind = match worth_query_execution_contracts::facade::query_read_execution_kind(&stop) {
+        let kind = match crate::facade::query_read_execution_kind(&stop) {
             Ok(Some(kind)) => Kind::ExecutionRequest(kind),
             Ok(None) => Kind::MissingAuthoritativeFact,
             Err(Control::Cancelled) => Kind::Cancelled,
@@ -107,8 +107,8 @@ pub(super) fn relational_read_kind(
     ) {
         return WorthQueryApplicationAttemptDenialKind::ContentInconsistency;
     }
-    use worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind as Control;
-    match worth_query_execution_contracts::facade::relational_execution_kind(cause, None) {
+    use crate::facade::WorthQueryProviderSessionControlStopKind as Control;
+    match crate::facade::relational_execution_kind(cause, None) {
         Ok(kind) => WorthQueryApplicationAttemptDenialKind::ExecutionRequest(kind),
         Err(Control::Cancelled) => WorthQueryApplicationAttemptDenialKind::Cancelled,
         Err(Control::TimedOut) => WorthQueryApplicationAttemptDenialKind::DeadlineExceeded,

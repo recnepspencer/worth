@@ -8,7 +8,7 @@ use worth_execution::ExecutionMemoryReservation;
 use worth_foundational::facade::{
     prepare_aspect_value_identity_basis, AspectFieldLocator, AspectKey,
 };
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_relational::facade::identity::{EntityId, RelationId};
 
 pub mod complete_sources;

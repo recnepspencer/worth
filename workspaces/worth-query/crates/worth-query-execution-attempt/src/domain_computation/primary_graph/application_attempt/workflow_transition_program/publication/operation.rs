@@ -299,7 +299,7 @@ impl WorkflowOperationAuthority {
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &dyn crate::ports::WorkflowOperationAuthorityRuntimePort<Schema>,
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
     {
@@ -328,13 +328,13 @@ impl WorkflowOperationAuthority {
             crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         ) -> Result<
             (),
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
         >,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial> {
         use crate::domain_computation::primary_graph::application_attempt::{check_request_live, WorthQueryApplicationSnapshotLease};
         use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::instance_binding::deny_ended;
         use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
         let mismatch = || {
             WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,

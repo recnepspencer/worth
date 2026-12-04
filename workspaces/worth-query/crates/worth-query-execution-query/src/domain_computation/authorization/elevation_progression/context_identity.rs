@@ -39,7 +39,7 @@ pub fn resolve_elevation_identity<Schema, Capability, Operation, Input>(
     value: &AspectValue,
 ) -> Result<
     Option<EntityId>,
-    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 >
 where
     Schema: ApplicationSchema,
@@ -66,7 +66,7 @@ pub fn resolve_review_identity<Schema, Capability, Operation, Input>(
     value: &AspectValue,
 ) -> Result<
     Option<EntityId>,
-    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 >
 where
     Schema: ApplicationSchema,

@@ -26,7 +26,7 @@ use super::reach::GovernedReach;
 
 use crate::domain_computation::authorization::admission::admit_request;
 use crate::domain_computation::authorization::eligibility::prepared::foreign_runtime;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 

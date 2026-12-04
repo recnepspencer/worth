@@ -2,8 +2,9 @@
 use super::*;
 use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::advancement_phase::{
-    ActiveAdvancement, AdvancementSource, WorthQueryForeignAdvancementPhase,
+    ActiveAdvancement, AdvancementSource,
 };
+use worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase;
 
 #[derive(Clone, Copy)]
 pub struct TestHostRequest<'scope> {

@@ -25,7 +25,7 @@ use crate::domain_computation::primary_graph::operation_body::emission::BodyExte
 use crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry;
 use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
 use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Unpacked internal fields of `WorthQueryCompleteApplicationReadSet` for upper
 /// execution split crates only.

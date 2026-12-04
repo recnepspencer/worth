@@ -21,7 +21,7 @@ use crate::domain_computation::primary_graph::workflow::{
     },
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod advance;
 pub mod assessment_applicability;
@@ -80,7 +80,7 @@ pub mod assessment {
 }
 pub mod operation {
     use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
     pub use super::{
         PreparedWorkflowAdvance, PreparedWorkflowOperation, RequiredWorkflowOperation,
         WorkflowOperationAuthority,

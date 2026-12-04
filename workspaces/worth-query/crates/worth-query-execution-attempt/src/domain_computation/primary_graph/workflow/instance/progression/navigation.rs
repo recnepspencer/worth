@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::workflow::definition::{
     CompiledWorkflowDefinition, CompiledWorkflowNode,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn unique_successor(
     compiled: &CompiledWorkflowDefinition,

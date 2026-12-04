@@ -14,7 +14,7 @@ use super::super::operation_progression::WorthQueryCapabilityContextKey;
 use super::super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use super::super::WorthQueryRuntimeTimeSample;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn prepare_exact_policy_paths(
     installed: &WorthQueryInstalledCapabilityPlan,

@@ -32,7 +32,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
         let request = execution_request_for(phase, &self.product_runtime).map_err(|_| {
             Denial::Read(super::super::authorization_denial(
-                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                         worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::ForeignPhase,
                     ),

@@ -3,7 +3,7 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution_contracts::facade::runtime_time::WorthQueryRuntimeTimeReading;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use super::super::super::capability::prepared::CapabilityVerdictSite;
 use super::super::super::prepared::admit_asker_at;
 use super::super::super::prepared::observe_ability_on;
@@ -178,7 +178,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         installed: &WorthQueryInstalledCapabilityPlan,
     ) -> Result<WorthQueryRuntimeTimeReading<'_>, Denial> {
         self.authorization_clock.read().map_err(|cause| {
-            Denial::Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(installed.contract().name(), cause))
+            Denial::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(installed.contract().name(), cause))
         })
     }
 
@@ -196,7 +196,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let name = installed.contract().name();
         let sample = reading
             .sample(installed.request().timeline)
-            .map_err(|cause| Denial::Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(name, cause)))?;
+            .map_err(|cause| Denial::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(name, cause)))?;
         let session = WorthQueryGraphWorkSessionIdentity::for_fact_free_observation()
             .ok_or_else(|| authorization(AuthorizationRefusal::AdmissionIdentityExhausted, name))?;
         let request = WorthQueryRetainedCapabilityRequest::for_installed_target(

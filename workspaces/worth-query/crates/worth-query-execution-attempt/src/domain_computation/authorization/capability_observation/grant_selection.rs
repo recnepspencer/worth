@@ -29,7 +29,7 @@ use super::super::capability_registry::WorthQueryInstalledCapabilityPlan;
 use super::super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use super::super::WorthQueryRuntimeTimeSample;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn select_exact_grant(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -172,7 +172,7 @@ fn observe_candidate_paths(
         .map_err(|refusal| {
             use worth_relational::facade::authorization::RelationalAuthorizationObservationDenial as Refusal;
             match refusal {
-                Refusal::Execution(cause) => worth_query_execution_runtime::facade::relational_read_denial(cause, installed.contract().name()),
+                Refusal::Execution(cause) => worth_query_execution_contracts::facade::relational_read_denial(cause, installed.contract().name()),
                 Refusal::ForeignRuntime { .. } | Refusal::SnapshotUnavailable | Refusal::PrincipalUnavailableOrWrongKind | Refusal::ScopeUnavailableOrWrongKind | Refusal::ObservationIdentityExhausted | Refusal::PreparationAccountingOverflow | Refusal::TransitiveDepthExhausted { .. } => denial(WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::RelationalObservationRejected), installed.contract().name()),
             }
         })

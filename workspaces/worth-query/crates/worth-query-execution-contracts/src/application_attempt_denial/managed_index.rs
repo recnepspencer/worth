@@ -1,6 +1,6 @@
 //! Preserve the pure provider or original controlled failure during consistency.
 use super::*;
-use worth_query_execution_contracts::facade::WorthQueryManagedIndexWorkDenial as Cause;
+use crate::facade::WorthQueryManagedIndexWorkDenial as Cause;
 impl WorthQueryApplicationAttemptDenial {
     pub fn managed_index(cause: Cause, subject: impl Into<String>) -> Self {
         Self::from_cause(

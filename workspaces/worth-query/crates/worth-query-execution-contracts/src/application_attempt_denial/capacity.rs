@@ -22,7 +22,7 @@ impl ChargedBytes for AttemptDenialCause {
             >() as u64,
             AttemptDenialCause::OutputObservation(cause) => (std::mem::size_of_val(cause.as_ref()) as u64).saturating_add(
                 match cause.as_ref() {
-                    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::ManagedIndex(cause) => cause.additional_charged_bytes(),
+                    crate::facade::ConsumedOutputVerificationStop::ManagedIndex(cause) => cause.additional_charged_bytes(),
                     _ => 0,
                 }),
             AttemptDenialCause::RetainedInput(cause) =>

@@ -8,7 +8,7 @@ use worth_query_installation::facade::OperationUnlinks;
 use super::WorthQueryApplicationEffectEntity;
 use super::WorthQueryApplicationEffectProgramBuilder;
 use crate::domain_computation::primary_graph::WorthQueryObservedApplicationRelation;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>

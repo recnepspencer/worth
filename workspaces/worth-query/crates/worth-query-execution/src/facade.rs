@@ -67,7 +67,7 @@ pub mod application_inspection {
         WorthQuerySourceReferenceOnlyInspectionRequest,
     };
     pub use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
-    pub use worth_query_execution_runtime::facade::StoreDenial;
+    pub use worth_query_execution_contracts::facade::StoreDenial;
     pub use worth_runtime_bridge::facade::{
         BridgeConditionalLoweringProjectionIdentity, BridgeConditionalSemanticObservation,
     };

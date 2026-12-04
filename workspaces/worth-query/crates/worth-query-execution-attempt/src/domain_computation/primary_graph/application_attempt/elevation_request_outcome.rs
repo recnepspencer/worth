@@ -89,7 +89,7 @@ impl WorthQueryRequestedElevation {
         subject: &str,
     ) -> Result<
         crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     > {
         self.binding.apply_current_support(current, access, subject)
     }

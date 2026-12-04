@@ -2,14 +2,13 @@
 use super::WorthQueryProductRuntime;
 use crate::advancement_phase::{
     request_for_owner, ActiveAdvancement, WorthQueryAdvancementPhase,
-    WorthQueryForeignAdvancementPhase,
 };
 use crate::domain_computation::primary_graph::application_contribution::request_execution::{
     advancement_denial, QueryRequestExecution,
 };
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::{WorthQueryAdvancementDenial, WorthQueryForeignAdvancementPhase};
 
 impl<'scope> WorthQueryAdvancementPhase<'scope> {
     /// Lends the admitted request and preserves the shared advancement refusal.

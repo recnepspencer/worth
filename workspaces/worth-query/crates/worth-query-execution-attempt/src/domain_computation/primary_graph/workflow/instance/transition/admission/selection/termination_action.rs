@@ -5,7 +5,7 @@ use super::{
     WorkflowTransitionProgressBasis,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryWorkflowGlobalActionDependency;
 
 pub fn select_termination_action_transition(

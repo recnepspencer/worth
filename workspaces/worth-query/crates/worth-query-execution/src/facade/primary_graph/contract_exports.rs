@@ -127,7 +127,7 @@ pub use read_denials::{
     WorthQueryAdmittedOneShotStop, WorthQueryRequiredSetCurrentnessDenial,
 };
 pub use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
-pub use worth_query_execution_runtime::facade::StoreDenial;
+pub use worth_query_execution_contracts::facade::StoreDenial;
 
 pub use resources::{
     BridgeAsyncCompletionAdmissionReport, BridgeAsyncCompletionRejection,

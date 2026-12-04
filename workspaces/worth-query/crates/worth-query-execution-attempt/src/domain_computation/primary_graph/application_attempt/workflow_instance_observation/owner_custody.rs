@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::{
     workflow::instance::SelectedWorkflowTransition, WorthQueryPrimaryGraphIntegrationHandle,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::snapshots::SnapshotHandle;
 impl ObservedWorkflowInstance {
     /// Retains absence too: a custody commit after preparation must stale this candidate.

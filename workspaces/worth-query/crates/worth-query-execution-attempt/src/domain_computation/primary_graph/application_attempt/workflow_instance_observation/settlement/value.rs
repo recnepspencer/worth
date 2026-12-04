@@ -6,7 +6,7 @@ use worth_relational::facade::{
 };
 
 use super::{denial, WorthQueryApplicationObservedFact};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn observed_text(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

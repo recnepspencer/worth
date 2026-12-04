@@ -22,7 +22,7 @@ use super::capability_registry::{
 use super::lowering::lower_ability_path;
 use super::subject_reach_cache::SubjectReachCache;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct PolicyKey {

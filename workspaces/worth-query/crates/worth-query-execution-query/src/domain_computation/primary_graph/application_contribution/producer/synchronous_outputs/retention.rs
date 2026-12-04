@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::admitted_capture::{
     CaptureStop, RetainedStorageDenial,
 };
 use worth_execution::{LeaseDenial, MapKernelFailure, ScopeStop, WorkCeilingDenial};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 pub struct CaptureRefusal {

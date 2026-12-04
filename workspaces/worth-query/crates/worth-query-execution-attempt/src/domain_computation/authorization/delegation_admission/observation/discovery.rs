@@ -7,7 +7,7 @@ use worth_relational::facade::authorization::{
 
 use super::super::super::capability_registry::WorthQueryInstalledCapabilityPlan;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::ObservedDelegationParent;
 

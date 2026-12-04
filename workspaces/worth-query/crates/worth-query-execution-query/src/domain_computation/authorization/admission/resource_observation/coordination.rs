@@ -12,7 +12,7 @@ use worth_query_declaration::facade::application_resource::ApplicationResourceBi
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationResource;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {

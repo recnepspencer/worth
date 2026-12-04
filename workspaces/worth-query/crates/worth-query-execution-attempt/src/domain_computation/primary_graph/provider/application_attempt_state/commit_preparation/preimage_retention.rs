@@ -69,7 +69,7 @@ pub(super) fn retain_attempt_preimage(
         .facts()
         .preimage_candidates(demand, &footprint, policy)
         .map_err(|cause| match cause {
-            worth_query_execution_runtime::facade::StoreDenial::Allocation(denial) => {
+            worth_query_execution_contracts::facade::StoreDenial::Allocation(denial) => {
                 WorthQueryProviderSessionFailure::allocation_denied(
                     denial,
                     "authored preimage retention",

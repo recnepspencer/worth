@@ -19,7 +19,7 @@ use super::{
     WorthQueryProjectedApplicationMutation,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub mod intent_identity;
 pub mod lineage;
 pub mod retirement;

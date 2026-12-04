@@ -17,7 +17,7 @@ pub use build::{rebuild, rebuild_claimed};
 pub use select::select;
 
 pub enum ProviderExecutionDenial {
-    SourceVerification(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
+    SourceVerification(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial),
     Execution(RelationalExecutionDenialCause),
     Capacity(WorthQueryGraphWorkCapacityAdmissionStop<RelationalExecutionDenialCause>),
     Identity(WorthQueryManagedGraphWorkSessionStartDenial),

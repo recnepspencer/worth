@@ -1,5 +1,5 @@
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn empty_node_fields(

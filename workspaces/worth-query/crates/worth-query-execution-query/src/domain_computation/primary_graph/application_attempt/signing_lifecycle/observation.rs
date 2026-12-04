@@ -38,7 +38,7 @@ pub fn adjacency(
         )
         .map_err(|cause| match cause {
             AdjacencyStructuralRevisionDenial::Execution(cause) => attempt(
-                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::from(
                     cause,
                 ),
             ),
@@ -56,7 +56,7 @@ pub fn adjacency(
     )
     .map_err(|cause| match cause {
         AdjacencyObservationDenial::Execution(cause) => attempt(
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(cause),
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::from(cause),
         ),
         AdjacencyObservationDenial::WorkBudgetExceeded => {
             refused(Kind::SigningLifecycleEvidenceCapacity {
@@ -64,7 +64,7 @@ pub fn adjacency(
             })
         }
         AdjacencyObservationDenial::Interrupted(event) => {
-            attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            attempt(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                 match event.interruption() {
                     worth_relational::facade::mvcc::RelationalOperationInterruption::Cancelled => {
                         worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled
@@ -122,7 +122,7 @@ pub fn footprint(
     )
     .map_err(|cause| {
         attempt(
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(cause),
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::from(cause),
         )
     })?
     .ok_or_else(unavailable)??;
@@ -138,7 +138,7 @@ pub fn footprint(
         .entity_field_revision(request, evidence, &locator)
         .map_err(|cause| {
             attempt(
-                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::from(
                     cause,
                 ),
             )

@@ -19,7 +19,7 @@ pub enum CoupledSourceReadStop {
 }
 impl CoupledSourceReadStop {
     pub fn capture(
-        cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         execution_failed(
             "declared coupled output",
@@ -174,7 +174,7 @@ where
             // C admitted this principal. A lapse during the D lookup stays a
             // request refusal, as it does for a source first created at D.
             if let Some(lapse) = crate::domain_computation::authorization::admitted_request::request_lapse(request, principal.valid_until()) {
-                let cause = worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(lapse.denial_kind(), Binding::IDENTITY);
+                let cause = worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(lapse.denial_kind(), Binding::IDENTITY);
                 return Err(request_authority_denied(Binding::IDENTITY, cause).into());
             }
             match applied {

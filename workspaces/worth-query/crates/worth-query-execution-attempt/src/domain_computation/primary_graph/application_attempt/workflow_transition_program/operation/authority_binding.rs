@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::application_attempt::read_set::{
 };
 use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>
@@ -37,7 +37,7 @@ impl<Schema, Operation, Input, Scope>
     ) -> Result<Self, WorthQueryApplicationAttemptDenial> {
         let phase_request = match request_for_source(phase, self.read_set.lease.handle().relational_runtime_instance_id()) {
             Ok(request) => request,
-            Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "application-read-phase")),
+            Err(_) => return Err(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "application-read-phase")),
         };
         let execution = &phase_request;
 

@@ -12,7 +12,7 @@ use super::CandidateWriter;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEffectEntity, WorthQueryApplicationEntityKey,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Binding> CandidateWriter<'_, Schema, Binding>
 where

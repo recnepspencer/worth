@@ -19,7 +19,7 @@ use crate::domain_computation::authorization::capability_registry::WorthQueryIns
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::WorthQueryRetainedCapabilitySupport;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct WorthQueryDelegationResolvedRequest {
     parent: EntityId,

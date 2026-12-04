@@ -115,12 +115,12 @@ impl WorthQueryWorkflowApprovalDependencies {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         current: &super::WorthQueryAuthorizationDecisionFact,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         match current.retained_durable_dependencies(execution) {
             Ok(observed) => Ok(self.owned.value.primary.matches_view(&observed)),
             Err(WorkflowApprovalRequestEncodingDenial::Native(cause)) => {
-                Err(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::workflow_actor_native(*cause))
+                Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::workflow_actor_native(*cause))
             }
             Err(_) => Ok(false),
         }
@@ -130,7 +130,7 @@ impl WorthQueryWorkflowApprovalDependencies {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         current: &super::WorthQueryAuthorizationDecisionFact,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         let Some(expected) = &self.owned.value.support else {
             return Ok(false);
@@ -138,7 +138,7 @@ impl WorthQueryWorkflowApprovalDependencies {
         match current.retained_durable_dependencies(execution) {
             Ok(observed) => Ok(expected.matches_view(&observed)),
             Err(WorkflowApprovalRequestEncodingDenial::Native(cause)) => {
-                Err(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::workflow_actor_native(*cause))
+                Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::workflow_actor_native(*cause))
             }
             Err(_) => Ok(false),
         }
@@ -150,11 +150,11 @@ impl WorthQueryWorkflowApprovalDependencies {
         current: &super::WorthQueryAuthorizationDecisionFact,
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         execution.check_live().map_err(|stop| {
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
-                worth_query_execution_runtime::facade::kernel_stop_kind(stop),
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::kernel_stop_kind(stop),
                 "workflow approval dependencies",
             )
         })?;
@@ -165,7 +165,7 @@ impl WorthQueryWorkflowApprovalDependencies {
             Ok(observed) => observed,
             Err(WorkflowApprovalRequestEncodingDenial::Native(cause)) => {
                 return Err(
-                    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::workflow_actor_native(*cause),
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::workflow_actor_native(*cause),
                 )
             }
             Err(_) => return Ok(false),

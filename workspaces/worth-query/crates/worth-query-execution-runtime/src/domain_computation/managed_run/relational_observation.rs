@@ -35,7 +35,7 @@ impl WorthQueryManagedRelationalObservation {
         phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'scope>,
     ) -> Result<
         worth_execution::ExecutionRequest<'scope, 'scope>,
-        crate::advancement_phase::WorthQueryForeignAdvancementPhase,
+        worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase,
     > {
         match self.owner_identity() {
             Some(owner) => crate::advancement_phase::request_for_owner(phase, owner),

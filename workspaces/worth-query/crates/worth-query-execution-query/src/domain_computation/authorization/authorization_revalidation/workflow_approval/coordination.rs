@@ -7,7 +7,7 @@ use super::*;
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchema;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -64,7 +64,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial,
                     "workflow approval authorization",
                 )
@@ -74,7 +74,7 @@ where
             let snapshot = security.snapshot_handle();
             if !authority
                 .principal()
-                .remains_current_in(execution, runtime, snapshot, graph.layout()).map_err(|denial| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_runtime::facade::principal_currentness(denial), "workflow approval principal"))?
+                .remains_current_in(execution, runtime, snapshot, graph.layout()).map_err(|denial| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::principal_currentness(denial), "workflow approval principal"))?
             {
                 return Err(stale_principal());
             }

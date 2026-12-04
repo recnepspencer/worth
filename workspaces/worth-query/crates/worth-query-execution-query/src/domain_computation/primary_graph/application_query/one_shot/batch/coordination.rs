@@ -42,7 +42,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
         let request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(WorthQueryApplicationBatchReadDenial::Execution(authorization_denial(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"), plan.query.name()))),
+            Err(_) => return Err(WorthQueryApplicationBatchReadDenial::Execution(authorization_denial(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"), plan.query.name()))),
         };
         let execution = &request;
         self.execute_application_query_one_shot_in_batch_with_request(execution, plan, batch)

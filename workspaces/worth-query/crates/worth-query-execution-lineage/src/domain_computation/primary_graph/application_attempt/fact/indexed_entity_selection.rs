@@ -131,7 +131,7 @@ pub fn remains_equal(
     value: &AspectValue,
     candidate_limit: usize,
     expected: &[EntityId],
-) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
+) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial> {
     match bounded_entity_field_selection(
         runtime,
         execution,
@@ -147,7 +147,7 @@ pub fn remains_equal(
         Err(IndexedSelectionReobserveDenial::Lookup(
             BoundedEntityFieldLookupDenialKind::Execution(cause),
         )) => Err(
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(
                 cause,
                 "indexed selection comparison",
             ),

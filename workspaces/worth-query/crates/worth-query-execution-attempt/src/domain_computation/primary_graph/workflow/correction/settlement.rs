@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
 };
 use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::indexes::{BoundedEntityFieldLookupRequest, BoundedIndexParityMode};
 use worth_relational::facade::{runtime::RelationalRuntime, snapshots::SnapshotHandle};
 

@@ -8,7 +8,7 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
 use worth_execution::ExecutionAllocationPolicy;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 impl MutationReadAttemptCore<'_, '_, '_> {
     pub(super) fn complete_native(

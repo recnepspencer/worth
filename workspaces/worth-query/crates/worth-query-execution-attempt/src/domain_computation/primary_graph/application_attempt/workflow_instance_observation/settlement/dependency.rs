@@ -14,7 +14,7 @@ use crate::domain_computation::primary_graph::workflow::evidence_dependency::{
     decode_direction, WorkflowEvidenceDependencyKind,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn observe_evidence_dependencies(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

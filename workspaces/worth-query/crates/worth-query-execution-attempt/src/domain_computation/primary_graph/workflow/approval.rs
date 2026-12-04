@@ -2,7 +2,7 @@ pub mod field_text;
 use super::actor::encoding::FundedActorText;
 pub use field_text::WorkflowApprovalFieldText;
 use std::collections::BTreeMap;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 
 use worth_foundational::facade::{AspectValue, InternedString};

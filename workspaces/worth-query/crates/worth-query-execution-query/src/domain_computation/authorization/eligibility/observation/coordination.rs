@@ -20,7 +20,7 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Whether `asker` itself may exercise the question's ability at `basis`.

@@ -25,7 +25,7 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
 };
 use crate::domain_computation::primary_graph::operation_body::emission::BodyExternalEffectSelection;
 use crate::domain_computation::primary_graph::ContentWriteDenial;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub trait EffectProgramBuilderAuthoringInternalPort<Schema, Operation, Input, Scope> {
     fn handler_checkpoint(

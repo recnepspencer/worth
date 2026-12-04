@@ -34,7 +34,7 @@ where
         )
         .map_err(|cause| {
             WorthQueryProgramMigrationPreparationDenial::Candidate(
-                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost(cause),
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::request_authority_lost(cause),
             )
         })?;
     if !program.belongs_to_application(
@@ -52,7 +52,7 @@ where
         .and_then(|()| program.validate_current_authority())
         .map_err(|denial| {
             WorthQueryProgramMigrationPreparationDenial::Candidate(
-                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost(denial),
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::request_authority_lost(denial),
             )
         })?;
     use worth_query_execution_attempt::facade::ports::{

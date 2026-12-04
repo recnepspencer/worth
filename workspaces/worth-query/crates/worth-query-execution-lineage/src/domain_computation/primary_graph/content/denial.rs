@@ -1,6 +1,6 @@
 use super::super::WorthQueryValueDecodeDenial;
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::content::RelationalContentDenial;
 
 #[derive(Debug)]

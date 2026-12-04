@@ -6,7 +6,7 @@ use super::super::capability_registry::{
 use super::invalid_policy;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn decision_denial_causes(
     bindings: &WorthQueryCapabilityDecisionRuleBindings,

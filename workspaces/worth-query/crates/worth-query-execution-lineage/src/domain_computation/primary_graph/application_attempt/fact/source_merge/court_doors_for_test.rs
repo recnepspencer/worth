@@ -7,7 +7,7 @@ impl Fact {
         &mut self,
         duplicate: Self,
         control: super::super::super::retained_decision_facts::StorageControl<'_, '_>,
-    ) -> Result<bool, worth_query_execution_runtime::facade::StoreDenial> {
+    ) -> Result<bool, worth_query_execution_contracts::facade::StoreDenial> {
         Self::merge_same_source_fact(self, duplicate, control)
     }
 }

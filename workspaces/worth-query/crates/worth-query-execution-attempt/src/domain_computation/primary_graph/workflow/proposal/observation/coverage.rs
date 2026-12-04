@@ -11,7 +11,7 @@ use crate::domain_computation::primary_graph::workflow::{
     proposal::{identity::WorkflowProposalCoverageScope, WorkflowProposalCoverageMeaning},
     schema::WorthQueryWorkflowLayout,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn observe_workflow_proposal_coverages(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -185,7 +185,7 @@ fn observe_coverages_data(
         .checked_add(1)
         .and_then(|count| count.checked_mul(2))
         .ok_or_else(|| {
-            worth_query_execution_runtime::facade::StoreDenial::Representability
+            worth_query_execution_contracts::facade::StoreDenial::Representability
                 .into_attempt_denial("workflow proposal coverage")
         })?;
     let relations = observe_adjacency(

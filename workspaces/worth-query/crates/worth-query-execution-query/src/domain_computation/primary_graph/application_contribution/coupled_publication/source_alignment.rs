@@ -7,7 +7,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::AppliedSourceAlignment;
 
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::runtime::{
     DerivedRelationReadDenial as Read, ManagedIndexSourcePreparationDenial as Native,
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,

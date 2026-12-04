@@ -77,7 +77,7 @@ pub fn capture<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Sc
                 .ok_or(Denial::CandidateMismatch)?
                 .bounded_adjacency_structural_revision(request, current, relation.kind, native_direction, 1)
                 .map_err(|cause| match cause {
-                    worth_relational::facade::runtime::AdjacencyStructuralRevisionDenial::Execution(cause) => Denial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(cause)),
+                    worth_relational::facade::runtime::AdjacencyStructuralRevisionDenial::Execution(cause) => Denial::Attempt(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::from(cause)),
                     _ => Denial::CandidateMismatch,
                 })?
                 .revision().ok_or(Denial::CandidateMismatch)

@@ -3,7 +3,7 @@ use super::*;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryAuthorization;
 

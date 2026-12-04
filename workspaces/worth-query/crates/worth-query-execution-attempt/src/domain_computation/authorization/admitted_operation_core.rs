@@ -108,12 +108,12 @@ impl WorthQueryAdmittedOperation {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         home_owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
         data: WorthQueryAdmittedOperationData,
-    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<Self, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         let memory = execution
             .reserve_retained_memory(std::mem::size_of::<WorthQueryAdmittedOperationData>() as u64)
             .map_err(|stop| {
-                worth_query_execution_runtime::facade::relational_read_denial(
+                worth_query_execution_contracts::facade::relational_read_denial(
                     stop.into(),
                     &data.operation,
                 )

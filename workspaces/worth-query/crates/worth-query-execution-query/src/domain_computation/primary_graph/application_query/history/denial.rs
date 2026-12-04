@@ -1,5 +1,5 @@
 use super::super::WorthQueryApplicationQueryAdmissionDenial;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 /// Stops retain the existing authorization/query cause and disclose no protected counts.
 #[derive(Debug)]

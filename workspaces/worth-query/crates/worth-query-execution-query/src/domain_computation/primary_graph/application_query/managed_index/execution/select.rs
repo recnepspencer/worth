@@ -70,7 +70,7 @@ where
     }
     graph.with_runtime(execution, |runtime| {
         root.source.authorization.validate_current(runtime, execution, selected.request_basis().application_basis().snapshot_handle())
-    }).map_err(|stop| Denial::SourceVerification(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::output_observation(stop)))?;
+    }).map_err(|stop| Denial::SourceVerification(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::output_observation(stop)))?;
     let material = graph.with_runtime(execution, |runtime| {
         runtime.read_truth().public_managed_index_cache_payload(
             execution, selected.request_basis().application_basis().snapshot_handle(), &root.cache,

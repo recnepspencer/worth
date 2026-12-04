@@ -1,4 +1,4 @@
-use crate::authorization_denial::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 
 /// The specific reason reading the next page of a continuation was refused.

@@ -10,7 +10,7 @@ use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_lineage::facade::handler_outcome::HandlerResult;
 
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use {
     super::{ApplicationMutationBinding, ApplicationSchema, DecisionReader},
     worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,

@@ -2,7 +2,7 @@
 use super::*;
 use crate::application_attempt_denial::WorthQueryApplicationAttemptDenial as NativeDenial;
 use std::sync::Arc;
-use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as NativeKind;
+use crate::facade::WorthQueryApplicationAttemptDenialKind as NativeKind;
 #[derive(Clone, Debug)]
 pub(super) struct WorkflowActorNativeDenial(Arc<NativeDenial>);
 impl PartialEq for WorkflowActorNativeDenial {
@@ -16,7 +16,7 @@ impl PartialEq for WorkflowActorNativeDenial {
 impl Eq for WorkflowActorNativeDenial {}
 impl WorthQueryOperationAuthorizationDenial {
     pub fn workflow_actor_native(cause: NativeDenial) -> Self {
-        use worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind as Control;
+        use crate::facade::WorthQueryProviderSessionControlStopKind as Control;
         let kind = match cause.kind() {
             NativeKind::Cancelled => {
                 WorthQueryOperationAuthorizationDenialKind::Stopped(Err(Control::Cancelled))

@@ -29,7 +29,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as Kind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 mod roster;
 
@@ -250,7 +250,7 @@ impl ForkCeiling<'_> {
                     .principal_of_kind(runtime, forker, kind)
                     .map_err(|cause| {
                         Denial::new(
-                            worth_query_execution_runtime::facade::principal_currentness(cause),
+                            worth_query_execution_contracts::facade::principal_currentness(cause),
                             subject,
                         )
                     })?

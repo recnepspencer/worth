@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_lineage::facade::ports::EffectEntityErasedInternalPort as _;
 
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>

@@ -15,7 +15,7 @@ use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;
 use worth_relational::facade::identity::{EntityId, KindId};
 
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 fn validate_operation<Operation, Input>(
     revocation: &super::capability_registry::WorthQueryCapabilityRevocationBindings,

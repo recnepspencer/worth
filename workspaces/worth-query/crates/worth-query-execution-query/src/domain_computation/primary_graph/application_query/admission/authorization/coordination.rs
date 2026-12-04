@@ -78,7 +78,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .admit_query_prepared_read_security_basis(execution, security_product, basis, prepared),
         }
             .map_err(|denial| WorthQueryApplicationQueryAdmissionDenial::from_authorization(
-                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::from(denial), query.name(),
                 ),
             ))?;

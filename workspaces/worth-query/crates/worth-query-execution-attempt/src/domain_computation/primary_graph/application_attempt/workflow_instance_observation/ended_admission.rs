@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
 
 impl<Schema, Operation, Input, Scope>

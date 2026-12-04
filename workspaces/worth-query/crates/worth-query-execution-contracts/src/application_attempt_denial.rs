@@ -1,5 +1,5 @@
 //! Owned application-attempt refusals and their original causes.
-use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use crate::facade::WorthQueryApplicationAttemptDenialKind;
 
 /// A typed refusal of an application attempt before commit, with the subject it
 /// names (usually the operation, entity, field, or relation involved).
@@ -28,14 +28,14 @@ enum AttemptDenialMeaning {
 /// Inspection preserves the original owner cause.
 #[derive(Debug)]
 enum AttemptDenialCause {
-    ManagedIndex(worth_query_execution_contracts::facade::WorthQueryManagedIndexWorkDenial),
+    ManagedIndex(crate::facade::WorthQueryManagedIndexWorkDenial),
     UnobservedWrite(Box<WorthQueryApplicationUnobservedWrite>),
     SourceDisclosureParameters(Box<worth_query_admission::facade::application_query::WorthQueryApplicationQueryParameterDenial>),
     IndexedLookup(Box<worth_relational::facade::indexes::BoundedEntityFieldLookupDenial>),
-    OutputObservation(Box<worth_query_execution_contracts::facade::ConsumedOutputVerificationStop>),
+    OutputObservation(Box<crate::facade::ConsumedOutputVerificationStop>),
     RetainedInput(Box<worth_query_declaration::facade::application_operation::ApplicationRetainedInputDenial>),
     PersistentName(Box<worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial>),
-    KeyedEntity(Box<worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal>),
+    KeyedEntity(Box<crate::facade::WorthQueryKeyedEntityRefusal>),
     None,
     ApprovalEncoding(ApprovalEncodingDenial),
     NativeQueryRead(Box<worth_relational::facade::runtime::QueryReadExecutionStop>),

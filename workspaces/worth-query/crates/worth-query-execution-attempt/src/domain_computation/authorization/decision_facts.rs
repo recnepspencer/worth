@@ -216,7 +216,7 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
                     if !fact
                         .remains_current_in(execution, runtime, snapshot, bridge)
                         .map_err(|cause| {
-                            worth_query_execution_runtime::facade::relational_read_denial(
+                            worth_query_execution_contracts::facade::relational_read_denial(
                                 cause,
                                 "authorization currentness",
                             )
@@ -380,7 +380,7 @@ impl WorthQueryObservedCommitBasis {
             if !fact
                 .remains_current_in(execution, runtime, snapshot, bridge)
                 .map_err(|cause| {
-                    worth_query_execution_runtime::facade::relational_read_denial(
+                    worth_query_execution_contracts::facade::relational_read_denial(
                         cause,
                         "authorization currentness",
                     )

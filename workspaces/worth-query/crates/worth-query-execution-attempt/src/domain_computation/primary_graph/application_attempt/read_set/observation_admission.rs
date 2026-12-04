@@ -7,7 +7,7 @@ use super::super::fact::WorthQueryApplicationFactKey;
 use super::WorthQueryApplicationReadAttempt;
 use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::lineage::PersistentNameSubjectKind;
 
 impl<Schema, Operation, Input, Scope, Phase>

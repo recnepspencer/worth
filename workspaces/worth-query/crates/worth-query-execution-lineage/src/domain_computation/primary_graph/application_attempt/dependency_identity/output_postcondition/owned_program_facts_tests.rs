@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::application_checkpoint::facts;
 use std::sync::Arc;
 use worth_execution::ExecutionAllocationPolicy;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_relational::facade::identity::{EntityId, PartitionId};
 
 #[test]

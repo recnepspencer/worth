@@ -4,7 +4,7 @@ use super::sealing::WorthQuerySignedCreationPreparationDenial as Denial;
 use crate::domain_computation::primary_graph::application_contribution::{
     QueryMemoryReservation, QueryRequestExecution,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn capture<Schema, Operation, Input, Scope>(
     execution: &QueryRequestExecution<'_>,

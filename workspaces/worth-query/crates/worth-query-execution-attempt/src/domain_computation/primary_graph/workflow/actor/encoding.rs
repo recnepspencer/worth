@@ -126,7 +126,7 @@ fn native_denial(cause: worth_execution::ExecutionAllocationDenial) -> Denial {
 
 pub fn check_live(
     execution: &ExecutionRequest<'_, '_>,
-) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
+) -> Result<(), worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial> {
     execution.check_live().map_err(|stop| {
             use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
             let cause = match stop {
@@ -137,7 +137,7 @@ pub fn check_live(
                 worth_execution::MapKernelStop::AccountingUnavailable => Cause::AccountingUnavailable,
                 worth_execution::MapKernelStop::NestedStopped => Cause::NestedStopped,
             };
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "workflow actor JSON payload")
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "workflow actor JSON payload")
     })
 }
 

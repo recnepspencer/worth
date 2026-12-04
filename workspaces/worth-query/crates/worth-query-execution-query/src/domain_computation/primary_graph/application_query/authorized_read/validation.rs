@@ -110,7 +110,7 @@ pub fn validate_before_callback<S: ApplicationSchema, Q, P, R, A, I, C>(
 ) -> Result<(), WorthQueryAuthorizedApplicationReadDenial> {
     let security = admit_read_security(execution, application, &plan.security_product, &plan.basis, &plan.index_posture)
         .map_err(|cause| WorthQueryAuthorizedApplicationReadDenial::Authorization(
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                 worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::from(cause), plan.query.name(),
             )
         ))?;

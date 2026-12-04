@@ -8,7 +8,7 @@ use worth_relational::facade::identity::EntityId;
 use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::{observe_evidence_dependencies, observe_retained_workflow_proposal_identity, ObservedWorkflowAssessmentEvidence};
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use crate::domain_computation::primary_graph::workflow::{
     definition::{
         CompiledWorkflowAssessmentApplicability, CompiledWorkflowDefinition, CompiledWorkflowNode,

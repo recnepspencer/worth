@@ -1,7 +1,7 @@
 //! New deep copies keep their own leaf-local grants, never a parent body.
 use super::{chunk::deep_clone_bytes, FactPayload, FactSequence, StorageControl};
 use worth_execution::ExecutionArrayBuilder;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 impl FactPayload {
     /// O(new facts * source depth + output join paths). Each bounded leaf

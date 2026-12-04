@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use super::super::{
     WorthQueryApplicationProjectionDenialKind, WorthQueryApplicationQueryAccessReceipt,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub use worth_query_execution_lineage::facade::primary_graph::application_query::live::outcome::{
     WorthQueryApplicationLiveCauseDenialKind, WorthQueryApplicationLiveCloseOutcome,

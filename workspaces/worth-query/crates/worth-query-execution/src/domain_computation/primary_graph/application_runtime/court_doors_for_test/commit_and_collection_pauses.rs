@@ -224,7 +224,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
             phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         ) -> Result<
             (usize, usize),
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
         > {
             self.inner.run_actor_retention_pass_for_test(phase)
         }

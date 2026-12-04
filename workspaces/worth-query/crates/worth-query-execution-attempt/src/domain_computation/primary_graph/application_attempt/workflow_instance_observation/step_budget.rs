@@ -5,7 +5,7 @@
 use super::history::HistoryBasis;
 use super::ObservedWorkflowInstance;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// What a request observes a live instance for. Advancing writes a new
 /// transition and needs a free slot of the retained capacity; closing writes

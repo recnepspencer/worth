@@ -14,7 +14,7 @@ use crate::domain_computation::authorization::capability_binding_lowering::{
 };
 use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct WorthQueryCapabilityDelegationBindings {
     pub rule: ApplicationCapabilityDelegationRule,

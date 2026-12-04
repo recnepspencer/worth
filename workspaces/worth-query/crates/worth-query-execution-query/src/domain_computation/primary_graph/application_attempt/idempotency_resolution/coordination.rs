@@ -166,7 +166,7 @@ where
     {
         let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
             WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(
-                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase),
                     "idempotency-resolution",
                 ),

@@ -3,7 +3,7 @@ use super::{
     AttemptDenialCause, WorthQueryApplicationAttemptDenial as Denial,
     WorthQueryApplicationAttemptDenialKind as Kind,
 };
-use crate::domain_computation::{
+use crate::provider_session_denial_kind::{
     WorthQueryProviderSessionControlStopKind as Control, WorthQueryProviderSessionDenialKind,
 };
 use worth_query_admission::facade::application_query::WorthQueryApplicationQueryParameterDenial;

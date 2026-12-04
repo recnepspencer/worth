@@ -6,7 +6,7 @@ use worth_query_installation::facade::{
 use worth_relational::facade::identity::EntityId;
 
 use super::{
-    WorthQueryGraphReadOwnerPort, WorthQueryGraphWorkBranchAffinity,
+    WorthQueryManagedGraphWorkSessionStartDenial, WorthQueryGraphReadOwnerPort, WorthQueryGraphWorkBranchAffinity,
     WorthQueryGraphWorkManagedRunIdentity, WorthQueryGraphWorkSessionIdentity,
 };
 
@@ -72,14 +72,6 @@ enum WorthQueryGraphWorkBasis<Layout> {
         read: ProductReadBasis<Layout>,
     },
     Mutation(MutationProductBasis),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryManagedGraphWorkSessionStartDenial {
-    PlanAffinityMismatch,
-    BasisBranchMismatch,
-    IdentityExhausted,
-    ManagedRunIdentityExhausted,
 }
 
 /// Live authority opened from exactly one sealed, capacity-reserved plan.

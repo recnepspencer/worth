@@ -11,7 +11,7 @@ use super::super::capability_registry::{
 };
 use super::super::WorthQueryRuntimeTimeSample;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn prepare_temporal_path(
     installed: &WorthQueryInstalledCapabilityPlan,

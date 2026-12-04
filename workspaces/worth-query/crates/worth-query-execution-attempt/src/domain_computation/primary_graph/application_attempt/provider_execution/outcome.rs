@@ -99,7 +99,7 @@ pub fn progression_denied(
 }
 
 pub fn progression_from_authorization_denial(
-    denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     stage: WorthQueryApplicationCommitDenialStage,
 ) -> WorthQueryProviderProgressionOutcome {
     use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
@@ -117,7 +117,7 @@ pub fn progression_from_authorization_denial(
 }
 
 pub fn commit_outcome_from_authorization_denial(
-    denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     stage: WorthQueryApplicationCommitDenialStage,
 ) -> WorthQueryApplicationCommitOutcome {
     use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;

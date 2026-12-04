@@ -2,7 +2,7 @@ use super::super::stale_authorization;
 use super::super::WorthQueryAuthorizationRevalidationObservation;
 use super::*;
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchema;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -49,7 +49,7 @@ where
                 .decision()
                 .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
                 .map_err(|cause| {
-                    worth_query_execution_runtime::facade::relational_read_denial(
+                    worth_query_execution_contracts::facade::relational_read_denial(
                         cause,
                         "authorization currentness",
                     )

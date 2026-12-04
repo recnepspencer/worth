@@ -7,7 +7,7 @@ use worth_execution::{
     CanonicalBits, ChargedBytes, ExecutionMemoryReservation, ReductionPlan, ReductionTree,
 };
 use worth_foundational::facade::PartitionIdentity;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence as Work;
 
 pub mod admission;

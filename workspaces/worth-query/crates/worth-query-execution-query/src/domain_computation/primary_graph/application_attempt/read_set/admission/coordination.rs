@@ -66,7 +66,7 @@ where
             Ok(request) => request,
             Err(_) => {
                 return Err(
-                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                         worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase,
                         "application-read-phase",
                     ),

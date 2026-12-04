@@ -18,7 +18,7 @@ use super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use super::WorthQueryRetainedCapabilityAuthorization;
 
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub use worth_query_execution_attempt::facade::domain_computation::authorization::capability_revalidation::observation;
 pub use observation::WorthQueryCapabilityRevalidationObservation;

@@ -197,6 +197,8 @@ pub use request_execution::{
     with_bootstrap_advancement_from_request, QueryMemoryReservation, QueryRequestExecution,
     WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
     WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
-    WorthQueryBootstrapAdvancementPhase, WorthQueryForeignAdvancementPhase,
+    WorthQueryBootstrapAdvancementPhase,
     WorthQueryReductionCourtSchedule,
 };
+
+pub use worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase;

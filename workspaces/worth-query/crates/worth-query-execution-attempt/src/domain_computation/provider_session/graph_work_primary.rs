@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::application_attempt::retained_deci
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationSnapshotLease;
 use crate::domain_computation::primary_graph::output_lineage::ProducerHandlerPreparation;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub trait ManagedGraphWorkSessionPrimaryExt {
     fn arm_coupled_handler(&mut self);

@@ -17,7 +17,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 impl<S: ApplicationSchema, O>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>
 {

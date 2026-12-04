@@ -4,7 +4,7 @@ use super::{
     invalid_connection, CompiledWorkflowConnectionKind, EntityId,
     WorthQueryApplicationObservedFact, WorthQueryWorkflowLayout,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub(super) fn observe(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,

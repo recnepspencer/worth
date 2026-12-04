@@ -22,7 +22,7 @@ pub(super) fn observe(
     let evidence = native
         .readmit(execution, relational, snapshot)
         .map_err(|cause| {
-            worth_query_execution_runtime::facade::relational_read_denial(
+            worth_query_execution_contracts::facade::relational_read_denial(
                 cause,
                 "workflow recorded role",
             )

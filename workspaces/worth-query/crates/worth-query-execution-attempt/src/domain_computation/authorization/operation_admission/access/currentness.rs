@@ -4,7 +4,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryAdmissionLapse, WorthQueryOperationAuthorizationDenialKind,
     WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 impl WorthQueryAdmittedOperation {
     /// Ownership precedes lapse and every read: nothing about a foreign

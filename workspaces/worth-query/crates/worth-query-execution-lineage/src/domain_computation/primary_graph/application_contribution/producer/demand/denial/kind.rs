@@ -64,7 +64,7 @@ pub enum WorthQueryOutputDemandDenialKind {
     /// longer installed.
     ProducerUnavailable,
     /// The producer attempted a field write without its completed decision observation.
-    UnobservedWrite(worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite),
+    UnobservedWrite(worth_query_execution_contracts::facade::WorthQueryApplicationUnobservedWrite),
     /// The installed producer ran and its domain rejected the decision.
     ProducerDomainDenied,
     /// An installed connection rejected discovery input or its computed demands.

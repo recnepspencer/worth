@@ -2,7 +2,7 @@ use crate::domain_computation::application_contract_admission::{
     application_contract_exactly_matches_program_targets, graph_reads_exactly_match_targets,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, ApplicationOperationProgramTarget,
     WorthQueryCompiledApplicationOperationContracts,

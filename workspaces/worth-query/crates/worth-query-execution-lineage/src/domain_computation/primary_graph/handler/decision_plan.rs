@@ -164,7 +164,7 @@ impl<Value: 'static, Denial: 'static> WorthQueryDecisionPlan<Value, Denial> {
                     Ok(value) => complete(value),
                     Err(_) => HandlerResult::ExecutionDenied(
                         crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial::new(
-                            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                                 worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::DecisionDependencyMismatch,
                                 "computed slot for prepared decision",
                             ),

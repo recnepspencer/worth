@@ -17,7 +17,7 @@ use crate::domain_computation::authorization::{
 use crate::domain_computation::primary_graph::workflow::actor::encoding::FundedActorText;
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;
 use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>

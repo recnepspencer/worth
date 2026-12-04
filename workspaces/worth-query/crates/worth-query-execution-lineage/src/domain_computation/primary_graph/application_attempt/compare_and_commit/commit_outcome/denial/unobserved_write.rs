@@ -1,7 +1,7 @@
 //! Preserve the actual missing-field cause at the effect-lowering boundary.
 use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
-use worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite;
+use worth_query_execution_contracts::facade::WorthQueryApplicationUnobservedWrite;
 
 impl WorthQueryApplicationCommitDenial {
     pub fn unobserved_write_denied(cause: WorthQueryApplicationUnobservedWrite) -> Self {

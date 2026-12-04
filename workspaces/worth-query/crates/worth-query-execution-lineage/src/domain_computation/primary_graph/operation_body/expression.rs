@@ -23,7 +23,7 @@ impl Purpose<'_> {
         self,
         cause: worth_foundational::expression_api::ExpressionDenial,
     ) -> HandlerExecutionDenial {
-        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
         HandlerExecutionDenial::new(match self {
             Self::Requirement => {
                 Denial::body_requirement_expression("operation body requirement", cause)

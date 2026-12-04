@@ -51,7 +51,7 @@ impl WorthQueryDelegationDecisionFact {
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         discovery: RelationalAuthorizationObservationEvidence,
         status_revision: worth_relational::facade::runtime::RelationalFieldRevision,
-    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<Self, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         let discovery_dependencies =
             super::durable_dependencies::capture(execution, runtime, &discovery)?;
@@ -71,7 +71,7 @@ impl WorthQueryDelegationDecisionFact {
         transition: RelationalAuthorizationObservationEvidence,
         parent: WorthQueryAuthorizationDecisionFact,
         status_revision: worth_relational::facade::runtime::RelationalFieldRevision,
-    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<Self, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         let discovery_dependencies =
             super::durable_dependencies::capture(execution, runtime, &discovery)?;

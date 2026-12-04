@@ -135,7 +135,7 @@ pub(super) fn source_rebase_preparation_stop(
         WorthQueryProviderSessionControlStopKind as Kind,
     };
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption as Interrupted;
-    use worth_query_execution_runtime::facade::StoreDenial;
+    use worth_query_execution_contracts::facade::StoreDenial;
     if let Denial::Admission(stop) = &cause {
         if let worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause) = stop {
             return relational_execution_stop(*cause, None);

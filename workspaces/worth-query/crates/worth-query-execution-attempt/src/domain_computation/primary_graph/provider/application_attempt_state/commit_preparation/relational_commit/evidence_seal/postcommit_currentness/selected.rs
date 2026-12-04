@@ -7,7 +7,7 @@ use worth_execution::ChargedBytes;
 use worth_execution::ExecutionArray;
 use worth_execution::ExecutionArrayBuilder;
 use worth_execution::ExecutionMemoryReservation;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 

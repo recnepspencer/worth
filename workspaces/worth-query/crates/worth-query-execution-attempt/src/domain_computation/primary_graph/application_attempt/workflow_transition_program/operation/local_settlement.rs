@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
 };
 use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub struct LocalActionSettlementProof {
     binding: String,
     input: [u8; 32],

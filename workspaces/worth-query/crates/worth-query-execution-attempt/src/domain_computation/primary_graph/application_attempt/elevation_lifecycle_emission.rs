@@ -3,7 +3,7 @@ use worth_query_declaration::lifecycle_effect_derivation_authority::DerivedAppli
 use super::effect_program::{WorthQueryApplicationEmission, WorthQueryApplicationRealizedEffect};
 use super::effect_validation::denial;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn append_lifecycle_emission(
     effects: &mut Vec<WorthQueryApplicationRealizedEffect>,

@@ -10,7 +10,7 @@ use crate::domain_computation::primary_graph::application_attempt::CompletedFact
 use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use super::*;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn validate_candidate(
     admission: &WorthQueryAdmittedOperation,

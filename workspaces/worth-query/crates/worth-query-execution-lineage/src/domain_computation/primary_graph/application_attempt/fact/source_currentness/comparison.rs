@@ -9,7 +9,7 @@ use super::{
 };
 use crate::domain_computation::primary_graph::source_read_verification::SourceReadVerification;
 use worth_execution::ExecutionRequest;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::{
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,

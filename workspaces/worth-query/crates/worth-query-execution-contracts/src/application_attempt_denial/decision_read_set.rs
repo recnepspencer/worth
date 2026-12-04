@@ -1,6 +1,6 @@
 //! Carry the original owned consistency cause into the provider read-set boundary.
 use super::*;
-use crate::domain_computation::{
+use crate::decision_read_set_denial::{
     WorthQueryDecisionReadSetDenialKind as Kind, WorthQueryDecisionReadSetFailure,
 };
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption as Interruption;

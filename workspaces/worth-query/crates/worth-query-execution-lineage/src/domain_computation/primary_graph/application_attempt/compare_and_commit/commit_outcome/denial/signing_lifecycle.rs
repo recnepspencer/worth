@@ -3,7 +3,7 @@ use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenial
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 impl WorthQueryApplicationCommitDenial {
     pub fn signing_lifecycle_attempt(
-        cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         Self {
             kind: WorthQueryApplicationCommitDenialKind::SigningLifecycleObservation {
@@ -18,7 +18,7 @@ impl WorthQueryApplicationCommitDenial {
     }
     pub fn signing_lifecycle_observation_failure(
         &self,
-    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial> {
         match self.cause.as_deref() {
             Some(super::denial_cause::DenialCause::SigningLifecycleAttempt(cause)) => Some(cause),
             _ => None,

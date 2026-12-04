@@ -7,7 +7,7 @@ use worth_query_installation::facade::{
 };
 
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn validate_operation_input<Schema, Operation, Input>(
     input: &Input,

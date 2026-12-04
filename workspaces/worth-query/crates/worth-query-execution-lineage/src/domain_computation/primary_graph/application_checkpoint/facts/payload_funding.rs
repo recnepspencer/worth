@@ -16,7 +16,7 @@ impl CodecPayloadReservation {
         control.check_live().map_err(FactDecodeDenial::Retention)?;
         let quote = u64::try_from(bytes).map_err(|_| {
             FactDecodeDenial::Retention(
-                worth_query_execution_runtime::facade::StoreDenial::Representability,
+                worth_query_execution_contracts::facade::StoreDenial::Representability,
             )
         })?;
         let held = match control.policy() {

@@ -14,7 +14,7 @@ use super::read_phase::{
 use super::read_scope::WorthQueryApplicationReadScope;
 use super::snapshot_lease::WorthQueryApplicationSnapshotLease;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryApplicationEntityIdentity,
     WorthQueryInstalledEntityResolutionContext,

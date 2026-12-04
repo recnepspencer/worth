@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::application_attempt::retained_deci
 use crate::domain_computation::primary_graph::application_contribution::CompletedComputationRetention;
 use crate::domain_computation::primary_graph::fact_verification_observation as observation;
 use std::sync::Arc;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_query_installation::facade::WorthQueryCompiledApplicationOperationContracts as Contracts;
 use worth_relational::facade::{identity::EntityId, snapshots::SnapshotHandle};
 

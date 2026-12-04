@@ -22,8 +22,8 @@ use crate::domain_computation::primary_graph::application_attempt::{
 };
 use crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport;
 use crate::ports::{EffectProgramOriginalInputRuntimePort, ProducerIdentityRuntimePort};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use {
     crate::domain_computation::primary_graph::WorthQueryProducerInvariantRequirement,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,

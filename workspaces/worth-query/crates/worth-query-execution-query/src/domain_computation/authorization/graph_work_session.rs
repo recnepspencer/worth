@@ -21,7 +21,7 @@ use crate::domain_computation::provider_session::{
 };
 
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 mod selected;
 pub use selected::{start_selected_operation_graph_work_admitted, SelectedOperationGraphWorkStop};

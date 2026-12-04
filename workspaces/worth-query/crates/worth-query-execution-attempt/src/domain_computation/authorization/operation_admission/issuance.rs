@@ -33,7 +33,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as DenialKind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
 
 /// Inputs from the graph-work owner and the installed operation's decision path.
 /// Attempt derives the operation record and checks the exact session and installed posture.

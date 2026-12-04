@@ -1,7 +1,7 @@
 //! Typed failures at Query's authorization dependencies.
 use super::{AuthorizationRefusal, WorthQueryOperationAuthorizationDenial as Denial};
-use crate::advancement_phase::WorthQueryForeignAdvancementPhase;
-use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSessionStartDenial;
+use crate::foreign_advancement_phase::WorthQueryForeignAdvancementPhase;
+use crate::managed_graph_session_denial::WorthQueryManagedGraphWorkSessionStartDenial;
 use std::{error::Error, fmt, sync::Arc};
 use worth_execution::ChargedBytes;
 use worth_query_admission::facade::graph_obligation::{
@@ -10,7 +10,7 @@ use worth_query_admission::facade::graph_obligation::{
 use worth_query_declaration::facade::application_schema::{
     ApplicationValueEncodeDenial, ApplicationValueValidationDenial,
 };
-use worth_query_execution_contracts::facade::runtime_time::WorthQueryRuntimeTimeDenial;
+use crate::facade::runtime_time::WorthQueryRuntimeTimeDenial;
 use worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenial;
 use worth_relational::facade::authorization::{
     RelationalAuthorizationObservationDenial, RelationalAuthorizationPlanDenial,
@@ -32,10 +32,10 @@ pub(super) enum NativeAuthorizationCause {
     InputEncoding(ApplicationValueEncodeDenial),
     InputValidation(ApplicationValueValidationDenial),
     ProductSelection(
-        worth_query_execution_contracts::facade::WorthQueryProductBranchAdmissionDenial,
+        crate::facade::WorthQueryProductBranchAdmissionDenial,
     ),
     ForeignPhase(WorthQueryForeignAdvancementPhase),
-    EntityResolution(worth_query_execution_contracts::facade::WorthQueryEntityResolutionDenial),
+    EntityResolution(crate::facade::WorthQueryEntityResolutionDenial),
     DurableDependencies(
         worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial,
     ),
@@ -228,7 +228,7 @@ impl Denial {
 
     pub fn product_selection_rejected(
         subject: &str,
-        cause: worth_query_execution_contracts::facade::WorthQueryProductBranchAdmissionDenial,
+        cause: crate::facade::WorthQueryProductBranchAdmissionDenial,
     ) -> Self {
         Self::retaining(
             AuthorizationRefusal::GraphWorkAdmissionUnavailable,
@@ -255,9 +255,9 @@ impl Denial {
 
     pub fn capability_resolution_rejected(
         subject: &str,
-        cause: worth_query_execution_contracts::facade::WorthQueryEntityResolutionDenial,
+        cause: crate::facade::WorthQueryEntityResolutionDenial,
     ) -> Self {
-        if let worth_query_execution_contracts::facade::WorthQueryEntityResolutionDenialKind::Stopped(stop) = cause.kind() {
+        if let crate::facade::WorthQueryEntityResolutionDenialKind::Stopped(stop) = cause.kind() {
             let mut denial = super::relational_read_denial(stop, subject);
             denial.native_cause = Some(Arc::new(NativeAuthorizationCause::EntityResolution(cause)));
             return denial;

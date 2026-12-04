@@ -1,6 +1,6 @@
 use crate::application_attempt_denial::WorthQueryApplicationAttemptDenial;
 use worth_execution::ExecutionAllocationDenial;
-use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use crate::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StoreDenial {
     Allocation(ExecutionAllocationDenial),

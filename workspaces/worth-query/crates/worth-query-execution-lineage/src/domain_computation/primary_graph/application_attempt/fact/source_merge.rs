@@ -39,7 +39,7 @@ impl Fact {
         &mut self,
         duplicate: Self,
         control: super::super::retained_decision_facts::StorageControl<'_, '_>,
-    ) -> Result<bool, worth_query_execution_runtime::facade::StoreDenial> {
+    ) -> Result<bool, worth_query_execution_contracts::facade::StoreDenial> {
         if !self.same_source_merge_key(&duplicate) {
             return Ok(false);
         }
@@ -51,7 +51,7 @@ impl Fact {
         &mut self,
         duplicate: Self,
         control: super::super::retained_decision_facts::StorageControl<'_, '_>,
-    ) -> Result<bool, worth_query_execution_runtime::facade::StoreDenial> {
+    ) -> Result<bool, worth_query_execution_contracts::facade::StoreDenial> {
         match (self, duplicate) {
             (
                 Fact::SourceReadAuthorization { observation: first },
@@ -68,7 +68,7 @@ impl Fact {
                 };
                 let equal = first.same_truth(&second, &mut |units| {
                     crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation::request_work(&execution, units)
-                        .map_err(worth_query_execution_runtime::facade::StoreDenial::ExecutionRequest)
+                        .map_err(worth_query_execution_contracts::facade::StoreDenial::ExecutionRequest)
                 })?;
                 control.check_live()?;
                 Ok(equal)
@@ -88,11 +88,11 @@ impl Fact {
                 };
                 let equal = first.same_truth(&second, &mut |units| {
                     crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation::request_work(&execution, units)
-                        .map_err(worth_query_execution_runtime::facade::StoreDenial::ExecutionRequest)
+                        .map_err(worth_query_execution_contracts::facade::StoreDenial::ExecutionRequest)
                 }, &mut |bytes| execution.reserve_retained_memory(bytes)
-                    .map_err(worth_query_execution_runtime::facade::StoreDenial::ExecutionRequest),
+                    .map_err(worth_query_execution_contracts::facade::StoreDenial::ExecutionRequest),
                     &mut comparison_fault,
-                    &mut |left, right| left.same_content(&execution, right).map_err(worth_query_execution_runtime::facade::StoreDenial::Content))?;
+                    &mut |left, right| left.same_content(&execution, right).map_err(worth_query_execution_contracts::facade::StoreDenial::Content))?;
                 control.check_live()?;
                 Ok(equal)
             }
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn repeated_source_facts_retain_one_body_and_conflicting_truth_poison_completion() {
         use super::super::super::retained_decision_facts::{AuthoringSourceFacts, StorageControl};
-        use worth_query_execution_runtime::facade::StoreDenial;
+        use worth_query_execution_contracts::facade::StoreDenial;
         let control = StorageControl::new(
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             None,
@@ -314,9 +314,9 @@ mod tests {
 
 fn comparison_fault(
     cause: worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
-) -> worth_query_execution_runtime::facade::StoreDenial {
+) -> worth_query_execution_contracts::facade::StoreDenial {
     use worth_query_execution_contracts::facade::ProjectionContentComparisonFault as Fault;
-    use worth_query_execution_runtime::facade::StoreDenial;
+    use worth_query_execution_contracts::facade::StoreDenial;
     match cause {
         Fault::ContentInconsistency => StoreDenial::ContentInconsistency,
         Fault::CapacityOverflow => StoreDenial::Representability,

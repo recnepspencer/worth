@@ -86,7 +86,7 @@ pub(super) fn changed(
         &Candidate,
     ) -> Result<
         Option<String>,
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     >,
     final_locator: String,
     detail: impl Fn(&str) -> String,

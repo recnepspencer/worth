@@ -23,7 +23,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryProjectedApplicationMutation,
 };
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::RelationId;
 

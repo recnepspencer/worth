@@ -25,7 +25,7 @@ use worth_query_execution_runtime::facade::request_execution::phase_custody::{
     execution_for, execution_request_for,
 };
 
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 use worth_relational::facade::identity::EntityId;
 use {

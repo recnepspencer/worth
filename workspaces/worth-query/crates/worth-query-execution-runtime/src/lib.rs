@@ -21,19 +21,11 @@ pub(crate) use worth_query_execution_foundation::facade::{
     equality_type_id, execution_digest, relational_snapshot_release,
 };
 
-mod authorization_denial;
-
-mod retained_decision_fact_denial;
-
-mod application_attempt_denial;
-
 mod idempotency_resolution_denial;
 
 mod recovery_handle_denial;
 
 mod operation_input_capture_denial;
-
-mod storage_retention_denial;
 
 mod inbound_source_control_denial;
 

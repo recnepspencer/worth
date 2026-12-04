@@ -16,7 +16,7 @@ pub(super) fn superseded_window<'s>(
         &Candidate,
     ) -> Result<
         Option<&'s crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact>,
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     >,
 ) -> Result<(), CoupledSupportPreparationDenial> {
     let rounds = super::changed::rounds(members);

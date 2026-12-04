@@ -15,7 +15,7 @@ impl WorthQueryPrimaryGraphApplicationDecisionFact {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         Self::remains_equal_in(self, execution, runtime, snapshot)
     }

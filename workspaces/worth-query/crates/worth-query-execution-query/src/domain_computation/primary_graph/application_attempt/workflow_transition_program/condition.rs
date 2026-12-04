@@ -21,7 +21,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEffectProgram, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub trait PreparedWorkflowConditionRuntimeExt<Schema, Operation, Input, Scope>: Sized
 where

@@ -238,7 +238,7 @@ fn is_stage(writer: &CoupledApplicationMember) -> bool {
 }
 
 fn require_answer(
-    answer: Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>,
+    answer: Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>,
     source: worth_relational::facade::identity::EntityId,
     changed: impl FnOnce() -> String,
 ) -> Result<(), CoupledSupportPreparationDenial> {

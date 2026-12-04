@@ -32,7 +32,7 @@ use super::super::{
 use super::{intent_identity, PublishedWorkflowInstanceRef};
 use close::ClosedWorkflowInstance;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 const HISTORY: WorthQueryApplicationAttemptDenialKind =
     WorthQueryApplicationAttemptDenialKind::WorkflowInstanceHistoryUnavailable;

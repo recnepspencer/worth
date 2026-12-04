@@ -8,7 +8,7 @@ use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::AspectDefinition;
 use worth_query_declaration::facade::application_schema::fragment::RecordFieldDefinition;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 
 fn erase<S, E>(target: &EffectEntity<S, E>) -> ErasedCandidate {
     use worth_query_execution_lineage::facade::ports::EffectEntityInternalPort as _;

@@ -292,9 +292,9 @@ impl DecisionReads {
 }
 
 fn source_merge_stop(
-    cause: worth_query_execution_runtime::facade::StoreDenial,
+    cause: worth_query_execution_contracts::facade::StoreDenial,
 ) -> worth_relational::facade::mvcc::CompanionPreflightStop {
-    use worth_query_execution_runtime::facade::StoreDenial;
+    use worth_query_execution_contracts::facade::StoreDenial;
     use worth_relational::facade::mvcc::CompanionPreflightStop as Stop;
     use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
     match cause {

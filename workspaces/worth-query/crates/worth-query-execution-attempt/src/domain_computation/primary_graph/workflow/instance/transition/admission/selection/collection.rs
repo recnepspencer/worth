@@ -6,7 +6,7 @@ use super::{
     WorkflowTransitionProgressBasis,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn select_assessment_collection(
     compiled: &CompiledWorkflowDefinition,

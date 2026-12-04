@@ -9,7 +9,7 @@ use crate::basis::WorthQueryProductBranchReadIdentity;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Upper-layer runtime port for `WorkflowOperationAuthority::validate_before_handler`.
 pub trait WorkflowOperationAuthorityRuntimePort<Schema>

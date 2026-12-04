@@ -25,7 +25,7 @@ use super::{
     WorthQueryApplicationEffectEntity, WorthQueryApplicationEffectProgramBuilder,
     WorthQueryApplicationRealizedEffect,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::transactions::EntityReference;
 
 type Refused = WorthQueryApplicationAttemptDenial;

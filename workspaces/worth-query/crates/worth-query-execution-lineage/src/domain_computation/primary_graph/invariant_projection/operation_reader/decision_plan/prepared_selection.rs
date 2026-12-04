@@ -62,7 +62,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             .record_selection(field)
             .map_err(|cause| {
                 HandlerExecutionDenial::new(
-                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::from(
                         cause,
                     ),
                 )

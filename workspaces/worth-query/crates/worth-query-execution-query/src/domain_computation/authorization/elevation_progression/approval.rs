@@ -35,7 +35,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 use support_currentness::refresh_exact_support;
 
@@ -73,7 +73,7 @@ where
         }
         let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
-            Err(_) => return Err(approval_denial(requested, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
+            Err(_) => return Err(approval_denial(requested, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
         self.authorize_elevation_approval_with_request(
             &execution,

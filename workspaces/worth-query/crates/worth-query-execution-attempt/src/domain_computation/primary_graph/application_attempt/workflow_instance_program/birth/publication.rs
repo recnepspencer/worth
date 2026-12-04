@@ -5,7 +5,7 @@ use super::{
     mismatch, ApplicationMutationBinding, ApplicationSchema, RequiredWorkflowBirth, TypeId,
     WorthQueryApplicationOutputRole,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl RequiredWorkflowBirth {
     pub fn instance_in(

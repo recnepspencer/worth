@@ -21,7 +21,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryRecoveredApplicationCommitReceipt,
 };
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Publishes the installed mutation for the accepted source operation.
 pub trait InboundCompletionPublisher: Send + Sync {

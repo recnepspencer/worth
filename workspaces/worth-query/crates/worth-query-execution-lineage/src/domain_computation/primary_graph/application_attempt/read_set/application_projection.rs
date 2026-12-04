@@ -4,7 +4,7 @@ use super::super::WorthQueryApplicationObservedFact as Fact;
 use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use std::{collections::BTreeMap, sync::Arc};
 use worth_execution::ExecutionMemoryReservation;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 #[derive(Debug)]
 pub struct CompletedFactProjection {

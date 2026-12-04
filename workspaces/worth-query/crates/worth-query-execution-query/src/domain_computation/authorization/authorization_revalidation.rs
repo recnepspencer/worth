@@ -13,7 +13,7 @@ mod workflow_approval;
 use worth_query_installation::facade::ApplicationSchema;
 
 use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 use currentness::*;
 use worth_query_execution_attempt::facade::domain_computation::authorization::authorization_revalidation::RevalidationObservationAxes;

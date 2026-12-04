@@ -48,7 +48,7 @@ use crate::domain_computation::primary_graph::workflow::{
 };
 use lineage::successor_identity;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub mod successor;
 use successor::successor_effects;
 

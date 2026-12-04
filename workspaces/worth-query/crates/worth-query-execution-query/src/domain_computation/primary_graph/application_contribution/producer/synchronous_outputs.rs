@@ -205,7 +205,7 @@ fn checkpoint(
     subject: &str,
     work: u64,
 ) -> Result<(), SynchronousOutputFailure> {
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
     let denied = |cause: worth_execution::WorkCeilingDenial| {
         SynchronousOutputFailure(CoupledSourceReadStop::capture(
             Denial::relational_read_stopped(cause.into(), subject),

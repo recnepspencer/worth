@@ -9,7 +9,7 @@ use crate::domain_computation::primary_graph::workflow::instance::{
     WorkflowTransitionReplayProjection,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod proposal_need;
 pub use proposal_need::{select_current_proposal_need, SelectedWorkflowProposal};

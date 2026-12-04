@@ -5,7 +5,7 @@ use super::{
     WorthQueryInstalledApplicationWorkflowSpec, WorthQueryProjectedApplicationMutation,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn authorize_advance<Capability, Spec, Schema, Operation, Input, Scope>(
     reads: &WorthQueryCompleteApplicationReadSet<

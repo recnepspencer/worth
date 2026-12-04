@@ -1,6 +1,6 @@
 //! Typed authorization denial topology.
 
-use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use crate::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_foundation::facade::domain_computation::application_outcome_identity::WorthQueryApplicationOutcomeIdentity;
 pub mod capacity;
 mod native_cause;
@@ -12,7 +12,7 @@ pub use relational_read::denial as relational_read_denial;
 pub use relational_read::kernel_stop_kind;
 pub use relational_read::principal_currentness;
 
-use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use crate::facade::WorthQueryOperationAuthorizationDenialKind;
 
 pub mod explanation;
 pub use explanation::WorthQueryApplicationAuthorizationExplanationCause;
@@ -143,7 +143,7 @@ impl std::error::Error for WorthQueryOperationAuthorizationDenial {
 }
 
 pub fn product_security_basis_denial(
-    denial: worth_query_execution_contracts::facade::WorthQueryProductBranchAdmissionDenial,
+    denial: crate::facade::WorthQueryProductBranchAdmissionDenial,
     subject: impl Into<String>,
 ) -> WorthQueryOperationAuthorizationDenial {
     WorthQueryOperationAuthorizationDenial::new(

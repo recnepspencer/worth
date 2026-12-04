@@ -1,18 +1,43 @@
 //! Outcomes shared by handler-owned decision and candidate work.
 
+use std::error::Error;
+use worth_query_execution_contracts::facade::{
+    WorthQueryApplicationAttemptDenial, WorthQueryApplicationUnobservedWrite,
+};
+
 use super::HandlerInterruption;
 use crate::domain_computation::primary_graph::WorthQueryDomainRefusal;
 
 /// Execution failure reported by handler-owned decision or candidate work.
 #[derive(Debug)]
 pub struct HandlerExecutionDenial {
-    source: Box<dyn std::error::Error + Send + Sync>,
+    source: HandlerExecutionCause,
+}
+
+#[derive(Debug)]
+enum HandlerExecutionCause {
+    Attempt(Box<WorthQueryApplicationAttemptDenial>),
+    Other(Box<dyn Error + Send + Sync>),
 }
 
 impl HandlerExecutionDenial {
     pub fn new(source: impl std::error::Error + Send + Sync + 'static) -> Self {
         Self {
-            source: Box::new(source),
+            source: HandlerExecutionCause::Other(Box::new(source)),
+        }
+    }
+
+    pub fn unobserved_write(&self) -> Option<&WorthQueryApplicationUnobservedWrite> {
+        match &self.source {
+            HandlerExecutionCause::Attempt(denial) => denial.unobserved_write(),
+            HandlerExecutionCause::Other(_) => None,
+        }
+    }
+
+    fn cause(&self) -> &(dyn Error + 'static) {
+        match &self.source {
+            HandlerExecutionCause::Attempt(source) => source.as_ref(),
+            HandlerExecutionCause::Other(source) => source.as_ref(),
         }
     }
 
@@ -22,22 +47,39 @@ impl HandlerExecutionDenial {
     where
         Denial: std::error::Error + Send + Sync + 'static,
     {
-        match self.source.downcast::<Denial>() {
+        let source: Box<dyn Error + Send + Sync> = match self.source {
+            HandlerExecutionCause::Attempt(denial) if !is_application_attempt::<Denial>() => {
+                return Err(Self { source: HandlerExecutionCause::Attempt(denial) });
+            }
+            HandlerExecutionCause::Attempt(denial) => denial,
+            HandlerExecutionCause::Other(denial) => denial,
+        };
+        match source.downcast::<Denial>() {
             Ok(denial) => Ok(*denial),
-            Err(source) => Err(Self { source }),
+            Err(source) => Err(Self { source: HandlerExecutionCause::Other(source) }),
         }
+    }
+}
+
+fn is_application_attempt<Denial: 'static>() -> bool {
+    std::any::TypeId::of::<Denial>() == std::any::TypeId::of::<WorthQueryApplicationAttemptDenial>()
+}
+
+impl From<WorthQueryApplicationAttemptDenial> for HandlerExecutionDenial {
+    fn from(source: WorthQueryApplicationAttemptDenial) -> Self {
+        Self { source: HandlerExecutionCause::Attempt(Box::new(source)) }
     }
 }
 
 impl std::fmt::Display for HandlerExecutionDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.source.fmt(formatter)
+        std::fmt::Display::fmt(self.cause(), formatter)
     }
 }
 
 impl std::error::Error for HandlerExecutionDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.source.as_ref())
+        Some(self.cause())
     }
 }
 

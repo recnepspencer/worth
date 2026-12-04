@@ -9,7 +9,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as Kind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
@@ -103,7 +103,7 @@ impl WorthQueryDelegationActivationDecisionFact {
         session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         narrowing: RelationalAuthorizationObservationEvidence,
-    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<Self, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         let native_dependencies =
             super::durable_dependencies::capture(execution, runtime, &narrowing)?;

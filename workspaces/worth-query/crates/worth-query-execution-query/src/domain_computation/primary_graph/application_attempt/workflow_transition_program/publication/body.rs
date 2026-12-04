@@ -31,7 +31,7 @@ pub enum WorkflowApprovalBodyPreparation<Prepared> {
 pub enum WorkflowApprovalBodyDenial {
     Body(WorthQueryOperationBodyDenial),
     Handler(MutationHandlerExecutionDenial),
-    Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
+    Attempt(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial),
     Signing(super::super::super::signed_creation::WorthQuerySignedCreationPreparationDenial),
     Idempotency(
         worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial,

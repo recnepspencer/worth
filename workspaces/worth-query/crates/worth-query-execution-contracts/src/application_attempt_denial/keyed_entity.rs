@@ -3,7 +3,7 @@ use super::{
     AttemptDenialCause, WorthQueryApplicationAttemptDenial as Denial,
     WorthQueryApplicationAttemptDenialKind as Kind,
 };
-use worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal;
+use crate::facade::WorthQueryKeyedEntityRefusal;
 impl Denial {
     /// A write names a unique value another entity holds, or names it twice.
     pub fn unique_value_taken(subject: String, keyed: WorthQueryKeyedEntityRefusal) -> Self {

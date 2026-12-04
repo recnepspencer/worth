@@ -124,9 +124,9 @@ impl FailedDecisionRead {
     pub fn into_attempt_denial(
         self,
         operation: &str,
-    ) -> worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial {
+    ) -> worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial {
         use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
         match self {
             Self::Execution(cause) => Denial::relational_read_stopped(cause, operation),
             failed => Denial::new(Kind::MissingAuthoritativeFact, format!("{failed:?}")),

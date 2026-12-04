@@ -51,7 +51,7 @@ impl<'serialization, 'admission, Schema, Operation, Input, Scope>
         Outcome,
         (
             Subject,
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
         ),
     > {
         if let Err(denial) = self.admission.validate_current_authority() {

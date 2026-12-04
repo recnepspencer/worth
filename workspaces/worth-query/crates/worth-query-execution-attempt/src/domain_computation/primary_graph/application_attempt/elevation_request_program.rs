@@ -9,7 +9,7 @@ use super::effect_validation::{canonical_key, denial};
 use crate::domain_computation::application_contract_admission::application_contract_exactly_matches_program_targets;
 use crate::domain_computation::authorization::WorthQueryElevationRequestBinding;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 use super::elevation_request_outcome::requested_outcome;
 use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};

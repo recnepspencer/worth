@@ -9,7 +9,7 @@ use super::{
 };
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl MutationReadAttemptCore<'_, '_, '_> {
     pub(super) fn complete_full(
@@ -226,7 +226,7 @@ impl MutationReadAttemptCore<'_, '_, '_> {
             .len()
             .checked_add(self.source_facts.len())
             .ok_or_else(|| {
-                worth_query_execution_runtime::facade::StoreDenial::Representability
+                worth_query_execution_contracts::facade::StoreDenial::Representability
                     .into_attempt_denial(operation)
             })?;
         let check_authority = || {

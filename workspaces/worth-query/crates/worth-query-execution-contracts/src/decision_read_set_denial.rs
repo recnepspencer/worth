@@ -18,7 +18,7 @@ pub enum WorthQueryDecisionReadSetDenialKind {
         worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption,
     ),
     AllocationDenied,
-    ExecutionRequest(crate::domain_computation::WorthQueryProviderSessionDenialKind),
+    ExecutionRequest(crate::provider_session_denial_kind::WorthQueryProviderSessionDenialKind),
     ActiveSnapshotCapacityExhausted {
         maximum_active_snapshots: usize,
     },
@@ -35,7 +35,7 @@ pub struct WorthQueryDecisionReadSetFailure {
     detail: Arc<str>,
     allocation: Option<ExecutionAllocationDenial>,
     managed_index:
-        Option<crate::domain_computation::primary_graph::WorthQueryManagedIndexWorkDenial>,
+        Option<crate::managed_index_denial::WorthQueryManagedIndexWorkDenial>,
     pub native_query_read_stop:
         Option<Arc<worth_relational::facade::runtime::QueryReadExecutionStop>>,
 }
@@ -87,7 +87,7 @@ impl WorthQueryDecisionReadSetFailure {
 
     pub fn with_managed_index_denial(
         mut self,
-        cause: crate::domain_computation::primary_graph::WorthQueryManagedIndexWorkDenial,
+        cause: crate::managed_index_denial::WorthQueryManagedIndexWorkDenial,
     ) -> Self {
         self.managed_index = Some(cause);
         self
@@ -96,7 +96,7 @@ impl WorthQueryDecisionReadSetFailure {
     /// The original pure provider or controlled refusal during consistency.
     pub fn managed_index_denial(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::WorthQueryManagedIndexWorkDenial> {
+    ) -> Option<&crate::managed_index_denial::WorthQueryManagedIndexWorkDenial> {
         self.managed_index.as_ref()
     }
 

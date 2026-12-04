@@ -3,7 +3,7 @@ use super::WorthQueryProviderAttemptPreparation;
 use crate::domain_computation::primary_graph::application_attempt::provider_binding::{
     prepare_provider_attempt, WorthQueryPreparedApplicationProviderAttempt,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn prepare_application_provider_attempt(
     provider: &crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider,

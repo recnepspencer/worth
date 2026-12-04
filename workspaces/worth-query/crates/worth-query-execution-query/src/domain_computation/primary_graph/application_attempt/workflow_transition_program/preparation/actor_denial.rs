@@ -6,7 +6,7 @@ use worth_query_installation::facade::{
 
 use super::*;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 /// An actor permission denial can identify the blocked posture, but never
 /// authorizes reading the workflow's live head.

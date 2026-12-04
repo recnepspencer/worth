@@ -18,7 +18,7 @@ use worth_query_installation::facade::InstalledOperationCatalog;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 
 /// Opaque entry refusal. Its causes cannot contain a landed receipt or cleanup

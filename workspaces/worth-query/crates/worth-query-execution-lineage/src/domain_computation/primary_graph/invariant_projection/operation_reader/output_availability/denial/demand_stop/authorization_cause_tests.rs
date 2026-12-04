@@ -5,7 +5,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as AuthKind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Authorization;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Authorization;
 
 #[test]
 fn entry_custody_output_source_cancellation_and_expiry_keep_their_causes() {

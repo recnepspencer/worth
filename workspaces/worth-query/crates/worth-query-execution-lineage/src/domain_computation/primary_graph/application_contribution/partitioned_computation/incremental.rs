@@ -148,7 +148,7 @@ pub fn begin<Key, Item, Reduced, Schema, Operation>(
     input_digest: [u8; 32],
 ) -> Result<
     Begun<Key, Item, Reduced>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 >
 where
     Key: Send + Sync + 'static,

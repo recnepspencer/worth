@@ -25,7 +25,7 @@ where
         let security = self
             .admit_product_security_basis(execution, &product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial, &operation,
                 )
             })?;
@@ -212,7 +212,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial,
                     "observed commit authorization",
                 )
@@ -249,7 +249,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial,
                     "capability commit authorization",
                 )
@@ -269,7 +269,7 @@ where
                     .decision()
                     .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
                     .map_err(|cause| {
-                        worth_query_execution_runtime::facade::relational_read_denial(
+                        worth_query_execution_contracts::facade::relational_read_denial(
                             cause,
                             "authorization currentness",
                         )

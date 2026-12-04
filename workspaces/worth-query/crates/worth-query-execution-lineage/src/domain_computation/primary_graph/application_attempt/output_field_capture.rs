@@ -1,5 +1,5 @@
 //! Original postcommit capture failure custody, distinct from absent Native evidence.
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OutputFieldCaptureFailure {
     Rebase {

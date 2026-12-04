@@ -4,7 +4,7 @@ use worth_query_declaration::facade::{
     application_query::{ApplicationQueryBinding, ApplicationQueryParameterSet},
     application_schema::ApplicationSchema,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
 
 pub fn capture_parameters<Schema, Binding>(

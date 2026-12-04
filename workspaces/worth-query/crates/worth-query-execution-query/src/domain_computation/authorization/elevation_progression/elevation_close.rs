@@ -29,7 +29,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 super::terminal_admission::terminal_admission! {
     authorize_elevation_close, authorize_elevation_close_with_request,

@@ -100,7 +100,7 @@ impl WorthQueryPrincipalCurrentnessDependency {
     > {
         self.freshness
             .remains_current_in(execution, runtime, snapshot, &self.layout, &self.binding)
-            .map_err(worth_query_execution_runtime::facade::principal_currentness)
+            .map_err(worth_query_execution_contracts::facade::principal_currentness)
     }
 }
 

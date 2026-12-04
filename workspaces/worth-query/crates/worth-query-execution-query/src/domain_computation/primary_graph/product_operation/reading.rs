@@ -27,7 +27,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     WorthQueryApplicationOperationInstallationDenial, WorthQueryPrincipalBindingInstallationDenial,
 };

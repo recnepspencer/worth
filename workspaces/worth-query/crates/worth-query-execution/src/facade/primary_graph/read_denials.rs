@@ -5,7 +5,7 @@ pub use crate::domain_computation::primary_graph::application_query::{
 };
 pub use crate::domain_computation::primary_graph::provider::RebaseVerificationReason;
 pub use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
-pub use worth_query_execution_runtime::facade::StoreDenial;
+pub use worth_query_execution_contracts::facade::StoreDenial;
 pub use worth_relational::facade::{
     branch::RelationalBranchBasisDenial, indexes::BoundedEntityFieldLookupDenialKind,
 };

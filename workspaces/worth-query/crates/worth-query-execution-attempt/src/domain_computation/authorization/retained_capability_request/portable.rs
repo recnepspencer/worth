@@ -59,7 +59,7 @@ pub enum WorkflowApprovalRequestEncodingDenial {
     TooLarge,
     NonPortableValue,
     InvalidRequest,
-    Native(Box<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>),
+    Native(Box<worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>),
 }
 
 impl std::fmt::Display for WorkflowApprovalRequestEncodingDenial {
@@ -86,7 +86,7 @@ impl std::error::Error for WorkflowApprovalRequestEncodingDenial {
 pub enum WorkflowApprovalRequestDecodingDenial {
     InvalidRequest,
     Json(ApprovalJsonDenial),
-    Actor(Box<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>),
+    Actor(Box<worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>),
 }
 
 impl std::fmt::Display for WorkflowApprovalRequestDecodingDenial {
@@ -140,11 +140,11 @@ impl From<serde_json::Error> for WorkflowApprovalRequestDecodingDenial {
     }
 }
 
-impl From<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+impl From<worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     for WorkflowApprovalRequestDecodingDenial
 {
     fn from(
-        cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         Self::Actor(Box::new(cause))
     }
@@ -200,7 +200,7 @@ impl WorthQueryRetainedCapabilityRequest {
         let portable: PortableRequest = serde_json::from_str(encoded)?;
         crate::domain_computation::primary_graph::workflow::actor::encoding::check_live(execution)?;
         validate_portable(&portable).map_err(|cause| {
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(
                 "workflow approval request validation", cause,
             )
         })?;

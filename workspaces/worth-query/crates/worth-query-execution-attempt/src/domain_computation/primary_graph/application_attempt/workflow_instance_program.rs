@@ -23,7 +23,7 @@ use crate::domain_computation::primary_graph::workflow::{
     instance::{visit_instance_start_facts, WorkflowLineageCarry},
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod birth;
 pub mod cancellation;

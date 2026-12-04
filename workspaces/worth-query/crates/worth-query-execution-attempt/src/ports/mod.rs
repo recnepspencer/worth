@@ -26,7 +26,7 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePredicatePreparation;
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
 use crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Upper-layer applied-read support checked during coupled candidate preparation.
 pub trait CandidateReadSupportPort: Send + Sync {
@@ -280,7 +280,7 @@ pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
     fn validate_workflow_candidate(
         &self,
         batch: &worth_relational::facade::transactions::WorkerIntentBatch,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>;
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>;
     fn capture_coupled_outputs(
         &self,
         execution: &ExecutionRequest<'_, '_>,

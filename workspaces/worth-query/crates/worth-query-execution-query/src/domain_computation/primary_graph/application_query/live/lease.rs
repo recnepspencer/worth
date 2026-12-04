@@ -164,7 +164,7 @@ where
     ) -> WorthQueryApplicationLiveOutcome<Query, QueryResult> {
         let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(request) => request,
-            Err(_) => return WorthQueryApplicationLiveOutcome::AuthorizationDenied(Box::new(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
+            Err(_) => return WorthQueryApplicationLiveOutcome::AuthorizationDenied(Box::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
         let execution = &phase_request;
 

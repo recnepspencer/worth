@@ -2,9 +2,9 @@
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
-use worth_query_execution_runtime::facade::WorthQueryStorageRetentionDenial;
-use worth_query_execution_runtime::facade::WorthQueryStorageRetentionProgress;
-use worth_query_execution_runtime::facade::WorthQueryStorageRetentionStop;
+use worth_query_execution_contracts::facade::WorthQueryStorageRetentionDenial;
+use worth_query_execution_contracts::facade::WorthQueryStorageRetentionProgress;
+use worth_query_execution_contracts::facade::WorthQueryStorageRetentionStop;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::runtime::{
     RelationalRetentionPassProgress, RelationalRetentionPassStop,

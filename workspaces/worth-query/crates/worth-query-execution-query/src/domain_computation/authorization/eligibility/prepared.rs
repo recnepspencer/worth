@@ -30,7 +30,7 @@ use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipal
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as AuthorizationKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledAbilityRequirement,
     WorthQueryInstalledPrincipalBinding,

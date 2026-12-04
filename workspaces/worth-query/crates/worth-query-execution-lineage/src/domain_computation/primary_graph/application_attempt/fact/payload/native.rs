@@ -5,7 +5,7 @@ use super::{Fact, FactPayload, StorageControl};
 use crate::domain_computation::primary_graph::fact_verification_observation;
 use std::cell::RefCell;
 use worth_execution::{ExecutionAllocationDenial, ExecutionArray, ExecutionArrayBuilder};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 const CHUNK: usize = 32;
 type AuthorSlots<T> = ExecutionArray<RefCell<Option<T>>>;

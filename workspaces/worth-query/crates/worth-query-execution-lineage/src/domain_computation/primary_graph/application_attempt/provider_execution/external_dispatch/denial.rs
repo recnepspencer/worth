@@ -350,7 +350,7 @@ impl WorthQueryExternalRedispatchDenial {
 
 impl WorthQueryExternalRedispatchDenial {
     pub fn from_admission_authorization(
-        denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        denial: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     ) -> Self {
         Self::AdmissionAuthorization(denial.kind())
     }

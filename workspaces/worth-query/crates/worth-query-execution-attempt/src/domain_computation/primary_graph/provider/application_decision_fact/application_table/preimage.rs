@@ -1,7 +1,7 @@
 //! Targeted preimage views retain their transient projection allocation.
 use super::*;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionMemoryReservation};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub struct ProjectedPreImageCandidates {
     facts: Vec<Decision>,

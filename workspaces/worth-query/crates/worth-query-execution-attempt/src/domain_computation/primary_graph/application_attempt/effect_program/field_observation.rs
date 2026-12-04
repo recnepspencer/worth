@@ -1,7 +1,7 @@
 //! Existing-entity writes require the exact completed decision field address.
 use super::WorthQueryApplicationEffectProgramBuilder;
 use worth_foundational::facade::AspectFieldLocator;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::EntityId;
 
 impl<Schema, Operation, Input, Scope>

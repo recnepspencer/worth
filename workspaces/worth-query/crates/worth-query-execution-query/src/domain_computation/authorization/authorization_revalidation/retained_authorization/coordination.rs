@@ -10,7 +10,7 @@ use crate::domain_computation::authorization::delegation_admission::WorthQueryCa
 use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
 use crate::domain_computation::authorization::WorthQueryRetainedCapabilityAuthorization;
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchema;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -64,7 +64,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial,
                     "retained conventional authorization",
                 )
@@ -95,7 +95,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial,
                     "retained capability authorization",
                 )
@@ -145,7 +145,7 @@ where
         let security = self
             .admit_capability_read_security_basis(execution, &product, &prepared)
             .map_err(|cause| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     cause,
                     "workflow read security",
                 )
@@ -225,7 +225,7 @@ where
             .decision()
             .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
             .map_err(|cause| {
-                worth_query_execution_runtime::facade::relational_read_denial(
+                worth_query_execution_contracts::facade::relational_read_denial(
                     cause,
                     "authorization currentness",
                 )

@@ -31,7 +31,7 @@ use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOpera
 use crate::domain_computation::provider_session::ManagedGraphWorkSessionPrimaryExt;
 use crate::ports::{ApplicationReadAttemptAdmissionPort, WorthQueryReadAttemptRuntimeContext};
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
     ApplicationReadAttemptAdmissionPort<'request, 'authority, Schema, Operation, Input, Scope>

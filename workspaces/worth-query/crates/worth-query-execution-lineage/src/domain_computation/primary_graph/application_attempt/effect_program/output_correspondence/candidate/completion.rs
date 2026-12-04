@@ -11,7 +11,7 @@ use super::super::WorthQueryApplicationOutputPosture;
 use super::{denial, family_matches, WorthQueryApplicationOutputCorrespondenceCandidate};
 use crate::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryApplicationRealizedEffect;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl WorthQueryApplicationOutputCorrespondenceCandidate {
     pub fn validate_effects(

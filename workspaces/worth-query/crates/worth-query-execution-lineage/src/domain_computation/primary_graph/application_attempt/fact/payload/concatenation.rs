@@ -2,7 +2,7 @@
 use super::{FactPayload, FactStorage, StorageControl};
 use crate::domain_computation::primary_graph::fact_verification_observation;
 use worth_execution::ExecutionArrayBuilder;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 impl FactPayload {
     /// Append preserves both original backings and their complete reservations.

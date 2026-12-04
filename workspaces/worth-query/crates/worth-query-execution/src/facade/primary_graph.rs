@@ -290,19 +290,12 @@ pub use worth_query_execution_contracts::facade::{
     WorthQueryPrincipalResolutionDenial, WorthQueryPrincipalResolutionDenialKind,
     WorthQueryPrincipalResolutionRefusalKind,
 };
-pub use worth_query_execution_runtime::facade::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAuthorizationExplanationCause,
-    WorthQueryApplicationIdempotencyResolutionDenial,
-    WorthQueryApplicationIdempotencyResolutionDenialKind, WorthQueryApplicationUnobservedWrite,
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialIdentity,
-};
+pub use worth_query_execution_contracts::facade::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationAuthorizationExplanationCause, WorthQueryApplicationUnobservedWrite, WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialIdentity};
+pub use worth_query_execution_runtime::facade::{WorthQueryApplicationIdempotencyResolutionDenial, WorthQueryApplicationIdempotencyResolutionDenialKind};
 pub use worth_query_execution_runtime::facade::{
     WorthQueryApplicationContinuationDenial, WorthQueryApplicationContinuationDenialKind,
 };
-pub use worth_query_execution_runtime::facade::{
-    WorthQueryStorageRetentionDenial, WorthQueryStorageRetentionProgress,
-    WorthQueryStorageRetentionStop,
-};
+pub use worth_query_execution_contracts::facade::{WorthQueryStorageRetentionDenial, WorthQueryStorageRetentionProgress, WorthQueryStorageRetentionStop};
 
 pub use crate::domain_computation::primary_graph::output_lineage::{
     WorthQueryPriorOutputDenial, WorthQueryPriorOutputDenialKind,

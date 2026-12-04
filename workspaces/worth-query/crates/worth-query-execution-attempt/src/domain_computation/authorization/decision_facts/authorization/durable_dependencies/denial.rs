@@ -1,8 +1,8 @@
 //! Preserve the native wire owner's resource and control refusal at Query doors.
 use crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial as Decode;
 use crate::domain_computation::primary_graph::workflow::actor;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Admission;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Admission;
 use worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial as Native;
 
 pub(super) fn decode(cause: Native) -> Decode {

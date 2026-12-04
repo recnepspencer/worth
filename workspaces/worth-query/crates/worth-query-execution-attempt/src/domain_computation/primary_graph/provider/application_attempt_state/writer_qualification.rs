@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::application_attempt::fact::touch_k
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationDecisionFact as Fact;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 
 impl super::super::WorthQueryPrimaryGraphProvider {
     /// The touch keys of every decision fact `session`'s writer read

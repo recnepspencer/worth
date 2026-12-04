@@ -30,7 +30,7 @@ where
             Input,
             Scope,
         >,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     > {
         if let Some(authority) = approval_authority {
             self.readmit_workflow_approval_authority(execution, authority, admission)?;

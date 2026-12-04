@@ -30,7 +30,7 @@ use crate::domain_computation::primary_graph::{
 use crate::domain_computation::WorthQueryProviderSessionFailure;
 use worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(in crate::domain_computation::primary_graph) fn prepared_correction_source(
     port: &dyn PreparedCorrectionSourcePort,

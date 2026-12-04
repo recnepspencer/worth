@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::WorthQueryManagedComputationResour
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 impl NativeRead<'_, '_> {
     pub fn observe_field(
         &mut self,

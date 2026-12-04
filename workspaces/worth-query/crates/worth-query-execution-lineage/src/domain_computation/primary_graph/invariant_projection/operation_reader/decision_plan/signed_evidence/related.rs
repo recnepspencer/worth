@@ -7,7 +7,7 @@ use super::{
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_foundational::expression_api::ExpressionValue;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as AttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as AttemptDenial;
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>

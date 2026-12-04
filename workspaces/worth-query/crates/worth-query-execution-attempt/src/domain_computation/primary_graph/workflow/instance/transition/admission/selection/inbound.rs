@@ -5,7 +5,7 @@ use super::{
     SelectedWorkflowInbound, WorkflowInstanceProgress,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn select_inbound(
     compiled: &CompiledWorkflowDefinition,

@@ -50,7 +50,7 @@ use crate::domain_computation::provider_session::{
 };
 use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
 use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 #[path = "admitted_operation_port_impl.rs"]
 mod impls;

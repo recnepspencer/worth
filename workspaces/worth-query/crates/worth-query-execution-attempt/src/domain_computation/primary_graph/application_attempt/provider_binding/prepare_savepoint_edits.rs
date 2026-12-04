@@ -5,7 +5,7 @@ use super::effect_lowering::{
 };
 use super::{progression_denial, WorthQueryApplicationRealizedEffect};
 use std::collections::BTreeSet;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     identity::PartitionId,
     transactions::{MutationIntent, WorkerIntentBatch},

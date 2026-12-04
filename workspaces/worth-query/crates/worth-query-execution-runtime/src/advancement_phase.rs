@@ -1,5 +1,6 @@
 use crate::domain_computation::primary_graph::application_contribution::request_execution::QueryRequestExecution;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase;
 
 /// The source is always known; bootstrap and owner-only phases cannot lend a
 /// Relational request by omitting a comparison.
@@ -22,33 +23,6 @@ pub(crate) type AdmittedAt = Result<
     worth_foundational::facade::CanonicalTimestamp,
     worth_query_execution_contracts::facade::runtime_time::WorthQueryRuntimeTimeDenial,
 >;
-
-/// The receiving installed runtime differs from the one that lent the phase.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub struct WorthQueryForeignAdvancementPhase(());
-
-impl TryFrom<worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
-    for WorthQueryForeignAdvancementPhase
-{
-    type Error = worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
-
-    fn try_from(denial: Self::Error) -> Result<Self, Self::Error> {
-        match denial {
-            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
-                worth_query_execution_contracts::facade::WorthQueryManagedComputationResourceDenial::ForeignAdvancementPhase,
-            ) => Ok(Self(())),
-            denial => Err(denial),
-        }
-    }
-}
-
-impl From<WorthQueryForeignAdvancementPhase>
-    for worth_query_execution_contracts::facade::WorthQueryAdvancementDenial
-{
-    fn from(_: WorthQueryForeignAdvancementPhase) -> Self {
-        Self::Resource(worth_query_execution_contracts::facade::WorthQueryManagedComputationResourceDenial::ForeignAdvancementPhase)
-    }
-}
 
 /// A phase borrows custody during one higher-ranked callback.
 /// Completion consumes it; neither a caller nor a product can manufacture it.
@@ -108,7 +82,7 @@ pub fn request_for_owner<'scope>(
     owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
 ) -> Result<ExecutionRequest<'scope, 'scope>, WorthQueryForeignAdvancementPhase> {
     if phase.owner != Some(owner) {
-        return Err(WorthQueryForeignAdvancementPhase(()));
+        return Err(WorthQueryForeignAdvancementPhase);
     }
     Ok(phase.admitted_request())
 }
@@ -118,17 +92,9 @@ pub fn request_for_source<'scope>(
     source_instance: u64,
 ) -> Result<ExecutionRequest<'scope, 'scope>, WorthQueryForeignAdvancementPhase> {
     if phase.source != AdvancementSource::Relational(source_instance) {
-        return Err(WorthQueryForeignAdvancementPhase(()));
+        return Err(WorthQueryForeignAdvancementPhase);
     }
     Ok(phase.admitted_request())
 }
 
 mod court_doors_for_test;
-
-worth_query_admission::query_denial_report!(WorthQueryForeignAdvancementPhase, _denial => worth_query_admission::query_denial_description!("query.runtime.foreign_advancement_phase", Conflict, "Foreign advancement phase denied."));
-
-impl std::error::Error for WorthQueryForeignAdvancementPhase {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        None
-    }
-}

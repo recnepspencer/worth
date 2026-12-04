@@ -33,7 +33,7 @@ use crate::domain_computation::authorization::{
     WorthQueryAuthorizationDecisionFact, WorthQueryRetainedCapabilityRequest,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn observe_lineage(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -73,7 +73,7 @@ pub(super) fn observe_lineage(
             })
             .transpose()
             .map_err(|cause| {
-                worth_query_execution_runtime::facade::relational_read_denial(
+                worth_query_execution_contracts::facade::relational_read_denial(
                     cause,
                     installed.contract().name(),
                 )

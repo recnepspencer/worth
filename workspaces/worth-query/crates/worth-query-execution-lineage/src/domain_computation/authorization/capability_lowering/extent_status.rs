@@ -14,7 +14,7 @@ use worth_relational::facade::identity::KindId;
 use super::super::authorization_denial;
 use super::super::capability_binding_lowering::{kind, predicate};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 /// Path ordinal of the head resource (or context root): principal is 0, the
 /// grant 1, and the grant-resource relation reaches ordinal 2.

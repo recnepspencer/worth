@@ -6,7 +6,7 @@ use super::{
     WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 #[allow(clippy::too_many_arguments)]
 pub fn observe_retained_approval_binding(

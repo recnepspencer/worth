@@ -74,9 +74,9 @@ impl ComponentSelection {
         right: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
-        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
         let stop = super::super::application_attempt::candidate_support_source_stop;
         execution.consult().map_err(|cause| {
             Denial::relational_read_stopped(cause.into(), "coupled component definition")

@@ -50,7 +50,7 @@ pub enum SelectedConventionalAdmissionStop {
     UnsupportedAuthorization,
     Interrupted(WorthQueryRequestInterruption),
     ExpiredAuthentication,
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
     Preconditions(EmptyMutationPreconditionAdmissionStop),
     IdentityExhausted,
     GraphWork(SelectedOperationGraphWorkStop),

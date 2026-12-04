@@ -2,28 +2,28 @@
 use super::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind as Kind,
 };
-use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use crate::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 pub fn denial(
     cause: worth_relational::facade::transactions::RelationalExecutionDenialCause,
     subject: &str,
 ) -> WorthQueryOperationAuthorizationDenial {
-    use worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind as Control;
-    let kind = match worth_query_execution_contracts::facade::relational_execution_kind(cause, None) {
+    use crate::facade::WorthQueryProviderSessionControlStopKind as Control;
+    let kind = match crate::facade::relational_execution_kind(cause, None) {
         Ok(kind) => Kind::Stopped(Ok(kind)),
         Err(Control::Cancelled) => Kind::Stopped(Err(
-            worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind::Cancelled,
+            crate::facade::WorthQueryProviderSessionControlStopKind::Cancelled,
         )),
         Err(Control::TimedOut) => Kind::Stopped(Err(
-            worth_query_execution_contracts::facade::WorthQueryProviderSessionControlStopKind::TimedOut,
+            crate::facade::WorthQueryProviderSessionControlStopKind::TimedOut,
         )),
     };
     WorthQueryOperationAuthorizationDenial::new(kind, subject)
 }
 
 pub fn principal_currentness(
-    denied: worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial,
+    denied: crate::facade::WorthQueryPrincipalResolutionDenial,
 ) -> Kind {
-    use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind as Principal;
+    use crate::facade::WorthQueryPrincipalResolutionDenialKind as Principal;
     match denied.kind() {
         Principal::Stopped(stop) => Kind::Stopped(stop),
         Principal::Refused(_) => Kind::Refused(AuthorizationRefusal::StalePrincipal),

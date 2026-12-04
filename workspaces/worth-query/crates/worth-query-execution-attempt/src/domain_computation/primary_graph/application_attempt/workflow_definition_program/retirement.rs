@@ -35,7 +35,7 @@ use super::{denial, intent_identity, PublishedWorkflowDefinitionRef};
 use crate::basis::WorthQueryProductBranchReadIdentity;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 const LINEAGE_WORK_LIMIT: usize = 2;
 

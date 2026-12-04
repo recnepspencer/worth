@@ -24,7 +24,7 @@ pub fn prepare_pending_disclosure<Schema, Scope, Capability, Operation, Input, E
     validate_current_request: impl FnOnce() -> Result<(), E>,
     mismatch: impl Fn() -> E,
     incarnation_refusal: impl FnOnce(
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     ) -> E,
 ) -> Result<WorthQueryPendingApplicationQueryGovernance, E>
 where
@@ -59,7 +59,7 @@ fn prepare_with_capture<Schema, Scope, Capability, Operation, Input, E, Capture>
     validate_current_request: impl FnOnce() -> Result<(), E>,
     mismatch: impl Fn() -> E,
     incarnation_refusal: impl FnOnce(
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     ) -> E,
     missing_disclosure: impl FnOnce() -> E,
     capture: impl FnOnce(
@@ -86,7 +86,7 @@ where
         Ok(authority) => Some(authority),
         Err(worth_proof::HomeIncarnationDenial::ForeignHome) => None,
         Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(incarnation_refusal(
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                 worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability disclosure"))),
     };

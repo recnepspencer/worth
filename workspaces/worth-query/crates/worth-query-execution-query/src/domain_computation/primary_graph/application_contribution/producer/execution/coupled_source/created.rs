@@ -63,7 +63,7 @@ where
     if let Some(lapse) = principal.request_lapse() {
         return Err(request_authority_denied(
             B::IDENTITY,
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                 lapse.denial_kind(),
                 B::IDENTITY,
             ),

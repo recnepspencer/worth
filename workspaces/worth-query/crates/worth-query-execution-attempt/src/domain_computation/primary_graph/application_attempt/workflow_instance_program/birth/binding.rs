@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
 use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use {
     crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,

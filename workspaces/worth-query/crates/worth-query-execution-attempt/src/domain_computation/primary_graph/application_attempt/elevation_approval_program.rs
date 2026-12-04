@@ -11,7 +11,7 @@ use super::elevation_lifecycle_facts::{
 };
 use crate::domain_computation::authorization::WorthQueryElevationApprovalBinding;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 use super::elevation_approval_outcome::approved_outcome;
 use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};

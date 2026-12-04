@@ -17,7 +17,7 @@ use crate::domain_computation::primary_graph::workflow::definition::{
     CompiledWorkflowAssessmentApplicability, CompiledWorkflowNode, CompiledWorkflowNodeKind,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) struct ObservedAssessmentApplicability {
     pub(super) applicable: bool,

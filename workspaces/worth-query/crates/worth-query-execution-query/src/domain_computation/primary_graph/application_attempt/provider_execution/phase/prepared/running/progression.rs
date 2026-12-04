@@ -143,7 +143,7 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
             Input,
             Scope,
         >,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,

@@ -14,7 +14,7 @@ use super::{
 };
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEmission;
 use crate::domain_computation::WorthQueryProvisionalEffectStep;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod commit_projections;
 pub mod expected_steps;

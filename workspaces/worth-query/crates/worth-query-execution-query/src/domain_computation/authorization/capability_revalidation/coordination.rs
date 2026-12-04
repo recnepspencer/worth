@@ -182,7 +182,7 @@ where
         let security = self
             .admit_product_security_basis(execution, refresh.product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial,
                     refresh.installed.contract().name(),
                 )
@@ -303,7 +303,7 @@ where
         let security = self
             .admit_product_security_basis(execution, refresh.product)
             .map_err(|denial| {
-                worth_query_execution_runtime::facade::product_security_basis_denial(
+                worth_query_execution_contracts::facade::product_security_basis_denial(
                     denial,
                     refresh.installed.contract().name(),
                 )

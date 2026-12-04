@@ -18,7 +18,7 @@ impl CompiledWorkflowDefinition {
             &super::CompiledWorkflowNode,
             &CompiledWorkflowConnectionKind,
         ),
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     > {
         let mut actions = self.outgoing(source).filter_map(|edge| {
             let kind = self.publication.connections[edge.connection].kind.as_ref();
@@ -28,7 +28,7 @@ impl CompiledWorkflowDefinition {
         let action = actions.next();
         match (action, actions.next()) {
             (Some(action), None) => Ok(action),
-            _ => Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            _ => Err(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                 worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionNodeUnsupported,
                 "workflow head has no single declared business Back action")),
         }

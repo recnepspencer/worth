@@ -3,7 +3,7 @@ use super::{Fact, FactPayload, FactStorage, StorageControl};
 use crate::domain_computation::primary_graph::fact_verification_observation as observation;
 use std::cell::RefCell;
 use worth_execution::{ExecutionArray, ExecutionArrayBuilder};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub mod leaf;
 pub mod preparation;

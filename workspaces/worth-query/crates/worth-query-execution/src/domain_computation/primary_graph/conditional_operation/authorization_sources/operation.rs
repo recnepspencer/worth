@@ -7,7 +7,7 @@ use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_schema::{ApplicationSchema, TypedMutationPreconditions},
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     WorthQueryInstalledApplicationCapability, WorthQueryInstalledApplicationOperation,
 };

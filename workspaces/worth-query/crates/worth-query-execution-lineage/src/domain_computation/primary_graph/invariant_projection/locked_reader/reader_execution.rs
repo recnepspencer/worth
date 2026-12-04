@@ -14,7 +14,7 @@ pub struct ProjectionExecution<Output> {
         super::super::ConsumedOutputEvidence,
     >,
     pub source_facts:
-        Result<RetainedSourceFacts, worth_query_execution_runtime::facade::StoreDenial>,
+        Result<RetainedSourceFacts, worth_query_execution_contracts::facade::StoreDenial>,
     pub exceeded: bool,
     pub overflowed: bool,
     pub exhausted: bool,

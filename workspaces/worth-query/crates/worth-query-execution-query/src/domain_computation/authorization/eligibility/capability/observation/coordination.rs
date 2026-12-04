@@ -6,7 +6,7 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use super::super::super::prepared::admit_asker_at;
 use super::super::super::prepared::authorization;
 use super::super::super::prepared::requirement_for;

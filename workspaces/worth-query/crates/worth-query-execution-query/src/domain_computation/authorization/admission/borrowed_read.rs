@@ -13,7 +13,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as Kind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
 use worth_query_installation::facade::{ApplicationSchema, InstalledOperationView};
 use worth_relational::facade::{runtime::RelationalRuntime, snapshots::SnapshotHandle};
 

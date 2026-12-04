@@ -66,7 +66,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         }).map_err(|cause| match cause {
             crate::domain_computation::primary_graph::application_attempt::WorthQueryIndexedSelectionRefusal::Execution(cause) =>
                 WorkflowCapturedInputDenial::ResourceRead(Box::new(
-                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, B::IDENTITY))),
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, B::IDENTITY))),
             _ => WorkflowCapturedInputDenial::ResourceObservation,
         })?;
         if !matches!(&selection,

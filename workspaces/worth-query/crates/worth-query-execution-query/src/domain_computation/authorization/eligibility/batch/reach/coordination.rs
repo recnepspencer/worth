@@ -28,7 +28,7 @@ use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDen
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthRefusal;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
 use worth_relational::facade::authorization::RelationalAuthorizationSubjectReachPlan;
 use worth_relational::facade::history::CommitId;

@@ -5,9 +5,9 @@ pub enum DenialCause {
     CoupledProducer(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial),
     DomainValue(worth_query_installation::facade::ApplicationValueDecodeDenial),
     DomainValueAdmission(crate::domain_computation::primary_graph::WorthQueryValueDecodeDenial),
-    UnobservedWrite(worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite),
+    UnobservedWrite(worth_query_execution_contracts::facade::WorthQueryApplicationUnobservedWrite),
     SigningLifecycleAttempt(
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     ),
     SourceRebase(crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::PreparedRebaseDenial),
     InvariantExecution(crate::domain_computation::WorthQueryInvariantExecutionFailure),

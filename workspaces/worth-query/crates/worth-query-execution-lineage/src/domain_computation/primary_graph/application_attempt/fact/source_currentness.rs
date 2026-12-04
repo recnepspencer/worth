@@ -5,7 +5,7 @@ use super::{
     WorthQueryApplicationObservedFact,
 };
 use worth_execution::ExecutionRequest;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use WorthQuerySourceCurrentnessFailure as Failure;
 
 pub(super) enum Comparison<'a> {
@@ -36,7 +36,7 @@ pub enum WorthQuerySourceCurrentnessFailure {
 }
 
 pub(crate) fn attempt_failure(
-    denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 ) -> Failure {
     use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
     use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;

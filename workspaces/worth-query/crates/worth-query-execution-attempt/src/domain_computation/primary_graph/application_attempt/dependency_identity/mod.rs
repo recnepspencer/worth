@@ -11,7 +11,7 @@ use worth_query_execution_lineage::facade::primary_graph::application_attempt::d
 use super::retained_decision_facts::StorageControl;
 use super::WorthQueryApplicationEffectProgram;
 use canonical_encoding::lineage_identity;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryProducerIdentityDenial {

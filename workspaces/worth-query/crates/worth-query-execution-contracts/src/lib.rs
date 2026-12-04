@@ -192,3 +192,11 @@ pub(crate) mod inbound_receipt_posture;
 pub(crate) mod selected_program_inspection_denial;
 
 pub(crate) mod source_fact_read_denial;
+
+mod authorization_denial;
+mod application_attempt_denial;
+mod retained_decision_fact_denial;
+mod storage_retention_denial;
+mod foreign_advancement_phase;
+mod managed_graph_session_denial;
+mod decision_read_set_denial;

@@ -28,9 +28,8 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationIdempotencyBinding, WorthQueryOperationProjectionDenial,
     WorthQuerySelectedProductOperation,
 };
-use worth_query_execution_runtime::facade::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationIdempotencyResolutionDenial,
-};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 
 /// Why a workflow proposal did not prepare.
 #[derive(Debug)]
@@ -203,7 +202,7 @@ impl WorthQueryWorkflowProposalAdapter {
         let idempotency = idempotency.bind_workflow_captured_inputs(captured.identity);
         let phase_request = match execution_request_for(phase, &runtime.product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
+            Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
         };
         let execution = &phase_request;
 
@@ -264,7 +263,7 @@ impl WorthQueryWorkflowProposalAdapter {
 
         let phase_request = match execution_request_for(phase, &selected.application().product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(WorkflowProposalPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
+            Err(_) => return Err(WorkflowProposalPreparationDenial::Attempt(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
         let execution = &phase_request;
 

@@ -49,7 +49,7 @@ where
     ) {
         self.planning_context = context.supports_candidate_planning();
     }
-    pub fn candidate_footprint(&self, execution: &worth_execution::ExecutionRequest<'_, '_>) -> Result<Option<crate::domain_computation::primary_graph::application_attempt::effect_program::candidate_planning::CandidateFootprint>, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>{
+    pub fn candidate_footprint(&self, execution: &worth_execution::ExecutionRequest<'_, '_>) -> Result<Option<crate::domain_computation::primary_graph::application_attempt::effect_program::candidate_planning::CandidateFootprint>, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>{
         if !self.planning_context {
             return Ok(None);
         }
@@ -64,7 +64,7 @@ where
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
         >,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial> {
         self.program
             .require_planned_support(application, execution, applied)
     }

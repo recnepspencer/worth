@@ -15,7 +15,7 @@ mod domain_computation_primary_graph_product_operation_operation {
     use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
     use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
     use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
-    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_installation::facade::WorthQueryInstalledApplicationCapability;
     use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;

@@ -12,7 +12,7 @@ pub fn observe_adjacency(
     maximum_work_units: usize,
 ) -> Result<
     Option<Vec<WorthQueryApplicationObservedRelation>>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     let observed = observe_adjacency_checked(
         runtime,
@@ -36,7 +36,7 @@ pub fn observe_audit_outgoing_adjacency(
     maximum_work_units: usize,
 ) -> Result<
     Option<Vec<WorthQueryApplicationObservedRelation>>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     resolve_observation(
         observe_with_posture(
@@ -57,18 +57,18 @@ fn resolve_observation(
     observed: Result<Vec<WorthQueryApplicationObservedRelation>, AdjacencyObservationDenial>,
 ) -> Result<
     Option<Vec<WorthQueryApplicationObservedRelation>>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     match observed {
         Ok(relations) => Ok(Some(relations)),
         Err(AdjacencyObservationDenial::Execution(cause)) => Err(
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(
                 cause,
                 "adjacency observation",
             ),
         ),
         Err(AdjacencyObservationDenial::Interrupted(event)) => {
-            Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            Err(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                 match event.interruption() {
                     worth_relational::facade::mvcc::RelationalOperationInterruption::Cancelled => {
                         worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled
@@ -245,7 +245,7 @@ pub fn observe_adjacency_in_pin<Phase>(
     maximum_work_units: Option<usize>,
 ) -> Result<
     Option<Vec<WorthQueryApplicationObservedRelation>>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     resolve_observation(
         observe_live_adjacency_in_pin(

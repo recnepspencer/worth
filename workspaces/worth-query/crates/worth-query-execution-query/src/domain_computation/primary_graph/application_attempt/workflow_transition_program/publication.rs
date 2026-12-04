@@ -45,7 +45,7 @@ pub enum WorkflowProgressOutcome {
         receipt: super::super::WorthQueryApplicationCommitReceipt,
         cause: worth_relational::facade::transactions::RelationalExecutionDenialCause,
     },
-    PreparationDenied(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
+    PreparationDenied(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial),
     AuthenticationDenied(
         worth_query_admission::facade::authentication_event::WorthQueryAuthenticationEventDenial,
     ),

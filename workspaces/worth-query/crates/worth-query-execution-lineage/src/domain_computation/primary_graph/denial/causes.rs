@@ -9,7 +9,7 @@ pub enum InstallationDenialCause {
         field: worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus,
         cause: worth_query_installation::facade::ApplicationValueEncodeDenial,
     },
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
     InitialSchema(worth_relational::facade::runtime::RelationalInitialSchemaInstallationDenial),
     BridgeConditional(worth_runtime_bridge::facade::BridgeConditionalDenial),
     BridgeBuild(worth_runtime_bridge::facade::BridgeBuildError),
@@ -98,7 +98,7 @@ impl WorthQueryPrimaryGraphInstallationDenial {
     }
     pub fn authorization_cause(
         &self,
-    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         match self.cause.as_deref()? {
             InstallationDenialCause::Authorization(cause) => Some(cause),
@@ -107,7 +107,7 @@ impl WorthQueryPrimaryGraphInstallationDenial {
     }
     pub fn with_authorization_cause(
         mut self,
-        cause: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     ) -> Self {
         self.cause = Some(Box::new(InstallationDenialCause::Authorization(cause)));
         self

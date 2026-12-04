@@ -17,7 +17,7 @@ use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDen
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationScalarValueBinding, ApplicationSchema, WorthQueryInstalledApplicationOperation,
     WorthQueryInstalledApplicationOperationAuthorization,
@@ -195,7 +195,7 @@ where
             )
             .map_err(|cause| {
                 denial(
-                    worth_query_execution_runtime::facade::principal_currentness(cause),
+                    worth_query_execution_contracts::facade::principal_currentness(cause),
                     principal.binding(),
                 )
             })?;
@@ -213,7 +213,7 @@ where
             scope_present.map_err(|cause| {
                     match cause.kind() {
                         crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenialKind::Stopped(cause) => {
-                            worth_query_execution_runtime::facade::relational_read_denial(
+                            worth_query_execution_contracts::facade::relational_read_denial(
                                 cause,
                                 scope_identity.entity_name(),
                             )

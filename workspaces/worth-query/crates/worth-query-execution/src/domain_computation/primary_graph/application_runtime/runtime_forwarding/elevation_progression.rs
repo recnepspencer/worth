@@ -236,7 +236,7 @@ mod domain_computation_authorization_elevation_progression_request {
     use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;
     use worth_query_execution_query::facade::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
     use worth_query_execution_query::facade::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
-    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>

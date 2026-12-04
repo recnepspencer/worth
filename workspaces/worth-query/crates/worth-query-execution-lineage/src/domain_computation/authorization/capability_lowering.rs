@@ -23,7 +23,7 @@ use super::capability_registry::{
 };
 use super::lowering::lower_authorization_path;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod accumulator;
 pub mod elevation;

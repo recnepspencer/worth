@@ -15,7 +15,7 @@ widens its ancestors' ceiling.
 
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:94-136 sha256:a651d0c88b450850851752c23db4f98451d481e078df58451e7bdb94263d7b45
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:144-190 sha256:2183fe0f75c4bbeeb18b0f3a18312b9976831d925115e63bf005fa08f7e8eb55
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:198-260 sha256:78d21b73550c6dbdab6d2d64c14f2b39989caa247824e738d4e060eecc27597f
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:198-260 sha256:34f01af0846c1e6c5eb14f9a5a4899eed3dd80b1b1d3e98bf3dab38b550930f9
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling/roster/mod.rs:40-81 sha256:82a3e1c811432be2fc7dca55152e5810a884d99a726137e0436bb11b82f34231
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/environments.rs:99-137 sha256:7c1228081013d7e978bfeda3ec64c0cd496dc9c6718e8abe4e11d96a2b36477c
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/environments.rs:140-174 sha256:08e14c2dbd58bc304c07a573066b3f0649b99cf47e8fd14c711dadbb7f6bd53c
