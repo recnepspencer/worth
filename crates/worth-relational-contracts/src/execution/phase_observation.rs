@@ -40,6 +40,8 @@ pub struct MaintenanceWorkObservation {
     pub partition_value_hash_bytes: u64,
     pub commit_payload_hash_bytes: u64,
     pub visibility_payload_hash_bytes: u64,
+    pub ownership_origin_hash_bytes: u64,
+    pub presence_origin_hash_bytes: u64,
 }
 
 struct Recorder {
@@ -111,6 +113,8 @@ pub enum HashPurpose {
     PartitionValue,
     CommitPayload,
     BranchVisibility,
+    OwnershipOrigin,
+    PresenceOrigin,
 }
 
 pub fn hash_bytes(purpose: HashPurpose, bytes: usize) {
@@ -123,6 +127,8 @@ pub fn hash_bytes(purpose: HashPurpose, bytes: usize) {
                 HashPurpose::PartitionValue => &mut observation.partition_value_hash_bytes,
                 HashPurpose::CommitPayload => &mut observation.commit_payload_hash_bytes,
                 HashPurpose::BranchVisibility => &mut observation.visibility_payload_hash_bytes,
+                HashPurpose::OwnershipOrigin => &mut observation.ownership_origin_hash_bytes,
+                HashPurpose::PresenceOrigin => &mut observation.presence_origin_hash_bytes,
             };
             *total = total.saturating_add(bytes as u64);
         }

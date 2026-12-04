@@ -1,18 +1,26 @@
 //! Position transitions independently maintain presence; no roster row is consulted.
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::{CanonicalCommitEnvelopeBody, CanonicalCommitEnvelopeBodyFieldsPort as _};
-use worth_relational_branch::internal_port::branch::basis::{AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _};
-use crate::contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
-use crate::contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaningOwnerPort as _;
 use super::*;
 use crate::authority::mutation::current_records::CompletedCurrentRecords;
 use crate::authority::mutation::current_records::Writer;
 use crate::contracts::config::data::sections::StorageConfig;
+use crate::contracts::durability::artifact_payload_emission::digest::MeteredSha256Sink;
+use crate::contracts::execution::phase_observation::{hash_bytes, HashPurpose};
+use crate::contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaningOwnerPort as _;
 use crate::contracts::schema::current_publication_ownership::POSITION;
-use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
+use crate::contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
 use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use crate::contracts::transactions::data::primitives::RecordRef;
+use sha2::{Digest, Sha256};
 use worth_execution::{ExecutionRequest, MapKernelContext};
+use worth_relational_branch::internal_port::branch::basis::{
+    AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _,
+};
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::{
+    CanonicalCommitEnvelopeBody, CanonicalCommitEnvelopeBodyFieldsPort as _,
+};
+use worth_relational_branch::internal_port::publication::ownership::record::Publication;
+use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
 
 #[allow(clippy::too_many_arguments)]
 pub fn complete(
@@ -89,18 +97,14 @@ pub fn complete(
             .iter()
             .any(|m| m.posture != crate::contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputRolePosture::Retire);
         let next = if live {
-            // Digest the canonical candidate, independently of the roster writer's effect.
-            let bytes = writer.encode(&worth_relational_branch::internal_port::publication::ownership::record::Publication {
+            let custody = old.map(|(_, p)| p.custody());
+            let expected = Publication {
                 origin: std::sync::Arc::clone(origin),
                 ordinal,
-                custody: old.map(|(_, p)| p.custody()),
-            })?;
-            use sha2::Digest;
-            Some(RoutePresence::published(
-                origin,
-                old.map(|(_, p)| p.custody()),
-                sha2::Sha256::digest(bytes).into(),
-            ))
+                custody,
+            };
+            let digest = digest_expected_publication(&mut writer, &expected)?;
+            Some(RoutePresence::published(origin, custody, digest))
         } else {
             None
         };
@@ -193,6 +197,30 @@ pub fn complete(
     }
     Ok(writer.finish())
 }
+/// The position owner serializes its own expectation directly into the hash.
+fn digest_expected_publication(
+    writer: &mut Writer<'_, '_, '_, '_, '_>,
+    expected: &Publication,
+) -> Result<[u8; 32], TransactionCommitError> {
+    let mut charge = |bytes| writer.checkpoint(2 * bytes);
+    let mut sink = MeteredSha256Sink::new(Sha256::new(), &mut charge);
+    let encoded = serde_json::to_writer(&mut sink, expected);
+    let (hash, bytes, stop) = sink.into_parts();
+    if let Some(stop) = stop {
+        return Err(stop);
+    }
+    encoded.map_err(|_| {
+        crate::contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
+            "Native route presence could not encode the expected publication",
+        )
+    })?;
+    hash_bytes(
+        HashPurpose::PresenceOrigin,
+        usize::try_from(bytes).unwrap_or(usize::MAX),
+    );
+    Ok(hash.finalize().into())
+}
+
 fn replace(
     writer: &mut Writer<'_, '_, '_, '_, '_>,
     storage: &crate::contracts::schema::data::current_publication_storage::CurrentPublicationStorage,

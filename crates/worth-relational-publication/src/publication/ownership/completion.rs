@@ -239,6 +239,10 @@ pub(crate) fn complete(
             };
             let bytes = writer.encode(&payload)?;
             use sha2::Digest;
+            contracts::execution::phase_observation::hash_bytes(
+                contracts::execution::phase_observation::HashPurpose::OwnershipOrigin,
+                bytes.len(),
+            );
             let digest = sha2::Sha256::digest(&bytes).into();
             let row = if let Some(previous) = previous {
                 writer.update_encoded_entity(

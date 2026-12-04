@@ -152,17 +152,7 @@ pub fn validate(
                     route.meaning.source_scope,
                     route.meaning.source_partition,
                 ));
-                if !record::route_matches(&row, &digest, route) {
-                    return Err(bad());
-                }
-                if p.meaning != o.meaning
-                    || p.publication != o.commit.commit_id
-                    || p.generation != o.commit.version_id
-                    || p.custody() != row.custody()
-                    || p.row_digest != digest
-                {
-                    return Err(bad());
-                }
+                validate_pair(id, &row, &digest, route, &p)?;
             }
             if let Some(route) = routes
                 .into_values()
@@ -195,6 +185,33 @@ pub fn validate(
     };
     result.map_err(|e| failure(e, partition.partition_id))
 }
+fn validate_pair(
+    id: EntityId,
+    row: &record::Publication,
+    digest: &[u8; 32],
+    route: &record::Route,
+    presence: &RoutePresence,
+) -> Result<(), TransactionCommitError> {
+    let origin = &row.origin;
+    if !record::route_matches(row, digest, route)
+        || presence.meaning != origin.meaning
+        || presence.publication != origin.commit.commit_id
+        || presence.generation != origin.commit.version_id
+        || presence.custody() != row.custody()
+        || presence.row_digest != *digest
+    {
+        return Err(corrupt(
+            origin.commit.commit_id,
+            origin.meaning.source_scope,
+            id,
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
+
 fn corrupt(publication: CommitId, source: EntityId, record: EntityId) -> TransactionCommitError {
     let mut error = crate::publication::data::PublicationError::authored_retirement(
         crate::publication::data::AuthoredRetirementRefusal::CorruptCurrentOwnership {
