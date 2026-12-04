@@ -9,8 +9,8 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryBindingAdmission;
 use worth_query_publication::facade::application_entry::{
-    WorthQueryEditEnvelopeOutcome, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
-    WorthQueryRuntimeEditEnvelope,
+    AuthoredStageExecutionCause, WorthQueryDiscoveredEditStage, WorthQueryEditEnvelopeOutcome,
+    WorthQueryEditStageToken, WorthQueryExplicitEditStageKey, WorthQueryRuntimeEditEnvelope,
 };
 use worth_query_publication::facade::host_integration::{
     AuthoredStageDiscoveryContext, AuthoredStageImage,
@@ -50,7 +50,7 @@ pub trait WorthQuerySessionIntent<S: ApplicationSchema>:
             + Send
             + Sync
             + 'static,
-    );
+    ) -> WorthQueryDiscoveredEditStage<ResultOf<S, Self>, Denied<S, Self>>;
 }
 
 impl<S, I> WorthQuerySessionIntent<S> for I
@@ -97,13 +97,13 @@ where
             + Send
             + Sync
             + 'static,
-    ) {
+    ) -> WorthQueryDiscoveredEditStage<ResultOf<S, Self>, Denied<S, Self>> {
         envelope.discover_stages(move |stage, image, ordinal| {
             select(stage, image, ordinal).map(|selected| selected.map(|intent| {
                 let key = <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey::derive_auto_key(seed, ordinal as u64);
                 (intent, key)
             }))
-        });
+        })
     }
 }
 
@@ -135,7 +135,7 @@ where
     let allocation = worth_execution::ExecutionAllocationPolicy::Execution(&lease);
     let state = Arc::new(Mutex::new(None));
     let refusal = Arc::new(Mutex::new(None));
-    let (outcome, token) = graph.with_funded_application_completion(&scope, allocation, |phase| {
+    let (outcome, token, discovered) = graph.with_funded_application_completion(&scope, allocation, |phase| {
         let seed = durable_branch_seed_in_advancement(graph, branch, &phase)
             .map_err(|cause| Refused::Edit(WorthQuerySessionRunDenial::Request(
                 worth_query_publication::facade::application_entry::WorthQueryApplicationRequestMutationDenial::ProductSelection(cause),
@@ -147,7 +147,7 @@ where
         let (shared, denied) = (Arc::clone(&state), Arc::clone(&refusal));
         let principal = principal.clone();
         let scope = scope.clone();
-        F::Refresh::discover(&mut stages, seed, move |stage, image, ordinal| {
+        let discovered = F::Refresh::discover(&mut stages, seed, move |stage, image, ordinal| {
             let images = FeatureImages { stage, image, principal: &principal, scope: &scope, branch };
             let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
             let choose = (|| {
@@ -163,7 +163,7 @@ where
                 )
             })
         });
-        Ok::<_, Denial<S, F, I>>((stages.execute_performed_in_advancement(&phase), token))
+        Ok::<_, Denial<S, F, I>>((stages.execute_performed_in_advancement(&phase), token, discovered))
     }).map_err(|cause| {
         Refused::Envelope(WorthQueryEditEnvelopeExecutionDenial::from_advancement(P::IDENTITY.as_str(), cause))
     })??;
@@ -175,7 +175,7 @@ where
         return Err(cause);
     }
     let mut state = state.lock().unwrap_or_else(PoisonError::into_inner).take();
-    let mut typed_denial = |uncommitted| {
+    let typed_denial = |uncommitted| {
         if let Some(feature) = state.as_mut().and_then(|schedule| {
             schedule
                 .pending
@@ -183,10 +183,17 @@ where
                 .map(|(key, _)| key)
                 .or_else(|| schedule.refreshed.pop())
         }) {
-            Refused::Refresh {
-                feature,
-                cause: WorthQuerySessionRunDenial::Uncommitted(uncommitted),
-            }
+            let cause = match discovered.into_refusal() {
+                Some(Ok(denial)) => WorthQuerySessionRunDenial::DomainDenied(denial),
+                Some(Err(AuthoredStageExecutionCause::Cancelled)) => {
+                    WorthQuerySessionRunDenial::Cancelled
+                }
+                Some(Err(AuthoredStageExecutionCause::DeadlineExceeded)) => {
+                    WorthQuerySessionRunDenial::DeadlineExceeded
+                }
+                _ => WorthQuerySessionRunDenial::Uncommitted(uncommitted),
+            };
+            Refused::Refresh { feature, cause }
         } else {
             Refused::Edit(WorthQuerySessionRunDenial::Uncommitted(uncommitted))
         }

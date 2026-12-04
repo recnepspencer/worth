@@ -2,6 +2,7 @@
 use super::*;
 use entry::{CaptureEditStages, EditEntry};
 mod discovery;
+pub use discovery::WorthQueryDiscoveredEditStage;
 
 type DiscoveryFactory<S, K> =
     dyn Fn(&Arc<ApplicationEditEnvelopeKey<K>>) -> Arc<AuthoredStageDiscovery<S>>;

@@ -43,6 +43,26 @@ struct BranchEpoch {
     postings: HashMap<FactPostingKey, PostingEpoch>,
 }
 
+struct EpochPublication<'a> {
+    commit: CommitId,
+    position: u64,
+    first_parent: Option<CommitId>,
+    touches: Option<&'a [RelationalDescriptiveTouch]>,
+    aggregate_touches: Option<&'a [RelationalDescriptiveTouch]>,
+}
+
+impl<'a> From<CommitTouchPublication<'a>> for EpochPublication<'a> {
+    fn from(publication: CommitTouchPublication<'a>) -> Self {
+        Self {
+            commit: publication.commit(),
+            position: publication.position().0,
+            first_parent: publication.first_parent(),
+            touches: publication.touches(),
+            aggregate_touches: publication.aggregate_touches(),
+        }
+    }
+}
+
 impl BranchEpoch {
     fn new(head: Option<CommitId>) -> Self {
         Self {
@@ -56,8 +76,8 @@ impl BranchEpoch {
         }
     }
 
-    fn observe(&mut self, publication: CommitTouchPublication<'_>) {
-        let position = publication.position().0;
+    fn observe(&mut self, publication: EpochPublication<'_>) {
+        let position = publication.position;
         if position <= self.position {
             return;
         }
@@ -66,18 +86,18 @@ impl BranchEpoch {
         // Leave the epoch discontinuous until every available posting is
         // installed, even if the feed catches an observer panic.
         self.uninterrupted = position;
-        self.head = Some(publication.commit());
+        self.head = Some(publication.commit);
         self.position = position;
         let exact = publication
-            .touches()
+            .touches
             .filter(|touches| touches.len() <= TOUCH_DELIVERY_LIMIT);
-        let Some(touches) = exact.filter(|_| publication.first_parent() == parent) else {
+        let Some(touches) = exact.filter(|_| publication.first_parent == parent) else {
             return;
         };
         self.mark_touches(touches);
         if self.aggregate_readers != 0 {
             match publication
-                .aggregate_touches()
+                .aggregate_touches
                 .filter(|aggregates| aggregates.len() <= TOUCH_DELIVERY_LIMIT - touches.len())
             {
                 Some(aggregates) => self.mark_touches(aggregates),
@@ -118,7 +138,7 @@ impl ReadingTouchEpochs {
                 if let Some(receiver) = receiver.upgrade()
                     && let Some(branch) = receiver.branches().get_mut(publication.branch())
                 {
-                    branch.observe(publication);
+                    branch.observe(publication.into());
                 }
             });
             feed.listen(&listener);
@@ -253,3 +273,6 @@ impl Drop for ReadingTouchEpoch {
         }
     }
 }
+
+#[cfg(test)]
+mod conformance;

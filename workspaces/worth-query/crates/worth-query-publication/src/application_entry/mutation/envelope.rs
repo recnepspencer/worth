@@ -50,7 +50,7 @@ pub use controls::WorthQueryEditStageControls;
 mod source;
 pub use source::EditStageSource;
 pub(in crate::application_entry) mod runtime;
-pub use runtime::WorthQueryRuntimeEditEnvelope;
+pub use runtime::{WorthQueryDiscoveredEditStage, WorthQueryRuntimeEditEnvelope};
 mod execution_denial;
 pub use execution_denial::{WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeSubject};
 pub(in crate::application_entry) mod entry;

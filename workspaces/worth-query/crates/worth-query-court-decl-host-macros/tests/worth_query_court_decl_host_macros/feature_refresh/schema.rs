@@ -184,6 +184,7 @@ pub struct Edited {
 pub struct PartEditor {
     pub rebuilt: Arc<Mutex<Vec<u64>>>,
     observer: Arc<Mutex<Option<RebuildObserver>>>,
+    rebuild_refusal: Arc<Mutex<Option<(u64, Failure)>>>,
 }
 
 struct RebuildObserver {
@@ -192,6 +193,15 @@ struct RebuildObserver {
 }
 
 impl PartEditor {
+    pub(super) fn refuse_rebuild(&self, part: u64, failure: Failure) {
+        assert!(self
+            .rebuild_refusal
+            .lock()
+            .unwrap()
+            .replace((part, failure))
+            .is_none());
+    }
+
     pub(super) fn during_rebuild(&self, part: u64, observe: impl FnOnce() + Send + 'static) {
         let mut observer = self.observer.lock().unwrap();
         assert!(observer.is_none());
@@ -229,6 +239,13 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
     ) -> Result<Edited, Failure> {
         if matches!(input.verb, Verb::Rebuild) {
             self.observe_rebuild(input.part);
+            let mut refusal = self.rebuild_refusal.lock().unwrap();
+            if refusal
+                .as_ref()
+                .is_some_and(|(part, _)| *part == input.part)
+            {
+                return Err(refusal.take().unwrap().1);
+            }
         }
         let number = |found: Option<u64>| found.expect("every part holds every field");
         let part = reader

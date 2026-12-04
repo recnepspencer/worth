@@ -1,12 +1,12 @@
 pub(in crate::application_entry) mod envelope;
 pub use envelope::{
     AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages,
-    WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope, WorthQueryEditEnvelopeExecutionDenial,
-    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
-    WorthQueryEditStageControls, WorthQueryEditStageDomainDenial,
-    WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
-    WorthQueryExplicitEditStageKey, WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope,
-    WorthQuerySharedEditStageKey,
+    WorthQueryDerivedEditStageKey, WorthQueryDiscoveredEditStage, WorthQueryEditEnvelope,
+    WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
+    WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject, WorthQueryEditStageControls,
+    WorthQueryEditStageDomainDenial, WorthQueryEditStageExecutionDenial,
+    WorthQueryEditStageResultDenial, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
+    WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope, WorthQuerySharedEditStageKey,
 };
 mod attempt;
 mod producer_round_limits;

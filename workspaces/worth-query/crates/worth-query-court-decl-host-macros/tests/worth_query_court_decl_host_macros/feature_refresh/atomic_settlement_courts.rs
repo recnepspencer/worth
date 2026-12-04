@@ -152,3 +152,56 @@ fn sees_old_head_during_refresh(directory: Option<&Path>) {
     assert_eq!(*fork.read::<PartShape>(&3, &()).unwrap(), 12);
     permit.cancel().unwrap();
 }
+
+#[test]
+fn a_discovered_refresh_preserves_handler_denials_and_interruptions() {
+    use worth_query_host::facade::{
+        primary_graph::{HandlerFailure, WorthQueryOperationBodyDenial},
+        workspace::WorthQueryFeatureRefreshDenial,
+        WorthQuerySessionRunDenial,
+    };
+
+    for (failure, expected) in [
+        (
+            HandlerFailure::domain_refusal(
+                "part_stock_missing",
+                "No replacement stock is available.",
+            ),
+            "part_stock_missing",
+        ),
+        (HandlerFailure::cancelled(), "cancelled"),
+        (HandlerFailure::deadline_exceeded(), "deadline"),
+    ] {
+        let shop = Shop::open(3, &CHAIN, &[]);
+        let session = shop.session();
+        let gesture = session
+            .workspace()
+            .begin_gesture("refused rebuild")
+            .unwrap();
+        let initial = shop.home.committed_basis_version();
+        shop.editor.refuse_rebuild(3, failure);
+        let (denial, retained) = gesture
+            .run_refreshing::<Parts, _>(&[1], edit(1, Verb::SetBase(10)))
+            .err()
+            .expect("the last refresh refuses")
+            .into_parts();
+        let WorthQueryFeatureRefreshDenial::Refresh { feature: 3, cause } = denial else {
+            panic!("part 3 must own the refusal: {denial:?}");
+        };
+        match cause {
+            WorthQuerySessionRunDenial::DomainDenied(
+                WorthQueryOperationBodyDenial::DomainRefused(cause),
+            ) => {
+                assert_eq!(cause.code(), expected);
+                assert_eq!(cause.message(), "No replacement stock is available.");
+            }
+            WorthQuerySessionRunDenial::Cancelled => assert_eq!(expected, "cancelled"),
+            WorthQuerySessionRunDenial::DeadlineExceeded => assert_eq!(expected, "deadline"),
+            other => panic!("part 3 must retain its handler refusal: {other:?}"),
+        }
+        assert!(retained.is_none());
+        assert_eq!(shop.rebuilt(), [2]);
+        assert_eq!(shop.shapes(3), [1, 2, 3]);
+        assert!(!shop.home.committed_basis_version().changed_since(initial));
+    }
+}
