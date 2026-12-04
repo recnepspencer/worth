@@ -70,3 +70,28 @@ fn an_over_budget_closure_charges_its_commits_no_more_than_its_budget() {
         "bounded by the declared depth: {charged:?}"
     );
 }
+
+/// The pair ceiling bounds the work the same way: a star whose centre
+/// reaches more than `max_pairs` leaves stops one pair past the ceiling.
+#[test]
+fn a_closure_past_its_pairs_charges_the_same_at_any_size() {
+    let mut charged = Vec::new();
+    for leaves in [200_u64, 2_000, 20_000] {
+        let mut edges = ReachabilityEdges::default();
+        for leaf in 1..=leaves {
+            edges.set(relation(leaf), Some((entity(0), entity(leaf))));
+        }
+        let mut free = |_| Ok::<(), ()>(());
+        let mut star = RelationReachabilityIndex::from_edges(edges, CAPACITY, &mut free)
+            .expect("a free build completes");
+        assert_eq!(
+            star.over_budget(),
+            Some(ReachabilityOverBudget::Pairs { maximum_pairs: 100 })
+        );
+        charged.push(steps_of(&mut star, &[(relation(leaves), None)]));
+    }
+    assert!(
+        charged.windows(2).all(|pair| pair[0] == pair[1]),
+        "the same work at 200, 2,000 and 20,000 leaves: {charged:?}"
+    );
+}

@@ -32,8 +32,10 @@ impl<K: ClosureKey, V: ClosureKey> ReachabilityGraph<K, V> {
             capacity,
             deep: Vec::new(),
         };
-        let sources: Vec<V> = self.edges.sources().collect();
-        for source in sources {
+        // A persistent copy of the edges, walked lazily: a build that stops
+        // early visits only the sources before the stop.
+        let edges = self.edges.clone();
+        for source in edges.sources() {
             let mut distance = BTreeMap::new();
             let mut queue = VecDeque::from([(source, 0_u32)]);
             while let Some((current, depth)) = queue.pop_front() {
