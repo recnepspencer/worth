@@ -76,6 +76,9 @@ pub(crate) fn recover_home_observed(
     let opening = opening.with_commit_durability(request.commit_durability);
     let opened = physical_admission::open(&request.location, opening)
         .map_err(ApplicationHomeOpenRefusal::Physical)?;
+    opened
+        .serving
+        .set_wal_group_commit_policy(request.wal_group_commit_policy);
     observed(&opened.serving);
     let serving = Arc::new(opened.serving);
     request.opening_observation.bind_physical(&serving);
@@ -110,6 +113,7 @@ pub fn admit_home(
             opening_observation,
             predecessor,
             commit_durability: _,
+            wal_group_commit_policy: _,
             #[cfg(feature = "certification-test-authority")]
             mut controls,
         } = recovered.request;

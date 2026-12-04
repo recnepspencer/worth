@@ -104,7 +104,7 @@ pub(in crate::physical_runtime::record_serving) fn readmit_locator_detailed(
         reader.residency.clone(),
         reader.format,
         reader.access,
-        reader.current_root.clone(),
+        reader.current_root.manifest().clone(),
     )
     .locate(allocation, record.persisted(), &mut counters);
     observation.observe_manifest(counters);

@@ -53,7 +53,8 @@ where
         binding,
         request_inputs.build,
     )
-    .with_commit_durability(request_inputs.commit_durability);
+    .with_commit_durability(request_inputs.commit_durability)
+    .with_wal_group_commit_policy(request_inputs.wal_group_commit_policy);
     let observation = request_inputs
         .opening_control
         .as_ref()

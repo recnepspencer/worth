@@ -171,7 +171,8 @@ where
             config.initial_state,
         )
         .with_checkpoint_limits(config.checkpoint_limits)
-        .with_commit_durability(config.commit_durability);
+        .with_commit_durability(config.commit_durability)
+        .with_wal_group_commit_policy(config.wal_group_commit_policy);
         if let Some(authorization) = config.branch_authorization {
             request = request.with_branch_authorization(authorization);
         }

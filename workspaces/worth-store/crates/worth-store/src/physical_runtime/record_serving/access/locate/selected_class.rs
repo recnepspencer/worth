@@ -32,7 +32,7 @@ impl PhysicalRecordReader {
             self.residency.clone(),
             self.format,
             self.access,
-            self.current_root.clone(),
+            self.current_root.manifest().clone(),
         )
         .locate(&allocation, record.persisted(), &mut discovery);
         observation.observe_manifest(discovery);

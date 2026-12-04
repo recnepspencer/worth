@@ -7,6 +7,8 @@ A bundle that finds another bundle's leader writing queues behind it; the next
 leader takes a FIFO cohort of at most `max_batch_bundles` queued bundles within
 `max_batch_bytes`, admits each member against the batch the members before it
 built, and publishes every admitted member in one WAL member under one barrier.
+A bundle above the group byte budget can lead a cohort by itself within the
+physical append limits.
 A member whose entries interact with an earlier member of the batch is deferred
 to the next cohort and judged there against the durable state this cohort
 produced; a leader's release, normal or unwinding, answers every member it took
@@ -17,6 +19,8 @@ and promotes the queue's head.
 ```
 python tools/lean/run_lean.py check specs/lean/group_commit/GroupCommitBounds.lean
 python specs/proof_mirror_check.py
+python tools/quint/run_quint.py check specs/quint/store_group_commit/group_commit.qnt \
+  group_commit Safety --samples 10000 --steps 12 --verify 8
 ```
 
 Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
@@ -27,15 +31,17 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 | Theorem | Property |
 |---|---|
 | `strictest_durability_honored` | the cohort barrier is at least as strong as every member's requested durability |
-| `uniform_cohort_durability` | with the Store's one declared durability, a cohort of any size flushes at exactly that durability |
+| `uniform_cohort_durability` | a uniform cohort of any size keeps its common durability |
+| `strict_request_requires_a_full_barrier`, `strict_request_overrides_checkpoint_cadence` | an admitted strict request requires full synchronization at every Store floor |
+| `barrier_reports_power_loss_when_it_is_not_weaker`, `weaker_barrier_reports_ordering` | the default barrier reports the durability supplied by the selected media |
 | `members_report_shared_barrier` | every published member reports the achieved durability of the cohort's one WAL group |
-| `take_bound`, `take_head`, `take_split` | a cohort is a FIFO prefix of the queue with 1..`max_batch_bundles` members; the head always rides |
-| `one_shared_sync`, `admit_steps` | one planning step per member and exactly one WAL sync when any member is admitted |
+| `take_bound`, `take_head`, `take_split`, `take_byte_bound`, `an_oversized_head_rides_alone` | a cohort takes a FIFO prefix within the bundle and byte caps. An oversized head rides alone |
+| `one_shared_wal_member`, `admit_steps` | one planning step per member and one WAL member when any member is admitted |
 | `no_poisoned_sibling` | a member that is not admitted leaves every sibling's verdict exactly as in the cohort without it |
 | `head_never_deferred` | the head of a cohort is judged against durable state alone, so each cohort settles its head |
 | `cohort_linearizable` | the admitted members, replayed one at a time against durable state, are each admitted: a sequential FIFO history |
 | `racing_writer_refused_after_winner`, `conflict_vector` | two writers racing for one position: the first appends, the second is deferred and then refused against the durable winner; the decided vector is the Rust court `a_racing_writer_in_a_cohort_is_refused_without_poisoning_its_peers` |
-| `release_answers_every_taken_follower`, `release_never_strands` | a released or unwinding leader answers every taken follower and either empties the queue or promotes its head |
+| `settled_ticket_is_answered_and_needs_no_unwind_answer`, `release_answers_every_taken_follower`, `release_never_strands` | settlement removes an answered ticket from the outstanding list, and a released or unwinding leader answers remaining taken followers and hands off to the queue head |
 
 ## Mutants
 
@@ -46,13 +52,48 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 | one refused or deferred member aborts the whole cohort | `poisoning_mutant_violates` |
 | the release forgets the members it took | `forgetful_release_mutant_hangs` |
 
-## Scope
+## Runtime conformance
 
-`StoreCommitDurability` is one declaration per Store, so every member of a
-production cohort requests the same durability; `strictest_durability_honored`
-states the general bound and `uniform_cohort_durability` the instance the Rust
-runtime realizes. Home's own commits are serialized above this layer by
-Relational's single canonical position stream, so the concurrent door is
-`OrderedJournalBundle::publish_after_writer`. The Rust concurrency courts
-under `worth-store-court-application/.../wal_first_commits/group_commit/` and
-the queue unit tests in `group_commit/queue_tests.rs` check the realization.
+The Directory Store's configured durability is the floor. A newly admitted
+bundle can request a full flush via `requiring_full_sync()`. The leader folds
+that requirement over the admitted bundles before submitting their shared WAL
+member. Existing entries resolve without writing another member. Relational
+commits still publish through their led staging path.
+
+The seeded court drives 256 schedules through the serving runtime. It compares
+FIFO receipts and committed bytes against an anchor oracle and counts full
+syncs at the media boundary. To export its observations and validate both
+models, use a fresh trace directory and run the following with the Store build
+environment configured.
+
+```sh
+export WORTH_DST_TRACE_DIR="$(mktemp -d)"
+python3 scripts/application_build.py cargo nextest run -j 4 --release \
+  --manifest-path workspaces/worth-store/Cargo.toml \
+  -p worth-store-court-application -E 'test(seeded_fifo_schedules)'
+python3 tools/quint/run_quint.py trace specs/quint/store_group_commit/GroupCommitTrace.qnt \
+  "$WORTH_DST_TRACE_DIR"/*.itf.json
+python3 specs/lean/group_commit/replay_observations.py "$WORTH_DST_TRACE_DIR"
+```
+
+The [Quint protocol](../../quint/store_group_commit/group_commit.qnt) separately
+checks pre-admission expiry and unwinding. Its four mutants remove promotion,
+isolation, FIFO and follower settlement respectively.
+
+## Performance court
+
+The release court uses independently advancing journal anchors for eight
+concurrent writers and pairs the default with the one-bundle policy on the
+same Store path. It reports committed TPS, full media syncs, and uncontended
+p50 latency. The SQLite runner uses warmed WAL FULL connections on the same
+filesystem and evaluates the release thresholds. On macOS it enables
+`fullfsync` for the durability comparison, matching `File::sync_all`
+(`F_FULLFSYNC`), and reports SQLite’s default WAL FULL settings separately.
+
+```sh
+python3 scripts/application_build.py cargo nextest run -j 4 --release \
+  --manifest-path workspaces/worth-store/Cargo.toml \
+  -p worth-store-court-application -E 'test(concurrent_writers_8)' \
+  --run-ignored only --success-output final > /tmp/wal-group-commit-bench.log 2>&1
+python3 scripts/bench_wal_group_commit.py /tmp/wal-group-commit-bench.log
+```

@@ -161,7 +161,7 @@ pub(in crate::physical_runtime) use mutation::{
     PhysicalMutationTerminalizationDenial, PhysicalMutationUnresolvedBindingObservation,
     PhysicalOriginalDropCompleted, PhysicalOriginalDropNoEffect,
     PhysicalRecoveredOriginalDropNoDurableEffect, RebuiltPhysicalMutationIdempotency,
-    SettledPhysicalMutationBasis, WalRangeReservedPhysicalMutationBasis,
+    SettledPhysicalMutationBasis, WalCommitRequirement, WalRangeReservedPhysicalMutationBasis,
 };
 pub use mutation::{
     AchievedDurability, CompletedPhysicalMutation, DataDispatchedPhysicalMutation,
@@ -194,7 +194,6 @@ pub(in crate::physical_runtime) use observation::{
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use publication::RecoveredReleaseLedgerDenial;
-pub(in crate::physical_runtime) use publication::SupersededCommittedFrames;
 pub(in crate::physical_runtime) use publication::{
     publish_manifest_residue_candidate, publish_retirement_candidate, replace_root_candidate,
     synchronize_root_namespace, AdmittedFailedIngestDrop, AdmittedManifestResidueRetirement,
@@ -226,6 +225,9 @@ pub(in crate::physical_runtime) use publication::{
 pub use publication::{
     CertificationReadRootCapturePauseGate, CertificationReadRootCaptureStage,
     CertificationReleaseHeadObservation,
+};
+pub(in crate::physical_runtime) use publication::{
+    CommittedOverlaySnapshot, SupersededCommittedFrames,
 };
 pub use publication::{
     CompletedPhysicalRootPublication, IndeterminatePhysicalCurrentRootAdvance,

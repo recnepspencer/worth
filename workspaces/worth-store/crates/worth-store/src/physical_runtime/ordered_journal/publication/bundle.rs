@@ -11,7 +11,7 @@
 //! `(journal, position, payload digest)` set, so an exact retry in one
 //! runtime incarnation resolves to the original attempt.
 use super::super::*;
-use crate::physical_runtime::AchievedDurability;
+use crate::physical_runtime::{durability::WalCommitRequirement, AchievedDurability};
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES;
 
@@ -22,6 +22,7 @@ pub(in crate::physical_runtime::ordered_journal) mod publish;
 pub struct OrderedJournalBundle<'runtime> {
     pub(super) runtime: &'runtime ServingPhysicalRuntime,
     pub(super) entries: Vec<(OrderedJournalName, OrderedJournalPublication)>,
+    pub(super) durability: WalCommitRequirement,
 }
 
 /// Why an entry could not be staged. Staging has no effect.
@@ -195,11 +196,19 @@ impl ServingPhysicalRuntime {
         OrderedJournalBundle {
             runtime: self,
             entries: Vec::new(),
+            durability: WalCommitRequirement::StoreDefault,
         }
     }
 }
 
 impl OrderedJournalBundle<'_> {
+    /// Require full WAL synchronization if this bundle writes. Every new
+    /// publication sharing its WAL member receives the same full barrier.
+    pub fn requiring_full_sync(mut self) -> Self {
+        self.durability = WalCommitRequirement::FullSync;
+        self
+    }
+
     /// Stages `publication` as `journal`'s entry.
     pub fn stage(
         &mut self,

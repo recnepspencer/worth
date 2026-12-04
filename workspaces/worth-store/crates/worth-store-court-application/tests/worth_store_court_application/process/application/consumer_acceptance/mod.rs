@@ -2,6 +2,8 @@
 //! §10): Daymark, Bank World, WORTH CAD and Semantic Git consumer patterns driven
 //! through the real Relational, World, Store and application Home crates.
 mod bank_world_server;
+// Relational certification controls used by this court are debug-only.
+#[cfg(debug_assertions)]
 mod cad_brep_kernel;
 mod commit_and_close_flush_cost;
 mod daymark_desktop;

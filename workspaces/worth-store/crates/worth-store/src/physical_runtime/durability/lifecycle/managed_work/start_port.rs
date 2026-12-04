@@ -21,13 +21,23 @@ impl PhysicalMutationStartPort {
     /// A start that waits out a tracked pending root publication at admission
     /// instead of refusing `ScopeConflict`; an unresolved predecessor still
     /// refuses it.
-    pub(in crate::physical_runtime) fn ordered_behind_pending_publication(mut self) -> Self {
+    pub(in crate::physical_runtime) fn ordered_behind_pending_publication(
+        mut self,
+        durability: crate::physical_runtime::durability::WalCommitRequirement,
+    ) -> Self {
         self.orders_behind_pending_publication = true;
+        self.wal_commit_requirement = durability;
         self
     }
     pub(in crate::physical_runtime) fn orders_behind_pending_publication(&self) -> bool {
         self.orders_behind_pending_publication
     }
+    pub(in crate::physical_runtime) fn wal_commit_requirement(
+        &self,
+    ) -> crate::physical_runtime::durability::WalCommitRequirement {
+        self.wal_commit_requirement
+    }
+
     pub(in crate::physical_runtime) fn interruption(
         &self,
     ) -> Option<Arc<worth_execution::ExecutionInterruptionView>> {

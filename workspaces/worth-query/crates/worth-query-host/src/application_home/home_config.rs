@@ -57,6 +57,7 @@ where
     limits: Option<WorthQueryApplicationLimits>,
     pub(super) checkpoint_limits: ApplicationHomeCheckpointLimits,
     pub(super) commit_durability: worth_store_application::StoreCommitDurability,
+    pub(super) wal_group_commit_policy: worth_store_application::WalGroupCommitPolicy,
     pub(super) roster: WorthQueryApplicationProgramRoster<'authoring, Schema>,
     pub(super) authorization_time_source: Option<WorthQueryRuntimeClock>,
     pub(super) capability_calendar: Option<
@@ -109,6 +110,7 @@ where
             limits: None,
             checkpoint_limits: ApplicationHomeCheckpointLimits::default(),
             commit_durability: worth_store_application::StoreCommitDurability::StrictFullSync,
+            wal_group_commit_policy: Default::default(),
             roster: WorthQueryApplicationProgramRoster::new(),
             authorization_time_source: None,
             capability_calendar: None,
@@ -244,6 +246,15 @@ where
         durability: worth_store_application::StoreCommitDurability,
     ) -> Self {
         self.commit_durability = durability;
+        self
+    }
+
+    /// Configures WAL cohorts for concurrent Directory Store journal bundles.
+    pub const fn wal_group_commit_policy(
+        mut self,
+        policy: worth_store_application::WalGroupCommitPolicy,
+    ) -> Self {
+        self.wal_group_commit_policy = policy;
         self
     }
 

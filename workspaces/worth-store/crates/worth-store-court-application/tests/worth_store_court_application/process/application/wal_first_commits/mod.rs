@@ -71,7 +71,7 @@ pub(super) fn physical_checkpoint(serving: &ServingPhysicalRuntime, key: u8) {
     };
 }
 
-fn placement() -> AdmittedRecordPlacementPolicy {
+pub(crate) fn placement() -> AdmittedRecordPlacementPolicy {
     let format = AdmittedPhysicalRecordFormat::admit(
         PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
     );

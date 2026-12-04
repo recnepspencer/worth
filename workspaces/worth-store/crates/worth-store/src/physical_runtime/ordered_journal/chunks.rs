@@ -176,9 +176,10 @@ fn append(
                 position: publication.position,
             });
         }
-        PreparedDurableRecordAppend::Prepared(prepared) => {
-            prepared.execute_ordered_behind_pending_publication()
-        }
+        PreparedDurableRecordAppend::Prepared(prepared) => prepared
+            .execute_ordered_behind_pending_publication(
+                crate::physical_runtime::durability::WalCommitRequirement::StoreDefault,
+            ),
     };
     match outcome {
         PhysicalMutationOutcome::Completed(done) => match done.persisted_records() {

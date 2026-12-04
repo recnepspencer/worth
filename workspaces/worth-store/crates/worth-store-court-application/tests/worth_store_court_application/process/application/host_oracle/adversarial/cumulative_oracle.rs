@@ -15,6 +15,8 @@ mod families_child;
 mod families_lane;
 mod host_lane;
 mod signal_lane;
+// Relational certification controls used by this court are debug-only.
+#[cfg(debug_assertions)]
 mod store_m4_dst;
 mod unified_home;
 mod world_branch_child;

@@ -10,11 +10,9 @@
 //! one never joins and never poisons the others, appends every admitted
 //! member as one WAL member and waits for that member's one barrier.
 //!
-//! Durability is the Store's single declared `StoreCommitDurability`: every
-//! member asks for the same barrier, and the cohort's one WAL member gets
-//! exactly the barrier and achieved durability a lone bundle gets. A failed
-//! or indeterminate shared write answers every admitted member with that
-//! failure; none is reported published.
+//! A cohort waits for the strictest barrier requested by its admitted
+//! members, above the Store's configured floor. A failed or indeterminate
+//! shared write answers every admitted member with that failure.
 //!
 //! Home's relational commits do not reach this queue concurrently: they
 //! publish through the led staging path, which Relational's single canonical
@@ -23,6 +21,7 @@
 //! It never holds its lock while taking the Home journal writer, the
 //! ordered-journal owner or any WAL barrier.
 use super::*;
+use crate::physical_runtime::durability::WalCommitRequirement;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -109,9 +108,10 @@ impl GroupCommitMemberOutcome {
 pub(in crate::physical_runtime::ordered_journal) struct QueuedBundle {
     entries: Vec<(OrderedJournalName, OrderedJournalPublication)>,
     interruption: Interruption,
+    durability: WalCommitRequirement,
 }
 
-pub(in crate::physical_runtime::ordered_journal) type GroupCommitQueue =
+pub(in crate::physical_runtime::ordered_journal) type GroupCommitCoordinator =
     CohortQueue<QueuedBundle, GroupCommitMemberOutcome>;
 
 impl OrderedJournalBundle<'_> {
@@ -138,9 +138,11 @@ impl OrderedJournalBundle<'_> {
             stopped: &stopped,
             poll: interruption.as_ref().map(|_| INTERRUPTION_POLL),
         };
+        let durability = self.durability;
         let item = QueuedBundle {
             entries: self.into_entries(),
             interruption: interruption.clone(),
+            durability,
         };
         match queue.submit(item, bytes, expiry, &controls) {
             CohortAdmission::Lead(tenure) => {
@@ -223,7 +225,7 @@ impl ServingPhysicalRuntime {
         self.group_commit_queue().queued()
     }
 
-    fn group_commit_queue(&self) -> Arc<GroupCommitQueue> {
+    fn group_commit_queue(&self) -> Arc<GroupCommitCoordinator> {
         Arc::clone(&self.ordered_journal_state().group_commit)
     }
 }
