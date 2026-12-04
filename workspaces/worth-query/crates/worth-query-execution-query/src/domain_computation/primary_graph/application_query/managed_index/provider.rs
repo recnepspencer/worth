@@ -46,7 +46,7 @@ where
     /// Only providers with a durable representation emit checkpoint material.
     fn checkpoint_root(
         &self,
-        _root: &Self::Node,
+        _root: Option<&Self::Node>,
         _position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
     ) -> Result<Option<Vec<u8>>, String> {
         Ok(None)

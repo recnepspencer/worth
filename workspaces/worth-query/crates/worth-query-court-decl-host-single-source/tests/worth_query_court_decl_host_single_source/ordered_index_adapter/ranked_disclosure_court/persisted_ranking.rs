@@ -138,6 +138,58 @@ fn directory_checkpoint_preserves_unopened_postings_for_an_exact_read() {
     reopened.close(&execution).unwrap().reclaim();
 }
 
+#[test]
+fn directory_reopens_an_empty_ranked_source_from_its_checkpoint() {
+    let location = std::env::temp_dir().join(format!("worth-empty-ranking-{}", std::process::id()));
+    std::fs::create_dir(&location).unwrap();
+    let directory = RankedSourceDirectory(location);
+    let emissions = Arc::new(AtomicUsize::new(0));
+    let damage = Arc::new(AtomicBool::new(false));
+    let lease = home_lease();
+    let execution = ExecutionRequest::leased(&lease);
+    let home = open(&directory.0, true, &emissions, &damage);
+    {
+        let scope = request_scope();
+        let session = home.session(authenticate_operator(
+            home.runtime().installed_schema(),
+            &scope,
+        ));
+        let request = session.request(&scope);
+        rebuild_ranking(&request);
+        for &(key, _, _, _) in SEED {
+            session
+                .run_with_key(
+                    SetTaskVisibility {
+                        workspace: "main".into(),
+                        key,
+                        disclosed: false,
+                    },
+                    &(100 + key),
+                )
+                .unwrap();
+        }
+        assert!(winners(&request, "term").is_empty());
+    }
+    home.checkpoint(&execution).unwrap();
+    home.close(&execution).unwrap().reclaim();
+
+    emissions.store(0, Ordering::Relaxed);
+    let reopened = open(&directory.0, false, &emissions, &damage);
+    let before = reopened.storage().relational_cold_reads().unwrap();
+    {
+        let scope = request_scope();
+        let session = reopened.session(authenticate_operator(
+            reopened.runtime().installed_schema(),
+            &scope,
+        ));
+        assert!(winners(&session.request(&scope), "term").is_empty());
+    }
+    let after = reopened.storage().relational_cold_reads().unwrap();
+    assert_eq!(emissions.load(Ordering::Relaxed), 0);
+    assert_eq!(after.region_member_reads - before.region_member_reads, 0);
+    reopened.close(&execution).unwrap().reclaim();
+}
+
 fn open(
     path: &Path,
     initialize: bool,

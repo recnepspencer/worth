@@ -16,11 +16,12 @@ where
         let backing = nodes
             .downcast_ref::<node_backing::ProviderNodeBacking<S, I, P>>()
             .ok_or_else(|| "foreign managed index backing".to_owned())?;
-        let Some(root_id) = backing.nodes.root() else {
-            return Ok(None);
-        };
         super::invocation::controlled(execution, |control| {
-            let root = backing.nodes.get(root_id, control)?;
+            let root = backing
+                .nodes
+                .root()
+                .map(|root_id| backing.nodes.get(root_id, control))
+                .transpose()?;
             Ok(self.provider.checkpoint_root(root, position))
         })
         .map_err(|cause| format!("{cause:?}"))?

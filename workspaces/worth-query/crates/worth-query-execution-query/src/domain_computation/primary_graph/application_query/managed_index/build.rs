@@ -48,7 +48,9 @@ where
             sources.len(),
             control,
         )?;
-        let root = if let Some(node) = checkpoint {
+        let root = if let Some(node) = checkpoint
+            && !sources.is_empty()
+        {
             Some(writer.push(node)?)
         } else {
             let result = provider.build(&sources, &mut writer, control);

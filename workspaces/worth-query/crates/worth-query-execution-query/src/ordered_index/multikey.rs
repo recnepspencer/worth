@@ -114,7 +114,7 @@ where
 
     fn checkpoint_root(
         &self,
-        root: &Self::Node,
+        root: Option<&Self::Node>,
         position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
     ) -> Result<Option<Vec<u8>>, String> {
         use worth_relational::facade::indexes::{seal_persisted_pages, PersistedMultikeyIndexStamp};
@@ -126,7 +126,14 @@ where
             domain_identity: D::IDENTITY.into(),
             domain_version: D::VERSION,
         };
-        let payload = seal_persisted_pages(&root.index, stamp)?;
+        let empty;
+        let index = if let Some(root) = root {
+            root.index.as_ref()
+        } else {
+            empty = MultikeyPostingIndex::new();
+            &empty
+        };
+        let payload = seal_persisted_pages(index, stamp)?;
         rmp_serde::to_vec(&payload)
             .map(Some)
             .map_err(|cause| cause.to_string())

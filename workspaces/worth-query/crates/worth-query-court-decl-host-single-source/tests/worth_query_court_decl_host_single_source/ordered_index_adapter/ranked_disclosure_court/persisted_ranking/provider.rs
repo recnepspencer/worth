@@ -42,7 +42,7 @@ impl WorthQueryManagedIndexProvider<DaymarkSchema, RankedTitles> for CheckpointT
 
     fn checkpoint_root(
         &self,
-        root: &Self::Node,
+        root: Option<&Self::Node>,
         position: &ManagedIndexCheckpointPosition,
     ) -> Result<Option<Vec<u8>>, String> {
         let mut bytes = self.adapter.checkpoint_root(root, position)?;
