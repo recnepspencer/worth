@@ -4,7 +4,9 @@ use worth_query_host::facade::WorthQueryApplicationHomeCheckpointLimits;
 use worth_query_testkit_host::facade::host::process_deadline;
 
 const CHILD_HOME: &str = "WORTH_COMPLETE_HOME_RESTART_PATH";
+const TERMINATION_BOUND: Duration = Duration::from_secs(10);
 mod writer;
+mod writer_progress;
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -76,38 +78,21 @@ fn restart(case: Case, test: &str) {
         .stderr(transcript)
         .spawn()
         .unwrap();
-    let bound = Duration::from_secs(120);
     let mut running = process_deadline::RunningChild {
         child: Some(child),
-        bound,
+        bound: TERMINATION_BOUND,
     };
-    let deadline = Instant::now() + bound;
-    loop {
-        let child = running.child.as_mut().unwrap();
-        if ready.is_file() {
-            child.kill().unwrap();
-            let status = process_deadline::wait_for_exit(child, Instant::now() + bound)
-                .unwrap()
-                .expect("OS termination must complete");
-            assert!(
-                !status.success(),
-                "the writer must be killed with its Home still owned"
-            );
-            running.child.take();
-            break;
-        }
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "writer exited before its durable observation: {}",
-            std::fs::read_to_string(&output).unwrap()
-        );
-        assert!(
-            Instant::now() < deadline,
-            "writer did not reach its durable observation: {}",
-            std::fs::read_to_string(&output).unwrap()
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    writer_progress::wait_for_ready(&mut running, &ready, &output);
+    let child = running.child.as_mut().unwrap();
+    child.kill().unwrap();
+    let status = process_deadline::wait_for_exit(child, Instant::now() + TERMINATION_BOUND)
+        .unwrap()
+        .expect("OS termination must complete");
+    assert!(
+        !status.success(),
+        "the writer must be killed with its Home still owned"
+    );
+    running.child.take();
     let observed = std::fs::read_to_string(ready).unwrap();
     let observed: Vec<u64> = observed
         .split_whitespace()
@@ -144,7 +129,11 @@ fn restart(case: Case, test: &str) {
     })
     .unwrap()
     .unwrap_or_else(|refused| {
-        if refused.phase().existing_native_finalization_denial().is_some() {
+        if refused
+            .phase()
+            .existing_native_finalization_denial()
+            .is_some()
+        {
             opening_failed("restart latest-Native family readmission", &refused);
         }
         if refused.phase().existing_query_attachment_detail().is_some() {
