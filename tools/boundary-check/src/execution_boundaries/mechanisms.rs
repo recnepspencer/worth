@@ -8,25 +8,21 @@ use super::ExecutionSource;
 
 pub(super) fn split_modules(sources: &[ExecutionSource<'_>]) -> Vec<String> {
     let mut owners: BTreeMap<_, Vec<_>> = BTreeMap::new();
-    for source in sources.iter().filter(|source| {
-        matches!(
-            source.relative,
-            "src/lib.rs"
-                | "src/domain_computation.rs"
-                | "src/domain_computation/mod.rs"
-                | "src/primary_graph.rs"
-                | "src/primary_graph/mod.rs"
-                | "src/domain_computation/primary_graph.rs"
-                | "src/domain_computation/primary_graph/mod.rs"
-        )
-    }) {
+    for source in sources {
+        let scope = match source.relative {
+            "src/lib.rs" => "src",
+            "src/domain_computation.rs" | "src/domain_computation/mod.rs" => {
+                "src/domain_computation"
+            }
+            "src/primary_graph.rs"
+            | "src/primary_graph/mod.rs"
+            | "src/domain_computation/primary_graph.rs"
+            | "src/domain_computation/primary_graph/mod.rs" => "src/primary_graph",
+            _ => continue,
+        };
         let Ok(file) = syn::parse_file(source.text) else {
             continue;
         };
-        let scope = source
-            .relative
-            .trim_end_matches("/mod.rs")
-            .trim_end_matches(".rs");
         record_modules(&file.items, scope, source.package, &mut owners);
     }
     owners
@@ -48,24 +44,16 @@ fn record_modules<'a>(
     for item in items {
         let Item::Mod(module) = item else { continue };
         let name = module.ident.to_string();
-        if name == "domain_computation"
-            || name == "primary_graph"
-            || scope.ends_with("primary_graph")
-        {
-            let logical_scope = if name == "primary_graph" {
-                "src"
-            } else {
-                scope
-            };
+        let split_root = matches!(name.as_str(), "domain_computation" | "primary_graph");
+        if split_root || scope != "src" {
+            let logical_scope = if split_root { "src" } else { scope };
             owners
                 .entry(format!("{logical_scope}/{name}"))
                 .or_default()
                 .push(package);
         }
-        if let Some((_, children)) = &module.content {
-            if name == "domain_computation" || name == "primary_graph" {
-                record_modules(children, &format!("src/{name}"), package, owners);
-            }
+        if split_root && let Some((_, children)) = &module.content {
+            record_modules(children, &format!("src/{name}"), package, owners);
         }
     }
 }

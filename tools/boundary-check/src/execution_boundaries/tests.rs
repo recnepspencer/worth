@@ -64,6 +64,33 @@ fn split_module_is_reported_only_when_it_has_multiple_owners() {
     );
 }
 
+#[test]
+fn domain_computation_children_have_one_owner() {
+    let path = "src/domain_computation/mod.rs";
+    assert_ratchet(
+        Rule::Modules,
+        &[
+            (LOW, path, "mod authorization;"),
+            (HIGH, path, "mod managed_run;"),
+        ],
+        &[
+            (LOW, path, "mod authorization;"),
+            (HIGH, path, "mod authorization;"),
+        ],
+    );
+}
+
+#[test]
+fn primary_graph_children_share_one_logical_scope() {
+    let root = (LOW, "src/primary_graph/mod.rs", "mod admission;");
+    let nested = "src/domain_computation/primary_graph/mod.rs";
+    assert_ratchet(
+        Rule::Modules,
+        &[root, (HIGH, nested, "mod settlement;")],
+        &[root, (HIGH, nested, "mod admission;")],
+    );
+}
+
 fn lines(count: usize, same: usize) -> (String, String) {
     let left = (0..count)
         .map(|i| format!("const A{i}: u32 = {i};\n"))
