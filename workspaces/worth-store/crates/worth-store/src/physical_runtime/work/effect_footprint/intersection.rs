@@ -206,10 +206,10 @@ fn share_or_conflict(
     left: PhysicalEffectAccess,
     right: PhysicalEffectAccess,
 ) -> PhysicalEffectRelation {
-    if left == PhysicalEffectAccess::Read && right == PhysicalEffectAccess::Read {
-        PhysicalEffectRelation::SharedRead
-    } else {
+    if left.mutates() || right.mutates() {
         PhysicalEffectRelation::Conflict
+    } else {
+        PhysicalEffectRelation::SharedRead
     }
 }
 
