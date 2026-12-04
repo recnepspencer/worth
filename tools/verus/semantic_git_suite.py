@@ -29,7 +29,7 @@ RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+er
 
 # name -> (kernel root file, exact verified count)
 KERNELS: dict[str, tuple[str, int]] = {
-    "merge_algebra": ("crates/worth-merge-algebra/src/lib.rs", 161),
+    "merge_algebra": ("crates/worth-merge-algebra/src/lib.rs", 165),
     "receipt_parents": ("crates/worth-relational-contracts/src/history/data/receipt_parents/kernel/mod.rs", 18),
     "history_dag": ("crates/worth-runtime-world/src/history/dag/mod.rs", 60),
     "frontier_index": ("crates/worth-runtime-world/src/retention/frontier_index/kernel/mod.rs", 21),
@@ -64,6 +64,10 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "            || (target.rostered && target.rank != source.rank)\n", ""),
     ("M18 structural_merge: orphaned child kept", "merge_algebra", "structural_merge.rs",
      "        child_kept && parent_kept\n    }", "        child_kept\n    }"),
+    ("Owned restoration: unresolved conflict admitted", "merge_algebra", "lifecycle_resolution.rs",
+     "ready = ready && chosen;", "ready = ready;"),
+    ("Owned restoration: parent indexed without a bounds check", "merge_algebra", "lifecycle_resolution.rs",
+     "if child_in_range && parent_in_range {", "if child_in_range {"),
     ("M6b ScopeGate: grant not checked", "merge_algebra", "disclosure.rs",
      "while (index < declared.len() && discloses(granted, declared[index]))",
      "while (index < declared.len())"),

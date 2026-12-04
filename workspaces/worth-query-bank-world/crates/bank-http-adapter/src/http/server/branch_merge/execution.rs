@@ -8,7 +8,7 @@ use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 use worth_query_host::facade::branches::{
-    BranchName, MergeConflict, MergeOutcome, MergePreview, PreviewOutcome, RefSpec,
+    BranchName, MergeOutcome, MergePreview, MergePreviewConflict, PreviewOutcome, RefSpec,
 };
 use worth_query_host::facade::{
     WorthQueryHostSession, WorthQueryRefusalCategory, WorthQueryUserFacingRefusal,
@@ -133,7 +133,7 @@ fn conflicted(preview: &MergePreview) -> Stop {
     }
 }
 
-fn conflicts(conflicts: &[MergeConflict]) -> Vec<BankHttpMergeConflict> {
+fn conflicts(conflicts: &[MergePreviewConflict]) -> Vec<BankHttpMergeConflict> {
     conflicts
         .iter()
         .map(|conflict| BankHttpMergeConflict {

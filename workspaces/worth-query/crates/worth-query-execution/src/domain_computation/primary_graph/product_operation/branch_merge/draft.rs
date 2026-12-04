@@ -22,6 +22,7 @@ use super::entity_draft::EntityDraft;
 use super::intents::{Birth, MergeIntents};
 use super::naming::{NamingDraft, RecordChoice};
 use super::opened_sides::OpenedSides;
+use super::owned_restorations::OwnedRestorations;
 use super::patch_edge::PatchEdge;
 use super::policies::InstalledMergePolicies;
 use super::records::{CommitRecords, HistoricalRecords};
@@ -141,6 +142,7 @@ impl<'a> DraftBasis<'a> {
         };
         let naming = NamingDraft::decide(self, &touched.target, incoming, &mut subjects)?;
         let sides = self.open(&history, &touches, &subjects, touched.patched.clone())?;
+        let owned = OwnedRestorations::select(self, &sides, &subjects, &naming)?;
         let merge = EntityMerge {
             policies: self.policies,
             fields: super::field_merge::FieldMerge {
@@ -185,6 +187,10 @@ impl<'a> DraftBasis<'a> {
                 drafting.ambiguous(&entity);
                 continue;
             }
+            if let Some(side) = owned.parents.get(&target_id) {
+                drafting.restore_parent(entity, *side)?;
+                continue;
+            }
             let outcome = merge.reconcile(&entity)?;
             drafting.apply(entity, outcome)?;
         }
@@ -201,7 +207,7 @@ impl<'a> DraftBasis<'a> {
             &mut draft,
             &sides,
             &fates,
-            (&relations, &naming),
+            (&relations, &naming, &owned),
             &merge.fields,
         )?;
         for (subject, id) in std::mem::take(&mut draft.references) {

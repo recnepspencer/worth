@@ -2,7 +2,7 @@
 //! the receiving Home makes.
 use super::archive_authoring::WorthQueryImportedRecords;
 use super::outcome::WorthQueryMergePreview;
-use super::resolution::WorthQueryResolvedSide;
+use super::resolution_choice::WorthQueryRecordedResolution;
 use super::review_packet::{encoded_packet, PACKET_DOMAIN, WORTH_QUERY_REVIEW_PACKET_VERSION};
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
@@ -13,7 +13,7 @@ pub struct WorthQueryTransportedReview<'a> {
     packet: &'a [u8],
     heads: [u64; 5],
     bases: Vec<u64>,
-    resolved: Vec<(u32, WorthQueryResolvedSide)>,
+    resolved: Vec<(u32, WorthQueryRecordedResolution)>,
 }
 
 impl<'a> WorthQueryTransportedReview<'a> {
@@ -35,11 +35,11 @@ impl<'a> WorthQueryTransportedReview<'a> {
         for _ in 0..input.count(8)? {
             input.bytes()?;
         }
-        let resolved = (0..input.count(9)?)
+        let resolved = (0..input.count(17)?)
             .map(|_| {
                 let index = u32::try_from(input.u64()?).ok()?;
-                let [side] = *input.take(1)? else { return None };
-                Some((index, WorthQueryResolvedSide::of_code(side)?))
+                let choice = WorthQueryRecordedResolution::read(input.bytes()?)?;
+                Some((index, choice))
             })
             .collect::<Option<_>>()?;
         (input.0 == [0]).then_some(Self {
@@ -67,7 +67,7 @@ impl<'a> WorthQueryTransportedReview<'a> {
     }
 
     /// The side chosen for each conflict of the unresolved draft, by its index.
-    pub fn resolved(&self) -> &[(u32, WorthQueryResolvedSide)] {
+    pub fn resolved(&self) -> &[(u32, WorthQueryRecordedResolution)] {
         &self.resolved
     }
 

@@ -3,13 +3,112 @@
 use std::marker::PhantomData;
 
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryNamingResolutionPosture,
-    WorthQueryResolvedSide,
+    WorthQueryConflictSubject, WorthQueryLifecycleResolution, WorthQueryMergeConflict,
+    WorthQueryNamingResolutionPosture, WorthQueryRelationResolution, WorthQueryResolutionChoice,
+    WorthQueryResolutionKind, WorthQueryResolvedSide,
 };
 use worth_store_application::HomeReviewId;
 
 use super::super::BranchDenial;
 use super::ReviewHandleHome;
+
+/// Every conflict a session can resolve. Naming choices retain their lineage
+/// semantics even when the same records were amended or deleted.
+#[derive(Clone, Debug)]
+pub enum MergeConflict<Schema> {
+    Value(UnresolvedConflict<Schema>),
+    Relation(RelationConflict<Schema>),
+    Lifecycle(LifecycleConflict<Schema>),
+    Naming(UnresolvedConflict<Schema>),
+}
+
+impl<Schema> MergeConflict<Schema> {
+    pub(super) fn of(conflict: UnresolvedConflict<Schema>) -> Option<Self> {
+        Some(match conflict.conflict.resolution_kind()? {
+            WorthQueryResolutionKind::Value => Self::Value(conflict),
+            WorthQueryResolutionKind::Relation => Self::Relation(RelationConflict(conflict)),
+            WorthQueryResolutionKind::Lifecycle => Self::Lifecycle(LifecycleConflict(conflict)),
+            WorthQueryResolutionKind::Naming => Self::Naming(conflict),
+        })
+    }
+
+    pub const fn conflict(&self) -> &WorthQueryMergeConflict {
+        self.unresolved().conflict()
+    }
+
+    pub const fn index(&self) -> u32 {
+        self.unresolved().index()
+    }
+
+    const fn unresolved(&self) -> &UnresolvedConflict<Schema> {
+        match self {
+            Self::Value(conflict) | Self::Naming(conflict) => conflict,
+            Self::Relation(RelationConflict(conflict))
+            | Self::Lifecycle(LifecycleConflict(conflict)) => conflict,
+        }
+    }
+
+    fn into_unresolved(self) -> UnresolvedConflict<Schema> {
+        match self {
+            Self::Value(conflict) | Self::Naming(conflict) => conflict,
+            Self::Relation(RelationConflict(conflict))
+            | Self::Lifecycle(LifecycleConflict(conflict)) => conflict,
+        }
+    }
+
+    pub fn take_source(self) -> Result<FieldResolution<Schema>, BranchDenial> {
+        self.into_unresolved().take_source()
+    }
+
+    pub fn take_target(self) -> Result<FieldResolution<Schema>, BranchDenial> {
+        self.into_unresolved().take_target()
+    }
+
+    pub fn naming(
+        self,
+        posture: WorthQueryNamingResolutionPosture,
+    ) -> Result<NamingResolution<Schema>, BranchDenial> {
+        self.into_unresolved().naming(posture)
+    }
+}
+
+/// A relation conflict read from one review revision.
+#[derive(Clone, Debug)]
+pub struct RelationConflict<Schema>(pub(super) UnresolvedConflict<Schema>);
+
+impl<Schema> RelationConflict<Schema> {
+    pub const fn conflict(&self) -> &WorthQueryMergeConflict {
+        self.0.conflict()
+    }
+
+    pub(super) fn choose(
+        self,
+        choice: WorthQueryRelationResolution,
+    ) -> Result<UnresolvedConflict<Schema>, BranchDenial> {
+        let typed = WorthQueryResolutionChoice::Relation(choice);
+        self.0.check(&typed)?;
+        Ok(self.0)
+    }
+}
+
+/// A modify/delete conflict read from one review revision.
+#[derive(Clone, Debug)]
+pub struct LifecycleConflict<Schema>(pub(super) UnresolvedConflict<Schema>);
+
+impl<Schema> LifecycleConflict<Schema> {
+    pub const fn conflict(&self) -> &WorthQueryMergeConflict {
+        self.0.conflict()
+    }
+
+    pub(super) fn choose(
+        self,
+        choice: WorthQueryLifecycleResolution,
+    ) -> Result<UnresolvedConflict<Schema>, BranchDenial> {
+        let typed = WorthQueryResolutionChoice::Lifecycle(choice);
+        self.0.check(&typed)?;
+        Ok(self.0)
+    }
+}
 
 /// One conflict of a session, owned, so the session stays free to resolve it.
 /// It is bound to the session revision it was read at.
@@ -64,15 +163,14 @@ impl<Schema> UnresolvedConflict<Schema> {
         })
     }
 
+    fn check(&self, choice: &WorthQueryResolutionChoice) -> Result<(), BranchDenial> {
+        worth_query_execution::facade::branch_merge::WorthQueryMergeResolutions::default()
+            .apply_choice(&self.conflict, choice.clone())
+            .map_err(|_| BranchDenial::ConflictNotResolvable)
+    }
+
     fn keep(self, side: WorthQueryResolvedSide) -> Result<FieldResolution<Schema>, BranchDenial> {
-        let resolvable = match self.conflict.subject() {
-            WorthQueryConflictSubject::Field { entity, .. } => entity.identity().is_some(),
-            WorthQueryConflictSubject::RelationField { relation, .. } => relation.is_some(),
-            _ => false,
-        };
-        if !resolvable {
-            return Err(BranchDenial::ConflictNotResolvable);
-        }
+        self.check(&WorthQueryResolutionChoice::Value(side))?;
         Ok(FieldResolution {
             review: self.review,
             revision: self.revision,

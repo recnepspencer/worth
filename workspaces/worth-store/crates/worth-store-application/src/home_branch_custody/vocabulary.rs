@@ -89,7 +89,7 @@ pub struct HomeReviewEntry {
     /// Advances with every transition; each transition names the one it saw.
     pub revision: u64,
     /// The chosen side of each resolved conflict, by its canonical index.
-    pub resolutions: BTreeMap<u32, u8>,
+    pub resolutions: BTreeMap<u32, HomeReviewChoice>,
     /// The sealed draft's digest. It never changes once recorded.
     pub digest: Option<[u8; 32]>,
     /// Everyone who shaped the reviewed packet: its proposer, and whoever
@@ -183,5 +183,24 @@ impl HomeBranchAudit {
             .into_iter()
             .flatten()
             .all(|text| text.len() <= MAXIMUM_TEXT_BYTES)
+    }
+}
+
+/// A bounded application-owned resolution encoding. Custody preserves the
+/// exact bytes and their author without interpreting Query's choices.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HomeReviewChoice(Arc<[u8]>);
+
+impl HomeReviewChoice {
+    pub(super) const MAX_BYTES: usize = 4096;
+
+    pub fn new(bytes: &[u8]) -> Option<Self> {
+        (1..=Self::MAX_BYTES)
+            .contains(&bytes.len())
+            .then(|| Self(bytes.into()))
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
     }
 }

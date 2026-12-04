@@ -40,6 +40,7 @@ mod naming;
 pub(super) mod obligation_custody;
 mod opened_sides;
 mod outcome;
+mod owned_restorations;
 mod patch_edge;
 mod patched_members;
 mod policies;
@@ -52,6 +53,7 @@ mod relation_payload;
 mod relations;
 mod removals;
 mod resolution;
+mod resolution_choice;
 mod review;
 mod review_packet;
 mod review_packet_transport;
@@ -157,6 +159,12 @@ use self::emergency_elevation::ElevationKinds;
 use self::patch_edge::PatchEdge;
 use self::regions::MergeRegions;
 use self::settlement::{PreparedMerge, PublishedChange};
+pub use resolution::WorthQueryResolutionKind;
+pub use resolution_choice::{
+    WorthQueryLifecycleResolution, WorthQueryRecordedResolution, WorthQueryRelationResolution,
+    WorthQueryResolutionChoice,
+};
+
 use self::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_branch_catalog::admit_reference_move;
 

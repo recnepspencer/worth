@@ -61,7 +61,12 @@ impl Registration<StockSchema> for Governance {
             .ability_policy(
                 GovernBranches::reference(),
                 GovernancePolicy::reference(),
-                [path(OWNER).allow(Owner::reference())],
+                [
+                    path(OWNER).allow(Owner::reference()),
+                    path(REVIEWER)
+                        .forward(GovernsFor::reference())
+                        .allow(Owner::reference()),
+                ],
             )
             .policy(ReviewPolicy::reference())
             .ability(ReviewStock::reference())
@@ -81,6 +86,7 @@ impl ApplicationFeature<StockSchema> for StockFeature {
 
 worth_query_application_program! {
     pub feature StockActions<StockSchema> for StockFeature => StockRuntime {
+        query(ReadComponentBinding) { definition: ReadComponentQuery::definition(); };
         query(ReadItemBinding) { definition: ReadItemQuery::definition(); };
         query(ReadLabelsBinding) { definition: ReadLabelsQuery::definition(); };
         query(ReadRestrictionsBinding) { definition: ReadRestrictionsQuery::definition(); };
@@ -101,6 +107,8 @@ impl ApplicationFeatureDefinition<StockSchema> for StockDefinition {
     ) -> ApplicationSchemaDeclarationBuilder<StockSchema> {
         let schema = <Actions as ApplicationFeatureDefinition<StockSchema>>::members(schema);
         item_ledger::declare(invariant::declare(schema))
+            .operation_initialize_relation_field(EditStockOp::reference(), dependency_weight())
+            .operation_write_relation_field(EditStockOp::reference(), dependency_weight())
             .operation_initialize_relation_field(EditStockOp::reference(), pin_weight())
             .operation_initialize_relation_field(EditStockOp::reference(), pin_caption())
             .operation_write_relation_field(EditStockOp::reference(), pin_weight())
@@ -275,6 +283,7 @@ pub fn reviewable() -> DisclosureScope<StockSchema> {
 
 pub const OWNER: u64 = 1;
 pub const COUNSEL: u64 = 2;
+const REVIEWER: u64 = 3;
 /// Labels every branch starts with.
 pub const LABELS: [&str; 3] = ["fragile", "cold", "heavy"];
 /// Items every branch starts with, each with a hundred on hand.
@@ -296,7 +305,11 @@ fn seed(
     let binding = installed
         .principal_binding(OwnerBinding::reference())
         .unwrap();
-    for (subject, id) in [("owner", OWNER), ("counsel", COUNSEL)] {
+    for (subject, id) in [
+        ("owner", OWNER),
+        ("counsel", COUNSEL),
+        ("reviewer", REVIEWER),
+    ] {
         graph.bind_principal(
             &binding,
             WorthQueryApplicationPrincipalKey::new(subject).unwrap(),
@@ -305,6 +318,12 @@ fn seed(
             WorthQueryPrincipalMappingStatus::Enabled,
         )?;
     }
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        GovernsFor::reference(),
+        "reviewer-governs",
+        key("reviewer"),
+        key("owner"),
+    ))?;
     for label in LABELS {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Label::reference(), key(label))
@@ -334,7 +353,6 @@ fn seed(
 
 type Contributions = <StockProgram as ApplicationProgramDefinition<StockSchema>>::Contributions;
 
-/// A Home of any program of the stockroom's features.
 pub fn config<P>(
     clock: &WorthQueryAdmissionClock,
     unrelated: usize,
@@ -355,17 +373,7 @@ pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock, unrelated: us
         None => WorthQueryApplicationHome::open_memory(config),
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
-    .unwrap_or_else(|denial| {
-        let phase = denial.home_refusal().map(|refusal| refusal.phase());
-        let recovery = phase
-            .as_ref()
-            .and_then(|phase| phase.checkpoint_recovery_denial());
-        let custody = phase.as_ref().and_then(|phase| phase.custody_readmission_denial());
-        let native = recovery
-            .as_ref()
-            .and_then(|cause| cause.native_recovery_cause());
-        panic!("stock Home opens: {denial}, phase: {phase:?}, recovery: {native:?}, custody: {custody:?}")
-    })
+    .unwrap_or_else(|denial| super::graph_home_refusal(&denial))
 }
 
 pub fn principal(

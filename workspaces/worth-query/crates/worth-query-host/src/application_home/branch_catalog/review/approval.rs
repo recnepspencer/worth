@@ -178,7 +178,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             return Err(BranchDenial::ReviewedTargetMoved { current });
         }
         let heads = self.pinned_heads(entry)?;
-        let draft = self.review_draft(entry, &heads)?;
+        let draft = self.review_draft(entry, &heads).map_err(|denial| match denial {
+            BranchDenial::ReviewUnreadable | BranchDenial::ConflictNotResolvable
+            | BranchDenial::Merge(worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial::OwnedParentMissing) => BranchDenial::StaleReview,
+            denial => denial,
+        })?;
         let packet = draft
             .packet(entry, &heads)
             .ok_or(BranchDenial::StaleReview)?;
@@ -198,7 +202,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<LandedDraft, BranchDenial> {
         // Every record the source touched is admitted again under the approver's
         // own authority: the merge ability, or reach over each of them.
-        let authority = self.merge_authority(&heads.target, &heads.source)?;
+        let authority = self.review_merge_authority(
+            &heads.target,
+            &heads.source,
+            !draft.resolutions.is_empty(),
+        )?;
         let review = (&reviewed.bytes(), &entry.authors);
         let admitted = self.decide_reviewed(&heads.target, review, &authority)?;
         let approver = self.custody_principal();

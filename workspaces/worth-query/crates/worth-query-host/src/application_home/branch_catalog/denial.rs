@@ -90,6 +90,8 @@ pub enum BranchDenial {
     ConflictNotResolvable,
     /// A conflict remains, so the draft cannot be sealed.
     ConflictsRemain,
+    /// The resolved relations would introduce a cycle.
+    AcyclicityViolation,
     /// The digest is not the sealed draft's, or the draft can no longer be made
     /// as it was reviewed.
     StaleReview,
@@ -281,6 +283,7 @@ worth_query_admission::query_denial_report!(
         Self::ReviewSettled => (code "query.host.branch.review_settled", Conflict),
         Self::ReviewCancelled => (code "query.host.branch.review_cancelled", Conflict),
         Self::ConflictNotResolvable => (code "query.host.branch.conflict_not_resolvable", InvalidInput),
+        Self::AcyclicityViolation => (code "query.host.branch.acyclicity_violation", Conflict),
         Self::ConflictsRemain => (code "query.host.branch.conflicts_remain", Conflict),
         Self::StaleReview => (code "query.host.branch.stale_review", Conflict),
         Self::ReviewedTargetMoved { .. } => (code "query.host.branch.reviewed_target_moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),

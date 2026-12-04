@@ -86,7 +86,10 @@ fn the_schema_catalog_names_every_declared_law_policy_and_contract_in_order() {
         let invariants: Vec<_> = catalog.invariants.iter().map(|rule| &rule.name).collect();
         assert_eq!(
             invariants,
-            ["branch-merge-item-ledger", "branch-merge-non-negative-stock"]
+            [
+                "branch-merge-item-ledger",
+                "branch-merge-non-negative-stock"
+            ]
         );
         let edit = catalog
             .operations
@@ -98,7 +101,7 @@ fn the_schema_catalog_names_every_declared_law_policy_and_contract_in_order() {
             .write_fields
             .iter()
             .any(|written| written.contains("OnHand")));
-        assert_eq!(edit.creates_entities, ["Item", "Movement"]);
+        assert_eq!(edit.creates_entities, ["Component", "Item", "Movement"]);
 
         let authorization = &catalog.authorization;
         assert!(

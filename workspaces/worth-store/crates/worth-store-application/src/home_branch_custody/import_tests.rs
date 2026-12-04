@@ -14,7 +14,10 @@ fn import(resolutions: Vec<(u32, u8)>) -> HomeReviewImport {
         root: [4; 32],
         commits: vec![59, 61],
         digest: [9; 32],
-        resolutions,
+        resolutions: resolutions
+            .into_iter()
+            .map(|(index, side)| (index, super::HomeReviewChoice::new(&[side]).unwrap()))
+            .collect(),
     }
 }
 
@@ -57,7 +60,11 @@ fn an_imported_review_is_proposed_with_its_sides_and_audited_in_one_frame() {
     let entry = ledger.review(review).unwrap();
     assert_eq!(entry.phase, HomeReviewPhase::Proposed);
     assert_eq!(entry.digest, Some([9; 32]));
-    assert!(entry.resolutions.iter().map(|(i, s)| (*i, *s)).eq(sides));
+    assert!(entry
+        .resolutions
+        .iter()
+        .map(|(i, s)| (*i, s.bytes()[0]))
+        .eq(sides));
     assert_eq!(ledger.audit(), &[audit(&opening)]);
     let [held] = ledger.imports() else {
         panic!("one import")

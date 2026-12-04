@@ -2,7 +2,7 @@
 use worth_foundational::facade::AspectValue;
 use worth_query_host::facade::branches::{ConflictKind, ConflictSubject, SemanticChange};
 
-use super::reviewing::{conflicted, digest, key, propose, resolved_by_source};
+use super::reviewing::{conflicted, digest, key, propose};
 use super::*;
 use worth_query_host::facade::primary_graph::WorthQueryInvariantRelation;
 
@@ -103,7 +103,19 @@ fn a_same_edge_value_conflict_resolves_through_a_durable_review() {
         else {
             panic!("the field conflict is still resolvable after reopen");
         };
-        let proposal = resolved_by_source(&room, open);
+        let mut open = open;
+        let Some(worth_query_host::facade::branches::MergeConflict::Relation(conflict)) =
+            open.next_unresolved(&session).unwrap()
+        else {
+            panic!("a typed edge payload conflict");
+        };
+        open.resolve_relation(
+            &session,
+            conflict,
+            worth_query_host::facade::branches::RelationResolution::KeepSource,
+        )
+        .unwrap();
+        let proposal = open.seal_and_submit(&session).unwrap();
         branches
             .approve_merge(
                 room.main(),

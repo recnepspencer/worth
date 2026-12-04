@@ -324,7 +324,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let sealed = WorthQueryReviewPacket::seal(
             review_heads(&opening, &heads),
             &draft.resolved,
-            sides.iter().copied(),
+            sides.iter().cloned(),
         );
         let digest = sealed.ok_or_else(forged)?.digest().bytes();
         opening.sealed = (conflicts == 0).then_some(digest);
@@ -342,8 +342,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             digest,
             resolutions: sides
                 .iter()
-                .map(|(index, side)| (*index, side.code()))
-                .collect(),
+                .map(|(index, choice)| {
+                    let bytes = worth_store_application::HomeReviewChoice::new(choice.bytes())
+                        .ok_or_else(forged)?;
+                    Ok((*index, bytes))
+                })
+                .collect::<Result<_, BranchDenial>>()?,
         };
         let custody = self.custody();
         let id = custody.open_imported_review(self.execution, opening, (import, audit))?;

@@ -42,9 +42,9 @@ impl CustodyLedger {
             encode_opening(&entry.opening, out);
             out.optional_digest(entry.digest);
             out.u64(entry.resolutions.len() as u64);
-            for (&conflict, &choice) in &entry.resolutions {
+            for (&conflict, choice) in &entry.resolutions {
                 out.bytes(&conflict.to_le_bytes());
-                out.tag(choice);
+                out.choice(choice);
             }
             out.u64(entry.authors.len() as u64);
             for author in &entry.authors {
@@ -120,9 +120,9 @@ fn read_review(input: &mut Input<'_>) -> Result<HomeReviewEntry, Denial> {
     let opening = decode_opening(input)?;
     let digest = input.optional_digest()?;
     let mut resolutions = BTreeMap::new();
-    for _ in 0..input.rows(5)? {
+    for _ in 0..input.rows(7)? {
         let conflict = u32::from_le_bytes(input.array()?);
-        let choice = input.byte()?;
+        let choice = input.choice()?;
         if conflict >= opening.conflicts
             || resolutions
                 .last_key_value()

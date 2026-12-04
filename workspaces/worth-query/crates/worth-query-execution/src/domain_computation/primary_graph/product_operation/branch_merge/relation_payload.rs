@@ -7,7 +7,6 @@ use worth_foundational::facade::{
 };
 use worth_merge_algebra::reconciler::FieldOutcome;
 use worth_merge_algebra::SignedDelta;
-use worth_relational::facade::transactions::RecordRef;
 
 use super::change::WorthQuerySemanticChange;
 use super::conflict::{WorthQueryConflictKind, WorthQueryConflictSubject, WorthQueryMergeConflict};
@@ -21,8 +20,15 @@ use super::field_merge::{field_keys, merged_value, FieldMerge, MergedField};
 use super::policies::WorthQueryComparedValues;
 use super::records::{referenced, Fields};
 use super::relations::RelationSides;
-use super::resolution::WorthQueryResolvedSide;
+use super::resolution_choice::WorthQueryRelationResolution as Resolution;
 use super::WorthQueryBranchMergeDenial as Denial;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PayloadMerge {
+    Reconcile,
+    TakeSource,
+    ConcurrentBirth,
+}
 
 pub(super) fn draft(
     basis: &DraftBasis<'_>,
@@ -30,12 +36,11 @@ pub(super) fn draft(
     merge: &FieldMerge<'_>,
     sides: &RelationSides,
     named: NamedRelation,
-    keep_source: bool,
+    posture: PayloadMerge,
 ) -> Result<(), Denial> {
     let (Some(target), Some(source)) = (&sides.target, &sides.source) else {
         return Ok(());
     };
-    let record = RecordRef::Relation(target.id);
     let records = CounterRecords::Relation(target.id);
     let keys = field_keys(
         &target.fields,
@@ -55,8 +60,17 @@ pub(super) fn draft(
                 .and_then(|state| state.fields.get(field))
         };
         let mut verdicts = (0..sides.bases.len()).map(|base| -> Result<_, Denial> {
-            if keep_source {
-                return Ok((FieldOutcome::Source, false));
+            match posture {
+                PayloadMerge::TakeSource => return Ok((FieldOutcome::Source, false)),
+                PayloadMerge::ConcurrentBirth => {
+                    let outcome = if held == incoming {
+                        FieldOutcome::Target
+                    } else {
+                        FieldOutcome::BothModified
+                    };
+                    return Ok((outcome, false));
+                }
+                PayloadMerge::Reconcile => {}
             }
             let values = WorthQueryComparedValues {
                 base: at_base(base),
@@ -78,14 +92,13 @@ pub(super) fn draft(
         }
         let (verdict, clear) = first;
         let conflicted = parted || verdict == FieldOutcome::BothModified;
-        let outcome = match (
-            conflicted,
-            basis
-                .resolutions
-                .record_field(record.clone(), column.locator()),
-        ) {
-            (true, Some(WorthQueryResolvedSide::Target)) => Some(FieldOutcome::Target),
-            (true, Some(WorthQueryResolvedSide::Source)) => Some(FieldOutcome::Source),
+        let chosen = conflicted
+            .then(|| basis.resolutions.payload(target.id, column.locator()))
+            .flatten();
+        let outcome = match (conflicted, chosen) {
+            (true, Some(Resolution::KeepTarget)) => Some(FieldOutcome::Target),
+            (true, Some(Resolution::KeepSource)) => Some(FieldOutcome::Source),
+            (true, Some(Resolution::KeepBothWithPayload(_))) => Some(verdict),
             (true, None) => None,
             (false, _) => Some(verdict),
         };
@@ -120,22 +133,30 @@ pub(super) fn draft(
             );
             continue;
         };
-        let field_result = match outcome {
-            FieldOutcome::Count(SignedDelta::ZERO) if clear => {
-                if held.is_some() {
-                    MergedField::Set(None)
-                } else {
-                    MergedField::Unchanged
+        let field_result = if let Some(Resolution::KeepBothWithPayload(value)) = chosen {
+            if held == Some(value) {
+                MergedField::Unchanged
+            } else {
+                MergedField::Set(Some(value.clone()))
+            }
+        } else {
+            match outcome {
+                FieldOutcome::Count(SignedDelta::ZERO) if clear => {
+                    if held.is_some() {
+                        MergedField::Set(None)
+                    } else {
+                        MergedField::Unchanged
+                    }
                 }
+                FieldOutcome::Count(SignedDelta::ZERO) if held.is_none() => {
+                    let zero = policy
+                        .counter
+                        .and_then(|counter| counter.value(SignedDelta::ZERO))
+                        .ok_or(Denial::RecordUnreadable)?;
+                    MergedField::Set(Some(zero))
+                }
+                _ => merged_value(policy, field, held, incoming, outcome)?,
             }
-            FieldOutcome::Count(SignedDelta::ZERO) if held.is_none() => {
-                let zero = policy
-                    .counter
-                    .and_then(|counter| counter.value(SignedDelta::ZERO))
-                    .ok_or(Denial::RecordUnreadable)?;
-                MergedField::Set(Some(zero))
-            }
-            _ => merged_value(policy, field, held, incoming, outcome)?,
         };
         let MergedField::Set(value) = field_result else {
             continue;

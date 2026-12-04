@@ -133,6 +133,9 @@ pub(in super::super) fn refusal(
                 InvariantViolationFields::CustomInvariantViolation { identity, .. } => {
                     Some(WorthQueryViolatedRule::Declared(identity.clone()))
                 }
+                InvariantViolationFields::Acyclicity { .. } => {
+                    Some(WorthQueryViolatedRule::AcyclicityViolation)
+                }
                 InvariantViolationFields::None
                 | InvariantViolationFields::MergedIntentLimit { .. }
                 | InvariantViolationFields::SidecarConsistency { .. } => None,

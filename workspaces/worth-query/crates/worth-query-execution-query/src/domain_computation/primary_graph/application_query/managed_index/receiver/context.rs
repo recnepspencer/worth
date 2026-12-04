@@ -11,7 +11,7 @@ use crate::domain_computation::primary_graph::{
     },
     WorthQuerySelectedProductOperation,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
@@ -133,8 +133,9 @@ pub fn prepare_with_mode<'a, S: ApplicationSchema, B: ApplicationQueryBinding<S>
         || worth_relational::facade::transactions::RelationalExecutionDenialCause::WorkCounterOverflow,
     )? {
         let maintained = allow_pinned_maintained
-            && application.primary_graph()
-            .is_some_and(|graph| {
+            && application
+                .retain_primary_graph_integration_handle()
+                .is_some_and(|graph| {
                     graph
                         .layout_ref()
                         .managed_source(&association.definition().parts().name)

@@ -3,7 +3,7 @@
 use super::super::record::CustodyRecord;
 use super::super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCustodyPrincipal, HomePromotionIntent,
-    HomePromotionKey, HomeReviewId,
+    HomePromotionKey, HomeReviewChoice, HomeReviewId,
 };
 use super::super::HomeBranchCustodyDenial as Denial;
 use super::HomeBranchCustody;
@@ -16,7 +16,7 @@ impl HomeBranchCustody {
         &self,
         request: &ExecutionRequest<'_, '_>,
         (review, revision): (HomeReviewId, u64),
-        (conflict, choice): (u32, u8),
+        (conflict, choice): (u32, HomeReviewChoice),
         author: HomeCustodyPrincipal,
     ) -> Result<u64, Denial> {
         let resolved = CustodyRecord::ReviewResolved {

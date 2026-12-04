@@ -5,8 +5,8 @@ use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::preview_resolved_merge;
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryMergePreview,
-    WorthQueryMergeResolutions, WorthQueryPreviewOutcome, WorthQueryReviewPacket,
+    WorthQueryMergePreview, WorthQueryMergeResolutions, WorthQueryPreviewOutcome,
+    WorthQueryReviewPacket,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewOpening, HomeReviewPhase};
@@ -65,9 +65,8 @@ pub enum ProposeOutcome<Schema> {
     },
     Proposed(MergeProposal<Schema>),
     Conflicted(MergeSession<Schema, Open>),
-    /// A conflict no side choice settles: a record's life, a relation, a
-    /// workflow, or a field a scope hides. Nothing was recorded; change the
-    /// branches and propose again.
+    /// The draft includes a conflict no session choice settles, such as a
+    /// workflow disagreement or a graph-law violation. Nothing was recorded.
     Unresolvable(WorthQueryMergePreview),
     /// Proposing again under a key whose review has moved on since: sealed,
     /// settled or cancelled.
@@ -223,9 +222,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             }
             WorthQueryPreviewOutcome::Preview(preview) => preview,
         };
-        // A session takes a side of one field at a time; one that could resolve
-        // nothing would stay open until it is cancelled.
-        if !preview.conflicts().iter().all(takes_a_side) {
+        // Open a review only when every conflict has an available choice.
+        if !preview
+            .conflicts()
+            .iter()
+            .all(|conflict| conflict.resolution_kind().is_some())
+        {
             return Ok(ProposeOutcome::Unresolvable(self.impacted(preview)));
         }
         let conflicts = preview.conflicts().len();
@@ -269,16 +271,5 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             return Err(BranchDenial::RequestKeyReused);
         }
         proposal_outcome(entry, self.review_handle_home())
-    }
-}
-
-/// Whether choosing a side settles `conflict`: one field of one record the
-/// whole product names.
-fn takes_a_side(conflict: &WorthQueryMergeConflict) -> bool {
-    match conflict.subject() {
-        WorthQueryConflictSubject::Field { entity, .. } => entity.identity().is_some(),
-        WorthQueryConflictSubject::RelationField { relation, .. } => relation.is_some(),
-        WorthQueryConflictSubject::Naming { .. } => true,
-        _ => false,
     }
 }
