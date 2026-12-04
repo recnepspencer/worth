@@ -3,8 +3,9 @@
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    decode_canonical_redo_v3, PersistedPhysicalRecoveryOperation,
-    PersistedPhysicalRecoveryProjection, PhysicalRecordFormatDeclaration,
+    decode_canonical_redo_v3_with_storage, BoundedDecodeStorage,
+    PersistedPhysicalRecoveryOperation, PersistedPhysicalRecoveryProjection,
+    PhysicalRecordFormatDeclaration, PhysicalRecoveryDecodeFailure,
     PhysicalRecoveryProjectionDecodeLimits, PhysicalRewriteRedo, CANONICAL_REDO_V3_DOMAIN,
     REWRITE_REDO_DOMAIN,
 };
