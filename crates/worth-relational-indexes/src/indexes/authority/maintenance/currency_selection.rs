@@ -1,14 +1,14 @@
 //! Exact-root selection carry; each read admits its own required generation.
 use super::request_payment;
-use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis;
-use crate::contracts::branch::basis_denial::RelationalBranchBasisDenial;
-use worth_relational_branch::internal_port::indexes::data::DerivedIndexBuildRequest;
-use crate::contracts::indexes::data::maintenance::{DerivedIndexMaintenanceBudget, DerivedIndexMaintenanceDenial, DerivedIndexMaintenanceDenialKind as Denial, DerivedIndexMaintenanceWork};
-use worth_relational_branch::internal_port::mvcc::observation::RelationalBranchObservation;
-use worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem;
+use crate::contracts::indexes::data::maintenance::{
+    DerivedIndexMaintenanceBudget, DerivedIndexMaintenanceDenial,
+    DerivedIndexMaintenanceDenialKind as Denial, DerivedIndexMaintenanceWork,
+};
 use crate::runtime::state::subsystems::indexing::IndexingSubsystem;
-use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
-use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
+use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis;
+use worth_relational_branch::internal_port::indexes::data::DerivedIndexBuildRequest;
+use worth_relational_branch::internal_port::mvcc::observation::RelationalBranchObservationOwnerPort as _;
+use worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem;
 
 pub fn verify_index_basis_for_commit(
     indexes: &IndexingSubsystem,
@@ -44,10 +44,8 @@ pub fn verify_index_basis_for_commit(
 pub fn carry_index_basis_for_basis(
     indexes: &IndexingSubsystem,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    basis: &worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis,
-    mut project: impl FnMut(
-        &RelationalBranchObservation,
-    ) -> Result<VisibilityProjectionView, RelationalBranchBasisDenial>,
+    basis: &AdmittedRelationalBranchBasis,
+    runtime_identity: u64,
 ) -> Result<DerivedIndexMaintenanceWork, DerivedIndexMaintenanceDenial> {
     let budget = DerivedIndexMaintenanceBudget {
         maximum_work_units: None,
@@ -56,10 +54,9 @@ pub fn carry_index_basis_for_basis(
     };
     let (prepared, counts) = request_payment::run(execution, budget, |work| {
         let observation = basis.observation();
-        let projection = project(&observation).map_err(Denial::Basis)?;
-        let root = projection
-            .selected_root()
-            .ok_or(Denial::SnapshotUnavailable)?;
+        let root = observation
+            .readable_root(runtime_identity)
+            .map_err(Denial::Basis)?;
         let Some(envelope) = root.canonical_envelope() else {
             return Ok(None);
         };

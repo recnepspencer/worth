@@ -7,6 +7,7 @@ use crate::identity::data::EntityId;
 use crate::storage::data::{
     RecordLifecycleState, RelationalFieldPresence, RelationalFieldRevision,
 };
+use crate::storage::residency::RegionRecordLease;
 
 use super::super::VisibilityProjectionView;
 
@@ -19,21 +20,46 @@ impl VisibilityProjectionView {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         entity: EntityId,
         locator: &AspectFieldLocator,
-        mut admit_work: impl FnMut(u64) -> Result<(), Stop>,
+        admit_work: impl FnMut(u64) -> Result<(), Stop>,
     ) -> Result<
         Result<Option<RelationalFieldRevision>, Stop>,
         crate::execution::denial_cause::RelationalExecutionDenialCause,
     > {
+        let selected = self.select_entity_revision_record(execution, entity)?;
+        self.read_entity_field_revision_admitted(
+            execution,
+            entity,
+            selected.as_ref(),
+            locator,
+            admit_work,
+        )
+    }
+
+    pub(super) fn select_entity_revision_record(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        entity: EntityId,
+    ) -> Result<Option<RegionRecordLease>, Cause> {
         crate::execution::request_custody::check_request(execution)?;
-        let lazy_lease = if self.is_exact_basis() {
-            self.demand_exact_record_lazy(
-                execution,
-                entity.partition_id,
-                crate::storage::residency::RegionRecordLocus::entity(entity),
-            )?
-        } else {
-            None
-        };
+        if !self.is_exact_basis() {
+            return Ok(None);
+        }
+        self.demand_exact_record_lazy(
+            execution,
+            entity.partition_id,
+            crate::storage::residency::RegionRecordLocus::entity(entity),
+        )
+    }
+
+    /// Quote each field independently while borrowing the same exact record lease.
+    pub(super) fn read_entity_field_revision_admitted<Stop>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        entity: EntityId,
+        selected: Option<&RegionRecordLease>,
+        locator: &AspectFieldLocator,
+        mut admit_work: impl FnMut(u64) -> Result<(), Stop>,
+    ) -> Result<Result<Option<RelationalFieldRevision>, Stop>, Cause> {
         super::super::super::read_request::checked(execution, || {
             Ok('read: {
                 if let Err(stop) = admit_work(1) {
@@ -54,7 +80,7 @@ impl VisibilityProjectionView {
                 if let Err(stop) = admit_work(33) {
                     break 'read Err(stop);
                 }
-                let Some(partition) = lazy_lease.as_ref().and_then(|l| l.head_view()) else {
+                let Some(partition) = selected.and_then(RegionRecordLease::head_view) else {
                     break 'read Ok(None);
                 };
                 if let Err(stop) = admit_work(3) {
@@ -134,11 +160,9 @@ impl VisibilityProjectionView {
                 if let Err(stop) = admit_work(text_work) {
                     break 'read Err(stop);
                 }
-                let (aspect_symbol, field_symbol) = (
-                    self.symbols
-                        .with_read(|symbols| symbols.symbol(aspect_text)),
-                    self.symbols.with_read(|symbols| symbols.symbol(field_text)),
-                );
+                let (aspect_symbol, field_symbol) = self
+                    .symbols
+                    .with_read(|symbols| (symbols.symbol(aspect_text), symbols.symbol(field_text)));
                 let explicit = if let Some(key) = aspect_symbol.zip(field_symbol) {
                     if let Err(stop) = admit_work(btree_navigation_work(revisions.len())) {
                         break 'read Err(stop);
