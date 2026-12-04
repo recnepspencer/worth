@@ -141,6 +141,19 @@ impl SourceInvalidationOwner {
     }
 }
 
+/// Whether a reader that saw `observed` is late where `current` is installed.
+/// Only the registrant's own publication of an overlaid partition, directly
+/// after the observed witness, is already part of the reader's answer.
+pub(crate) fn late_after(
+    current: Option<&Arc<SelectionPublication>>,
+    observed: Option<&Arc<SelectionPublication>>,
+    overlaid: &[[u8; 32]],
+    registrant: ProductCoordinate,
+) -> bool {
+    current != observed
+        && !current.is_some_and(|current| current.publishes_overlay(observed, overlaid, registrant))
+}
+
 pub(crate) fn publication<'state>(
     state: Option<&'state MarkState>,
     source: &SemanticSource,

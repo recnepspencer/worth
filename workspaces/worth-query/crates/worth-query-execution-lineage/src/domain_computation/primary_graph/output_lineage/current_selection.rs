@@ -13,7 +13,7 @@ use super::invalidation::mark_state::MarkState;
 use super::invalidation::output_availability::observation::{
     bind_owner, publication_admission_stop, SourcePublicationReader,
 };
-use super::invalidation::selection_publication::{publication, SelectionPublication};
+use super::invalidation::selection_publication::{late_after, publication, SelectionPublication};
 use super::invalidation::SourceInvalidationOwner;
 use super::{
     ProductCoordinate, RecordedSettlementIdentity, SemanticSource, SharedOutputLineage,
@@ -307,15 +307,12 @@ impl ObservedCurrentOutput {
                 .binary_search_by(|observed| observed.source.cmp(source))
                 .is_ok_and(|index| {
                     let observed = &frontier.publications[index];
-                    let current = publication(Some(image), source);
-                    current != observed.witness.as_ref()
-                        && !current.is_some_and(|current| {
-                            current.publishes_overlay(
-                                observed.witness.as_ref(),
-                                &observed.overlaid,
-                                registrant,
-                            )
-                        })
+                    late_after(
+                        publication(Some(image), source),
+                        observed.witness.as_ref(),
+                        &observed.overlaid,
+                        registrant,
+                    )
                 })
         })
     }

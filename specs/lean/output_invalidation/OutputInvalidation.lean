@@ -30,14 +30,14 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/correspondences.rs:14-205 sha256:1cf2ab7ae6b681d9dc1dedfe75f678fa6656dd8d596d58c78570b14bcbce2663
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/selection_fact.rs:14-53 sha256:535dc83d0c10a72307304ee01e29c1959210a166b3b4ee2ba6bbfd7a6efaf766
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:37-45 sha256:d08ca46dfe9e25ca1cf2c731a4c1b1ffd8eddc9fd8163ab4fb57c6f7849b1d90
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:96-379 sha256:bfa6a7994a54d3ae51509a453fabdde25025ff32f627596b1f558257db6074ed
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-194 sha256:b69e7a56cbaf7e00eaa72a8c86fff0e7dabe8bc6739a8775cda213bed442c932
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-183 sha256:cc3c0dcbd37cceee045e232c4e00f72beef53f2d12d87fc8fc1975676ba919bf
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:96-376 sha256:b894da3f386ef63cf2ed922b1ff53a9a8396f531ec7d8442db4924ef3688265c
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-189 sha256:fb1373356910e45a0a5d6fe462089206523af45f29cf4facaae0aaaa07846744
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-196 sha256:68873196eb33c04fa6d8ab61dedb11446950b387db407d717d0da51506df8314
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:46-66 sha256:cd3ebcde2f1b466152b19d35c8bfbe331f5fd0936c0e8d8433c685bcb65269b6
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/publication.rs:100-147 sha256:2c1b16f3b5b821975fe729bd71fdd70ae8a377c2aaf3af7eba79dd1975287d18
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/application_attempt_state/commit_preparation/relational_commit/evidence_seal/postcommit_currentness/resolution.rs:22-38 sha256:a87146007629e4029be9feeba80486c1666f136e7d7063cdfbaa996f773489be
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/candidate_verification.rs:146-190 sha256:7fa0e7112369837e3472b43a2b9de3fdce3be242849a57e8bafb492a47426777
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:190-242 sha256:b124b7948df867a4da6362bbf7b8e7c0e1f59efcdf57c3a7edf3ddcab8a9618d
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:203-255 sha256:b124b7948df867a4da6362bbf7b8e7c0e1f59efcdf57c3a7edf3ddcab8a9618d
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:27-42 sha256:0d4244f3cf80a9d7f9699ba45e2bb36e110bb97f0f09fe6391d510b6fea64213
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/input_cutoff/verification.rs:122-355 sha256:b675de01c701dd3cb29b8a7b49ac261680d1b633459c8312474694ebcb7e45c1
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/input_cutoff/verification/owned.rs:75-166 sha256:6f105a692d341cfd1b0cad2dcefb6a62d4d2196293a062911379dae084c0fe17
@@ -744,6 +744,10 @@ theorem secondOverlaidPublicationIsLate (first second third entity generation pa
     lateAtBirth twice key ⟨seen.current_output_publications key, [partition]⟩ generation = true := by
   simp [initialFamily, publishFamily, incomingSettlement, incomingEntity, incomingOrigin, firstSecond,
     secondThird, lateAtBirth, publishesOverlay]
+
+/-- Rust-emitted lateness vectors replay their publication sequence here. -/
+def replayFamily (key : Key) (events : List FamilyPublication) : FamilyImage :=
+  events.foldl (fun prior event => publishFamily prior [] key event) initialFamily
 
 def replayReadmissions (groups : List SettlementGroup) (key : Key) (events : List (Nat × Nat)) :
     FamilyImage :=

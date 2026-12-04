@@ -88,6 +88,14 @@ WORTH_SELECTION_LEAN_REPLAY=1 \
   -p worth-query-court-execution -E 'test(native_journey_tests::current_selection)' --no-capture
 ```
 
+The registration-lateness court replays its publication sequences through
+the real `record()` path and prints each observed verdict as a `lateAtBirth`
+example over `replayFamily`:
+
+```sh
+WORTH_SELECTION_LEAN_REPLAY=1   cargo nextest run -j 4 --manifest-path workspaces/worth-query/Cargo.toml   -p worth-query-court-execution -E 'test(registration_lateness)' --no-capture
+```
+
 Prefix the emitted Lean examples with `import OutputInvalidation` and
 `open OutputInvalidation` and check the file with `lake env lean` in this
 directory.

@@ -376,6 +376,7 @@ fn record_member(
 
 mod committed_consumer;
 mod edge_cases;
+mod registration_lateness;
 
 mod replay;
 
