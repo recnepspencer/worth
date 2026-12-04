@@ -13,7 +13,7 @@ pub enum WorthQueryConditionalReentryFailure {
     Invocation(super::operation_invocation::WorthQueryTemporalInvocationFailure),
     Principal(super::reconstruction_authority::WorthQueryTemporalPrincipalFailure),
     ApplicationAttempt(
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind,
     ),
     Idempotency(worth_foundational::facade::CanonicalDigestDerivationDenial),
     ProductSelection(crate::basis::WorthQueryProductBranchAdmissionDenial),

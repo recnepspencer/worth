@@ -1,10 +1,11 @@
 //! Correlation selects owner evidence; the exact Relational row and World publication decide authority.
 
-use super::{Denial, WorthQueryCommittedDispatchOutboxObservation};
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
+use super::WorthQueryCommittedDispatchOutboxObservation;
 use crate::domain_computation::primary_graph::provider::{
     outstanding_dispatch::OutstandingDispatchPosture, WorthQueryPrimaryGraphProvider,
 };
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 
 impl WorthQueryPrimaryGraphProvider {
     pub fn committed_dispatch_outbox_for_correlation(

@@ -1,4 +1,4 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_relational::facade::authorization::{
     RelationalAuthorizationEntityAnchor, RelationalAuthorizationFieldComparison,
     RelationalAuthorizationFieldConstraint, RelationalAuthorizationFieldOperand,
@@ -11,10 +11,9 @@ use super::super::super::capability_registry::{
 };
 use super::super::super::operation_progression::WorthQueryCapabilityContextKey;
 use super::super::super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use super::super::super::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryRuntimeTimeSample,
-};
+use super::super::super::WorthQueryRuntimeTimeSample;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::ObservedDelegationTransition;
 

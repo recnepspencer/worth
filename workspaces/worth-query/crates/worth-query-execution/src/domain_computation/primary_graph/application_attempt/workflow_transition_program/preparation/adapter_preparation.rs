@@ -21,7 +21,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     {
         let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
-            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
+            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
         let execution = &phase_request;
 
@@ -50,7 +50,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     {
         let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
-            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
+            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
         let execution = &phase_request;
 
@@ -80,7 +80,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     {
         let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
-            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
+            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
         let execution = &phase_request;
 
@@ -113,7 +113,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     {
         let phase_request = match phase.execution_request_for(selected.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
-            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
+            Err(_) => return Err(WorkflowTransitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
         let execution = &phase_request;
 

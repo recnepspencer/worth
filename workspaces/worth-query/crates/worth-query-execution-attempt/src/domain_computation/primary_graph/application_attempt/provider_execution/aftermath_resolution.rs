@@ -41,14 +41,14 @@ pub fn recovered_answers_aftermath(
     let Some(actual) = receipt.aftermath_causality() else {
         return false;
     };
-    let coordinates_match = |actual: &crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates,
+    let coordinates_match = |actual: &worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates,
         expected: &crate::domain_computation::application_aftermath::WorthQueryRecordedCorrectionSource| {
         actual.world_owner() == expected.world_owner_coordinate()
             && actual.world_commit() == expected.world().ordinal()
             && actual.relational() == expected.relational()
     };
     let optional_match = |actual: Option<
-        &crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates,
+        &worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates,
     >,
                           expected: Option<
         &crate::domain_computation::application_aftermath::WorthQueryRecordedCorrectionSource,

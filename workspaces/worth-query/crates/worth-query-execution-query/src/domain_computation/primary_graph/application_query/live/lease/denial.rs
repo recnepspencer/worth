@@ -1,22 +1,21 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::{
     application_query::ApplicationQueryLiveCauseBinding, application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition;
 
 use super::super::outcome::{
     WorthQueryApplicationLiveCauseDenialKind, WorthQueryApplicationLiveOutcome,
 };
 use super::WorthQueryApplicationLiveLease;
-use crate::domain_computation::primary_graph::{
-    application_query::{
-        authorized_read::WorthQueryAuthorizedApplicationReadDenial,
-        read_execution::WorthQueryApplicationReadExecutionDenialKind,
-        WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenialKind,
-        WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryAdmissionDenialKind,
-    },
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
+use crate::domain_computation::primary_graph::application_query::authorized_read::WorthQueryAuthorizedApplicationReadDenial;
+use crate::domain_computation::primary_graph::application_query::read_execution::WorthQueryApplicationReadExecutionDenialKind;
+use crate::domain_computation::primary_graph::application_query::{
+    WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenialKind,
+    WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryAdmissionDenialKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<
         Schema,

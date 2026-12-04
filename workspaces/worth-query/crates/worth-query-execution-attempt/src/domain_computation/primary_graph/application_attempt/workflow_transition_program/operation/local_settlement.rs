@@ -1,10 +1,11 @@
 //! Receipt-backed origin of native settlement; it never claims to have executed a body again.
 use super::{RequiredWorkflowOperation, ValidatedWorkflowOperationReceipt};
 use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationCommitDenial, WorthQueryApplicationIdempotencyBinding,
 };
 use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 pub struct LocalActionSettlementProof {
     binding: String,
     input: [u8; 32],

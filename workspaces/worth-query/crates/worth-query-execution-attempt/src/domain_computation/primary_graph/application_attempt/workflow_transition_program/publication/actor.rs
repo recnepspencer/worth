@@ -1,6 +1,6 @@
 use worth_relational::facade::identity::EntityId;
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// A typed actor requirement after the advancing actor was denied.
 /// No live head is observed: mutation denial grants no read authority.

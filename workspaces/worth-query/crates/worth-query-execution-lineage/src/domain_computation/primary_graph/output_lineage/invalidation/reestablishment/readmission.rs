@@ -8,12 +8,12 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
-use super::super::super::{ComparableSourceFacts, RecordedSettlementIdentity};
 use super::super::super::SealedNativeOutputWitness;
+use super::super::super::{ComparableSourceFacts, RecordedSettlementIdentity};
 use super::super::derived::SourceSettlementCurrentness as Currentness;
-use super::super::mark_state::FullVerificationReason;
 use super::super::verification::SettlementVerificationStop;
 use super::super::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 /// One row of a readmitted chain, as readmission proved it at the head.
 pub struct ReadmittedNode {

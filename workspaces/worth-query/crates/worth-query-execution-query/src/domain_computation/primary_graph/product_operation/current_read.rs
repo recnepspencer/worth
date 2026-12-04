@@ -1,5 +1,5 @@
 //! Runtime current-product read confirmation.
-use crate::domain_computation::authorization::WorthQueryAdmissionLapse;
+use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::product_operation::current_read::*;
 use crate::domain_computation::primary_graph::{provider::WorthQueryApplicationBranchCommitLane, WorthQueryPrimaryGraphApplicationRuntime};
 use worth_execution::ExecutionRequest;

@@ -36,14 +36,16 @@ impl From<CompanionPreflightStop> for SettlementVerificationStop {
     }
 }
 
-impl From<super::SettlementRegistrationStop> for SettlementVerificationStop {
-    fn from(stop: super::SettlementRegistrationStop) -> Self {
+impl From<worth_query_execution_contracts::facade::SettlementRegistrationStop>
+    for SettlementVerificationStop
+{
+    fn from(stop: worth_query_execution_contracts::facade::SettlementRegistrationStop) -> Self {
         match stop {
-            super::SettlementRegistrationStop::Alignment(_)
-            | super::SettlementRegistrationStop::Foreign
-            | super::SettlementRegistrationStop::SourceUnavailable => Self::Alignment,
-            super::SettlementRegistrationStop::Admission(reason) => Self::Admission(reason),
-            super::SettlementRegistrationStop::Edit(reason) => Self::Edit(reason),
+            worth_query_execution_contracts::facade::SettlementRegistrationStop::Alignment(_)
+            | worth_query_execution_contracts::facade::SettlementRegistrationStop::Foreign
+            | worth_query_execution_contracts::facade::SettlementRegistrationStop::SourceUnavailable => Self::Alignment,
+            worth_query_execution_contracts::facade::SettlementRegistrationStop::Admission(reason) => Self::Admission(reason),
+            worth_query_execution_contracts::facade::SettlementRegistrationStop::Edit(reason) => Self::Edit(reason),
         }
     }
 }

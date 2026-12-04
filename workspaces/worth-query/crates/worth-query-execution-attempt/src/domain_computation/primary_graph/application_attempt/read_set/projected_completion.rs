@@ -8,10 +8,9 @@ use worth_query_installation::facade::{ApplicationRelationRef, OperationReads};
 use super::super::fact::{WorthQueryApplicationFactKey, WorthQueryApplicationObservedFact};
 use super::super::read_phase::WorthQueryProjectedApplicationMutation;
 use super::{denial, WorthQueryApplicationReadAttempt, WorthQueryCompleteApplicationReadSet};
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryApplicationEntityIdentity,
-};
+use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationReadAttempt<
@@ -44,7 +43,7 @@ impl<Schema, Operation, Input, Scope>
     > {
         let phase_request = match phase.request_for_source(self.lease.handle().relational_runtime_instance_id()) {
             Ok(request) => request,
-            Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "application-read-phase")),
+            Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "application-read-phase")),
         };
         let execution = &phase_request;
         self.complete_projected_dependencies_with_request(execution, allocation_policy)

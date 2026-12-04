@@ -1,9 +1,9 @@
 //! A certified successor shares output custody, without retaining obsolete inputs.
-use super::super::mark_state::FullVerificationReason;
 use super::super::mark_state::MarkState;
-use super::super::SettlementRegistrationStop;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 pub fn carry(
     state: &mut MarkState,

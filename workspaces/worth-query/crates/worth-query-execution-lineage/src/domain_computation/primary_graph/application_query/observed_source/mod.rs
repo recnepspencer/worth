@@ -2,6 +2,8 @@
 
 use std::marker::PhantomData;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
+use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
 
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_installation::facade::{
@@ -39,7 +41,7 @@ pub use root_selection::{
 };
 pub use source_identity::{
     WorthQueryCheckpointSourceIdentity, WorthQueryObservedSourceEpoch,
-    WorthQueryObservedSourceSelection, WorthQueryRuntimeSourceIdentity,
+    WorthQueryObservedSourceSelection,
 };
 
 #[derive(Clone, Copy)]
@@ -47,21 +49,6 @@ pub struct WorthQueryBoundSourceExpectation {
     pub(crate) kind: WorthQuerySourceExpectationKind,
     pub(crate) identity: [u8; 32],
     pub(crate) partition_identity: [u8; 32],
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQuerySourceExpectationKind {
-    Row,
-    ResultSet,
-}
-
-impl WorthQuerySourceExpectationKind {
-    pub const fn code(self) -> u64 {
-        match self {
-            Self::Row => 1,
-            Self::ResultSet => 2,
-        }
-    }
 }
 
 impl WorthQueryBoundSourceExpectation {

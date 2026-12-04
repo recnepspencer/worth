@@ -97,7 +97,10 @@ pub(super) fn prepare_decision_adjacency(
 pub(super) fn prepare_endpoints(
     fact: &Fact,
     control: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl<'_, '_>,
-) -> Result<Option<crate::domain_computation::primary_graph::WorthQueryApplicationSourceAdjacencyEndpoints>, crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>{
+) -> Result<
+    Option<crate::domain_computation::primary_graph::WorthQueryApplicationSourceAdjacencyEndpoints>,
+    worth_query_execution_runtime::facade::StoreDenial,
+> {
     use crate::domain_computation::primary_graph::WorthQueryApplicationSourceAdjacencyEndpoints as Endpoints;
     let endpoints = match fact {
         Fact::Relation { to, .. } => {

@@ -4,12 +4,18 @@ use worth_execution::{ExecutionAllocationDenialClass, RetainedMapDenial, Retaine
 
 impl<Stopped> WorthQueryPartitionedComputationDenial<Stopped> {
     pub fn from_call_sequence(
-        cause: crate::domain_computation::primary_graph::invariant_projection::CallSequenceDenial,
+        cause: worth_query_execution_contracts::facade::CallSequenceDenial,
     ) -> Self {
         match cause {
-            crate::domain_computation::primary_graph::invariant_projection::CallSequenceDenial::InvalidEdit=>Self::ReductionInputInvalid(super::ReductionInput::CoverageMismatch),
-            crate::domain_computation::primary_graph::invariant_projection::CallSequenceDenial::Resource(cause)=>Self::Resource(cause),
-            crate::domain_computation::primary_graph::invariant_projection::CallSequenceDenial::Storage(cause)=>Self::from_ordered(cause),
+            worth_query_execution_contracts::facade::CallSequenceDenial::InvalidEdit => {
+                Self::ReductionInputInvalid(super::ReductionInput::CoverageMismatch)
+            }
+            worth_query_execution_contracts::facade::CallSequenceDenial::Resource(cause) => {
+                Self::Resource(cause)
+            }
+            worth_query_execution_contracts::facade::CallSequenceDenial::Storage(cause) => {
+                Self::from_ordered(cause)
+            }
         }
     }
     pub fn from_shape_cost(cause: worth_execution::ReductionShapeCostDenial) -> Self {

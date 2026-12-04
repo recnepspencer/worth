@@ -1,10 +1,7 @@
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage,
-};
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl WorthQueryApplicationCommitDenial {
     pub const fn workflow_authority_required() -> Self {

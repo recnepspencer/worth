@@ -4,8 +4,8 @@ mod native_denial;
 pub mod refusal_decode;
 use native_denial::NativeDenial;
 pub use refusal_decode::{
-    canonical_wire_maximum, decode_invariant_fields, decode_refusal_payload, invariant_refusal_payload,
-    WorthQueryInvariantRefusalDecodeDenial,
+    canonical_wire_maximum, decode_invariant_fields, decode_refusal_payload,
+    invariant_refusal_payload, WorthQueryInvariantRefusalDecodeDenial,
 };
 use worth_execution::ExecutionAllocationDenial;
 
@@ -28,7 +28,7 @@ pub enum WorthQueryInvariantExecutionDenialKind {
     /// the edit refuses whole before the World commit.
     CoupledConsumptionCycle,
     CoupledReadSupportUnavailable {
-        cause: crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind,
+        cause: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind,
     },
     /// Validation was refused by the execution owner before effects.
     ExecutionDenied(crate::domain_computation::WorthQueryProviderSessionDenialKind),
@@ -111,7 +111,8 @@ pub struct WorthQueryInvariantExecutionFailure {
     posture: WorthQueryInvariantExecutionFailurePosture,
     detail: Arc<str>,
     native: Option<NativeDenial>,
-    keyed_entity: Option<Arc<worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal>>,
+    keyed_entity:
+        Option<Arc<worth_query_execution_contracts::facade::WorthQueryKeyedEntityRefusal>>,
     affected_records: Option<Arc<[worth_relational::facade::transactions::RecordRef]>>,
 }
 

@@ -1,4 +1,5 @@
 //! Original postcommit capture failure custody, distinct from absent Native evidence.
+use worth_query_execution_runtime::facade::StoreDenial;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum OutputFieldCaptureFailure {
     Rebase {
@@ -7,4 +8,3 @@ pub enum OutputFieldCaptureFailure {
     },
     Retention(StoreDenial),
 }
-pub use super::retained_decision_facts::StoreDenial;

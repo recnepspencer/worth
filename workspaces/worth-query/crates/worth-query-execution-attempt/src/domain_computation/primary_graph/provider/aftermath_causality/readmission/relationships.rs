@@ -3,7 +3,7 @@
 //! roots are keyed by their commit and member.
 use super::*;
 use std::collections::BTreeSet;
-use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole as Role;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole as Role;
 pub(super) fn readmit(
     facts: &BTreeMap<CommitId, WorthQueryCanonicalCorrectionFact>,
 ) -> Result<(), Denial> {

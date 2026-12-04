@@ -1,15 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
+use worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters;
 
 use worth_relational::facade::identity::{EntityId, VersionId};
 
 use super::{
     WorkflowInstanceProgress, WorkflowTransitionReplayProjection, WorkflowTransitionReplayRetention,
 };
-
-pub mod counters {
-    pub use worth_query_execution_lineage::facade::primary_graph::workflow::WorthQueryWorkflowInstanceProgressCounters;
-}
-pub use counters::WorthQueryWorkflowInstanceProgressCounters;
 
 pub(super) const SHARD_COUNT: usize = 16;
 // Each shard admits 100 small instances even when their keys collide: six

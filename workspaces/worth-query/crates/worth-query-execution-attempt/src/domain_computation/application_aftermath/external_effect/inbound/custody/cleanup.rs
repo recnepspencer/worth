@@ -2,7 +2,7 @@
 
 use super::{MessageKey, WorthQueryInboundCustody};
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryInboundMessageKey;
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
 /// Exact accepted-custody count and bytes released by one bounded cleanup.
@@ -48,16 +48,21 @@ impl ExpiredInboundMessage {
 impl WorthQueryInboundCustody {
     pub fn elapsed_message(&self, key: QueryInboundMessageKey) -> Option<ExpiredInboundMessage> {
         let message = MessageKey::from_recorded(&key);
-        let (expiry, correlation) = if let Some(compact) = self.compact_terminal_messages.get(&message) {
-            (compact.expiry?, compact.correlation)
-        } else {
-            let entry = self.by_message.get(&message)?;
-            if entry.terminal_release_pending || !entry.terminal.as_ref()?.delivery_settled() {
-                return None;
-            }
-            (entry.expiry?, *entry.accepted.owner().record().correlation())
-        };
-        (expiry.0 <= self.clock.now_on_timeline()?).then_some(ExpiredInboundMessage { key, correlation })
+        let (expiry, correlation) =
+            if let Some(compact) = self.compact_terminal_messages.get(&message) {
+                (compact.expiry?, compact.correlation)
+            } else {
+                let entry = self.by_message.get(&message)?;
+                if entry.terminal_release_pending || !entry.terminal.as_ref()?.delivery_settled() {
+                    return None;
+                }
+                (
+                    entry.expiry?,
+                    *entry.accepted.owner().record().correlation(),
+                )
+            };
+        (expiry.0 <= self.clock.now_on_timeline()?)
+            .then_some(ExpiredInboundMessage { key, correlation })
     }
 
     pub fn recorded_message_for_correlation(
@@ -144,7 +149,12 @@ impl WorthQueryInboundCustody {
             let Some(charge) = remaining_charge(usage, compact.charged_bytes) else {
                 continue;
             };
-            if !remove_expiry(&mut self.compact_terminal_expiry, operation, expiry, &message) {
+            if !remove_expiry(
+                &mut self.compact_terminal_expiry,
+                operation,
+                expiry,
+                &message,
+            ) {
                 continue;
             }
             usage.count = charge.0;

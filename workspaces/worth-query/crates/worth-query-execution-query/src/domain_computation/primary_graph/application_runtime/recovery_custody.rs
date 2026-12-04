@@ -1,10 +1,7 @@
 //! Funded recovery publication and material handoff share the actual Home owners.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryRecoveryClaim;
-use crate::domain_computation::application_aftermath::{
-    WorthQueryRecoveryHandleBinding, WorthQueryRecoveryHandleDenial as Denial,
-    WorthQueryRecoveryHandleDenialKind as Kind,
-};
+use crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleBinding;
 use crate::domain_computation::managed_run::{
     WorthQueryRecoveryMintClaim, WorthQueryRecoveryRegistrySlot,
 };
@@ -15,6 +12,9 @@ use worth_query_execution_attempt::facade::ports::RecoveryHandleBindingInternalP
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial as Denial, WorthQueryRecoveryHandleDenialKind as Kind,
+};
 use worth_query_installation::facade::ApplicationSchema;
 mod completion;
 mod readmission;
@@ -77,7 +77,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .observe_correction_material(
                 binding.commit_reference(),
                 // A commit's recovery is admitted through its root writer's material.
-                worth_query_execution_attempt::facade::application_aftermath::WorthQueryCorrectionSourceMember::Primary,
+                worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary,
             )
             .map_err(Denial::material)?;
         if material.capture.original != attempt

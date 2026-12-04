@@ -1,14 +1,13 @@
 //! What a typed admission brand was minted for, checked against its core
 //! and against the installed mutation binding it re-enters.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::MutationHandlerExecutionDenial;
 use crate::equality_type_id::EqualityTypeId;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBindingDescriptor;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::WorthQueryAdmittedOperation;
 

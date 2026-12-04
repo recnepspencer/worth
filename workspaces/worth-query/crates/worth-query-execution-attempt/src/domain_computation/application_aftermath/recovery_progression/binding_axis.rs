@@ -15,9 +15,9 @@ use crate::domain_computation::authorization::{
     WorthQueryAdmittedApplicationOperation, WorthQueryOperationScopeBinding,
 };
 
-use super::super::recovery_handle::{
-    WorthQueryRecoveryHandleBinding, WorthQueryRecoveryHandleDenial,
-    WorthQueryRecoveryHandleDenialKind,
+use super::super::recovery_handle::WorthQueryRecoveryHandleBinding;
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 
 worth_proof::binding_axes! {
@@ -96,8 +96,8 @@ fn map_binding_drift(
     current: &WorthQueryRecoveryBindingCurrentTruth,
     binding: &WorthQueryRecoveryHandleBinding,
 ) -> WorthQueryRecoveryHandleDenial {
+    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind as Denial;
     use WorthQueryRecoveryBindingDrift as Drift;
-    use WorthQueryRecoveryHandleDenialKind as Denial;
 
     let kind = match drift {
         Drift::SchemaIdentity => Denial::SchemaMismatch,

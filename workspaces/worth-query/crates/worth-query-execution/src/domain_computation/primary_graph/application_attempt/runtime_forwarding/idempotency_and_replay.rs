@@ -4,7 +4,7 @@
 mod domain_computation_primary_graph_application_attempt_elevation_approval_replay {
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyResolutionDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryElevationApprovalOutcome;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryRequestedElevation;
     use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
@@ -40,7 +40,7 @@ mod domain_computation_primary_graph_application_attempt_elevation_approval_repl
 mod domain_computation_primary_graph_application_attempt_elevation_close_replay {
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyResolutionDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApprovedElevation;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryElevationCloseOutcome;
     use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
@@ -75,7 +75,7 @@ mod domain_computation_primary_graph_application_attempt_elevation_close_replay 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_idempotency_resolution {
     use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::idempotency_resolution::denial::WorthQueryApplicationIdempotencyResolutionDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitReceipt;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
     use crate::domain_computation::application_aftermath::WorthQueryAdmittedIdempotencyRead;
@@ -134,7 +134,7 @@ mod domain_computation_primary_graph_application_attempt_idempotency_resolution 
 mod domain_computation_primary_graph_application_attempt_mandatory_review_replay {
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyResolutionDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryMandatoryReview;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryMandatoryReviewOutcome;
     use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;

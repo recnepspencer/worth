@@ -15,7 +15,7 @@ impl WorthQueryRestoredAcceptedOutput {
     #[doc(hidden)]
     pub fn source_scope_for_test(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding {
+    ) -> &worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding {
         &self.source_scope
     }
 }
@@ -25,7 +25,7 @@ impl WorthQueryOutputDemandRegistry {
     pub fn admit_restored_for_test(
         &self,
         requested_key: WorthQueryOutputDemandKey,
-        source_scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         admission_kind: super::super::DemandAdmissionKind,
         restored: super::super::WorthQueryRestoredAcceptedOutput,
@@ -65,7 +65,7 @@ impl WorthQueryRestoredAcceptedOutput {
             crate::domain_computation::primary_graph::WorthQueryApplicationOutputCorrespondence,
         >,
         observation: worth_runtime_world::facade::ProductBranchObservation,
-        source_scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         source_identity: crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity,
         observed_source_facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
         native_output_witness: Option<

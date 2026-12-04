@@ -1,9 +1,9 @@
 //! Re-observe the fact through the same Native pin that served the operation.
 use super::super::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationFactKey as Key,
-    WorthQueryApplicationObservedFact as Fact,
+    WorthQueryApplicationFactKey as Key, WorthQueryApplicationObservedFact as Fact,
 };
 use super::WorthQueryApplicationSnapshotLease;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 
 impl WorthQueryApplicationSnapshotLease {
     /// Observe `key` at the applied image, when the lease has one, through a

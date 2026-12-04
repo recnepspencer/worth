@@ -14,10 +14,10 @@ use super::currentness::{
 };
 use super::{RevalidationObservationAxes, WorthQueryAuthorizationRevalidationObservation};
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryRetainedAuthorizationDecisionFacts,
-    WorthQueryRetainedCapabilityAuthorization,
+    WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryRetainedCapabilityAuthorization,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -72,7 +72,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                super::super::denial::product_security_basis_denial(
+                worth_query_execution_runtime::facade::product_security_basis_denial(
                     denial,
                     "retained conventional authorization",
                 )
@@ -103,7 +103,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                super::super::denial::product_security_basis_denial(
+                worth_query_execution_runtime::facade::product_security_basis_denial(
                     denial,
                     "retained capability authorization",
                 )
@@ -136,7 +136,7 @@ where
                 worth_proof::HomeIncarnationDenial::ForeignHome => inconsistent_authorization(),
                 worth_proof::HomeIncarnationDenial::StaleIncarnation =>
                     WorthQueryOperationAuthorizationDenial::new(
-                        super::super::WorthQueryOperationAuthorizationDenialKind::Refused(super::super::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability read access"),
+                        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability read access"),
             })?;
         let authorization = access.read_authorization();
         if authority != self.runtime.authority_identity()
@@ -153,7 +153,10 @@ where
         let security = self
             .admit_capability_read_security_basis(execution, &product, &prepared)
             .map_err(|cause| {
-                super::super::denial::product_security_basis_denial(cause, "workflow read security")
+                worth_query_execution_runtime::facade::product_security_basis_denial(
+                    cause,
+                    "workflow read security",
+                )
             })?;
         self.validate_capability_at_security(
             execution,
@@ -235,7 +238,7 @@ where
                 self.runtime.authorization.bridge(),
             )
             .map_err(|cause| {
-                crate::domain_computation::authorization::denial::relational_read_denial(
+                worth_query_execution_runtime::facade::relational_read_denial(
                     cause,
                     "authorization currentness",
                 )

@@ -3,13 +3,13 @@ use super::super::{
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitDenial as Denial, WorthQueryApplicationCommitDenialKind as Kind,
-    WorthQueryApplicationCommitDenialStage as Stage,
     WorthQueryManagedComputationResourceDenial as Resource, WorthQueryMemoryLimitLevel as Level,
 };
 use crate::domain_computation::{
     WorthQueryProviderSessionControlStopKind as Control,
     WorthQueryProviderSessionDenialKind as Session,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
 
 pub fn classify_denial(denial: &Denial) -> Outcome {
     if let Some(invariant) = denial.custom_invariant_denial() {
@@ -120,7 +120,8 @@ pub fn classify_denial(denial: &Denial) -> Outcome {
                     | Session::IndexGenerationIdentityExhausted
                     | Session::ProviderIdentityMismatch
                     | Session::SessionProtocolUnsupported
-                    | Session::ProviderRejected | Session::RelationalPreEffect(_)
+                    | Session::ProviderRejected
+                    | Session::RelationalPreEffect(_)
                     | Session::ProviderPanicked
                     | Session::TokenNotMintedForPlan
                     | Session::EmptyPhysicalSessionIdentity

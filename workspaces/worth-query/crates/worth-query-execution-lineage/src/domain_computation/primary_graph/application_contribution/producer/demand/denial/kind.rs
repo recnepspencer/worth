@@ -14,7 +14,7 @@ pub enum WorthQueryOutputDemandDenialKind {
     /// The original settled effect could not publish its World successor.
     RecoveryPublication(worth_runtime_world::facade::NoEffectCause),
     /// A fresh admitted read could not deliver the original published receipt.
-    PublicationReceipt(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind),
+    PublicationReceipt(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind),
     /// The current control owner is in use. No source result was handed off.
     CurrentControlBusy,
     ObservationRead(Box<super::super::super::observation_reads::WorthQueryProducerObservationReadDenial>),
@@ -37,7 +37,7 @@ pub enum WorthQueryOutputDemandDenialKind {
     ),
     /// Re-admitting the demand's original source query could not resolve its principal.
     SourcePrincipal(
-        crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind,
+        worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind,
     ),
     /// Re-admitting the demand's original source query could not resolve its scope.
     SourceScope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionRefusalKind),
@@ -64,7 +64,7 @@ pub enum WorthQueryOutputDemandDenialKind {
     /// longer installed.
     ProducerUnavailable,
     /// The producer attempted a field write without its completed decision observation.
-    UnobservedWrite(crate::domain_computation::primary_graph::WorthQueryApplicationUnobservedWrite),
+    UnobservedWrite(worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite),
     /// The installed producer ran and its domain rejected the decision.
     ProducerDomainDenied,
     /// An installed connection rejected discovery input or its computed demands.
@@ -72,7 +72,7 @@ pub enum WorthQueryOutputDemandDenialKind {
     /// The selected original source could not supply a concrete resource quote.
     /// The admitted request lost its operation authorization before publication.
     RequestAuthorization(
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind,
     ),
     /// The product branch could not be selected; the admission denial says why.
     ProductSelection(crate::basis::WorthQueryProductBranchAdmissionRefusalKind),

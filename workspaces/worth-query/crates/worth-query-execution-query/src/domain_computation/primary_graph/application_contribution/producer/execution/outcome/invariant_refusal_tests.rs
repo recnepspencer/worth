@@ -18,7 +18,7 @@ fn producer_denial_and_retained_clone_keep_the_original_invariant_payload() {
         },
     };
     let commit = graph::WorthQueryApplicationCommitDenial::invariant_execution_denied(
-        graph::WorthQueryApplicationCommitDenialStage::InvariantExecution,
+        worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::InvariantExecution,
         WorthQueryInvariantExecutionFailure::relational_validation(
             worth_relational::facade::transactions::TransactionCommitError::publication(
                 worth_relational::facade::publication::PublicationError::from_invariant_violation(
@@ -59,7 +59,7 @@ fn a_producer_requirement_refusal_keeps_its_receipt_basis_on_the_demand_denial()
             non_applicability: Some(CustomInvariantNonApplicability::NoApplicableTouch),
         };
     let commit = graph::WorthQueryApplicationCommitDenial::invariant_execution_denied(
-        graph::WorthQueryApplicationCommitDenialStage::InvariantExecution,
+        worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::InvariantExecution,
         WorthQueryInvariantExecutionFailure::new(
             Kind::ProducerRequirementNotAdmitted(admission),
             "producer-required invariant did not admit the publication",

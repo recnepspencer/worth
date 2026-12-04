@@ -12,16 +12,16 @@ where
     fn refuse_stale_incarnation(
         &self,
         receiver: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     where
         Schema: ApplicationSchema,
     {
         match self.runtime_authority_for(receiver.runtime.product_runtime.owner_ref().owner_identity()) {
             Ok(_) | Err(worth_proof::HomeIncarnationDenial::ForeignHome) => Ok(()),
             Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => Err(
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(
-                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(
-                        crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation,
+                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+                        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation,
                     ),
                     self.operation(),
                 ),
@@ -55,7 +55,7 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     where
         Schema: ApplicationSchema,
     {
@@ -71,7 +71,7 @@ where
             Input,
         >,
         progression: crate::domain_computation::authorization::operation_progression::WorthQueryCapabilityOperationProgression,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     where
         Schema: ApplicationSchema,
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -101,7 +101,7 @@ where
         >,
     ) -> Result<
         crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: ApplicationSchema,
@@ -131,7 +131,7 @@ where
             Input,
             <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: ApplicationSchema,
@@ -154,7 +154,7 @@ where
         ) -> Output,
     ) -> Result<
         Option<Output>,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: ApplicationSchema,

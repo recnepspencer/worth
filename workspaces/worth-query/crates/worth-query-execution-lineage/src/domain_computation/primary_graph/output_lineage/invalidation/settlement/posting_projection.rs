@@ -1,6 +1,6 @@
 //! Immutable physical addresses. A handle proves storage identity, never currentness.
 use super::super::fact_key::FactPostingKey;
-use super::super::mark_state::FullVerificationReason;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 use im::OrdMap;
 use im::OrdSet;

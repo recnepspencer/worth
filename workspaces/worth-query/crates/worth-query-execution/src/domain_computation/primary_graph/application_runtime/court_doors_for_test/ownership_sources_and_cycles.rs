@@ -199,10 +199,10 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_prog
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence_reconstruct_court_doors_for_test_doors {
-    use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use crate::domain_computation::primary_graph::provider::WorthQueryInboundTerminalIndexDenial as Denial;
+    use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+    use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         #[doc(hidden)]
         pub fn verify_completed_inbound_for_cleanup_for_test(

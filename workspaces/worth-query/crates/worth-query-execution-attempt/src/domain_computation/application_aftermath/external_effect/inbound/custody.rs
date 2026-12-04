@@ -1,7 +1,6 @@
 //! Bounded owner custody for authenticated, exactly correlated occurrences.
 
 pub mod recovery;
-use super::super::ExternalEffectCorrelationIdentity;
 use super::WorthQueryInboundOccurrenceClaims;
 use super::WorthQueryInboundTerminalOwnerResult;
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
@@ -10,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use worth_execution::MonotonicClock;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 use worth_query_installation::facade::InstalledInboundOccurrenceContract;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 pub mod acceptance;
@@ -198,7 +198,10 @@ impl WorthQueryInboundCustody {
                 if compact.operation == operation
                     && compact.signed_meaning_digest == claims.signed_meaning_digest
                 {
-                    WorthQueryInboundCustodyAdmission::CompactTerminalReplay(claims.clone(), compact.completion_world.is_none())
+                    WorthQueryInboundCustodyAdmission::CompactTerminalReplay(
+                        claims.clone(),
+                        compact.completion_world.is_none(),
+                    )
                 } else {
                     WorthQueryInboundCustodyAdmission::MessageIdentityConflict
                 },

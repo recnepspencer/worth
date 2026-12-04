@@ -17,9 +17,8 @@ use worth_runtime_bridge::facade::{
     HistoricalEvaluationDeclaration, SnapshotReadPacket,
 };
 
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationCommitDenialStage as DenialStage, WorthQueryApplicationCommitOutcome,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcome;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as DenialStage;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::provider_denial::{denied, denied_with_detail};
 use super::{LocalWorkflowSettlementPublication, WorthQueryPreparedApplicationCommit};
 use worth_query_execution_runtime::facade::ports::ApplicationOperationBindingInternalPort as _;

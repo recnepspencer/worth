@@ -6,6 +6,7 @@ use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort a
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
+use worth_query_execution_contracts::facade::WorkflowInstanceBindingDenial;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod adapter;
 use worth_query_declaration::facade::{
@@ -28,22 +29,10 @@ use crate::domain_computation::primary_graph::application_attempt::{
 };
 use crate::domain_computation::primary_graph::workflow::instance::WorkflowSuccession;
 use crate::domain_computation::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationIdempotencyBinding, WorthQueryOperationProjectionDenial,
-    WorthQuerySelectedProductOperation,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationIdempotencyBinding,
+    WorthQueryOperationProjectionDenial, WorthQuerySelectedProductOperation,
 };
-
-/// Why a workflow instance request could not bind to the branch's program: the installed
-/// spec belongs to another schema, the adopted program could not be inspected, the branch
-/// runs another program revision, or the branch advanced between selection and read-set
-/// assembly.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorkflowInstanceBindingDenial {
-    ForeignSchema,
-    SelectedProgramUnavailable,
-    ProgramRevisionChanged,
-    SelectedOccurrenceChanged,
-}
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// Why a workflow instance start, migration, fork continuation or cancellation did not
 /// prepare.
@@ -52,23 +41,6 @@ pub enum WorkflowInstancePreparationDenial {
     Binding(WorkflowInstanceBindingDenial),
     Projection(WorthQueryOperationProjectionDenial),
     Attempt(WorthQueryApplicationAttemptDenial),
-}
-
-impl std::fmt::Display for WorkflowInstanceBindingDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::ForeignSchema => "The workflow instance belongs to another schema.",
-            Self::SelectedProgramUnavailable => "The selected workflow program is unavailable.",
-            Self::ProgramRevisionChanged => "The workflow program revision changed.",
-            Self::SelectedOccurrenceChanged => "The selected workflow occurrence changed.",
-        })
-    }
-}
-
-impl std::error::Error for WorkflowInstanceBindingDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        None
-    }
 }
 
 impl std::fmt::Display for WorkflowInstancePreparationDenial {

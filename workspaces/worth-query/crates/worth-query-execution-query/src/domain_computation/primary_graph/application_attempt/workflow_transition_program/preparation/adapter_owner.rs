@@ -1,7 +1,7 @@
 //! Query-owned lookup for one admitted guarded operation.
 
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
 #[doc(hidden)]
@@ -14,7 +14,7 @@ phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdva
     completed: Option<&crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt>,
 ) -> Result<
     crate::domain_computation::primary_graph::application_attempt::WorthQueryGuardedWorkflowOperationCustody,
-    crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial,
 >
 where
     Schema: ApplicationSchema,
@@ -24,7 +24,7 @@ where
 
     let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
         Ok(request) => request,
-        Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
+        Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
     };
     let execution = &phase_request;
 

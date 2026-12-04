@@ -7,56 +7,338 @@ A reference is one source file and one resolved defining item or module.
 Unexpanded macros, inferred receiver types, and unresolved paths are outside the
 reference count.
 
-| Measurement | Master at `38986f942c` | Step 1 at `03f4c3e681` | Vocabulary moves |
+| Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B |
+| --- | ---: | ---: | ---: | ---: |
+| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,231 |
+| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,319 |
+| Upward edges | 40 | 40 | 38 | 38 |
+| Upward references | 2,094 | 2,085 | 1,943 | 1,862 |
+| Upward type references | 1,912 | 1,904 | 1,763 | 1,684 |
+| Kernel upward references | 1,107 | 1,102 | 1,033 | 957 |
+
+| Ratchet | Step 1 | Step 2A | Step 2B |
 | --- | ---: | ---: | ---: |
-| Cross-domain references | 11,706 | 11,686 | 12,527 |
-| Cross-domain type references | 7,679 | 7,664 | 8,543 |
-| Upward edges | 40 | 40 | 38 |
-| Upward references | 2,094 | 2,085 | 1,943 |
-| Upward type references | 1,912 | 1,904 | 1,763 |
-| Kernel upward references | 1,107 | 1,102 | 1,033 |
+| F1 Split modules | 47 | 47 | 46 |
+| F2 Source twins | 0 | 0 | 0 |
+| F3 Cross-crate trait implementations | 94 | 94 | 94 |
+| F4 Erasure and downcasts | 623 | 623 | 622 |
+| F5 Forwarding | 480 | 480 | 480 |
+| F6 Cross-crate re-exports | 2,608 | 2,558 | 2,426 |
+| F7 Unreachable public items | 1,367 | 1,367 | 1,367 |
+| F8 Compatibility mechanisms | 15 | 15 | 15 |
+| F9 Kernel feature names | 0 | 0 | 0 |
 
-| Ratchet | Step 1 | After vocabulary moves |
-| --- | ---: | ---: |
-| F1 Split modules | 47 | 47 |
-| F2 Source twins | 0 | 0 |
-| F3 Cross-crate trait implementations | 94 | 94 |
-| F4 Erasure and downcasts | 623 | 623 |
-| F5 Forwarding | 480 | 480 |
-| F6 Cross-crate re-exports | 2,608 | 2,558 |
-| F7 Unreachable public items | 1,367 | 1,367 |
-| F8 Compatibility mechanisms | 15 | 15 |
-| F9 Kernel feature names | 0 | 0 |
+Step 1 landed at `03f4c3e681`. Step 2A landed at `49a7b540d9`. The gate
+caps every upward edge using [the coupling baseline](coupling-baseline.json).
+Direct imports make more downward references visible to the source model.
+F9 applies when the split introduces the kernel crate.
 
-The gate caps each upward edge using [the coupling baseline](coupling-baseline.json).
-Direct owner imports also make more downward references visible to the source
-model. F9 applies when the split introduces the kernel crate.
+## Step 2 vocabulary placements
 
-## Vocabulary placements
+Step 2A moved 38 definitions. The advancement denial shares the resource and
+interruption vocabulary in execution contracts. The advancement phase and its
+sealed request custody live in execution runtime. Handler outcomes retain their
+concrete denial conversions.
 
-| Previous owner | Destination | Declarations moved |
-| --- | --- | ---: |
-| Runtime request opening, feature layers | Execution contracts | 15 |
-| Attempt runtime and feature modules | Attempt provider, authored resolution, elevation closure, and workflow observation | 7 |
-| Lineage feature modules | Lineage handler outcomes, commit and dispatch vocabulary, traversal denials, read vocabulary, and output lineage | 15 |
-| Query application discovery | Workflow observation | 1 |
-| **Total** | | **38** |
+Step 2B removes 56 of the 554 Step 2A type definitions from the
+upward inventory. Execution contracts own the shared value, phase, and
+denial vocabularies. Execution runtime owns boxed authorization, attempt,
+idempotency, and recovery refusals. Retained recovery denials keep their original
+journal, correction material, and idempotency causes. Home retirement reads
+their owning facades directly.
 
-The advancement denial now shares the resource and interruption vocabulary in
-execution contracts. The advancement phase is already owned by execution runtime.
-Its sealed request custody remains there and execution callers use its owning
-facade. Handler outcomes live with the handler contract. Their concrete denial
-conversions still preserve the original error source. Attempt retirement uses
-its concrete denial directly and drops the second name.
+## Remaining upward type references
 
-The 195-type estimate in #773 came from identifier matching on an earlier
-revision. The Step 1 graph resolves upward references to 416 structs, 124 enums,
-and nine type aliases. This candidate set includes facade exports and types
-that carry phase, recovery, or allocation custody. The remaining Step 2 inventory needs further review against those
-owners. In particular, the composition-level Home retirement denial carries
-feature-specific causes. The output-demand denial carries native cleanup and the
-denial kind carries feature-specific evidence. Moving either as a unit requires
-lower contracts for that evidence and custody.
+The source resolver reports 498 remaining definitions. Each list below
+starts with the defining execution crate and domain. An assembly, receipt,
+projection, or denial carrying a feature phase, native lease, installed
+binding, or retained owner remains part of that feature contract. A cross-feature
+entry without a named kernel contract requires an owner ruling in Step 4.
+
+### K1 — Specialized programs and lifecycle outcomes (55)
+
+- `attempt` / composition — `WorkflowDefinitionCurrentness`
+- `attempt` / governance — `WorthQueryApprovedElevation`, `WorthQueryCapabilityRevocationBinding`,
+  `WorthQueryDelegationActivationBinding`, `WorthQueryElevationApprovalBinding`,
+  `WorthQueryElevationApprovalOutcome`, `WorthQueryElevationCloseBinding`,
+  `WorthQueryElevationCloseOutcome`, `WorthQueryElevationRequestBinding`,
+  `WorthQueryElevationRequestOutcome`, `WorthQueryMandatoryReview`,
+  `WorthQueryMandatoryReviewBinding`, `WorthQueryMandatoryReviewOutcome`,
+  `WorthQueryRequestedElevation`, `WorthQueryReviewedElevation`
+- `attempt` / workflow — `AdmittedWorkflowDispositions`, `LocalActionSettlementProof`,
+  `PerformedWorkflowDefinitionRetirement`, `PublishedWorkflowDefinitionRef`,
+  `PublishedWorkflowInstanceRef`, `PublishedWorkflowProposalRef`, `WorkflowAdmittedActor`,
+  `WorkflowBirthBindingProof`, `WorkflowCapturedInputContract`, `WorkflowCapturedInputs`,
+  `WorkflowDeadline`, `WorkflowDefinitionCompilationReuse`, `WorkflowInstanceProgressKey`,
+  `WorkflowInstanceProgressRetention`, `WorkflowOperationAuthority`,
+  `WorkflowOperationInternalPort`, `WorkflowOperationSettlementBasis`, `WorkflowStepAllowance`,
+  `WorkflowSuccessionBindingProof`, `WorthQueryWorkflowAdoptionInventory`,
+  `WorthQueryWorkflowApprovalAuthorityBasis`, `WorthQueryWorkflowDispositions`,
+  `WorthQueryWorkflowInstanceDiscoveryIntent`
+- `execution` / composition — `WorthQueryAdmittedProgramOperation`
+- `lineage` / workflow — `WorkflowOperationOrigin`
+- `query` / workflow — `PerformedWorkflowApproval`, `PerformedWorkflowAssessmentEvidence`,
+  `PerformedWorkflowProposal`, `PerformedWorkflowTransition`, `WorkflowApprovalBodyDenial`,
+  `WorkflowApprovalBodyPreparation`, `WorkflowInstancePreparationDenial`, `WorkflowProgressOutcome`,
+  `WorkflowProposalOutcome`, `WorkflowProposalPreparationDenial`,
+  `WorkflowTransitionPreparationDenial`, `WorthQueryWorkflowDefinitionPublicationAdapter`,
+  `WorthQueryWorkflowDefinitionRetirementAdapter`, `WorthQueryWorkflowInstanceAdapter`,
+  `WorthQueryWorkflowProposalAdapter`
+
+### K2 — Publication effects, their delivery, and retained commit evidence (124)
+
+- `attempt` / aftermath — `BeforeWorldQueryReservation`, `CommittedAftermathCausalityExt`,
+  `CorrectionMaterialOwner`, `QueryDurablePreparationGuard`, `QueryInboundAcceptedMessage`,
+  `SharedUnpublishedIdempotencyStore`, `WorthQueryAcceptedInboundOccurrence`,
+  `WorthQueryActiveReversalProgress`, `WorthQueryAdmittedIdempotencyRead`,
+  `WorthQueryCanonicalCompletionRow`, `WorthQueryCorrectionHistoryPageAllocation`,
+  `WorthQueryCorrectionHistoryProgress`, `WorthQueryDispatchJournal`,
+  `WorthQueryInboundOccurrenceClaims`, `WorthQueryInboundTerminalOwnerResult`,
+  `WorthQueryLiveDeliverySource`, `WorthQueryLivePredicatePreparation`,
+  `WorthQueryLivePublicationReservation`, `WorthQueryLiveSubscription`,
+  `WorthQueryPendingAftermathCausality`, `WorthQueryRecoveryEffectAuthority`,
+  `WorthQueryRecoveryHandle`, `WorthQueryRecoveryHandleAuthorityIdentity`,
+  `WorthQueryRecoveryHandleBinding`, `WorthQueryRecoveryHandleIdentity`,
+  `WorthQueryRecoveryInspectAuthority`, `WorthQueryRecoverySafeRetryAdmission`,
+  `WorthQueryRecoveryTransitionDenial`, `WorthQueryUnpublishedIdempotencyReservation`,
+  `WorthQueryUnpublishedIdempotencyStore`
+- `lineage` / aftermath — `OriginalCorrectionDisclosure`, `WorthQueryCanonicalCorrectionFact`,
+  `WorthQueryCommittedAftermathCausality`, `WorthQueryDispatchOutboxRecord`,
+  `WorthQueryDispatchOutboxRestoredFields`, `WorthQueryExternalEffectDispatch`,
+  `WorthQueryPendingDispatchOutbox`, `WorthQueryRecordedCorrectionSource`,
+  `WorthQueryRetainedPreImage`, `WorthQueryUnpublishedIdempotencyDisposition`
+- `lineage` / outputs — `ApplicationOutputLineageInternalPort`, `CheckpointDecodeDenial`,
+  `CheckpointMetadataFunding`, `ComparableSourceFacts`, `Comparator`,
+  `CompletedComputationRetention`, `ComputationPrior`, `CoupledOutputCompletion`, `FactPayload`,
+  `FactSequence`, `InstalledProducerEdition`, `ManagedCleanupPublication`, `NativeComputationReads`,
+  `NativeFactPayloadBuilder`, `ObservedSourcePublication`, `OriginalSettledProducerObservation`,
+  `OutputSourceAddress`, `PostconditionCarry`, `PostingContinuation`, `PublishedStableLineage`,
+  `QualifiedOutputSource`, `QueryObligationHistory`, `RecordedSettlementIdentity`,
+  `RequiredWorkMembership`, `SettlementProducerIdentity`, `SettlementReceiptCustody`,
+  `SharedOutputLineage`, `SourceInvalidationOwner`, `SourceSettlementCurrentness`,
+  `WorthQueryApplicationOutputAdoption`, `WorthQueryApplicationOutputLineage`,
+  `WorthQueryComputationPartitionStop`, `WorthQueryHistoricalProducerRead`,
+  `WorthQueryOutputDemandDenial`, `WorthQueryOutputDemandDenialKind`, `WorthQueryOutputDemandKey`,
+  `WorthQueryOutputDemandRegistry`, `WorthQueryOutputDemandSettlement`,
+  `WorthQueryOutputReadinessDeliveryEvidence`, `WorthQueryPartitionedComputationDenial`,
+  `WorthQueryProducerObservationReadDenial`, `WorthQueryRestoredAcceptedOutput`,
+  `certification::current_basis::CurrentBasis`
+- `query` / outputs — `CapturedAuthoredEditStage`, `CoupledApplicationAssembly`, `CurrentProof`,
+  `InstalledProducerEditionExt`, `OriginalSettledProducerObservationExt`,
+  `OutputDemandSettlementCurrentExt`, `OutputDemandSettlementReusedExt`,
+  `OutputDemandSettlementRuntimeExt`, `PendingProducerPublication`, `UnseenAuthoredEnvelope`,
+  `VerifiedAppliedParent`, `WorthQueryAdmittedOutputDemand`,
+  `WorthQueryApplicationConditionalProducerAccess`, `WorthQueryApplicationProducerBinding`,
+  `WorthQueryApplicationProducerProvider`, `WorthQueryBridgeGranularDeliveryCounters`,
+  `WorthQueryCapturedProducerInputs`, `WorthQueryCompletedOriginalReadOutputs`,
+  `WorthQueryCompletedPartitionedComputation`, `WorthQueryCompletedReadOutputs`,
+  `WorthQueryCompletedRequiredOutputs`, `WorthQueryComputationReader`,
+  `WorthQueryDerivedRelationCountOwner`, `WorthQueryGranularInvalidationDeliveryBatch`,
+  `WorthQueryGranularInvalidationInstallation`, `WorthQueryGranularInvalidationObservation`,
+  `WorthQueryGranularSourceReadBasis`, `WorthQueryInstalledApplicationConditionalRegistry`,
+  `WorthQueryInstalledApplicationProducerRegistry`, `WorthQueryInstalledPartitionedComputation`,
+  `WorthQueryOriginalOutputDemand`, `WorthQueryOriginalReadOutputDenial`,
+  `WorthQueryOutputDemandAdvance`, `WorthQueryOutputDiscoveryRecipe`,
+  `WorthQueryPartitionedComputationOwner`, `WorthQueryPreparedPartitionedComputation`,
+  `WorthQueryProducerInputCaptureContract`, `WorthQueryProducerInputCaptureHandler`,
+  `WorthQueryProducerInputReader`, `WorthQuerySelectedApplicationProducer`,
+  `WorthQueryWorkflowAssessmentOutputFamily`
+
+### K3 — Invariant execution and projection custody (25)
+
+- `lineage` / invariants — `CallShape`, `CallShapeTransition`, `ConsumedOutputEvidence`,
+  `DecisionReads`, `NativeIdentity`, `NativeProjectionRead`, `NativeRead`,
+  `OperationMutationTargetPort`, `WorthQueryApplicationInvariantProjectionReader`,
+  `WorthQueryApplicationOperationInvariantProjectionReader`, `WorthQueryCurrentOutputDenial`,
+  `WorthQueryInvariantEntityIdentity`, `WorthQueryInvariantMutationTarget`,
+  `WorthQueryInvariantProjectionWorkBudget`, `WorthQueryInvariantRelation`,
+  `WorthQueryOperationProjectionDenial`, `WorthQueryRealizedProjectionScope`
+- `query` / invariants — `BeforeDecisionReader`, `BeforeEntity`, `BeforeNameResolution`,
+  `BeforeRelation`, `OperationReaderOriginalExt`, `OperationReaderPredecessorExt`,
+  `WorthQueryApplicationInvariantFactories`, `WorthQueryApplicationInvariantSchemaResolver`
+
+### K4 — Handlers, their inputs, and decision plans (5)
+
+- `lineage` / composition — `WorthQueryDecisionPlan`
+- `lineage` / read — `FragmentDenial`
+- `query` / composition — `OperationHandler`, `PreparedMutationInputs`,
+  `WorthQueryCompletedMutationCandidate`
+
+### K5 — Selected request context and operation admission (15)
+
+- `attempt` / authorization — `OperationAdmission`, `ReadCompletionAdmission`,
+  `WorthQueryAdmittedApplicationOperation`, `WorthQueryAdmittedOperation`
+- `attempt` / kernel — `WorthQueryApplicationAttemptAffinity`, `WorthQueryApplicationAttemptBasis`
+- `execution` / product — `WorthQuerySelectedProductOperation`
+- `lineage` / authorization — `AdmittedRequestCurrentness`
+- `lineage` / product — `SelectedQueryOrigin`
+- `query` / authorization — `BorrowedReadOperationAdmission`, `DiagnosticComparisonAdmission`
+- `query` / product — `SharedSelectedProductOperation`, `WorthQueryProductEntry`,
+  `WorthQueryProductQueryControls`, `WorthQuerySelectedProductOperation`
+
+### K6 — Runtime and composition state dependencies (13)
+
+- `attempt` / composition — `WorthQueryApplicationAttemptOperationControl`
+- `execution` / composition — `ApplicationRuntimePublication`, `PendingResourceRegistry`,
+  `WorthQueryPrimaryGraphApplicationRuntime`, `WorthQueryProgramApplicationRuntime`
+- `execution` / conditional — `WorthQueryConditionalApplicationRuntimeInstallation`
+- `lineage` / composition — `WorthQueryPrimaryGraphPublication`
+- `lineage` / kernel — `PrimaryGraphInternalPort`
+- `query` / composition — `ApplicationRuntimeCoreInternalPort`, `WorthQueryApplicationRuntimeCore`,
+  `WorthQueryPrimaryGraphApplicationRuntime`, `WorthQueryPrimaryGraphApplicationRuntimeInner`
+- `query` / kernel — `ExecutionRuntimePrimaryGraphPort`
+
+### Step 4 — Domain ownership rulings (261)
+
+- `attempt` / aftermath from outputs — `MaterialPublication`
+- `attempt` / authorization from kernel — `AuthenticatedPrincipalInternalPort`, `BrandTag`,
+  `CapabilityAuthorizationRefresh`, `SourceReadSupport`, `WorthQueryApplicationCommitAuthorization`,
+  `WorthQueryAuthenticatedPrincipal`, `WorthQueryAuthorizationDecisionFact`,
+  `WorthQueryCommitAuthorizationBasis`, `WorthQueryInstalledAuthorizationRegistry`,
+  `WorthQueryPrincipalCurrentnessDependency`, `WorthQueryProviderAuthorizationDecisionFacts`,
+  `WorthQueryProviderCommitAuthorization`, `WorthQueryProviderDecisionFactBinding`,
+  `WorthQueryResolvedPrincipalEvidence`, `WorthQueryRetainedAuthorizationDecisionFacts`,
+  `WorthQueryRetainedCapabilitySupport`
+- `attempt` / composition from aftermath — `RecordedCompletionContinuation`
+- `attempt` / composition from aftermath, kernel — `InstalledTransportCompletion`,
+  `WorthQueryInstalledTransportCompletionBinding`, `WorthQueryPerformedInboundCompletion`,
+  `WorthQueryUnpublishedInboundCompletion`
+- `attempt` / composition from kernel — `InstalledTransportCloseCustody`,
+  `PerformedInstalledTransportCompletion`, `WorthQueryInboundAdmissionDenial`,
+  `WorthQueryInboundReceipt`, `WorthQueryRecoveredProgramOutputSource`,
+  `WorthQuerySourcePublicationHeadForTest`, `WorthQuerySourcePublicationImageForTest`,
+  `WorthQueryWorkflowHistoryPage`, `WorthQueryWorkflowReadBasis`
+- `attempt` / composition from kernel, workflow — `WorthQueryWorkflowHistoryEntry`,
+  `WorthQueryWorkflowRecordedActor`
+- `attempt` / composition from workflow — `WorthQueryWorkflowApprovalRead`,
+  `WorthQueryWorkflowHistoryAudit`
+- `attempt` / kernel from substrate — `PrimaryDecisionReadSetComparison`, `RegisteredPrimaryRead`
+- `attempt` / product from kernel — `AdmittedSuccessor`,
+  `WorthQueryAdmittedApplicationConditionalDefinition`,
+  `WorthQueryApplicationConditionalDefinitionParts`,
+  `WorthQueryCheckedApplicationConditionalDefinition`
+- `attempt` / read from kernel — `WorthQueryObservedResultSet`
+- `attempt` / workflow from authorization — `ActorCodecFunding`, `DecodedApprovalLineage`,
+  `FundedActorText`, `ReadmittedWorkflowActor`, `WorkflowRecordedActorObservation`,
+  `WorthQueryWorkflowApprovalDependencies`
+- `execution` / composition from kernel — `WorthQuerySupportedProgramRecord`,
+  `WorthQueryUnpublishedProgramOutputSource`, `WorthQueryWorkflowVocabulary`
+- `execution` / composition from outputs — `WorthQueryApplicationResourceProvider`
+- `execution` / composition from product — `WorthQueryBranchCatalogDenial`
+- `execution` / product from kernel — `WorthQueryPreparedCorrectionSource`
+- `lineage` / authorization from kernel — `WorthQueryDecisionScopeWitness`,
+  `WorthQueryOperationScopeBinding`
+- `lineage` / invariants from authorization, read — `CapturedReadFootprint`, `KeptAnswer`,
+  `KeptAnswers`, `ReadFootprintRecorder`
+- `lineage` / invariants from outputs — `ApplicationInvariantProjectionExecutionInternalPort`,
+  `ComputationCallCharge`, `ComputationCallSequence`, `CurrentOutputDenialInternalPort`,
+  `EvidenceView`, `ObservedOutputCandidate`, `PreparedCurrentInputs`, `RefusalProofs`,
+  `SelectedPendingConsumedOutput`, `WorthQueryComputationManagedIndexDenial`,
+  `WorthQueryInvariantDecisionPlanDenial`, `WorthQueryOutputAvailabilityDenial`
+- `lineage` / invariants from outputs, read — `WorthQueryInvariantProjectionDenial`
+- `lineage` / invariants from read — `NativeReadAccess`, `SourceAccess`,
+  `WorthQueryInvariantProjectionDenialKind`, `WorthQueryOperationProjectionDenialKind`
+- `lineage` / outputs from read — `WorthQueryManagedComputationCheckpoint`
+- `lineage` / product from aftermath, conditional, kernel, substrate —
+  `ProductUnpublishedApplicationInternalPort`
+- `lineage` / product from kernel — `WorthQueryProductPreparationPending`,
+  `WorthQueryProductPreparationRefused`, `WorthQueryProductUnpublishedApplication`
+- `lineage` / product from kernel, outputs — `WorthQueryProductUnpublishedRecovery`,
+  `WorthQueryProductUnpublishedRecoveryReleaseFailure`
+- `lineage` / read from kernel — `BeforeBasis`, `CandidateEntity`,
+  `CapturedApplicationQueryParameters`, `CapturedManagedInfluence`, `CheckedRealizedSource`,
+  `ErasedCandidate`, `ErasedDecisionFragmentReader`, `ErasedProducerFragmentReader`,
+  `FragmentWritingViewInternalPort`, `IndexedRelationObservation`, `Inspecting`, `ObservedEntity`,
+  `ObservedQueryExpressionContext`, `ObservedTarget`, `PreparedSourceFactMaterialization`,
+  `Readable`, `Reading`, `RetainedExpressionContext`, `RootPathSelection`,
+  `SourceExpectationDenialInternalPort`, `SourceFactExpansionControl`, `SourceFactLocator`,
+  `SourceFacts`, `SourceFactsBuilder`, `SourceReadVerification`, `StructuralWalkKey`,
+  `StructuralWalkObservation`, `View`, `WorthQueryApplicationReadObservation`,
+  `WorthQueryBoundSourceExpectation`, `WorthQueryManagedIndexDenialCause`,
+  `WorthQueryObservedAdjacencyRevision`, `WorthQueryObservedSource`,
+  `WorthQueryObservedSourceMeaning`, `WorthQueryReadingTable`,
+  `WorthQueryRetainedObservedParameters`, `WorthQuerySourceExpectationDenial`, `Writing`,
+  `fragment_view::access::CurrentBasis`
+- `query` / authorization from kernel — `WorthQueryAdmittedApplicationCapabilityAccess`,
+  `WorthQueryApplicationQueryGovernance`, `WorthQueryPendingApplicationQueryGovernance`
+- `query` / composition from authorization, kernel — `WorthQueryApplicationInspectionTarget`
+- `query` / composition from kernel — `InstalledTransportResumeOutcome`,
+  `WorthQueryAdmittedInboundOccurrence`, `WorthQueryApplicationLiveDeliveryCloseReceipt`,
+  `WorthQueryAuthenticatedInboundOccurrence`, `WorthQueryCertificationApplicationWork`,
+  `WorthQueryCertificationCostObservation`, `WorthQueryCertificationCostRuntimeExt`,
+  `WorthQueryCertificationCostScope`, `WorthQueryCertificationWorldHistory`,
+  `WorthQueryCertificationWorldRetention`, `WorthQueryCorrelatedInboundOccurrence`,
+  `WorthQueryInboundCostObservation`, `WorthQueryInboundMaintenanceReport`,
+  `WorthQueryInboundTerminalObservation`, `WorthQueryInboundVerifierHandle`,
+  `WorthQueryOracleHistoryPageForTest`, `WorthQueryOracleOccurrenceForTest`,
+  `WorthQueryOracleSignalMovementForTest`
+- `query` / composition from kernel, outputs, substrate — `WorthQueryHomeRetirementDenial`
+- `query` / composition from read — `WorthQueryApplicationQueryObservation`
+- `query` / composition from workflow — `WorthQueryWorkflowAudit`,
+  `WorthQueryWorkflowTransitionActors`
+- `query` / conditional from kernel — `QueryAuthoredPredicateProvider`,
+  `QueryTemporalPredicateProvider`, `WorthQueryConditionalClockHandle`
+- `query` / conditional from kernel, outputs — `ConditionalClockLease`,
+  `WorthQueryConditionalRuntimeInstallationDenial`,
+  `WorthQueryConditionalRuntimeInstallationDenialKind`
+- `query` / conditional from outputs — `ConditionalDefinitionDeclarations`,
+  `InstalledConditionalRoute`, `QueryConditionalComputeContext`, `WorthQueryConditionalTruthBasis`,
+  `WorthQuerySelectedSignalProjections`
+- `query` / governance from authorization — `WorthQueryObservedDelegationSupport`
+- `query` / outputs from read — `ProducerOriginalReadAccess`, `ProducerPredecessorReadAccess`
+- `query` / product from kernel — `WorthQueryAdmittedApplicationConditionalDefinitionRuntimeExt`
+- `query` / product from kernel, outputs — `WorthQueryCorrectionIntent`
+- `query` / product from read — `CurrentReadControlRuntimeExt`, `SelectedPermissionSecurityStop`,
+  `WorthQueryProductSecurityBasis`, `WorthQuerySelectedPermissionSecurityBasis`
+- `query` / read from authorization — `PreparedSelectedReadIndexes`
+- `query` / read from authorization, kernel — `ApplicationQueryNativeAccess`,
+  `WorthQueryApplicationQueryAccessContext`
+- `query` / read from kernel — `AppliedManagedSourceSupport`, `AppliedQuerySupport`,
+  `BoundStableObservedSourceFacts`, `HistoryMetadataAdmission`, `IndexRows`,
+  `ManagedDerivedViewRegistry`, `PlannedBatchItem`, `PredicatePreparationFactory`,
+  `PredicatePreparationOwner`, `PreparedManagedViewPublication`, `SourceQueryReadClosure`,
+  `SourceQueryReaderAccess`, `ViewPublicationBasis`, `WholeResultLiveStageForTest`,
+  `WorthQueryAdmittedApplicationHistoryCapture`, `WorthQueryAdmittedApplicationQueryControls`,
+  `WorthQueryAdmittedApplicationQueryPlan`, `WorthQueryAdmittedDisclosedApplicationResult`,
+  `WorthQueryApplicationAuthorizationWorkEvidence`, `WorthQueryApplicationBasisLease`,
+  `WorthQueryApplicationBasisObservation`, `WorthQueryApplicationBasisObserver`,
+  `WorthQueryApplicationBatchResult`, `WorthQueryApplicationContinuationPageResult`,
+  `WorthQueryApplicationHistoryCaptureResult`, `WorthQueryApplicationHistoryCursor`,
+  `WorthQueryApplicationHistoryDenial`, `WorthQueryApplicationHistoryEntry`,
+  `WorthQueryApplicationHistoryPage`, `WorthQueryApplicationLiveControls`,
+  `WorthQueryApplicationLiveLease`, `WorthQueryApplicationLiveOutcome`,
+  `WorthQueryApplicationLiveUpdate`, `WorthQueryApplicationOneShotResult`,
+  `WorthQueryApplicationOutputDemandDisclosure`, `WorthQueryApplicationOutputDemandSource`,
+  `WorthQueryApplicationQueryAccessReceipt`, `WorthQueryApplicationQueryBasisCustody`,
+  `WorthQueryApplicationQueryBatchAdmission`, `WorthQueryApplicationQueryBatchReadPlan`,
+  `WorthQueryApplicationQueryComponent`, `WorthQueryApplicationQueryComponents`,
+  `WorthQueryApplicationQueryContinuation`, `WorthQueryApplicationQueryControls`,
+  `WorthQueryApplicationQueryOrbit`, `WorthQueryApplicationQueryResumeControls`,
+  `WorthQueryApplicationQueryRootPathStepRead`, `WorthQueryApplicationQueryWorkEvidence`,
+  `WorthQueryApplicationWholeResultLiveLease`, `WorthQueryApplicationWholeResultLiveOutcome`,
+  `WorthQueryApplicationWholeResultLiveSnapshot`, `WorthQueryApplicationWholeResultLiveUpdate`,
+  `WorthQueryCapturedApplicationHistorySubjects`, `WorthQueryDependentPairReadContext`,
+  `WorthQueryDerivedPairReadPlans`, `WorthQueryManagedDerivedMemberToken`,
+  `WorthQueryManagedDerivedStorageQuote`, `WorthQueryManagedDerivedValue`,
+  `WorthQueryManagedDerivedView`, `WorthQueryManagedDerivedViewReconciliation`,
+  `WorthQueryManagedDerivedViewSnapshot`, `WorthQueryManagedIndex`,
+  `WorthQueryManagedIndexContentReadDenial`, `WorthQueryManagedIndexRefinementProvider`,
+  `WorthQueryManagedIndexWatch`, `WorthQueryManagedIndexWatchOutcome`,
+  `WorthQueryManagedIndexWatchUpdate`, `WorthQueryPendingSourceExpectation`,
+  `WorthQueryPrimaryGraphApplicationReadinessSnapshot`, `WorthQueryRequiredSetCurrentnessDenial`,
+  `WorthQueryRetainedQueryDependencies`, `WorthQuerySharedLiveRuntime`
+- `query` / read from kernel, substrate — `AdmittedOrderedIndexFold`,
+  `WorthQueryManagedIndexCandidateWriter`, `WorthQueryManagedIndexFold`,
+  `WorthQueryManagedIndexNodeId`, `WorthQueryManagedIndexNodeRegion`,
+  `WorthQueryManagedIndexNodeWriter`, `WorthQueryManagedIndexNodes`,
+  `WorthQueryManagedIndexPredicateProvider`, `WorthQueryManagedIndexProbeValue`,
+  `WorthQueryManagedIndexProvider`, `WorthQueryManagedIndexRangeFold`,
+  `WorthQueryManagedIndexSourceChange`, `WorthQueryManagedIndexSourceRow`,
+  `WorthQueryManagedIndexSourceRows`, `WorthQueryManagedIndexSourceSlot`,
+  `WorthQueryManagedIndexSummarySources`
+- `query` / read from substrate — `WorthQueryManagedIndexRowRefinement`
+
+## Compile-time baseline
 
 [The frozen commit list](churn-commits.txt) includes execution family edits
 from November 22, 2026 UTC onward and excludes commits that changed more than

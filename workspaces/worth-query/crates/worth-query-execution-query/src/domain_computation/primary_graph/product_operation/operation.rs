@@ -1,4 +1,3 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::SnapshotLeaseRuntimeExt;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::{
@@ -10,6 +9,7 @@ use worth_query_declaration::facade::{
     },
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationCapability,
@@ -20,8 +20,9 @@ use super::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation,
     WorthQueryApplicationEntityIdentity, WorthQueryApprovedElevation,
-    WorthQueryAuthenticatedPrincipal, WorthQueryOperationAuthorizationDenial,
+    WorthQueryAuthenticatedPrincipal,
 };
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime, Schema> {
     pub fn authorize_operation<Principal, PrincipalIdentity, Operation, Input, Scope>(
@@ -37,7 +38,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         WorthQueryOperationAuthorizationDenial,
     > {
         let execution = phase.execution_request_for(&self.application().runtime.product_runtime)
-            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), operation.operation()))?;
+            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), operation.operation()))?;
         self.authorize_operation_with_request(
             &execution,
             principal,
@@ -84,7 +85,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             .is_some_and(|lease| lease.retain_selection_origin_from(self));
         if !retained {
             return Err(WorthQueryOperationAuthorizationDenial::new(
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                     AuthorizationRefusal::GraphWorkAdmissionUnavailable,
                 ),
                 operation.operation(),
@@ -115,7 +116,7 @@ phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdva
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
 {
         let execution = phase.execution_request_for(&self.application().runtime.product_runtime)
-            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "capability access"))?;
+            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "capability access"))?;
         self.admit_capability_access_with_request(&execution, principal, capability, input, request)
     }
 
@@ -181,7 +182,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
     {
         let execution = phase.execution_request_for(&self.application().runtime.product_runtime)
-            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "encoded capability access"))?;
+            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "encoded capability access"))?;
         self.admit_encoded_capability_access_with_request(
             &execution,
             publication_access,
@@ -258,7 +259,7 @@ phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdva
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
 {
         let execution = phase.execution_request_for(&self.application().runtime.product_runtime)
-            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "approved elevation access"))?;
+            .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "approved elevation access"))?;
         self.admit_approved_elevation_access_with_request(
             &execution, approved, principal, capability, input, request,
         )

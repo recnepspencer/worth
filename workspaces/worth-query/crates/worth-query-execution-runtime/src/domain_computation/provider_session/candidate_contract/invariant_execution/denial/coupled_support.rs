@@ -8,7 +8,7 @@ impl WorthQueryInvariantExecutionFailure {
     pub fn coupled_read_support(
         source: worth_relational::facade::identity::EntityId,
         cause: Option<
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind,
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind,
         >,
         detail: impl Into<Arc<str>>,
     ) -> Self {

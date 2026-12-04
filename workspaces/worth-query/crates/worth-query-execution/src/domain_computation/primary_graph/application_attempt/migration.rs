@@ -37,7 +37,7 @@ where
         )
         .map_err(|cause| {
             WorthQueryProgramMigrationPreparationDenial::Candidate(
-                super::WorthQueryApplicationAttemptDenial::request_authority_lost(cause),
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost(cause),
             )
         })?;
     if !program.belongs_to_application(
@@ -54,7 +54,7 @@ where
         .and_then(|()| program.validate_current_authority())
         .map_err(|denial| {
             WorthQueryProgramMigrationPreparationDenial::Candidate(
-                super::WorthQueryApplicationAttemptDenial::request_authority_lost(denial),
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost(denial),
             )
         })?;
     use worth_query_execution_attempt::facade::ports::{
@@ -132,7 +132,10 @@ where
     } = program.into_parts();
     let read_set = read_set.into_parts();
 
-    if inbound_completion.is_some() || !authored_stages.is_empty() || !synchronous_outputs.is_empty() {
+    if inbound_completion.is_some()
+        || !authored_stages.is_empty()
+        || !synchronous_outputs.is_empty()
+    {
         return Err(
             WorthQueryProgramMigrationPreparationDenial::UnsupportedPosture(
                 "program migration cannot transfer a pending synchronous graph",

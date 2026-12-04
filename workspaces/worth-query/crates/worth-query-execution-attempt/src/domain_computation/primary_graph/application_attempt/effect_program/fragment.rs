@@ -18,9 +18,8 @@ use worth_query_declaration::facade::application_schema::fragment::{
     AspectDefinition, RecordFieldDefinition,
 };
 
-use super::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 
 pub fn prepare_fields(
     definition: &AspectDefinition,

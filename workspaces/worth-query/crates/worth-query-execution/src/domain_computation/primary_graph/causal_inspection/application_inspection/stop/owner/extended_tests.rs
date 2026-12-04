@@ -4,6 +4,7 @@ use crate::domain_computation::primary_graph::causal_inspection::application_ins
     admission::InspectionPlanDenial, connection, report::InspectionReportDenial,
     target::InspectionTargetDenial,
 };
+use worth_query_execution_runtime::facade::StoreDenial;
 
 fn captured<E>(cause: E) -> CaptureStop<E> {
     CaptureStop::Kernel(ScopeStop::Failure(MapKernelFailure::Domain(cause)))
@@ -14,7 +15,7 @@ fn denial(cause: InspectionAdmissionDenial) -> WorthQueryApplicationInspectionDe
 
 #[test]
 fn inspection_preserves_principal_cause() {
-    use crate::domain_computation::primary_graph::{
+    use worth_query_execution_contracts::facade::{
         WorthQueryPrincipalResolutionDenialKind as Kind,
         WorthQueryPrincipalResolutionRefusalKind as Refusal,
     };

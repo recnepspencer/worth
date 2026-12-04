@@ -2,15 +2,13 @@
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
 use super::operation_role::installed_lifecycle_owner;
-use crate::domain_computation::authorization::{
-    operation_progression::{
-        progress_capability_operation, WorthQueryCapabilityOperationProgression,
-    },
-    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryOperationAuthorizationRefusalKind as Refusal,
-};
-use {crate::domain_computation::primary_graph::{WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution, WorthQueryApplicationIdempotencyResolutionDenial as Denial, WorthQueryPrimaryGraphApplicationRuntime}, worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase};
+use crate::domain_computation::authorization::operation_progression::{progress_capability_operation, WorthQueryCapabilityOperationProgression};
+use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
+use worth_query_execution_contracts::facade::{WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind as Refusal};
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use crate::domain_computation::primary_graph::{WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution, WorthQueryPrimaryGraphApplicationRuntime};
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial as Denial;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_schema::{ApplicationOperationMarkerIdentity, TypedMutationPreconditions},

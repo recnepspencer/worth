@@ -3,12 +3,12 @@
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_recovery_custody_readmission {
     use crate::domain_computation::application_aftermath::WorthQueryRecoveryHandle;
-    use crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial as Denial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
     use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyBinding;
     use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial as Denial;
     use worth_query_installation::facade::ApplicationSchema;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn mint_admitted_recovery_handle<Operation, Input, Scope, InputBinding>(&self, phase: &WorthQueryAdvancementPhase<'_>, admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>, binding: WorthQueryApplicationIdempotencyBinding, input: &worth_query_declaration::facade::application_operation::ApplicationEncodedInput<
@@ -115,7 +115,15 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_obse
             self.inner
                 .observe_inbound_terminal(handle, correlation_token)
         }
-        pub fn observe_inbound_recovery_denial(&self, handle: &WorthQueryInboundVerifierHandle, correlation_token: [u8; 32]) -> Option<std::sync::Arc<worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::WorthQueryRecordedCompletionDenial>>{
+        pub fn observe_inbound_recovery_denial(
+            &self,
+            handle: &WorthQueryInboundVerifierHandle,
+            correlation_token: [u8; 32],
+        ) -> Option<
+            std::sync::Arc<
+                worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial,
+            >,
+        > {
             self.inner
                 .observe_inbound_recovery_denial(handle, correlation_token)
         }

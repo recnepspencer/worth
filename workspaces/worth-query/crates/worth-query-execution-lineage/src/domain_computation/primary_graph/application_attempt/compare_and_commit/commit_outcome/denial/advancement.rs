@@ -1,8 +1,7 @@
 //! Root admission is a pre-effect refusal at resource admission.
 
-use super::{
-    WorthQueryApplicationCommitDenial as Denial, WorthQueryApplicationCommitDenialStage as Stage,
-};
+use super::WorthQueryApplicationCommitDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
 use {
     crate::domain_computation::primary_graph::{
         WorthQueryApplicationCommitOutcome as Outcome,

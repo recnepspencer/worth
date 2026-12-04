@@ -7,11 +7,11 @@ use super::{
     WorthQueryOutputCheckpoint, WorthQueryOutputDemandInterest, WorthQueryOutputDemandKey,
     WorthQueryOutputDemandRegistry,
 };
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
 use crate::domain_computation::primary_graph::{
     output_lineage::PublishedStableLineage, WorthQueryApplicationCommitReceipt,
     WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 
 /// The accepted source being replaced. A Stable alias is identified by its
 /// own published cell and Product observation, never by its performed origin.

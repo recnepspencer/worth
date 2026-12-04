@@ -2,9 +2,10 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowCon
 
 use super::{
     denial, CompiledWorkflowDefinition, CompiledWorkflowNode, CompiledWorkflowNodeKind,
-    SelectedWorkflowInbound, WorkflowInstanceProgress, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind,
+    SelectedWorkflowInbound, WorkflowInstanceProgress,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn select_inbound(
     compiled: &CompiledWorkflowDefinition,

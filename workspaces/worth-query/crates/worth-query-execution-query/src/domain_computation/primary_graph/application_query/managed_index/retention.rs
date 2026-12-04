@@ -15,6 +15,7 @@ use std::{
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::WorthQueryManagedIndexLifecycle;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::{identity::EntityId, transactions::RelationalExecutionDenialCause};
@@ -26,17 +27,6 @@ pub use association::ManagedIndexRegistrationKey;
 mod maintained;
 mod transitions;
 pub use transitions::EnsureReadyClaim;
-
-/// Retained cache status; it does not assert current authorization or Source availability.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryManagedIndexLifecycle {
-    Created,
-    Ready,
-    Evicted,
-    Rebuilding,
-    Failed,
-    Disposed,
-}
 
 /// Why the retained association could not perform a requested lifecycle step.
 #[derive(Debug)]

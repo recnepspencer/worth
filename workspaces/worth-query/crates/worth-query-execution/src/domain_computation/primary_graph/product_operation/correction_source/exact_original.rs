@@ -1,9 +1,9 @@
 //! Resolve recorded coordinates by walking genuine current-owner history pages.
 use super::*;
-use crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::WorldOwnerCoordinate;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -92,11 +92,16 @@ pub(super) fn performed<S: ApplicationSchema>(
     if matching.next().is_some() {
         return Err(D::SourcePublicationMismatch);
     }
-    let coordinate = crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates::new(
-        worth_foundational::facade::WorldOwnerCoordinate::Home { owner: original.identity().owner() },
-        original.identity().ordinal(), fact.child.clone(),
-        // A correction commits as its group's single primary writer.
-        crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::Primary);
+    let coordinate =
+        worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates::new(
+            worth_foundational::facade::WorldOwnerCoordinate::Home {
+                owner: original.identity().owner(),
+            },
+            original.identity().ordinal(),
+            fact.child.clone(),
+            // A correction commits as its group's single primary writer.
+            worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary,
+        );
     let identity = resolve(
         execution,
         &owner.observation_port(),

@@ -13,7 +13,6 @@ use super::delivery;
 use super::fact_key::FactPostingKey;
 
 use super::logical_marking::WorthQueryNativeMarkingWork;
-use super::mark_state::FullVerificationReason;
 use super::mark_state::MarkState;
 use super::mark_state::OutputFactCoverage;
 use super::mark_state::SettlementMarks;
@@ -21,6 +20,7 @@ use super::output_facts::RegisteredOutputFacts;
 use super::source_alignment::BranchMarkRoot;
 use super::source_alignment::EqualOutputCurrentness;
 use super::source_alignment::SnapshotAlignedMarkState;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub mod posting_bindings;
 pub mod posting_continuation;

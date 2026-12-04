@@ -67,7 +67,7 @@ pub enum WorthQueryTemporalReentryOutcome {
 pub enum WorthQueryTemporalControlStop {
     Cancelled,
     TimedOut,
-    Authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -77,7 +77,7 @@ pub enum WorthQueryTemporalTerminalFailure {
         crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialKind,
     ),
     ApplicationExecution {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         cause: Result<
             crate::domain_computation::WorthQueryProviderSessionDenialKind,
             crate::domain_computation::WorthQueryProviderSessionControlStopKind,
@@ -88,9 +88,9 @@ pub enum WorthQueryTemporalTerminalFailure {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryTemporalAdmissionTerminalFailure {
-    Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenialKind),
+    Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind),
     Entity(crate::domain_computation::primary_graph::WorthQueryEntityResolutionRefusalKind),
-    Authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
     Projection(crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenialKind),
     Invariant(worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind),
 }

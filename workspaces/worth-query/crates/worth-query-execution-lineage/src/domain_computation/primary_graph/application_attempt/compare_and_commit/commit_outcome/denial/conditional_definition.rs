@@ -1,10 +1,8 @@
 //! A fresh key's conditional definition whose Bridge successor is not
 //! installed at the selected product's Signal basis.
 
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage,
-};
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 impl WorthQueryApplicationCommitDenial {
     /// Checked only after the key resolves, so a retained original answers its

@@ -37,7 +37,7 @@ pub trait ResourceCausePort: worth_execution::report::Reportable + Send + Sync {
     fn execution_stop(&self) -> Option<&WorkCeilingDenial>;
     fn action_authorization_denial_kind(
         &self,
-    ) -> Option<crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind>;
+    ) -> Option<worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind>;
     fn request_interruption(
         &self,
     ) -> Option<worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption>;
@@ -47,7 +47,7 @@ pub trait ResourceCausePort: worth_execution::report::Reportable + Send + Sync {
     fn selection_denial(&self) -> Option<&crate::basis::WorthQueryProductBranchAdmissionDenial>;
     fn recovery_denial(
         &self,
-    ) -> Option<&crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial>;
+    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial>;
     fn effect_admission_denial(&self) -> Option<WorthQueryResourceEffectRefusal>;
 }
 
@@ -139,7 +139,7 @@ impl WorthQueryResourceActionDenial {
     /// The failing fresh action requirement, without protected row or Native detail.
     pub fn action_authorization_denial_kind(
         &self,
-    ) -> Option<crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind>
+    ) -> Option<worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind>
     {
         self.cause.action_authorization_denial_kind()
     }
@@ -165,8 +165,7 @@ impl WorthQueryResourceActionDenial {
 
     pub fn recovery_denial(
         &self,
-    ) -> Option<&crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial>
-    {
+    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial> {
         self.cause.recovery_denial()
     }
 

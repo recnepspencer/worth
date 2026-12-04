@@ -9,10 +9,10 @@ use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphCo
 
 use super::super::RecordedSettlementIdentity;
 use super::super::WorthQueryApplicationOutputLineage;
-use super::FullVerificationReason;
 use super::SettlementRegistration;
-use super::SettlementRegistrationStop;
 use super::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 /// Both performed and stable publications retain the same exact upstream
 /// identities through the invalidation owner's admitted ordered set. The set
@@ -107,7 +107,7 @@ pub fn register_republished(
     read_basis: worth_relational::facade::runtime::PositionedRelationalSnapshot,
 ) -> Result<(), FullVerificationReason> {
     use super::SourceSettlementCurrentness as Currentness;
-    use FullVerificationReason as Reason;
+    use worth_query_execution_contracts::facade::FullVerificationReason as Reason;
     let requirement = match owner
         .currentness(&read_basis, predecessor)
         .map_err(stopped)?

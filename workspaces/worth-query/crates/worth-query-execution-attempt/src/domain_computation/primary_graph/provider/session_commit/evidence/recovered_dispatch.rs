@@ -3,7 +3,7 @@ use super::super::super::committed_dispatch_outbox::recovered::{
     PendingRecoveredDispatch, RecoveredDispatchSelector,
 };
 use super::*;
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 impl WorthQueryCompletedCommitEvidenceStore {
     pub fn next_recovered_dispatch(

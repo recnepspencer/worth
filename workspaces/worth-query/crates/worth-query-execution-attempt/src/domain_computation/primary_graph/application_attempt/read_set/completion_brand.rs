@@ -33,7 +33,7 @@ impl<'request, 'authority, Schema, Operation, Input, Scope, Phase>
             .execution
             .reserve_retained_memory(std::mem::size_of_val(&self.admission) as u64)
             .map_err(|cause| {
-                super::super::retained_decision_facts::StoreDenial::ExecutionRequest(cause)
+                worth_query_execution_runtime::facade::StoreDenial::ExecutionRequest(cause)
                     .into_attempt_denial(self.admission.operation())
             })?;
         Ok(WorthQueryCompleteApplicationReadSet {

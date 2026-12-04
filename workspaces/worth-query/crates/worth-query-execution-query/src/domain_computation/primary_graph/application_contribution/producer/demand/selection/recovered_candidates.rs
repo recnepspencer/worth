@@ -12,7 +12,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         partition: [u8; 32],
         checkpoint_source: &[u8; 32],
         observation: &crate::basis::WorthQueryProductBranchReadIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         output_bindings: &[TypeId],
         lineage: &mut crate::domain_computation::primary_graph::output_lineage::WorthQueryApplicationOutputLineage,
     ) -> Result<(), worth_relational::facade::mvcc::CompanionPreflightStop> {

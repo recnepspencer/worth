@@ -3,12 +3,12 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{
-    invalidation::FullVerificationReason, RecordedSettlementIdentity, RecordedSourceIdentity,
-    WorthQueryApplicationOutputCorrespondence,
+    RecordedSettlementIdentity, RecordedSourceIdentity, WorthQueryApplicationOutputCorrespondence,
 };
 use crate::domain_computation::primary_graph::{
     application_attempt::CompletedHandlerFactBoundary, invariant_projection::ConsumedOutputEvidence,
 };
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub struct RecordedOutput {
     /// The actual managed registry key of the original standalone publication.

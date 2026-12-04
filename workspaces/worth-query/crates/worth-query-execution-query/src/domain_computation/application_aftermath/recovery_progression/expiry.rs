@@ -2,8 +2,9 @@
 use worth_query_execution_attempt::facade::ports::RecoveryHandleInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::super::recovery_handle::{WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial};
+use super::super::recovery_handle::WorthQueryRecoveryHandle;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
 
 pub use worth_query_execution_attempt::facade::domain_computation::application_aftermath::recovery_progression::expiry::{
     evaluate_expiry, WorthQueryRecoveryCurrentDecision, WorthQueryRecoveryExpiryDecision,

@@ -1,11 +1,10 @@
 //! Original outbox DATA and separately readmitted installed meaning.
-use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryDispatchOutboxRestoredFields,
-};
+use crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRestoredFields;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-use crate::domain_computation::primary_graph::provider::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use std::sync::Arc;
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_query_installation::facade::{
     InstalledExternalEffectContract, InstalledInboundOccurrenceContract, InstalledOperationCatalog,
     InstalledOperationSource,

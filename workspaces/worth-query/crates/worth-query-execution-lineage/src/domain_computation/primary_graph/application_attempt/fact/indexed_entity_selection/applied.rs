@@ -1,8 +1,7 @@
 //! Applied lookup support reuses the authentic predecessor selector and Native delta owner.
-use super::super::super::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     indexes::{
         AppliedEntityFieldLookupDenial as Stop, AppliedEntityFieldLookupOutcome,

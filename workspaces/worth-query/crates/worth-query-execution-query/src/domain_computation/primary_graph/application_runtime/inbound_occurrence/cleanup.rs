@@ -4,7 +4,6 @@ use std::num::NonZeroUsize;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
-
 use super::receive::WorthQueryInboundAdmissionDenial as Denial;
 use super::{WorthQueryInboundVerifierHandle, WorthQueryPrimaryGraphApplicationRuntime};
 use crate::domain_computation::application_aftermath::WorthQueryInboundCleanupReport;
@@ -14,7 +13,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
 {
     pub fn retained_accepted_for_cleanup_test(
         &self,
-        correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) -> Option<
         std::sync::Arc<
             crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence,
@@ -90,17 +89,18 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .eligible_expired_compact_terminals(
-                handle.operation(),
-                work - correlations.len(),
-            );
+            .eligible_expired_compact_terminals(handle.operation(), work - correlations.len());
         for (key, correlation, original, completion) in &compact {
-            let expiry = self.runtime.inbound_custody.lock()
+            let expiry = self
+                .runtime
+                .inbound_custody
+                .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .elapsed_message(key.clone())
                 .ok_or(Denial::TerminalCleanupUnavailable)?;
             let Some(completion) = completion else {
-                driver.expire_rejected(expiry, execution)
+                driver
+                    .expire_rejected(expiry, execution)
                     .map_err(|_| Denial::TerminalCleanupUnavailable)?;
                 continue;
             };
@@ -134,7 +134,10 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                 .lookup_completed_inbound(correlation)
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?
                 .ok_or(Denial::TerminalCleanupUnavailable)?;
-            let expiry = self.runtime.inbound_custody.lock()
+            let expiry = self
+                .runtime
+                .inbound_custody
+                .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .elapsed_message(key)
                 .ok_or(Denial::TerminalCleanupUnavailable)?;
@@ -162,7 +165,7 @@ mod court_doors_for_test {
         #[doc(hidden)]
         pub fn retained_accepted_for_cleanup_test_for_test(
             &self,
-            correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+            correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
         ) -> Option<
             std::sync::Arc<
                 crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence,

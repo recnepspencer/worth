@@ -1,11 +1,13 @@
 use super::super::retained_decision_facts::{
-    AuthoringSourceFacts, RetainedSourceFacts, StorageControl, StoreDenial,
+    AuthoringSourceFacts, RetainedSourceFacts, StorageControl,
 };
 use super::{denial, WorthQueryApplicationSnapshotLease};
 use crate::domain_computation::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationObservedFact,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod storage;
 pub use storage::SourceFacts;

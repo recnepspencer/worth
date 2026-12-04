@@ -75,7 +75,7 @@ impl PerformedMembers {
         key: &WorthQueryOutputDemandKey,
         candidate: &Result<
             Option<AcceptedCurrentCandidate>,
-            captured_input::FullVerificationReason,
+            worth_query_execution_contracts::facade::FullVerificationReason,
         >,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         for entry in &mut self.entries {

@@ -1,5 +1,5 @@
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
 
 use worth_query_declaration::facade::application_capability::{
@@ -9,13 +9,12 @@ use worth_query_declaration::facade::application_capability::{
 use worth_query_installation::facade::{ApplicationOperationProgramTarget, ApplicationSchema};
 
 use super::super::super::capability_registry::WorthQueryInstalledCapabilityPlan;
-use super::super::super::{
-    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind,
-};
+use super::super::super::WorthQueryAdmittedApplicationCapabilityAccess;
 use super::super::request::{denial, projection_denial};
 use super::WorthQueryElevationRequestBinding;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn bind_request<Schema, Capability, Operation, Input>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

@@ -1,14 +1,11 @@
 //! Attempt-local request borrowing, never retained in a pending expectation.
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
-use {
-    crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::{
-        StorageControl, StoreDenial,
-    },
-    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
-};
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::StoreDenial;
 
 #[derive(Clone, Copy)]
 pub struct SourceFactExpansionControl<'request, 'authority> {

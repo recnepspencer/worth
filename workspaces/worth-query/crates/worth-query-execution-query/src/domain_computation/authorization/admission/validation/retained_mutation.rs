@@ -1,8 +1,8 @@
 //! Static authority shared with ordinary mutation admission after the exact
 //! installation owner has sealed a cold-compiled producer mutation binding.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_query_installation::facade::WorthQueryCurrentRetainedMutationBinding;
 
@@ -12,8 +12,8 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationR
 
 use super::denial;
 use super::validate_static_authority_prefix;
-use super::WorthQueryOperationAuthorizationDenial;
-use super::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub enum WorthQueryRetainedMutationStaticStop {
     Authorization(WorthQueryOperationAuthorizationDenial),

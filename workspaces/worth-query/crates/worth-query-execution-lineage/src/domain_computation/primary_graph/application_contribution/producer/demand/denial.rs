@@ -48,7 +48,7 @@ struct DemandDenialEvidence {
     commit_denial_kind:
         Option<crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialKind>,
     commit_execution: Option<(
-        crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         Result<
             crate::domain_computation::WorthQueryProviderSessionDenialKind,
             crate::domain_computation::WorthQueryProviderSessionControlStopKind,
@@ -274,7 +274,7 @@ impl WorthQueryOutputDemandDenial {
     pub fn commit_execution_denial(
         &self,
     ) -> Option<(
-        crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         Result<
             crate::domain_computation::WorthQueryProviderSessionDenialKind,
             crate::domain_computation::WorthQueryProviderSessionControlStopKind,
@@ -288,7 +288,7 @@ impl WorthQueryOutputDemandDenial {
     pub fn with_commit_execution_denial(
         mut self,
         evidence: Option<(
-            crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+            worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
             Result<
                 crate::domain_computation::WorthQueryProviderSessionDenialKind,
                 crate::domain_computation::WorthQueryProviderSessionControlStopKind,

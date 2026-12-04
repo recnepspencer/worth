@@ -38,7 +38,9 @@ pub fn adjacency(
         )
         .map_err(|cause| match cause {
             AdjacencyStructuralRevisionDenial::Execution(cause) => attempt(
-                super::super::WorthQueryApplicationAttemptDenial::from(cause),
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
+                    cause,
+                ),
             ),
             _ => unavailable(),
         })?
@@ -54,7 +56,7 @@ pub fn adjacency(
     )
     .map_err(|cause| match cause {
         AdjacencyObservationDenial::Execution(cause) => attempt(
-            super::super::WorthQueryApplicationAttemptDenial::from(cause),
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(cause),
         ),
         AdjacencyObservationDenial::WorkBudgetExceeded => {
             refused(Kind::SigningLifecycleEvidenceCapacity {
@@ -62,13 +64,13 @@ pub fn adjacency(
             })
         }
         AdjacencyObservationDenial::Interrupted(event) => {
-            attempt(super::super::WorthQueryApplicationAttemptDenial::new(
+            attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
                 match event.interruption() {
                     worth_relational::facade::mvcc::RelationalOperationInterruption::Cancelled => {
-                        super::super::WorthQueryApplicationAttemptDenialKind::Cancelled
+                        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled
                     }
                     worth_relational::facade::mvcc::RelationalOperationInterruption::TimedOut => {
-                        super::super::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded
+                        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded
                     }
                 },
                 "signing lifecycle history",
@@ -119,9 +121,9 @@ pub fn footprint(
         },
     )
     .map_err(|cause| {
-        attempt(super::super::WorthQueryApplicationAttemptDenial::from(
-            cause,
-        ))
+        attempt(
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(cause),
+        )
     })?
     .ok_or_else(unavailable)??;
     let locator = worth_foundational::facade::AspectFieldLocator::new(
@@ -135,9 +137,11 @@ pub fn footprint(
         .ok_or_else(unavailable)?
         .entity_field_revision(request, evidence, &locator)
         .map_err(|cause| {
-            attempt(super::super::WorthQueryApplicationAttemptDenial::from(
-                cause,
-            ))
+            attempt(
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
+                    cause,
+                ),
+            )
         })?;
     if native_revision.is_none() {
         return Err(unavailable());

@@ -2,10 +2,6 @@
 use super::validation::denial;
 use super::WorthQueryConventionalAuthorizationObservation;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryOperationAuthorizationRefusalKind,
-};
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationQueryAccessContext, WorthQueryPrimaryGraphApplicationRuntime,
 };
@@ -17,6 +13,10 @@ use worth_query_declaration::facade::{
     application_resource::{ApplicationResourceAction, ApplicationResourceBinding},
     application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind,
+};
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationResource;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {

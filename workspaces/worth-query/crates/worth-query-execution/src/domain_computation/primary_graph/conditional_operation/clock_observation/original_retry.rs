@@ -7,10 +7,8 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::conditional_operation::application_operation_reentry::{
     recovered_original, WorthQueryTemporalReentryOutcome,
 };
-use crate::domain_computation::primary_graph::provider::{
-    WorthQueryConditionalKeyFate as Fate, WorthQueryProviderIdempotencyResolutionDenial as Denial,
-    WorthQueryRecoveredApplicationCommitReceipt,
-};
+use crate::domain_computation::primary_graph::provider::{WorthQueryConditionalKeyFate as Fate, WorthQueryRecoveredApplicationCommitReceipt};
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 use crate::domain_computation::primary_graph::query_obligations::{
     QueryConditionalDecisionRecord, QueryConditionalOriginal,
 };

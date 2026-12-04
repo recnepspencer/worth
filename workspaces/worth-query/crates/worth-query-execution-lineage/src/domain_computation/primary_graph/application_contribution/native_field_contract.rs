@@ -1,6 +1,7 @@
 //! One typed field binding, completed Native contract, and installed sealing authority.
 use std::any::TypeId;
 use worth_query_declaration::facade::application_schema as schema;
+use worth_query_execution_contracts::facade::NativeFieldContractDenial;
 use worth_query_installation::facade as domain;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -47,19 +48,6 @@ impl NativeFieldBindingExpectation {
     }
 }
 
-#[derive(Debug)]
-pub struct NativeFieldContractDenial {
-    pub locus: schema::ApplicationFieldBindingLocus,
-    pub detail: String,
-}
-impl NativeFieldContractDenial {
-    pub fn detail(&self) -> &str {
-        &self.detail
-    }
-    pub fn field_locus(&self) -> Option<&schema::ApplicationFieldBindingLocus> {
-        Some(&self.locus)
-    }
-}
 fn field_denial(
     locus: schema::ApplicationFieldBindingLocus,
     detail: &str,

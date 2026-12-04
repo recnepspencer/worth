@@ -263,7 +263,7 @@ pub fn approved_outcome(
         WorthQueryApplicationCommitOutcome::OutputAdopted(_) => {
             WorthQueryElevationApprovalOutcome::Denied(
                 WorthQueryApplicationCommitDenial::provider_rejected_with_detail(
-                    super::WorthQueryApplicationCommitDenialStage::ProviderCommit,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderCommit,
                     "producer output adoption cannot fulfill this authored transition",
                 ),
                 binding.into_requested(),

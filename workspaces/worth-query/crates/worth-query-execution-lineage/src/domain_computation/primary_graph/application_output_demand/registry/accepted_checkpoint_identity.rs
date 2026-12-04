@@ -12,7 +12,7 @@ pub struct WorthQueryAcceptedOutputCheckpointIdentity {
         WorthQueryAcceptedOutputCheckpointPosture,
     pub source: [u8; 32],
     pub scope:
-        crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     pub source_partition: [u8; 32],
     pub producer_dependency: Option<[u8; 32]>,
     pub idempotency_key: [u8; 32],
@@ -54,14 +54,14 @@ impl WorthQueryAcceptedOutputCheckpointIdentity {
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
 pub struct CheckpointOutputSlot<'a> {
     producer: &'a str,
-    scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     partition: [u8; 32],
 }
 
 impl<'a> CheckpointOutputSlot<'a> {
     pub fn new(
         producer: &'a str,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         partition: [u8; 32],
     ) -> Self {
         Self {

@@ -241,7 +241,7 @@ impl SourceQueryPlanCore {
         cause: WorthQueryApplicationQueryAdmissionDenial,
         absent: Option<WorthQueryEntityResolutionDenial>,
     ) -> SourceQueryObservationStop {
-        use crate::domain_computation::authorization::{
+        use worth_query_execution_contracts::facade::{
             WorthQueryOperationAuthorizationDenialKind as Authority,
             WorthQueryOperationAuthorizationRefusalKind as Refused,
         };

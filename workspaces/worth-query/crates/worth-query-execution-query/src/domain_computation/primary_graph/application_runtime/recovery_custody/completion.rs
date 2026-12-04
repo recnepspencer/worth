@@ -1,12 +1,12 @@
 //! An acknowledged original external completion settles custody without a fresh dispatch.
 use super::*;
-use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation as Observation;
 use crate::domain_computation::application_aftermath::{
     WorthQueryRecoveryHandle, WorthQueryRecoveryTransitionDenial,
 };
 use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
 use worth_query_execution_attempt::facade::ports::RecoveryHandleBindingInternalPort as _;
 use worth_query_execution_attempt::facade::ports::RecoveryHandleInternalPort as _;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation as Observation;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {

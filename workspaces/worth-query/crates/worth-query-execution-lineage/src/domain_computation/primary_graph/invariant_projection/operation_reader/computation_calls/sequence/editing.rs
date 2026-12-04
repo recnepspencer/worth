@@ -1,6 +1,7 @@
 //! Checked edits of measured calls; unchanged cells retain direct funding.
 use super::*;
 use worth_execution::ExecutionOrderedMap;
+use worth_query_execution_contracts::facade::CallSequenceDenial;
 impl ComputationCallSequence {
     pub fn patched<'a>(
         self: &Arc<Self>,

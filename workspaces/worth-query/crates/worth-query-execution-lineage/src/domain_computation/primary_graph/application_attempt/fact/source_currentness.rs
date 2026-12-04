@@ -1,11 +1,11 @@
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 pub mod comparison;
-use super::super::WorthQueryApplicationAttemptDenial as Denial;
 use super::{
     effect_support::CoupledImages, image::FactReadImage, FactMovement,
     WorthQueryApplicationObservedFact,
 };
 use worth_execution::ExecutionRequest;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use WorthQuerySourceCurrentnessFailure as Failure;
 
 pub(super) enum Comparison<'a> {
@@ -35,8 +35,10 @@ pub enum WorthQuerySourceCurrentnessFailure {
     OutputObservation(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop),
 }
 
-pub(super) fn attempt_failure(denial: super::super::WorthQueryApplicationAttemptDenial) -> Failure {
-    use super::super::WorthQueryApplicationAttemptDenialKind as Kind;
+pub(super) fn attempt_failure(
+    denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+) -> Failure {
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
     use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
     if let Some(cause) = denial.relational_execution_cause() {
         return Failure::Execution(cause);

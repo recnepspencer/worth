@@ -1,6 +1,7 @@
 //! A failed durable transition retains its actual linear handle and owner cause.
-use super::{
-    WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+use super::WorthQueryRecoveryHandle;
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 #[derive(Debug)]
 pub enum WorthQueryRecoveryTransitionDenial {

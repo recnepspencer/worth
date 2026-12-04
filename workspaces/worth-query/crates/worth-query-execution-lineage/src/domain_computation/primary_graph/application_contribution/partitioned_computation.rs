@@ -12,7 +12,6 @@ pub mod routing;
 pub use denial::{
     WorthQueryComputationInputDenial, WorthQueryComputationPartitionStop,
     WorthQueryComputationReadDenial, WorthQueryPartitionedComputationDenial,
-    WorthQueryReductionInputDenial,
 };
 pub use incremental::WorthQueryPartitionedComputationFullCause;
 pub use incremental::{

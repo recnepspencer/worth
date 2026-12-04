@@ -144,7 +144,7 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
             Input,
             Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
@@ -354,7 +354,7 @@ where
     let Some(authorization) = authorization.finish_registration() else {
         return registered_session.deny(
             crate::domain_computation::primary_graph::application_attempt::provider_execution::progression_denied(
-                crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
+                worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
             ),
         );
     };

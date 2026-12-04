@@ -2,8 +2,7 @@
 
 pub mod authority_validation;
 pub use authority_validation::{
-    authorize_applied_control_mutation_on_selected,
-    authorize_public_mutation_on_selected,
+    authorize_applied_control_mutation_on_selected, authorize_public_mutation_on_selected,
     SelectedConventionalAdmissionStop,
 };
 
@@ -63,7 +62,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             Capability,
         >>::Scope,
     >,
-    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
 >
 where
     Schema: worth_query_installation::facade::ApplicationSchema,
@@ -120,7 +119,7 @@ pub fn progress_conventional_operation<
     request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
 ) -> Result<
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
 >
 where
     Schema: worth_query_installation::facade::ApplicationSchema,

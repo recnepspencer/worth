@@ -9,7 +9,7 @@
 use super::work_budget::fact_is_current;
 use super::*;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 /// Whether a reader at `selected` reads at or after the position `observed`
 /// was read at, on the same branch of the same runtime.
@@ -151,8 +151,8 @@ impl ConsumedOutputEvidence {
             runtime,
             snapshot,
             selected,
-        )?
-        .driving()
+        )
+        .and_then(super::driving)
     }
 
     pub fn observe_at_observation(

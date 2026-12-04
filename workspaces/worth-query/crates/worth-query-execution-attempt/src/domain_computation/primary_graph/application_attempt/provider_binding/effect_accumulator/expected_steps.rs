@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::super::WorthQueryApplicationAttemptDenial;
-use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenialKind;
 use crate::domain_computation::{
     WorthQueryProvisionalEffectAction, WorthQueryProvisionalEffectStep,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// One ordered, exact summary owned by effect lowering and shared through commit.
 #[derive(Clone)]

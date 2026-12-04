@@ -1,12 +1,10 @@
 //! Exact native revisions distinguish an untouched subject from an ABA edit.
-use super::super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationEffectProgram,
-    WorthQueryApplicationObservedFact as Fact,
-};
+use super::super::{WorthQueryApplicationEffectProgram, WorthQueryApplicationObservedFact as Fact};
 use super::sealing::WorthQuerySignedCreationPreparationDenial as Denial;
 use crate::domain_computation::primary_graph::application_contribution::{
     QueryMemoryReservation, QueryRequestExecution,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn capture<Schema, Operation, Input, Scope>(
     execution: &QueryRequestExecution<'_>,

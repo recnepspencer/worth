@@ -1,9 +1,9 @@
 //! Retained consistency authority exposes no rows, READ grant or publication.
+use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial;
 pub mod comparison;
 pub mod history;
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Stop;
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
-pub use history::ManagedHistoryRelevanceDenial;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_proof::{RealizedFootprintAuthority, VerifiedRealizedFootprint};
@@ -101,7 +101,9 @@ impl CapturedManagedInfluence {
         other: &Self,
         admit: &mut impl FnMut(u64) -> Result<(), E>,
         reserve: &mut impl FnMut(u64) -> Result<Option<worth_execution::ExecutionMemoryReservation>, E>,
-        fault: &mut impl FnMut(crate::domain_computation::primary_graph::application_query::ProjectionContentComparisonFault) -> E,
+        fault: &mut impl FnMut(
+            worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
+        ) -> E,
         frames: &mut dyn FnMut(
             &worth_relational::facade::content::RelationalContentFrame,
             &worth_relational::facade::content::RelationalContentFrame,

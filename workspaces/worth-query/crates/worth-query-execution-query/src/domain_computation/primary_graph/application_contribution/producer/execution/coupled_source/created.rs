@@ -63,7 +63,7 @@ where
     if let Some(lapse) = principal.request_lapse() {
         return Err(request_authority_denied(
             B::IDENTITY,
-            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(
+            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
                 lapse.denial_kind(),
                 B::IDENTITY,
             ),
@@ -111,10 +111,7 @@ where
         .map_err(|cause| {
             // Hide only source/permission diagnostics before C READ succeeds.
             // Authentication, resource and request failures keep their true cause.
-            use crate::domain_computation::authorization::{
-                WorthQueryOperationAuthorizationDenialKind as Authorization,
-                WorthQueryOperationAuthorizationRefusalKind as Refusal,
-            };
+            use worth_query_execution_contracts::facade::{WorthQueryOperationAuthorizationDenialKind as Authorization, WorthQueryOperationAuthorizationRefusalKind as Refusal};
             if matches!(cause.kind(), crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(
                 Authorization::Refused(Refusal::PermissionDenied | Refusal::ScopeMismatch | Refusal::RelationalObservationRejected),
             )) {

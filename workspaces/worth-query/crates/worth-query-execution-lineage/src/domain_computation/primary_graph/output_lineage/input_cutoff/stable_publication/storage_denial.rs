@@ -1,11 +1,11 @@
 //! Preserve native/request interruption when new alias storage is refused.
 use crate::domain_computation::primary_graph::{
-    application_attempt::retained_decision_facts::StoreDenial,
     WorthQueryOutputDemandDenial as Denial, WorthQueryOutputDemandDenialKind as Kind,
 };
 use worth_execution::{
     ExecutionAllocationDenialClass as Class, MapKernelStop as Stop, WorkCeilingDenial as Request,
 };
+use worth_query_execution_runtime::facade::StoreDenial;
 
 pub fn storage_denial(cause: StoreDenial) -> Denial {
     let kind = match &cause {

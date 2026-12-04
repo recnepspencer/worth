@@ -1,7 +1,7 @@
 //! The actual Home owner expires optional material and settles its interpretation.
 use super::program_runtime::WorthQueryProgramApplicationRuntime;
-use crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates;
-use crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;

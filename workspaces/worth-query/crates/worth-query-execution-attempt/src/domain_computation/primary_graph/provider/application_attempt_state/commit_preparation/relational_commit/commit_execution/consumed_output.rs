@@ -7,8 +7,8 @@ use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphAp
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::WorthQueryProviderSessionCommitStop;
 use crate::domain_computation::WorthQueryProviderSessionProtocolStage;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
-use worth_query_execution_lineage::facade::verification_result::ConsumedOutputVerification;
 
 pub(super) struct VerifiedConsumedOutputPublication {
     pub(super) required_prerequisites:
@@ -116,7 +116,7 @@ pub(super) fn memory_stop(
             ),
             ConsumedOutputPreparationDenial::Verification(ConsumedOutputVerificationStop::Execution(cause)) => crate::domain_computation::primary_graph::provider::relational_execution_denial::relational_execution_stop(cause, None),
             ConsumedOutputPreparationDenial::Verification(ConsumedOutputVerificationStop::SourceQueryAuthorization(kind)) => {
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind as Authorization;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Authorization;
                 let detail = "source query authorization is no longer current";
                 match kind {
                     Authorization::Stopped(Err(control)) => WorthQueryProviderSessionCommitStop::ControlStopped(

@@ -86,7 +86,7 @@ pub(super) fn changed(
         &Candidate,
     ) -> Result<
         Option<String>,
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     >,
     final_locator: String,
     detail: impl Fn(&str) -> String,

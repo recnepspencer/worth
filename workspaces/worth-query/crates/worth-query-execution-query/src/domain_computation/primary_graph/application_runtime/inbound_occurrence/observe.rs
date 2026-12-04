@@ -5,7 +5,7 @@ use worth_runtime_world::facade::{CompositeCommitIdentity, CompositePublicationA
 
 use super::super::WorthQueryPrimaryGraphApplicationRuntime;
 use super::WorthQueryInboundVerifierHandle;
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 /// Read-only World identities of a completed inbound effect.
 pub struct WorthQueryInboundTerminalObservation {
@@ -98,7 +98,9 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         &self,
         handle: &WorthQueryInboundVerifierHandle,
         correlation_token: [u8; 32],
-    ) -> Option<std::sync::Arc<super::super::WorthQueryRecordedCompletionDenial>> {
+    ) -> Option<
+        std::sync::Arc<worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial>,
+    > {
         self.installed_inbound_verifier(handle)?;
         let correlation = ExternalEffectCorrelationIdentity::from_digest(CanonicalDigestId::new(
             correlation_token,

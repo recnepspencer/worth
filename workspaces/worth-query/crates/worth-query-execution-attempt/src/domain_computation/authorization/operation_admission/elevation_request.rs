@@ -1,9 +1,8 @@
 use super::{ErasedAuthorizationBasis, WorthQueryAdmittedOperation};
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use crate::domain_computation::authorization::{
-    WorthQueryElevationRequestBinding, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind,
-};
+use crate::domain_computation::authorization::WorthQueryElevationRequestBinding;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl WorthQueryAdmittedOperation {
     pub(super) fn bind_elevation_request(

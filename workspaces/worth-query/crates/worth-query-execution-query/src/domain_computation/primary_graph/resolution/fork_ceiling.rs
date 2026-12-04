@@ -5,13 +5,11 @@ use super::*;
 use crate::domain_computation::primary_graph::index_currency::{
     ensure_selected_field_indexes_admitted, SelectedFieldIndexAdmissionStop,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal,
-};
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_foundational::facade::ForkPrincipalPolicy;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::identity::{EntityId, KindId};

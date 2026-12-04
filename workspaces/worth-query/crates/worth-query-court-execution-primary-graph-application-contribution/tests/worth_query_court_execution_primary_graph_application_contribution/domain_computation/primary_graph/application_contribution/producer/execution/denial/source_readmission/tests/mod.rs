@@ -101,7 +101,7 @@ fn carried_native_read_stop_survives_producer_admission_and_body_receivers() {
     assert_eq!(stopped.kind(), expected);
     assert_eq!(worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::producer::execution::denial::projection_budget(Projection::InvariantAdmission(
             Invariant::ExecutionRequest(worth_relational::facade::transactions::RelationalExecutionDenialCause::WorkExhausted))), Some(expected.clone()));
-    let attempt = WorthQueryApplicationAttemptDenial::relational_read_stopped_for_test(
+    let attempt = WorthQueryApplicationAttemptDenial::relational_read_stopped(
         worth_relational::facade::transactions::RelationalExecutionDenialCause::WorkExhausted,
         "body",
     );
@@ -117,8 +117,7 @@ fn carried_native_read_stop_survives_producer_admission_and_body_receivers() {
         (NativeStop::Cancelled, DemandKind::Cancelled),
         (NativeStop::DeadlineElapsed, DemandKind::TimedOut),
     ] {
-        let attempt =
-            WorthQueryApplicationAttemptDenial::relational_read_stopped_for_test(cause, "body");
+        let attempt = WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "body");
         let ProducerExecutionStop::RequestAdmissionDenied(rejected) =
                 worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::producer::execution::denial::execution_failed(
                     "producer",

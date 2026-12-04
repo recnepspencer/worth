@@ -49,7 +49,7 @@ pub trait CapturedProducerInputRead: std::any::Any {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         current: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>;
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>;
 }
 
 /// The original complete read set stays owned, not copied into a later admission.
@@ -93,7 +93,7 @@ impl<S: ApplicationSchema, B: WorthQueryApplicationProducerBinding<S>> CapturedP
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         current: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
     {
         self.reads.captured_inputs_remain_equal(execution, current)
     }
@@ -129,8 +129,8 @@ impl<S: ApplicationSchema, B: WorthQueryApplicationProducerBinding<S>>
             })?
         {
             return Err(execution_failed(B::IDENTITY, MutationHandlerExecutionDenial::Attempt(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::SourceChanged,
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::SourceChanged,
                     B::IDENTITY,
                 ),
             )));

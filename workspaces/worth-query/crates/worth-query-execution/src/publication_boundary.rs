@@ -31,9 +31,10 @@ pub use crate::domain_computation::primary_graph::QueryLocalOperationHold;
 pub mod inbound_completion {
     use crate::facade::primary_graph::{
         WorthQueryInboundOccurrenceVerifier, WorthQueryInboundVerifierHandle,
-        WorthQueryInboundVerifierInstallationDenial, WorthQueryPrimaryGraphApplicationRuntime,
+        WorthQueryPrimaryGraphApplicationRuntime,
     };
     use std::sync::Arc;
+    use worth_query_execution_contracts::facade::WorthQueryInboundVerifierInstallationDenial;
     use worth_query_installation::facade::{
         ApplicationSchema, WorthQueryInstalledApplicationOperation,
     };
@@ -97,10 +98,11 @@ pub mod workflow_instance {
         PreparedWorkflowInstanceCancellation, PreparedWorkflowInstanceStart,
         PublishedWorkflowDefinitionRef, PublishedWorkflowInstanceRef,
         RetiredWorkflowDefinitionStart, SupersededWorkflowDefinitionStart,
-        WorkflowInstanceBindingDenial, WorkflowInstanceCancellationOutcome,
-        WorkflowInstancePreparationDenial, WorkflowInstanceStartOutcome,
-        WorthQueryWorkflowInstanceAdapter, WorthQueryWorkflowInstanceDiscoveryIntent,
+        WorkflowInstanceCancellationOutcome, WorkflowInstancePreparationDenial,
+        WorkflowInstanceStartOutcome, WorthQueryWorkflowInstanceAdapter,
+        WorthQueryWorkflowInstanceDiscoveryIntent,
     };
+    pub use worth_query_execution_contracts::facade::WorkflowInstanceBindingDenial;
 }
 
 pub mod workflow_advance {
@@ -113,10 +115,13 @@ pub mod workflow_advance {
         RequiredWorkflowActor, RequiredWorkflowApproval, RequiredWorkflowAssessment,
         RequiredWorkflowCondition, RequiredWorkflowEvidence, RequiredWorkflowOperation,
         RequiredWorkflowProposal, WorkflowApprovalBodyDenial, WorkflowApprovalBodyPreparation,
-        WorkflowApprovalDecision, WorkflowConditionOperand, WorkflowLocalActionKind,
-        WorkflowOperationAuthority, WorkflowOperationAuthoritySlot, WorkflowProgressOutcome,
-        WorkflowTransitionBindingDenial, WorkflowTransitionPreparationDenial,
-        WorthQueryWorkflowAdvanceAdapter, WorthQueryWorkflowConditionSources,
+        WorkflowConditionOperand, WorkflowLocalActionKind, WorkflowOperationAuthority,
+        WorkflowOperationAuthoritySlot, WorkflowProgressOutcome,
+        WorkflowTransitionPreparationDenial, WorthQueryWorkflowAdvanceAdapter,
+        WorthQueryWorkflowConditionSources,
+    };
+    pub use worth_query_execution_contracts::facade::{
+        WorkflowApprovalDecision, WorkflowTransitionBindingDenial,
     };
 }
 
@@ -136,13 +141,14 @@ pub mod workflow_succession {
 pub mod workflow_proposal {
     pub use crate::domain_computation::primary_graph::{
         PerformedWorkflowProposal, PreparedWorkflowProposal, PublishedWorkflowInstanceRef,
-        PublishedWorkflowProposalRef, WorkflowProposalBindingDenial, WorkflowProposalOutcome,
-        WorkflowProposalPreparationDenial, WorthQueryWorkflowProposalAdapter,
+        PublishedWorkflowProposalRef, WorkflowProposalOutcome, WorkflowProposalPreparationDenial,
+        WorthQueryWorkflowProposalAdapter,
     };
     pub use crate::domain_computation::primary_graph::{
         PreparedWorkflowCapturedInput, WorkflowCapturedInputContract, WorkflowCapturedInputDenial,
         WorkflowCapturedInputSource, WorkflowCapturedInputs,
     };
+    pub use worth_query_execution_contracts::facade::WorkflowProposalBindingDenial;
 }
 
 /// Opaque original-discovery evidence for Publication's complete-set guard.
@@ -153,7 +159,7 @@ pub mod discovery_currentness {
 }
 
 pub mod operation_input_capture {
-    pub use crate::domain_computation::primary_graph::WorthQueryOperationInputCaptureDenial;
+    pub use worth_query_execution_runtime::facade::WorthQueryOperationInputCaptureDenial;
 }
 
 /// Native descriptive principal pin; no actor id or grant extraction.

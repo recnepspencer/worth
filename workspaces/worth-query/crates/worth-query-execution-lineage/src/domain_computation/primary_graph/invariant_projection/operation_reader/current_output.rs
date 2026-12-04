@@ -25,7 +25,7 @@ pub enum WorthQueryCurrentOutputDenialKind {
     /// installed for this operation's binding.
     FamilyUnavailable,
     SourceQueryAuthorization(
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
     ),
     /// No recorded output is current: each was produced from source state that
     /// has since changed. A change to the producer itself reports

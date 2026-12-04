@@ -6,7 +6,7 @@ mod domain_computation_application_aftermath_recovery_progression_authority {
     use worth_query_installation::facade::ApplicationSchema;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
     use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandle;
-    use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandleDenial;
+    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
     use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_progression::disclose::WorthQueryRecoveryDisclosureAdmission;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
@@ -41,7 +41,7 @@ mod domain_computation_application_aftermath_recovery_progression_disclose {
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
     use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
     use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandleDenial;
+    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
     use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_progression::disclose::WorthQueryRecoveryDisclosureAdmission;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
@@ -71,7 +71,7 @@ mod domain_computation_application_aftermath_recovery_progression_disclose {
 mod domain_computation_application_aftermath_recovery_progression_expiry {
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandle;
-    use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandleDenial;
+    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
     use worth_query_execution_attempt::facade::domain_computation::application_aftermath::recovery_progression::expiry::WorthQueryRecoveryExpiryEvaluation;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

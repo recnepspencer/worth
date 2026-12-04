@@ -1,5 +1,6 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryApplicationLiveControlDenial;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 
@@ -8,15 +9,6 @@ use worth_runtime_bridge::facade::{
     BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
 use worth_signal::facade::ObservationPolicy;
-
-/// Why live-read controls could not be built from the given bounds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryApplicationLiveControlDenial {
-    /// The delivery buffer or requested batch capacity was zero.
-    ZeroBufferCapacity,
-    /// The materialized record limit was zero.
-    ZeroMaterializedRecordLimit,
-}
 
 /// Request scope, channel backpressure and materialized result cardinality.
 #[derive(Clone)]
@@ -111,10 +103,3 @@ impl WorthQueryApplicationLiveControls {
 #[cfg(test)]
 #[path = "controls_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
-
-worth_query_admission::query_denial_report!(
-    WorthQueryApplicationLiveControlDenial, "query.live.controls", "Live subscription controls are invalid.",
-    match {
-        Self::ZeroBufferCapacity | Self::ZeroMaterializedRecordLimit => (InvalidInput),
-    }
-);

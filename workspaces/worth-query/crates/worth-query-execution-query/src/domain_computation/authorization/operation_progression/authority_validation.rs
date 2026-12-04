@@ -9,11 +9,11 @@ use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationOperation,
 };
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
 };
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::WorthQueryCapabilityOperationProgression;
 
@@ -23,8 +23,7 @@ pub use precondition_binding::WorthQueryAdmittedApplicationOperation;
 pub use precondition_binding::WorthQueryOperationAdmissionIdentity;
 pub use precondition_binding::{admit_capability_access, admit_encoded_capability_access};
 pub use precondition_binding::{
-    authorize_applied_control_mutation_on_selected,
-    authorize_public_mutation_on_selected,
+    authorize_applied_control_mutation_on_selected, authorize_public_mutation_on_selected,
     SelectedConventionalAdmissionStop,
 };
 pub use precondition_binding::{

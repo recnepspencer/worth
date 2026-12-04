@@ -65,12 +65,20 @@ pub(super) fn retain_attempt_preimage(
     let footprint = footprint
         .into_projected()
         .ok_or_else(|| retention_failure(WorthQueryPreImageRetentionDenial::EmptyDemand))?;
-    let candidates = attempt.facts().preimage_candidates(demand, &footprint, policy)
+    let candidates = attempt
+        .facts()
+        .preimage_candidates(demand, &footprint, policy)
         .map_err(|cause| match cause {
-            crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::Allocation(denial) =>
-                WorthQueryProviderSessionFailure::allocation_denied(denial, "authored preimage retention"),
-            _ => provider_failure(WorthQueryProviderSessionProtocolStage::Commit,
-                "preimage projection capacity exhausted"),
+            worth_query_execution_runtime::facade::StoreDenial::Allocation(denial) => {
+                WorthQueryProviderSessionFailure::allocation_denied(
+                    denial,
+                    "authored preimage retention",
+                )
+            }
+            _ => provider_failure(
+                WorthQueryProviderSessionProtocolStage::Commit,
+                "preimage projection capacity exhausted",
+            ),
         })?;
     let examined = candidates.examined();
     let (selected, route) = if let Some(output) = demand.output_fields() {
@@ -157,14 +165,7 @@ pub(super) fn retain_attempt_preimage(
         )
     };
     let (mut retained, candidates_materialized) = selected
-        .map_err(|failure| {
-            retention_failure(failure.with_attempt(
-                attempt,
-                member,
-                route,
-                false,
-            ))
-        })?
+        .map_err(|failure| retention_failure(failure.with_attempt(attempt, member, route, false)))?
         .into_parts();
     if !demand.relations().is_empty() {
         retained = relations::retain(

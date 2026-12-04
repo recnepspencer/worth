@@ -42,8 +42,8 @@ impl WorthQueryInboundCustody {
     pub fn recorded_completion_denial(
         &self,
         operation: &str,
-        correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
-    ) -> Option<Arc<crate::domain_computation::primary_graph::WorthQueryRecordedCompletionDenial>>
+        correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
+    ) -> Option<Arc<worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial>>
     {
         let accepted = self.accepted_by_correlation(correlation)?;
         if accepted.operation() != operation {
@@ -112,7 +112,10 @@ impl WorthQueryInboundCustody {
     ) -> bool {
         let (stored_accepted, unpublished) = unpublished.into_parts();
         assert!(Arc::ptr_eq(&stored_accepted, accepted));
-        self.retain_recovery(accepted, WorthQueryInboundRecoveryState::Active(unpublished.into_recovery()))
+        self.retain_recovery(
+            accepted,
+            WorthQueryInboundRecoveryState::Active(unpublished.into_recovery()),
+        )
     }
 
     pub fn retain_recovery(
@@ -120,7 +123,10 @@ impl WorthQueryInboundCustody {
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
         recovery: WorthQueryInboundRecoveryState,
     ) -> bool {
-        let Some(entry) = self.by_message.get_mut(&MessageKey::from_claims(accepted.claims())) else {
+        let Some(entry) = self
+            .by_message
+            .get_mut(&MessageKey::from_claims(accepted.claims()))
+        else {
             return false;
         };
         if !Arc::ptr_eq(&entry.accepted, accepted)

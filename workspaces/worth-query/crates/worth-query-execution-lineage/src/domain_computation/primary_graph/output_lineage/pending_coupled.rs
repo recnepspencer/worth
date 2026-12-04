@@ -104,12 +104,12 @@ impl WorthQueryApplicationOutputLineage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
     use crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputCheckpointPosture;
     use worth_foundational::facade::{
         ApplicationBuildIdentity, DurableCompositeCommitIdentity, DurableWorldOwnerIdentity,
         HomeIdentity, WorldOwnerSlotIdentity,
     };
+    use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
     use worth_relational::facade::identity::{EntityId, PartitionId};
     use worth_relational::facade::mvcc::RequiredOutputProducingImplementation;
 

@@ -1,6 +1,6 @@
 //! Runtime Bridge observations derived from neutral Relational evidence.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_relational::facade::authorization::RelationalAuthorizationObservationEvidence;
 use worth_runtime_bridge::facade::{
     BridgeAuthorizationClauseObservation, BridgeAuthorizationObservation,
@@ -8,7 +8,8 @@ use worth_runtime_bridge::facade::{
 };
 
 use super::installed_policy::WorthQueryInstalledAuthorizationPolicy;
-use super::{WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn lower_bridge_observation(
     installed: &WorthQueryInstalledAuthorizationPolicy,

@@ -30,10 +30,10 @@ pub enum WorkflowApprovalBodyPreparation<Prepared> {
 pub enum WorkflowApprovalBodyDenial {
     Body(WorthQueryOperationBodyDenial),
     Handler(MutationHandlerExecutionDenial),
-    Attempt(super::super::super::WorthQueryApplicationAttemptDenial),
+    Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
     Signing(super::super::super::signed_creation::WorthQuerySignedCreationPreparationDenial),
     Idempotency(
-        crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial,
+        worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial,
     ),
     Authentication(
         worth_query_admission::facade::authentication_event::WorthQueryAuthenticationEventDenial,

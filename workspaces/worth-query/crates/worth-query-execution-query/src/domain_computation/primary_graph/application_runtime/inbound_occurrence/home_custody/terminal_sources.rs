@@ -8,10 +8,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         unpublished_native: &std::collections::BTreeSet<
             worth_relational::facade::history::CommitId,
         >,
-    ) -> Result<
-        (),
-        crate::domain_computation::primary_graph::provider::WorthQueryInboundTerminalIndexDenial,
-    > {
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial>
+    {
         use crate::domain_computation::primary_graph::provider::inbound_terminal_index::InboundTerminalSource;
         let originals = self
             .runtime

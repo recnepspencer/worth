@@ -12,21 +12,19 @@ pub fn materialize_cohort<Key, Member, Denial>(
     }
     Ok(members)
 }
+use super::{
+    WorthQueryApplicationInvariantProjectionReader as Reader,
+    WorthQueryInvariantEntityIdentity as Entity,
+};
 use crate::domain_computation::primary_graph::{
     schema_layout::MemberDomainBinding as Domain, source_facts::SourceFactsAllocation,
 };
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 use std::{marker::PhantomData, sync::Arc};
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     runtime::PinnedDerivedRelationRead, schema::NativeMemberKey as Key,
-};
-use {
-    super::{
-        WorthQueryApplicationInvariantProjectionReader as Reader,
-        WorthQueryInvariantEntityIdentity as Entity,
-    },
-    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
 
 /// A local read-only graph member; a projected case cannot become an Entity target.

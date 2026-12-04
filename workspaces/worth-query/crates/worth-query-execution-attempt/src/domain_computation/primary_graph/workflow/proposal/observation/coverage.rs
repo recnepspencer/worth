@@ -5,13 +5,13 @@ use worth_relational::facade::identity::{EntityId, PartitionId};
 
 use super::{decode_identity, denial, optional_identity, required_text, required_u64};
 use crate::domain_computation::primary_graph::application_attempt::{
-    observe_adjacency, WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationObservedFact,
+    observe_adjacency, WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::{
     proposal::{identity::WorkflowProposalCoverageScope, WorkflowProposalCoverageMeaning},
     schema::WorthQueryWorkflowLayout,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn observe_workflow_proposal_coverages(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -181,8 +181,13 @@ fn observe_coverages_data(
     if let Some(request) = observation_request {
         check_request_live(request, "workflow proposal coverage")?;
     }
-    let maximum_work_units = count.checked_add(1).and_then(|count| count.checked_mul(2))
-        .ok_or_else(|| crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::Representability.into_attempt_denial("workflow proposal coverage"))?;
+    let maximum_work_units = count
+        .checked_add(1)
+        .and_then(|count| count.checked_mul(2))
+        .ok_or_else(|| {
+            worth_query_execution_runtime::facade::StoreDenial::Representability
+                .into_attempt_denial("workflow proposal coverage")
+        })?;
     let relations = observe_adjacency(
         runtime,
         execution,

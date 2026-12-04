@@ -3,8 +3,8 @@ use std::sync::Arc;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 impl ConsumedOutputEvidence {
     /// Test journeys retain the original identity, facts and selected native root.

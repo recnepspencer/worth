@@ -1,24 +1,11 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryExternalDispatchAdmissionDenial {
-    ForeignRelationalRuntime,
-    ForeignProductWorld,
-    PublicationCommitMismatch,
-    MissingInboundOperationSlot,
-    AlreadyCompleted,
-    CompletedTransportRetained,
-    TerminalIndexUnavailable,
-    AttemptIdentityExhausted,
-    DurableAttemptRecordRequired,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstalledTransportPendingReason {
     ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     UnknownCompletion,
     ConcurrentContinuation,
     PublicationRetryRequired,
     AllocationDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         kind: worth_execution::ExecutionAllocationDenialClass,
         requested_payload_bytes: Option<u64>,
     },
@@ -27,11 +14,11 @@ pub enum InstalledTransportPendingReason {
         requested_batches: usize,
     },
     ExecutionDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         kind: crate::domain_computation::WorthQueryProviderSessionDenialKind,
     },
     ExecutionControlStopped {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         kind: crate::domain_computation::WorthQueryProviderSessionControlStopKind,
     },
     PublicationAtCapacity,

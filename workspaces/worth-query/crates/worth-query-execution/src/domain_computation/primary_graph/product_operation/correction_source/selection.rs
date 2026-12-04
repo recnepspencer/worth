@@ -118,7 +118,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         phase: &WorthQueryAdvancementPhase<'_>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request: &WorthQueryRequestScope,
-        locator: &crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates,
+        locator: &worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates,
         maximum: Option<NonZeroUsize>,
         maximum_results: NonZeroUsize,
     ) -> Result<
@@ -173,7 +173,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     fn observe_member(
         &self,
         commit: &worth_relational::facade::history::RelationalCommitReceipt,
-        member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+        member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     ) -> Result<WorthQueryPrimaryGraphCommittedApplication, WorthQueryCorrectionSelectionDenial>
     {
         let group = (self.application().inner.runtime.primary_provider_ref())

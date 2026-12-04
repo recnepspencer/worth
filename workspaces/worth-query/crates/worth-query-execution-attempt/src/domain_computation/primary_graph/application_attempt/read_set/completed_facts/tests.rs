@@ -1,13 +1,12 @@
 //! Descriptive builder ordering, not installed Query admission or graph authority.
 use super::{admit_completed_facts, WorthQueryApplicationObservedFact as Fact};
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use std::{cell::RefCell, rc::Rc};
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::{EntityId, PartitionId};
 
 type Events = Rc<RefCell<Vec<&'static str>>>;

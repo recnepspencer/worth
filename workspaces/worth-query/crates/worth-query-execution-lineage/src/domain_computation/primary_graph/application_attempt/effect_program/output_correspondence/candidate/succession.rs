@@ -1,12 +1,13 @@
 //! Select the real candidate's existing Scope/Preserve output, never a caller ID.
 use super::{
     denial, ApplicationMutationOutputRoleCardinality, EntityReference, OutputRoleUse, TypeId,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationOutputCorrespondenceCandidate, WorthQueryApplicationOutputPosture,
 };
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, WorthQueryApplicationOutputRole, WorthQueryPreserveOutput,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
 impl WorthQueryApplicationOutputCorrespondenceCandidate {
     pub fn matches_predecessor_output(

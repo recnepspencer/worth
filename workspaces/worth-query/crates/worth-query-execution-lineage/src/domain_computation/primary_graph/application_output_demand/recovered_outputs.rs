@@ -1,9 +1,9 @@
 //! Exact restored-output locators; reconstructed storage keeps its bootstrap payer.
 use super::WorthQueryReadmittedAcceptedOutput;
-use crate::domain_computation::{
-    authorization::WorthQueryOperationScopeEntityBinding,
-    primary_graph::application_checkpoint::{CheckpointDecodeDenial, CheckpointMetadataFunding},
+use crate::domain_computation::primary_graph::application_checkpoint::{
+    CheckpointDecodeDenial, CheckpointMetadataFunding,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 
 struct ObligationBasisPinSlot<O> {
     _observation: O,

@@ -4,23 +4,21 @@ use super::super::correction_witness::CorrectionWitnessDenial as Denial;
 use super::super::correction_witness::{retain, run, CorrectionPerformedWitness};
 use super::super::WorthQueryCanonicalCorrectionFact as Fact;
 use super::WorthQueryPrimaryGraphProvider;
+use crate::domain_computation::application_aftermath::{
+    WorthQueryCommittedAftermathCausality as Sealed, WorthQueryCorrectionLineageBinding as Lineage,
+    WorthQueryRecordedCorrectionSource as Recorded,
+};
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::WorldOwnerCoordinate;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole as Role;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
 use worth_relational::facade::durability::RelationalAssociatedEffectSubject as Subject;
 use worth_relational::facade::history::RelationalCommitReceipt;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_world::facade::{
     CompositeCommitIdentity, RuntimeWorldOwnerIdentity, WorldProgramActivationHistory,
-};
-use {
-    crate::domain_computation::application_aftermath::{
-        WorthQueryCommittedAftermathCausality as Sealed,
-        WorthQueryCorrectionLineageBinding as Lineage, WorthQueryCorrectionSourceCoordinates,
-        WorthQueryRecordedCorrectionSource as Recorded,
-    },
-    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole as Role,
 };
 
 /// One durable Home's retained originals and the native runtime they join.

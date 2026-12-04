@@ -1,9 +1,8 @@
 use worth_relational::facade::identity::{EntityId, KindId};
 
-use super::{
-    denial, WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet,
-};
+use super::{denial, WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// The observed links of one declared relation between two exact entities, as
 /// recorded in a decision read set.

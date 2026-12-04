@@ -1,6 +1,6 @@
 use super::*;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_declaration::facade::application_schema::ApplicationEntityRef;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 
 #[path = "read_access/lineage.rs"]
 pub mod lineage;

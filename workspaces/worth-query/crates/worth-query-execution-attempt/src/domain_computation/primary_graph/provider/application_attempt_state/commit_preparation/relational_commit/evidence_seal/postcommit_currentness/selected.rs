@@ -1,13 +1,13 @@
 //! Selected native revision resolution against a distinct normalized body.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
-use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPatchBuilder;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry;
 use worth_execution::ChargedBytes;
 use worth_execution::ExecutionArray;
 use worth_execution::ExecutionArrayBuilder;
 use worth_execution::ExecutionMemoryReservation;
+use worth_query_execution_runtime::facade::StoreDenial;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 

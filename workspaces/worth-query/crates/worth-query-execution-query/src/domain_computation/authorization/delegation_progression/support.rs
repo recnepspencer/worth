@@ -1,7 +1,7 @@
 //! Delegation progression consumes one access-bound exact support observation.
 
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityDelegationRequest, ApplicationCapabilityRequest,
 };
@@ -12,10 +12,11 @@ use worth_query_installation::facade::{
 
 pub use super::super::operation_progression::WorthQueryDelegationResolvedRequest;
 use super::super::{
-    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind, WorthQueryRetainedCapabilitySupport,
+    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryRetainedCapabilitySupport,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct WorthQueryObservedDelegationSupport {
     resolved: WorthQueryDelegationResolvedRequest,

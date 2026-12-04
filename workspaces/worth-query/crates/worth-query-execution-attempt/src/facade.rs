@@ -24,20 +24,8 @@ pub mod read_denial {
     pub use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial;
 }
 
-pub mod aftermath_read_denial {
-    pub use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
-}
-
-pub mod elevation_closure {
-    pub use crate::domain_computation::primary_graph::application_attempt::elevation_closure::WorthQueryElevationClosureKind;
-}
-
 pub mod completion_provenance {
     pub use crate::domain_computation::primary_graph::provider::completion_provenance::WorthQueryCompletionProvenance;
-}
-
-pub mod external_dispatch_attempt_ordinal {
-    pub use crate::domain_computation::primary_graph::provider::external_dispatch_attempt_ordinal::WorthQueryExternalDispatchAttemptOrdinal;
 }
 
 pub mod authored_resolution_purpose {

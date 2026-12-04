@@ -31,6 +31,6 @@ fn mapping_contract_pending_execution_retains_kind_and_ancestry() {
         provider,
         WorthQueryProviderIdempotencyResolutionDenial::ExecutionDenied(Ok(kind))
     );
-    let application = crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_provider(provider);
-    assert_eq!(application.kind(), crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind::ExecutionDenied(Ok(kind)));
+    let application = worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_provider(provider);
+    assert_eq!(application.kind(), worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind::ExecutionDenied(Ok(kind)));
 }

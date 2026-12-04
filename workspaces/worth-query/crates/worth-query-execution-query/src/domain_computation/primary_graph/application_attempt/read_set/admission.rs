@@ -68,8 +68,8 @@ where
             Ok(request) => request,
             Err(_) => {
                 return Err(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
-                        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase,
+                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase,
                         "application-read-phase",
                     ),
                 )

@@ -8,10 +8,9 @@
 //! Member records the read rested on are ordinary decision support: final
 //! support compares their liveness between images.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial as Attempt, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use std::collections::BTreeSet;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
 
 /// The group schemes decisions of this assembly read on its candidate.
 #[derive(Default)]

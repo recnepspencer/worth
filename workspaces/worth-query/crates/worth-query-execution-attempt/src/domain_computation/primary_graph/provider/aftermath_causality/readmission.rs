@@ -28,7 +28,7 @@ pub enum QueryHomeCorrectionLineageDenial {
     Record {
         entity: EntityId,
         kind: worth_relational::facade::identity::KindId,
-        cause: crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial,
     },
     MissingWorldOriginal {
         record: RecordRef,

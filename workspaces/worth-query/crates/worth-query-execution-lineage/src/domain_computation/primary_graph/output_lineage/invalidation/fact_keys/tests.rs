@@ -13,7 +13,8 @@ use worth_relational::facade::{
     transactions::RecordRef,
 };
 
-use super::{visit, Fact, FactKeyProjectionStop, FullVerificationReason, Key};
+use super::{visit, Fact, FactKeyProjectionStop, Key};
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 fn locator() -> AspectFieldLocator {
     AspectFieldLocator::new(

@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 pub fn observe_upper_bound_policy(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

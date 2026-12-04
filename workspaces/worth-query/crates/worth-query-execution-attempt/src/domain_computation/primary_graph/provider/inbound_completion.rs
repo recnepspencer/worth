@@ -1,6 +1,7 @@
 //! Exact-basis Query completion candidate for a retained authenticated occurrence.
 
 use std::collections::BTreeMap;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_foundational::facade::{AspectValue, InternedString};
@@ -23,41 +24,6 @@ pub mod recovered;
 pub mod source_read;
 pub mod transport;
 pub use read::WorthQueryCanonicalCompletionRow;
-pub use read::WorthQueryInboundCompletionReadDenial;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundCompletionPreparationDenial {
-    ExecutionDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
-        kind: crate::domain_computation::WorthQueryProviderSessionDenialKind,
-    },
-    ExecutionControlStopped {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
-        kind: crate::domain_computation::WorthQueryProviderSessionControlStopKind,
-    },
-    OriginalOutboxNotAnEntity,
-    ForeignOrStaleBasis,
-    AllocationDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
-        kind: worth_execution::ExecutionAllocationDenialClass,
-        requested_payload_bytes: Option<u64>,
-    },
-    StagingUnavailable,
-    StagingAllocationDenied {
-        kind: worth_execution::ExecutionAllocationDenialClass,
-        requested_payload_bytes: Option<u64>,
-    },
-    StagingCardinalityOverflow,
-    StagingInputDirectoryAllocationDenied {
-        requested_batches: usize,
-    },
-    ValidationUnavailable,
-    PreparationUnavailable,
-    SnapshotUnavailable,
-    InstalledBindingMismatch,
-    DispatchOwnerMismatch,
-    DomainOperationRequired,
-}
 
 impl WorthQueryPrimaryGraphProvider {
     /// Prepares one Relational mutation at the exact World-admitted basis.
@@ -82,7 +48,7 @@ impl WorthQueryPrimaryGraphProvider {
         &self,
         accepted: &WorthQueryAcceptedInboundOccurrence,
     ) -> Result<MutationIntent, WorthQueryInboundCompletionPreparationDenial> {
-        use WorthQueryInboundCompletionPreparationDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Denial;
         let RecordRef::Entity(original_entity) = accepted.owner().record_ref() else {
             return Err(Denial::OriginalOutboxNotAnEntity);
         };
@@ -262,7 +228,7 @@ impl WorthQueryPrimaryGraphProvider {
         basis: &AdmittedRelationalBranchBasis,
         intent: MutationIntent,
     ) -> Result<ValidatedRelationalProposal, WorthQueryInboundCompletionPreparationDenial> {
-        use WorthQueryInboundCompletionPreparationDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Denial;
         self.graph.with_runtime(execution, |runtime| {
             let before = crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot(runtime, basis)
                 .map_err(|_| Denial::SnapshotUnavailable)?;

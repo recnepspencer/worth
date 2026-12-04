@@ -1,4 +1,4 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_relational::facade::authorization::RelationalAuthorizationObservationCounters;
 use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
 
@@ -156,15 +156,18 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
         bridge: &BridgeAuthorizationRuntime,
-    ) -> Result<(), super::WorthQueryOperationAuthorizationDenialKind> {
+    ) -> Result<
+        (),
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
+    > {
         if !self.principal_remains_current_in(execution, runtime, snapshot)? {
-            return Err(super::WorthQueryOperationAuthorizationDenialKind::Refused(
+            return Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::StalePrincipal,
             ));
         }
         self.decisions_remain_current_in(execution, runtime, snapshot, bridge)?
             .then_some(())
-            .ok_or(super::WorthQueryOperationAuthorizationDenialKind::Refused(
+            .ok_or(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::StaleAuthorization,
             ))
     }
@@ -174,7 +177,10 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<bool, super::WorthQueryOperationAuthorizationDenialKind> {
+    ) -> Result<
+        bool,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
+    > {
         principal(self).remains_current_in(execution, runtime, snapshot)
     }
 
@@ -184,15 +190,18 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
         bridge: &BridgeAuthorizationRuntime,
-    ) -> Result<bool, super::WorthQueryOperationAuthorizationDenialKind> {
+    ) -> Result<
+        bool,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
+    > {
         match self {
             Self::Capability(authorization) => {
                 match authorization.validate_currentness_in(execution, runtime, snapshot, bridge) {
                     Ok(()) => Ok(true),
-                    Err(kind @ super::WorthQueryOperationAuthorizationDenialKind::Stopped(_)) => {
+                    Err(kind @ worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Stopped(_)) => {
                         Err(kind)
                     }
-                    Err(super::WorthQueryOperationAuthorizationDenialKind::Refused(_)) => Ok(false),
+                    Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(_)) => Ok(false),
                 }
             }
             Self::Principal(_) | Self::Abilities { .. } => {
@@ -200,7 +209,7 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
                     if !fact
                         .remains_current_in(execution, runtime, snapshot, bridge)
                         .map_err(|cause| {
-                            super::denial::relational_read_denial(
+                            worth_query_execution_runtime::facade::relational_read_denial(
                                 cause,
                                 "authorization currentness",
                             )
@@ -342,7 +351,10 @@ impl WorthQueryObservedCommitBasis {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<bool, super::WorthQueryOperationAuthorizationDenialKind> {
+    ) -> Result<
+        bool,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
+    > {
         self.principal
             .remains_current_in(execution, runtime, snapshot)
     }
@@ -353,12 +365,19 @@ impl WorthQueryObservedCommitBasis {
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
         bridge: &BridgeAuthorizationRuntime,
-    ) -> Result<bool, super::WorthQueryOperationAuthorizationDenialKind> {
+    ) -> Result<
+        bool,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
+    > {
         for fact in &self.decisions {
             if !fact
                 .remains_current_in(execution, runtime, snapshot, bridge)
                 .map_err(|cause| {
-                    super::denial::relational_read_denial(cause, "authorization currentness").kind()
+                    worth_query_execution_runtime::facade::relational_read_denial(
+                        cause,
+                        "authorization currentness",
+                    )
+                    .kind()
                 })?
             {
                 return Ok(false);

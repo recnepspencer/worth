@@ -5,9 +5,9 @@ pub enum DenialCause {
     CoupledProducer(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial),
     DomainValue(worth_query_installation::facade::ApplicationValueDecodeDenial),
     DomainValueAdmission(crate::domain_computation::primary_graph::WorthQueryValueDecodeDenial),
-    UnobservedWrite(crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationUnobservedWrite),
+    UnobservedWrite(worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite),
     SigningLifecycleAttempt(
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     ),
     SourceRebase(crate::domain_computation::primary_graph::provider::PreparedRebaseDenial),
     InvariantExecution(crate::domain_computation::WorthQueryInvariantExecutionFailure),
@@ -21,7 +21,7 @@ pub enum DenialCause {
     /// The request's own authorization stopped the commit: its security
     /// basis on the branch, or what it may do there.
     RequestAuthority(
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
     ),
     Execution(
         Result<

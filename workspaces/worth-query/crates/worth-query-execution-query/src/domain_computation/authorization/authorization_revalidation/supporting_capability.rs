@@ -5,10 +5,11 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::{stale_authorization, WorthQueryAuthorizationRevalidationObservation};
 use crate::domain_computation::authorization::{
-    WorthQueryCapabilitySupportCommitBasis, WorthQueryOperationAuthorizationDenial,
-    WorthQueryRetainedCapabilityRequest, WorthQueryRetainedCapabilitySupport,
+    WorthQueryCapabilitySupportCommitBasis, WorthQueryRetainedCapabilityRequest,
+    WorthQueryRetainedCapabilitySupport,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 trait CapabilitySupportRevalidation {
     fn decision(
@@ -98,7 +99,7 @@ where
                     self.runtime.authorization.bridge(),
                 )
                 .map_err(|cause| {
-                    crate::domain_computation::authorization::denial::relational_read_denial(
+                    worth_query_execution_runtime::facade::relational_read_denial(
                         cause,
                         "authorization currentness",
                     )

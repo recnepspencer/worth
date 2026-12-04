@@ -1,5 +1,6 @@
 //! Co-committed outbox data read from the original Native after-image.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 impl WorthQueryPrimaryGraphProvider {

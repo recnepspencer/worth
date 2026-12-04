@@ -41,10 +41,8 @@ impl WorthQueryAuthorizationDecisionFact {
         relational: RelationalAuthorizationObservationEvidence,
         bridge: BridgeAuthorizationDecisionEvidence,
         recorded_actor: Option<Arc<crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::WorkflowRecordedActorObservation>>,
-    ) -> Result<
-        Self,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
-    > {
+    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    {
         let dependencies = durable_dependencies::capture(execution, runtime, &relational)?;
         let mut decision = Self::mint(session_identity, relational, bridge);
         decision.native_dependencies = Some(dependencies);
@@ -57,17 +55,24 @@ impl WorthQueryAuthorizationDecisionFact {
         requirement: &worth_query_installation::facade::WorthQueryInstalledAbilityRequirement,
         relational: RelationalAuthorizationObservationEvidence,
         bridge: BridgeAuthorizationDecisionEvidence,
-    ) -> Result<Self, super::super::WorthQueryOperationAuthorizationDenial> {
-        use super::super::{
-            WorthQueryOperationAuthorizationDenial as Denial,
+    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    {
+        use worth_query_execution_contracts::facade::{
             WorthQueryOperationAuthorizationDenialKind as Kind,
             WorthQueryOperationAuthorizationRefusalKind as Refusal,
         };
+        use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
         if !bridge.is_allowed() {
-            return Err(Denial::new(Kind::Refused(Refusal::PermissionDenied), requirement.policy()));
+            return Err(Denial::new(
+                Kind::Refused(Refusal::PermissionDenied),
+                requirement.policy(),
+            ));
         }
         if !bridge_matches(&relational, &bridge) {
-            return Err(Denial::new(Kind::Refused(Refusal::InconsistentDecision), requirement.policy()));
+            return Err(Denial::new(
+                Kind::Refused(Refusal::InconsistentDecision),
+                requirement.policy(),
+            ));
         }
         Ok(Self::mint(session_identity, relational, bridge))
     }

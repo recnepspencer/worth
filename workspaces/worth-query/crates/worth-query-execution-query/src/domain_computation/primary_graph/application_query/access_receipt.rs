@@ -2,6 +2,7 @@ use super::WorthQueryApplicationBasisIdentity;
 use crate::domain_computation::primary_graph::read_observation::WorthQueryInvariantProjectionWork;
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_admission::facade::application_query::WorthQueryApplicationQueryLane;
+use worth_query_execution_contracts::facade::WorthQueryApplicationQueryOmissionPosture;
 use worth_query_installation::facade::{
     WorthQueryCanonicalWorkPhases, WorthQueryInstalledApplicationQueryIdentity,
 };
@@ -19,14 +20,12 @@ use worth_query_execution_contracts::facade::{
     WorthQueryApplicationQueryFreshness,
 };
 
-mod omission_posture;
 mod root_path;
 mod source_terminal;
 mod work_evidence;
 pub use root_path::RootPathReadEvidence;
 pub use root_path::WorthQueryApplicationQueryRootPathStepRead;
 
-pub use omission_posture::WorthQueryApplicationQueryOmissionPosture;
 pub use work_evidence::WorthQueryApplicationQueryWorkEvidence;
 
 /// Record of how one application query read was served: which query and

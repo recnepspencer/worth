@@ -9,9 +9,10 @@ use worth_query_execution_lineage::facade::primary_graph::application_attempt::d
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::dependency_identity::FactContent;
 use worth_query_execution_lineage::facade::primary_graph::application_attempt::dependency_identity::output_postcondition::complete_content_currentness_facts;
 
-use super::retained_decision_facts::{StorageControl, StoreDenial};
+use super::retained_decision_facts::StorageControl;
 use super::WorthQueryApplicationEffectProgram;
 use canonical_encoding::lineage_identity;
+use worth_query_execution_runtime::facade::StoreDenial;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryProducerIdentityDenial {

@@ -34,7 +34,7 @@ impl WorthQueryPrimaryGraphProvider {
             .ok_or(Denial::AdmissionRequired)?;
         let original = opened.association().attempt();
         let binding = authority.principal_scope();
-        let entity = |value: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding| {
+        let entity = |value: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding| {
             EntityId::new(PartitionId::new(value.partition_id()), value.local_slot(), value.generation())
         };
         let scope = input.original_scope().map(|scope| RecordedScope {
@@ -83,7 +83,7 @@ impl WorthQueryPrimaryGraphProvider {
         owner.ensure_capture(
             MaterialCapture {
                 original,
-                member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::of_writer(
+                member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::of_writer(
                     authority.idempotency_binding().authored_stage_identity(),
                 ),
                 program: *opened.program_revision().bytes(),

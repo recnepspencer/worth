@@ -1,5 +1,5 @@
 //! Seals the actual prepared native body once, at its retained occurrence snapshot.
-use super::super::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationEffectProgram};
+use super::super::WorthQueryApplicationEffectProgram;
 use super::subject_binding::CapturedSubject;
 use super::{identity, SealedSigningContext};
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
@@ -22,6 +22,7 @@ use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 use worth_relational::facade::identity::EntityId;
 use {

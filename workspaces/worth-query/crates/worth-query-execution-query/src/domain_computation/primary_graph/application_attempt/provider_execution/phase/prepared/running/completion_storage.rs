@@ -75,7 +75,7 @@ fn denied(cause: ExecutionRequestArrayDenial) -> WorthQueryApplicationCommitOutc
             match crate::domain_computation::primary_graph::application_contribution::publication_execution_kind(cause) {
                 Ok(kind) => WorthQueryApplicationCommitOutcome::Denied(
                     WorthQueryApplicationCommitDenial::provider_execution_denied(
-                        crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitDenialStage::ResourceAdmission,
+                        worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ResourceAdmission,
                         Ok(kind), "managed commit completion backing refused before start",
                     ),
                 ),
@@ -91,7 +91,7 @@ fn denied(cause: ExecutionRequestArrayDenial) -> WorthQueryApplicationCommitOutc
                 );
             WorthQueryApplicationCommitOutcome::Denied(
                 WorthQueryApplicationCommitDenial::provider_execution_denied(
-                    crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitDenialStage::ResourceAdmission,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ResourceAdmission,
                     Ok(failure.kind()),
                     failure.detail(),
                 )

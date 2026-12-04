@@ -1,5 +1,6 @@
+use worth_query_execution_contracts::facade::WorkflowProposalBindingDenial;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -21,22 +22,12 @@ use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApp
 use super::{PreparedWorkflowProposal, WorkflowProposalOutcome};
 use crate::domain_computation::primary_graph::{
     PublishedWorkflowInstanceRef, WorthQueryAdmittedApplicationOperation,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryApplicationIdempotencyResolutionDenial, WorthQueryOperationProjectionDenial,
+    WorthQueryApplicationIdempotencyBinding, WorthQueryOperationProjectionDenial,
     WorthQuerySelectedProductOperation,
 };
-
-/// Why a workflow proposal could not bind to the branch's program: the installed spec
-/// belongs to another schema, the adopted program could not be inspected, the branch runs
-/// another program revision, or the branch advanced between selection and read-set
-/// assembly.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorkflowProposalBindingDenial {
-    ForeignSchema,
-    SelectedProgramUnavailable,
-    ProgramRevisionChanged,
-    SelectedOccurrenceChanged,
-}
+use worth_query_execution_runtime::facade::{
+    WorthQueryApplicationAttemptDenial, WorthQueryApplicationIdempotencyResolutionDenial,
+};
 
 /// Why a workflow proposal did not prepare.
 #[derive(Debug)]
@@ -47,23 +38,6 @@ pub enum WorkflowProposalPreparationDenial {
     DeadlinePublication(
         Box<crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted>,
     ),
-}
-
-impl std::fmt::Display for WorkflowProposalBindingDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::ForeignSchema => "The workflow proposal belongs to another schema.",
-            Self::SelectedProgramUnavailable => "The selected workflow program is unavailable.",
-            Self::ProgramRevisionChanged => "The workflow program revision changed.",
-            Self::SelectedOccurrenceChanged => "The selected workflow occurrence changed.",
-        })
-    }
-}
-
-impl std::error::Error for WorkflowProposalBindingDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        None
-    }
 }
 
 impl std::fmt::Display for WorkflowProposalPreparationDenial {
@@ -226,7 +200,7 @@ impl WorthQueryWorkflowProposalAdapter {
         let idempotency = idempotency.bind_workflow_captured_inputs(captured.identity);
         let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
+            Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
         };
         let execution = &phase_request;
 
@@ -287,7 +261,7 @@ impl WorthQueryWorkflowProposalAdapter {
 
         let phase_request = match phase.execution_request_for(&selected.application().runtime.product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(WorkflowProposalPreparationDenial::Attempt(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
+            Err(_) => return Err(WorkflowProposalPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
         let execution = &phase_request;
 
@@ -309,7 +283,7 @@ impl WorthQueryWorkflowProposalAdapter {
                         WorkflowProposalPreparationDenial::DeadlinePublication(Box::new(cause))
                     })?;
                 Err(WorkflowProposalPreparationDenial::Attempt(WorthQueryApplicationAttemptDenial::new(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
                     "workflow instance total deadline has elapsed",
                 )))
             }

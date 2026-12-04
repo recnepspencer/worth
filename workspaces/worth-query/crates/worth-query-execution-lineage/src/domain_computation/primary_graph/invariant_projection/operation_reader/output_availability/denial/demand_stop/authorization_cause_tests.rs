@@ -1,11 +1,11 @@
 //! Output observation retains source interruption and authentication causes.
 use super::*;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial as Authorization,
+use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as AuthKind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Authorization;
 
 #[test]
 fn entry_custody_output_source_cancellation_and_expiry_keep_their_causes() {

@@ -1,6 +1,7 @@
 //! Original immutable occurrence membership, independent of command eligibility.
 use super::*;
 use crate::domain_computation::primary_graph::workflow::instance::WorkflowTransitionLocator;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn original_parent(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

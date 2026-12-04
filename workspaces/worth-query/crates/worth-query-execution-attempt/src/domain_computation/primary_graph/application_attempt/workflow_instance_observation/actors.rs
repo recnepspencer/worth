@@ -1,5 +1,6 @@
 //! Canonical instance role applicability at the selected native basis.
 use super::*;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 /// Already validated recorded identities; data only, never authority.
 pub struct WorkflowInstanceRoles {
     pub start: EntityId,

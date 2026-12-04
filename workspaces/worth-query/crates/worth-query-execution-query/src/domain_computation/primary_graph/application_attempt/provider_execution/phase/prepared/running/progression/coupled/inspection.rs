@@ -120,7 +120,7 @@ where
             inspection.discard();
             let outcome = WorthQueryProviderProgressionOutcome::Denied(
                 crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::invariant_execution_denied(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::InvariantExecution, cause));
+                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::InvariantExecution, cause));
             return Err(custody.finish(execution, phase, application, outcome));
         }
     };

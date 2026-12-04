@@ -7,7 +7,6 @@ pub(crate) mod unpublished_internal_port;
 
 pub use recovery::{
     WorthQueryProductUnpublishedRecovery, WorthQueryProductUnpublishedRecoveryFailure,
-    WorthQueryProductUnpublishedRecoveryReleaseDenial,
     WorthQueryProductUnpublishedRecoveryReleaseFailure, WorthQueryRecoveredProductReleaseDenial,
 };
 pub use stale::WorthQueryProductStaleApplication;

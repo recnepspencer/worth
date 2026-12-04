@@ -80,7 +80,7 @@ pub trait AdmittedOperationPort {
     fn refuse_stale_home_authority(
         &self,
         owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>;
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>;
     fn validate_projection_authority(
         &self,
         runtime_authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
@@ -134,7 +134,7 @@ impl<T: AdmittedOperationPort + ?Sized> AdmittedOperationPort for Box<T> {
     fn refuse_stale_home_authority(
         &self,
         owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         (**self).refuse_stale_home_authority(owner)
     }
@@ -236,7 +236,7 @@ pub trait StableObservedSourceFactsPort {
         operation: &dyn AdmittedOperationPort,
     ) -> Result<
         (
-            crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity,
+            worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
             [u8; 32],
         ),
         (),
@@ -261,7 +261,7 @@ pub trait WorkflowActorEvidenceRuntimePort {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         receipt: &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
         approval: worth_relational::facade::identity::EntityId,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>;
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>;
 }
 
 /// Lower lineage-side port for a shared application-query basis lease.

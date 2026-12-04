@@ -107,18 +107,18 @@ impl WorthQueryPrimaryGraphProvider {
 }
 
 fn aftermath_index_currency_denial(
-    denial: crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial,
 ) -> WorthQueryAftermathCausalityReadDenial {
     match denial {
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Execution(stop) => WorthQueryAftermathCausalityReadDenial::ExecutionDenied(crate::domain_computation::primary_graph::relational_execution_kind(stop, None)),
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Execution(stop) => WorthQueryAftermathCausalityReadDenial::ExecutionDenied(crate::domain_computation::primary_graph::relational_execution_kind(stop, None)),
 
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Basis(
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Basis(
             crate::domain_computation::primary_graph::WorthQueryExactBasisSnapshotDenial::RetentionCapacityExhausted,
         ) => WorthQueryAftermathCausalityReadDenial::RetentionCapacityExhausted,
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Basis(
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Basis(
             crate::domain_computation::primary_graph::WorthQueryExactBasisSnapshotDenial::RetentionIdentityExhausted,
         ) => WorthQueryAftermathCausalityReadDenial::RetentionIdentityExhausted,
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Basis(
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Basis(
             crate::domain_computation::primary_graph::WorthQueryExactBasisSnapshotDenial::SnapshotIdentityExhausted,
         ) => WorthQueryAftermathCausalityReadDenial::SnapshotIdentityExhausted,
         _ => WorthQueryAftermathCausalityReadDenial::Unavailable,
@@ -326,4 +326,4 @@ pub fn aftermath_read_stop(
 
 pub mod court_doors_for_test;
 
-use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;

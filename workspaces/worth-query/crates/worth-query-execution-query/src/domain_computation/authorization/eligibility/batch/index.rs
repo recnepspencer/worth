@@ -34,7 +34,7 @@ use crate::domain_computation::authorization::admission::admit_request;
 use crate::domain_computation::authorization::eligibility::prepared::{
     foreign_runtime, with_relational,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
 use {

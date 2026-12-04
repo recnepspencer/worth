@@ -47,7 +47,7 @@ where
                         Family::IDENTITY,
                     )
                 })?;
-        let source_scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(
+        let source_scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
             observed_source.source_root(),
         );
         let (mut selected, entry) = match selected_product {

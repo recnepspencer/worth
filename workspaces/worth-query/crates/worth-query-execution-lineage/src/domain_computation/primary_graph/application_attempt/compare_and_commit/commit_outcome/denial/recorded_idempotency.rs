@@ -1,10 +1,8 @@
 //! Commit denials for a key whose durable record resolves, but not to a
 //! receipt this runtime can return.
 
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage,
-};
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 impl WorthQueryApplicationCommitDenial {
     pub const fn original_effect_released() -> Self {

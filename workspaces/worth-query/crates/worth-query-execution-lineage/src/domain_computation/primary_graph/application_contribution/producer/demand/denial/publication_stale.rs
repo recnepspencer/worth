@@ -2,9 +2,8 @@
 //! These values retain neither observation custody nor permission to retry.
 
 use super::WorthQueryOutputDemandDenial;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationCommitDenialStage, WorthQueryApplicationStaleAttempt,
-};
+use crate::domain_computation::primary_graph::WorthQueryApplicationStaleAttempt;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 use worth_relational::facade::mvcc::{CompanionCellEditStop, CompanionPreflightStop};
 use worth_runtime_world::facade::{
     CompositeCommitIdentity, ProductBranchIncarnation, ProductBranchObservation,

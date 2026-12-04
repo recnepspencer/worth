@@ -1,9 +1,6 @@
 //! Capture declared source-inspection disclosure inside the original handler boundary.
 use super::{capture_parameters, OriginalSourceInspectionDisclosure};
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-    WorthQueryObservedScopeSelector,
-};
+use crate::domain_computation::primary_graph::WorthQueryObservedScopeSelector;
 use std::{any::TypeId, sync::Arc};
 use worth_query_declaration::facade::{
     application_operation::{
@@ -13,6 +10,8 @@ use worth_query_declaration::facade::{
     application_query::ApplicationQueryBinding,
     application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_query_installation::facade::{
     InstalledSourceDisclosureBinding, WorthQueryInstalledApplicationSchema,
 };

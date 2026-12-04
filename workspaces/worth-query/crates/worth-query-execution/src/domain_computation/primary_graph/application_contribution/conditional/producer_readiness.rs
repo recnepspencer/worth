@@ -30,8 +30,9 @@ use super::{
     WorthQueryApplicationConditionalBinding, WorthQueryApplicationConditionalPackageContract,
     WorthQueryApplicationConditionalProducerAccess,
     WorthQueryConditionalApplicationRuntimeInstallation,
-    WorthQueryConditionalRuntimeInstallationDenial, WorthQueryOutputReadinessContractDenial,
+    WorthQueryConditionalRuntimeInstallationDenial,
 };
+use worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial;
 
 /// The one field whose committed change makes a feature's producers eligible
 /// and delivers their inputs. `#[derive(WorthQueryFeature)]` implements it

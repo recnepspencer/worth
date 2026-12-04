@@ -20,15 +20,16 @@ use crate::domain_computation::authorization::delegation_admission::{
     WorthQueryCapabilityObservationPosture, WorthQueryCapabilityObservationSource,
 };
 use crate::domain_computation::authorization::eligibility::FactFreeCapabilityObservation;
-use crate::domain_computation::authorization::{
-    WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind as Kind,
-    WorthQueryOperationAuthorizationRefusalKind as Refusal,
-};
+use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
 use crate::domain_computation::execution_runtime::product_world::GovernedEnvironment;
 use crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot;
 use crate::domain_computation::primary_graph::resolution::fork_ceiling::IdentityBasis;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind as Kind,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
+};
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 mod roster;
 
@@ -248,7 +249,10 @@ impl ForkCeiling<'_> {
                 production
                     .principal_of_kind(runtime, forker, kind)
                     .map_err(|cause| {
-                        Denial::new(super::denial::principal_currentness(cause), subject)
+                        Denial::new(
+                            worth_query_execution_runtime::facade::principal_currentness(cause),
+                            subject,
+                        )
                     })?
                     .ok_or_else(|| refused(subject))
             })

@@ -64,10 +64,9 @@ pub mod inbound_completion {
         pub use crate::domain_computation::primary_graph::provider::inbound_completion::preparation_denial::preparation_denial;
         pub use crate::domain_computation::primary_graph::provider::inbound_completion::preparation_denial::validation_denial;
     }
-    pub use crate::domain_computation::primary_graph::provider::inbound_completion::WorthQueryInboundCompletionPreparationDenial;
 }
 pub mod inbound_terminal_index {
-    pub use crate::domain_computation::primary_graph::provider::inbound_terminal_index::WorthQueryInboundTerminalIndexDenial;
+    pub use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial;
 }
 pub mod invariant_execution_failure {
     pub use crate::domain_computation::primary_graph::provider::invariant_execution_failure::map_validation_failure;

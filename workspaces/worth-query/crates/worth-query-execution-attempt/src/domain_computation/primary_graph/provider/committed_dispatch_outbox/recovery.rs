@@ -1,5 +1,6 @@
 //! Recovery reads its exact original through the owning source, then checks every binding axis.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 impl WorthQueryPrimaryGraphProvider {
     pub fn committed_dispatch_outbox_for_binding(
         &self,

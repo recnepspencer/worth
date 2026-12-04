@@ -69,10 +69,8 @@ pub(super) fn native_unique_field_refused(
     denial: &worth_relational::facade::mvcc::RelationalPublicationDenial,
     layout: &worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout,
 ) -> Option<Outcome> {
-    use crate::domain_computation::primary_graph::{
-        WorthQueryApplicationCommitDenial as Commit,
-        WorthQueryApplicationCommitDenialStage as Stage,
-    };
+    use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial as Commit;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
     use worth_relational::facade::mvcc::{
         RelationalPublicationDenial as Native, TransactionCommitError,
     };
@@ -100,10 +98,8 @@ pub(super) fn unique_field_preparation_refused(
     error: &worth_relational::facade::mvcc::TransactionCommitError,
     layout: &worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout,
 ) -> Option<Outcome> {
-    use crate::domain_computation::primary_graph::{
-        WorthQueryApplicationCommitDenial as Commit,
-        WorthQueryApplicationCommitDenialStage as Stage,
-    };
+    use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial as Commit;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
     use worth_relational::facade::{
         mvcc::{RelationalPublicationDenial, TransactionCommitError},
         transactions::InvariantViolationFields,

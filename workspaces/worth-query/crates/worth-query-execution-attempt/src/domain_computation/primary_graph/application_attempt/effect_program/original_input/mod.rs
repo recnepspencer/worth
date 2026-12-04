@@ -4,8 +4,9 @@ use worth_query_declaration::facade::application_operation::{
 };
 use worth_query_installation::facade::{ApplicationSchema, InstalledCorrectionAuthority};
 
-use super::super::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind};
 pub use super::WorthQueryApplicationEffectProgram;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 mod correction;
 pub mod program;
 

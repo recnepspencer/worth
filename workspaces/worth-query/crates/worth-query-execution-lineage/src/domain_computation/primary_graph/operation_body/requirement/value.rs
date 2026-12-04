@@ -1,12 +1,11 @@
 //! Exact raw scalar interpretation for the Foundation operand vocabulary.
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
 use worth_foundational::{expression_api::ExpressionValue, facade::AspectValue};
 use worth_query_declaration::facade::application_schema::{
     ApplicationFieldPresence, ApplicationOperationBodyRequirementSource,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub struct PreparedRequirementOperand {
     pub value: ExpressionValue,

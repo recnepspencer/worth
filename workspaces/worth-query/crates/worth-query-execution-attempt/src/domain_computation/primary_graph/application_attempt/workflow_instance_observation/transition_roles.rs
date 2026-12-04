@@ -1,5 +1,6 @@
 //! Recorded transition identities, decoded and checked once at the supplied basis.
 use super::*;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 pub struct WorkflowTransitionRoles {
     pub advancer: EntityId,
     pub executor: Option<EntityId>,

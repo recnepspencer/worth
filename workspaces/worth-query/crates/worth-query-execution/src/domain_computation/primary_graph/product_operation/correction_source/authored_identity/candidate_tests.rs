@@ -1,5 +1,4 @@
 //! Owner comparisons over lowered effects; public courts cover actual commit custody.
-use super::candidate::AuthoredCorrectionCandidateDenial;
 use super::*;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestInterruption, WorthQueryRequestScope,
@@ -10,6 +9,7 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationFieldPresence,
     portable_identity::WorthQueryPortableTypeIdentity,
 };
+use worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial;
 use worth_relational::facade::{
     identity::{KindId, PartitionId},
     symbols::ClientKey,

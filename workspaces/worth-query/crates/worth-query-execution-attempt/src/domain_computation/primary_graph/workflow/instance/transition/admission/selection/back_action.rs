@@ -3,15 +3,12 @@ use super::{
     denial, identity::business_return_identity, navigation, select_current_node,
     SelectedWorkflowOperation, SelectedWorkflowTransition, SelectedWorkflowTransitionKind,
 };
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    },
-    workflow::{
-        definition::{CompiledWorkflowConnectionKind, CompiledWorkflowDefinition},
-        instance::WorkflowTransitionProgressBasis,
-    },
+use crate::domain_computation::primary_graph::workflow::definition::{
+    CompiledWorkflowConnectionKind, CompiledWorkflowDefinition,
 };
+use crate::domain_computation::primary_graph::workflow::instance::WorkflowTransitionProgressBasis;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::EntityId;
 
 pub fn select_back_action_transition(

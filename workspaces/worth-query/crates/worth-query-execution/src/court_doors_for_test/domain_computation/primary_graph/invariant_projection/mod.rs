@@ -1,7 +1,7 @@
 //! Doors under `domain_computation::primary_graph::invariant_projection`.
 pub mod consumed_output {
     pub mod verification {
-        pub use worth_query_execution_lineage::facade::verification_result::ConsumedOutputVerification;
+        pub use worth_query_execution_contracts::facade::ConsumedOutputVerification;
         pub use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
         pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::verification::EvidenceView;
     }
@@ -16,7 +16,7 @@ pub mod operation_reader {
                 pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::tree::visit;
             }
             pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::Call;
-            pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::CallSequenceDenial;
+            pub use worth_query_execution_contracts::facade::CallSequenceDenial;
             pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::CallVisit;
             pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::ComputationCallSequence;
             pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::Node;

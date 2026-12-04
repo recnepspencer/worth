@@ -19,7 +19,7 @@ impl WorthQueryAcceptedOutputCheckpointIdentity {
     #[doc(hidden)]
     pub fn scope_for_test(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding {
+    ) -> &worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding {
         &self.scope
     }
 }
@@ -133,7 +133,7 @@ impl WorthQueryAcceptedOutputCheckpointIdentity {
         producer: std::sync::Arc<String>,
         posture: WorthQueryAcceptedOutputCheckpointPosture,
         source: [u8; 32],
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         source_partition: [u8; 32],
         producer_dependency: Option<[u8; 32]>,
         idempotency_key: [u8; 32],

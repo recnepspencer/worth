@@ -1,4 +1,4 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_relational::facade::runtime::{ProjectionAspectRequirement, ProjectionAspectScope};
 
 use super::*;
@@ -42,7 +42,7 @@ pub(super) fn observe_grant_expiry(
         })
         .transpose()
         .map_err(|cause| {
-            crate::domain_computation::authorization::denial::relational_read_denial(
+            worth_query_execution_runtime::facade::relational_read_denial(
                 cause,
                 installed.contract().name(),
             )

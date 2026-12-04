@@ -13,7 +13,7 @@ pub use value::{field_value, PreparedRequirementOperand};
 fn expression_denial(
     cause: worth_foundational::expression_api::ExpressionDenial,
 ) -> crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial {
-    crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::body_requirement_expression("operation body requirement", cause))
+    crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial::new(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::body_requirement_expression("operation body requirement", cause))
 }
 
 /// The current observation of one installed operation-body precondition.

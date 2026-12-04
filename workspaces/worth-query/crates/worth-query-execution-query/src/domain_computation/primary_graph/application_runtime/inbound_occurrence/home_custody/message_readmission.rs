@@ -14,7 +14,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         accepted: &QueryInboundAcceptedMessage,
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
-        let correlation = crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity::from_digest(worth_foundational::facade::CanonicalDigestId::new(accepted.claims.correlation_token));
+        let correlation =
+            worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity::from_digest(
+                worth_foundational::facade::CanonicalDigestId::new(
+                    accepted.claims.correlation_token,
+                ),
+            );
         let owner = self
             .observe_committed_dispatch_outbox_for_correlation(execution, &correlation)
             .map_err(Denial::OwnerReadDenied)?;
@@ -49,9 +54,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .record()
                 .inbound()
                 .ok_or(Denial::OriginalDispatchHasNoInboundSupport)?;
-            return self.runtime.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
+            return self
+                .runtime
+                .inbound_custody
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
                 .retain_recorded_rejection(
-                    &accepted.operation, contract, &accepted.claims, accepted.envelope_bytes, &owner,
+                    &accepted.operation,
+                    contract,
+                    &accepted.claims,
+                    accepted.envelope_bytes,
+                    &owner,
                 )
                 .map_err(recorded_admission_denial);
         }

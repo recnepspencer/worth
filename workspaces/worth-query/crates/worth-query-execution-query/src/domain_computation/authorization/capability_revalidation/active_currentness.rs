@@ -33,7 +33,7 @@ impl WorthQueryApplicationRuntimeCore {
             .decision()
             .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
             .map_err(|cause| {
-                crate::domain_computation::authorization::denial::relational_read_denial(
+                worth_query_execution_runtime::facade::relational_read_denial(
                     cause,
                     "authorization currentness",
                 )

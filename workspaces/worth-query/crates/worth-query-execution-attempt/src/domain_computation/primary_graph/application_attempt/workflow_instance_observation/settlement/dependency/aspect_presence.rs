@@ -1,9 +1,8 @@
 //! Reconstruct the exact aspect predicate, never a field-presence default.
 use super::denial;
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use worth_foundational::facade::AspectKey;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::{EntityId, KindId};
 
 pub fn decode(

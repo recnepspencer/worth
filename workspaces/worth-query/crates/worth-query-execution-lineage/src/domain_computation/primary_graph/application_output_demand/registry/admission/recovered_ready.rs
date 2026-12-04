@@ -7,7 +7,7 @@ pub fn prepare(
     requested: &WorthQueryOutputDemandKey,
     selected: &WorthQueryOutputDemandKey,
     expected: Option<&worth_runtime_world::facade::CompositeCommitIdentity>,
-    scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
     kind: DemandAdmissionKind,
 ) -> Result<Option<PreparedPerformedJoin>, WorthQueryOutputDemandDenial> {

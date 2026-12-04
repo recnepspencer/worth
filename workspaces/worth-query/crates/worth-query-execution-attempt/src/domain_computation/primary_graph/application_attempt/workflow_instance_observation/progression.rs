@@ -6,7 +6,6 @@ use worth_relational::facade::runtime::{
 
 use super::{
     denial, ObservedWorkflowTransition, PublishedWorkflowInstanceRef,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition;
@@ -18,6 +17,8 @@ use crate::domain_computation::primary_graph::workflow::instance::{
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) struct WorkflowProgressObservation {
     key: WorkflowInstanceProgressKey,

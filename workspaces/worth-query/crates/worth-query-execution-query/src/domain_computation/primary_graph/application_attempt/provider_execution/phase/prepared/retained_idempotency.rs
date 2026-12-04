@@ -1,8 +1,8 @@
 use super::*;
 use crate::domain_computation::primary_graph as graph;
 use graph::application_attempt::provider_compare_denial::provider_session_execution_denied;
-use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
-use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;

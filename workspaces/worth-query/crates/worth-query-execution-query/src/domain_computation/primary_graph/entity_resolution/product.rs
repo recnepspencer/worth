@@ -128,7 +128,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                         self.product().relational_basis(),
                     )
                     .map_err(|denial| {
-use super::super::index_currency::WorthQueryPrimaryIndexCurrencyDenial as Currency;
+use worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial as Currency;
                         let kind = match denial {
                             Currency::Execution(cause) => WorthQueryEntityResolutionDenialKind::Stopped(cause),
                             Currency::Basis(_) | Currency::IndexUnavailable(_) =>

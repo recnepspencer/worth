@@ -7,7 +7,7 @@ impl WorthQueryApplicationOutputLineage {
         &self,
         runtime_authority: u64,
         schema: &ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
         output_bindings: &[TypeId],

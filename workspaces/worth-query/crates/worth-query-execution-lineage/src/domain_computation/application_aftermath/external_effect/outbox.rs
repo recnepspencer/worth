@@ -13,7 +13,7 @@ use worth_relational::facade::transactions::{
     CreateIntent, CreatedEntityRef, EntitySpec, MutationIntent,
 };
 
-use super::correlation::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 /// Durable outbox fields bound into the operation's MutationIntent.
 #[derive(Clone, Debug, Eq, PartialEq)]

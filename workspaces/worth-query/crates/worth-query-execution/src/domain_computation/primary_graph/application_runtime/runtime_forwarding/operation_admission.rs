@@ -5,7 +5,7 @@ mod domain_computation_authorization_operation_admission_capability_admission_pr
     use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
-    use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
+    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
     use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
     use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
     use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
@@ -61,7 +61,7 @@ mod domain_computation_authorization_operation_admission_capability_admission_pr
     use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
-    use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
+    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
     use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
     use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
     use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;

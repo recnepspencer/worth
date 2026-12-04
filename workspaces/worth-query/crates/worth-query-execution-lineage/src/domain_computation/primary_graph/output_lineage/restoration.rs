@@ -32,7 +32,7 @@ impl WorthQueryApplicationOutputLineage {
         output_binding: TypeId,
         runtime_authority: u64,
         schema: ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     ) -> Option<SemanticSource> {
         Some(SemanticSource {
             runtime_authority,
@@ -49,7 +49,7 @@ impl WorthQueryApplicationOutputLineage {
         output_binding: TypeId,
         runtime_authority: u64,
         schema: ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         source_partition_identity: [u8; 32],
     ) -> Option<Arc<super::RecordedSettlementIdentity>> {
@@ -78,7 +78,7 @@ impl WorthQueryApplicationOutputLineage {
         output_binding: TypeId,
         runtime_authority: u64,
         schema: ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
         source_identity: RecordedSourceIdentity,
@@ -124,7 +124,7 @@ impl WorthQueryApplicationOutputLineage {
         output_binding: TypeId,
         runtime_authority: u64,
         schema: ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
         source_identity: RecordedSourceIdentity,
@@ -232,7 +232,7 @@ impl WorthQueryApplicationOutputLineage {
             prepared_input_reuse_key: None,
             native_output_witness: verified_witness.map(OnceLock::from).unwrap_or_default(),
             mutable: Mutex::new(RecordedOutputMutable::new(
-                Some(super::invalidation::FullVerificationReason::CheckpointRestore),
+                Some(worth_query_execution_contracts::facade::FullVerificationReason::CheckpointRestore),
                 (Some(observed_source_facts)).map(|facts| computation_source.retain_facts(facts)),
                 super::retained_computation::RecordedComputation::Absent(PriorAbsence::Restored),
             )),

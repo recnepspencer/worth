@@ -4,13 +4,13 @@ use super::policy_decision::{WorthQueryInstalledPolicyDecision, WorthQueryInstal
 use super::validation::denial;
 use super::WorthQueryConventionalAuthorizationObservation;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAccessContext;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
 use worth_relational::facade::identity::KindId;
 

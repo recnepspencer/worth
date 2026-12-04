@@ -2,11 +2,10 @@
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use crate::domain_computation::primary_graph::application_attempt::fact::source_read_authorization::applied_query::SourceReadAuthorizationAppliedQueryExt;
 use super::*;
-use crate::domain_computation::primary_graph::{
-    application_attempt::{SourceReadAuthorization, WorthQueryApplicationAttemptDenial as Denial},
-    application_checkpoint::facts::FactPayload,
-    WorthQueryApplicationObservedFact as Fact,
-};
+use crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization;
+use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use crate::domain_computation::provider_session::WorthQuerySessionGraphReadProof;
 use worth_relational::facade::{
     runtime::{

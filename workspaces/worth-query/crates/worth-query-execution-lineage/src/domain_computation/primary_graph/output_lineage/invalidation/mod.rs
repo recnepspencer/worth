@@ -10,8 +10,7 @@ pub mod delivery_observation;
 pub use delivery_observation::inexact_native_deliveries_on_this_thread_for_test;
 pub mod readmission_observation;
 pub use readmission_observation::{
- readmitted_chains_on_this_thread_for_test,
-    settlement_registrations_on_this_thread_for_test,
+    readmitted_chains_on_this_thread_for_test, settlement_registrations_on_this_thread_for_test,
 };
 pub mod derived;
 
@@ -63,10 +62,8 @@ pub mod verified_current;
 pub use derived::ConsumedOutputCurrentness;
 pub use derived::CurrentSettlementRegistrationCleanup;
 pub use derived::PreparedCurrentSettlementRegistration;
-pub use derived::SettlementRegistrationStop;
 pub use derived::SourceSettlementCurrentness;
 
-pub use mark_state::FullVerificationReason;
 pub use owner::SourceInvalidationOwner;
 pub use publication::collect_consumed_output_upstream;
 pub use publication::register_completed;

@@ -65,7 +65,7 @@ fn certified_alias_chain_discharge_is_exact_and_later_native_change_repends() {
         .unwrap()
         .clone();
     let source = |output_binding| {
-        SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity().clone(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity), output_binding)
+        SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity().clone(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), output_binding)
     };
     let a_source = source(OutputBindingIdentity::declared_for_test("StatusOutput"));
     let a0 = RecordedSettlementIdentity::retain_for_test(&a_source, coordinate, 0);
@@ -204,7 +204,7 @@ fn unchanged_own_evidence_waits_for_a_pending_equal_successor() {
         .unwrap()
         .clone();
     let source = |output_binding| {
-        SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity().clone(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity), output_binding)
+        SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity().clone(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), output_binding)
     };
     let a_source = source(OutputBindingIdentity::declared_for_test("StatusOutput"));
     let a0 = RecordedSettlementIdentity::retain_for_test(&a_source, coordinate, 0);

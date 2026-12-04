@@ -10,12 +10,12 @@ use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
 use super::{
-    observe_field_value, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
-    WorthQueryCompleteApplicationReadSet,
+    observe_field_value, WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// The total deadline, in milliseconds, the definition declares.
 pub(super) fn definition_deadline(

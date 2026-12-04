@@ -4,13 +4,14 @@ use super::{
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitDenial, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryApplicationIdempotencyResolution, WorthQueryApplicationIdempotencyResolutionDenial,
-    WorthQueryApplicationUncommitted, WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryApplicationIdempotencyResolution, WorthQueryApplicationUncommitted,
+    WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 use worth_query_installation::facade::ApplicationSchema;
 
 #[path = "transition_replay/condition.rs"]

@@ -1,5 +1,5 @@
 use super::super::WorthQueryApplicationQueryAdmissionDenial;
-use crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// Stops retain the existing authorization/query cause and disclose no protected counts.
 #[derive(Debug)]
@@ -21,7 +21,7 @@ pub enum WorthQueryApplicationHistoryDenial {
             >,
         >,
     ),
-    Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
+    Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial),
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     Selection(crate::basis::WorthQueryProductBranchAdmissionDenial),
     InvalidContinuation,

@@ -11,13 +11,13 @@ use worth_relational::facade::snapshots::SnapshotHandle;
 use super::mark_state::MarkState;
 use super::mark_state::OutputFactCoverage;
 use super::source_alignment::SnapshotAlignedMarkState;
-use super::FullVerificationReason;
 use super::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::application_attempt::Movement;
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub mod equality;
 pub mod image_fence;
@@ -194,16 +194,14 @@ impl FullVerificationImage<'_> {
                 return Ok(FullVerificationDecision::Changed);
             };
             for fact in facts.iter() {
-                if !fact_is_current(execution, fact, self.runtime, self.snapshot)?
-                {
+                if !fact_is_current(execution, fact, self.runtime, self.snapshot)? {
                     return Ok(FullVerificationDecision::Changed);
                 }
             }
             let projection = equality::output_projection(&self.state, terminal, observed_rows)?;
             if let Some(projection) = projection {
                 for fact in projection.facts.iter() {
-                    if !fact_is_current(execution, fact, self.runtime, self.snapshot)?
-                    {
+                    if !fact_is_current(execution, fact, self.runtime, self.snapshot)? {
                         return Ok(FullVerificationDecision::Changed);
                     }
                 }

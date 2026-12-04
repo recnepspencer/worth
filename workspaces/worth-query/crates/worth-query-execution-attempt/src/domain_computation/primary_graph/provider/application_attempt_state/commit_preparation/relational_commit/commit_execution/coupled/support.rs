@@ -238,10 +238,7 @@ fn is_stage(writer: &CoupledApplicationMember) -> bool {
 }
 
 fn require_answer(
-    answer: Result<
-        bool,
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
-    >,
+    answer: Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>,
     source: worth_relational::facade::identity::EntityId,
     changed: impl FnOnce() -> String,
 ) -> Result<(), CoupledSupportPreparationDenial> {

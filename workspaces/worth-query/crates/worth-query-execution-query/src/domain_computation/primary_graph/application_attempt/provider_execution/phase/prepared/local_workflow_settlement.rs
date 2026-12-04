@@ -2,16 +2,18 @@
 //! either effect is lowered into the Relational candidate.
 
 use super::WorthQueryProviderAttemptPreparation;
+use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::{
+    receipt_identity_from_outcome, transition_entity_in_receipt,
+};
 use crate::domain_computation::primary_graph::application_attempt::{
-    workflow_transition_program::{receipt_identity_from_outcome, transition_entity_in_receipt},
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationCommitOutcomeIdentity,
-    WorthQueryApplicationRealizedEffect,
+    WorthQueryApplicationCommitOutcomeIdentity, WorthQueryApplicationRealizedEffect,
 };
 use crate::domain_computation::primary_graph::workflow::instance::visit_workflow_operation_settlement_facts;
 use crate::domain_computation::primary_graph::PrimaryGraphHandleWorkflowExt;
 use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub struct LocalWorkflowSettlementPublication {
     progress_update:
@@ -62,7 +64,7 @@ impl WorthQueryProviderAttemptPreparation {
         let external = crate::domain_computation::primary_graph::operation_body::emission::BodyExternalEffectSelection::selected_external_contract(
             self.body_external_emission.as_ref(), admission.allowed_graph_contract().external_effect(),
         ).map_err(|detail| WorthQueryApplicationAttemptDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, detail,
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, detail,
         ))?.is_some_and(|contract| contract.is_declared());
         let receipt_identity = receipt_identity_from_outcome(
             world_owner.durable(),
@@ -119,7 +121,7 @@ impl WorthQueryProviderAttemptPreparation {
             .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
         self.effects.try_reserve(settlement_effects.len()).map_err(|_| {
             WorthQueryApplicationAttemptDenial::new(
-                super::super::super::super::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
                 "workflow settlement effect allocation failed",
             )
         })?;

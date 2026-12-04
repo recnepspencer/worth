@@ -5,11 +5,11 @@ use worth_foundational::facade::{
     InternedString,
 };
 
-use super::Denial;
 use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryDispatchOutboxLayout,
-    WorthQueryDispatchOutboxRestoredFields,
+    WorthQueryDispatchOutboxLayout, WorthQueryDispatchOutboxRestoredFields,
 };
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 
 pub fn required_fields(
     layout: &WorthQueryDispatchOutboxLayout,

@@ -2,8 +2,8 @@
 
 use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityElevationRequestProjection;
 use worth_query_installation::facade::ApplicationSchema;
@@ -16,9 +16,10 @@ use crate::domain_computation::authorization::elevation_progression::{
 };
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
     WorthQueryRetainedCapabilitySupport, WorthQueryRuntimeTimeSample,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema> WorthQueryExactCapabilityObservation<'_, Schema>
 where
@@ -130,7 +131,7 @@ where
                 self.runtime.runtime.authorization.bridge(),
             )
             .map_err(|cause| {
-                crate::domain_computation::authorization::denial::relational_read_denial(
+                worth_query_execution_runtime::facade::relational_read_denial(
                     cause,
                     "authorization currentness",
                 )

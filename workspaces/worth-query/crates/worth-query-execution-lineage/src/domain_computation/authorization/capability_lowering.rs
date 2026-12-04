@@ -1,8 +1,8 @@
+use super::capability_registry::{RuleId, WorthQueryCapabilityDecisionRuleBindings};
 use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityFieldBinding, ApplicationCapabilityGraphRule,
     ApplicationCapabilityScopeGuard, ErasedApplicationCapabilityContract,
 };
-use super::capability_registry::{RuleId, WorthQueryCapabilityDecisionRuleBindings};
 use worth_query_declaration::facade::application_schema::{
     ApplicationAuthorizationPath, ApplicationAuthorizationTraversalDirection,
 };
@@ -12,6 +12,7 @@ use worth_relational::facade::authorization::{
 };
 use worth_runtime_bridge::facade::BridgeAuthorizationRuleEffect;
 
+use super::authorization_denial;
 use super::capability_binding_lowering::{
     capability_principal, clause_identity, kind, lower_context_anchors, operand, predicate,
     relation, request_bindings,
@@ -21,8 +22,8 @@ use super::capability_registry::{
     WorthQueryCapabilityRequestGuard, WorthQueryCapabilityRequestValueAxis,
 };
 use super::lowering::lower_authorization_path;
-use super::{authorization_denial, WorthQueryOperationAuthorizationDenial};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod accumulator;
 pub mod elevation;

@@ -15,11 +15,10 @@
 //! dropped, and an `assemble` retry clears every read. A read made outside
 //! any frame is kept unowned and always checked.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial as Attempt, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::PendingNameRead;
+use worth_query_execution_contracts::facade::PendingNameRead;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::runtime::{CustomInvariantNamePosture, CustomInvariantNameSource};
 
 /// The member whose decision made a set of pending reads.

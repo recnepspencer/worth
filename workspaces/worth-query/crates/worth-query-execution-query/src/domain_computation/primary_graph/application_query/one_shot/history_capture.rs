@@ -74,9 +74,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
         let request = phase.execution_request_for(&self.runtime.product_runtime).map_err(|_| {
             Denial::Read(super::authorization_denial(
-                crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(
-                    crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(
-                        crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::ForeignPhase,
+                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+                        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::ForeignPhase,
                     ),
                     "phase-custody",
                 ),

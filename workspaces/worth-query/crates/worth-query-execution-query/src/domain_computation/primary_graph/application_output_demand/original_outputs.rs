@@ -1,13 +1,13 @@
 //! Whole-tree qualification at the original tree's canonically linked endpoint.
 mod collection;
 use crate::discovery_boundary::discovery_currentness::WorthQueryRequiredSetCurrentnessDenial;
-use crate::domain_computation::primary_graph::application_installation::WorthQuerySelectedProgramOwnerDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationReadObservation, WorthQueryOutputDemandDenial,
     WorthQueryProductBranchAdmissionDenial,
 };
 pub use collection::{qualify_output_collection, OriginalOutputTree};
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQuerySelectedProgramOwnerDenial;
 use worth_query_execution_lineage::facade::output_settlement_posture::WorthQueryOutputSettlementPosture;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 

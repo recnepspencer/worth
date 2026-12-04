@@ -3,12 +3,12 @@ use super::{
     occurrence::OriginalResourceAccess,
     stop::{ResourceCause, ResourceRecoveryAffinity as Affinity},
 };
-use crate::domain_computation::{
-    application_aftermath::{WorthQueryRecoveryHandle, WorthQueryRecoveryInspectAuthority},
-    authorization::WorthQueryOperationScopeEntityBinding,
-    primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+use crate::domain_computation::application_aftermath::{
+    WorthQueryRecoveryHandle, WorthQueryRecoveryInspectAuthority,
 };
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::ports::RecoveryHandleInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -22,7 +22,7 @@ pub(super) fn require_authority<Schema: ApplicationSchema>(
     product: &crate::basis::WorthQueryProductBranchLease,
 ) -> Result<(), ResourceCause> {
     match runtime.inner.runtime.product_runtime_ref().owner_ref().owner_identity().admit_incarnation(handle.home_owner()) {
-        Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(ResourceCause::Recovery(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial::new(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenialKind::StaleIncarnation))),
+        Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(ResourceCause::Recovery(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial::new(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation))),
         Err(worth_proof::HomeIncarnationDenial::ForeignHome) | Ok(()) => {}
     }
     authority

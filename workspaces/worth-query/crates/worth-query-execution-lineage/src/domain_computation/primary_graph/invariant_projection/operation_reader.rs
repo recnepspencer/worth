@@ -42,7 +42,6 @@ pub mod managed_index;
 pub mod name_owner;
 pub mod naming;
 mod pending_naming;
-pub use pending_naming::PendingNameRead;
 pub mod relation_naming;
 pub use managed_index::{
     native_index_decision_cause, WorthQueryComputationManagedIndexDenial,
@@ -58,8 +57,7 @@ pub use shared_owner_scope::SharedOwnerRelation;
 pub mod prior_output;
 
 pub use computation_calls::{
-    CallSequenceDenial, CallShape, CallShapeTransition, CallVisit, ComputationCallCharge,
-    ComputationCallSequence,
+    CallShape, CallShapeTransition, CallVisit, ComputationCallCharge, ComputationCallSequence,
 };
 pub use current_output::{
     WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind,
@@ -85,7 +83,7 @@ use super::{
 use crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity;
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial;
 use crate::ports::{AdmittedOperationPort, SourceQueryReaderPort};
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 
 /// An invariant projection reader restricted to one operation's declared reads.
 ///

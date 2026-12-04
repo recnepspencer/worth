@@ -1,11 +1,9 @@
 //! Admission-owned access to actual retained observations for cancellation proofs.
 use super::*;
 use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenialKind as Kind,
-    WorthQueryPrimaryGraphApplicationDecisionFact as Fact,
-};
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationDecisionFact as Fact;
 use worth_execution::{CancellationSource, ExecutionRequest};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_relational::facade::{runtime::RelationalRuntime, snapshots::SnapshotHandle};
 impl<Schema, Operation, Input, Scope>
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>

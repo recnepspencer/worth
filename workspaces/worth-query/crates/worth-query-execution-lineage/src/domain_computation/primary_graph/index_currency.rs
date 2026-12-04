@@ -1,3 +1,4 @@
+use worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::indexes::DerivedIndexId;
 use worth_relational::facade::runtime::RelationalRuntime;
@@ -37,13 +38,6 @@ pub fn ensure_selected_field_indexes_admitted(
             }
             _ => Stop::Native,
         })
-}
-
-#[derive(Debug)]
-pub enum WorthQueryPrimaryIndexCurrencyDenial {
-    Execution(worth_relational::facade::transactions::RelationalExecutionDenialCause),
-    Basis(super::exact_basis_access::WorthQueryExactBasisSnapshotDenial),
-    IndexUnavailable(&'static str),
 }
 
 /// Probe the one selected published generation through the native index

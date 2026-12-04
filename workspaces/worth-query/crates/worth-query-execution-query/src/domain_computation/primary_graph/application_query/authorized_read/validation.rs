@@ -50,8 +50,8 @@ pub fn validate_before_callback<S: ApplicationSchema, Q, P, R, A, I, C>(
 ) -> Result<(), WorthQueryAuthorizedApplicationReadDenial> {
     let security = admit_read_security(execution, application, &plan.security_product, &plan.basis, &plan.index_posture)
         .map_err(|cause| WorthQueryAuthorizedApplicationReadDenial::Authorization(
-            crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::from(cause), plan.query.name(),
+            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::from(cause), plan.query.name(),
             )
         ))?;
     let graph = application

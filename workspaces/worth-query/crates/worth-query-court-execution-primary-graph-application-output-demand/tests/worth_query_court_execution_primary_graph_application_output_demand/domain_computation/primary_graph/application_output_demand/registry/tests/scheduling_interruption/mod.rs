@@ -170,7 +170,7 @@ fn interruption_variants_leave_the_owning_registry_boundary_claimable() {
         ] {
             let registry = WorthQueryOutputDemandRegistry::default();
             let output = key("interruption-variant", 1, 1);
-            let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+            let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
             let owner = registry.admit_for_test(output, None, scope, occurrence(), DemandAdmissionKind::Ordinary, None, None).unwrap().0;
             let mut result = Err(WorthQueryOutputDemandDenial::new_for_test(kind.clone(), "caller interrupted"));
             if scheduling {

@@ -31,7 +31,7 @@ where
         expected_idempotency_key: [u8; 32],
         observed_source: &WorthQueryObservedSource<Query>,
         source_epoch: crate::domain_computation::primary_graph::application_query::WorthQueryObservedSourceEpoch,
-        source_scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         owner_retained_program_basis: bool,
     ) -> Result<Option<ReadmittedOutput>, WorthQueryOutputDemandDenial> {
         let checkpoint_source = source_epoch.checkpoint_identity();
@@ -118,7 +118,9 @@ where
                 cause @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_) => {
                     WorthQueryOutputDemandDenial::product_selection(cause, "")
                 }
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                     denial(WorthQueryOutputDemandDenialKind::Superseded, "")
                 }
             })?;
@@ -201,7 +203,7 @@ where
     pub fn record_restored_output(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        source_scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         readmitted: &ReadmittedOutput,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let restored = &readmitted.restored;
@@ -237,7 +239,12 @@ where
             None,
         );
         if let Some(recorded) = recorded {
-            self.establish_readmitted_marks(execution, readmitted, &recorded.identity, &recorded.facts);
+            self.establish_readmitted_marks(
+                execution,
+                readmitted,
+                &recorded.identity,
+                &recorded.facts,
+            );
         }
         Ok(())
     }
@@ -257,7 +264,8 @@ where
             return;
         }
         let facts = self
-            .runtime.primary_provider
+            .runtime
+            .primary_provider
             .graph_ref()
             .output_lineage_ref()
             .lock()
@@ -276,7 +284,9 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         readmitted: &ReadmittedOutput,
-        identity: &std::sync::Arc<crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity>,
+        identity: &std::sync::Arc<
+            crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
+        >,
         recorded_facts: &crate::domain_computation::primary_graph::output_lineage::RetainedSourceFacts,
     ) {
         let witness = readmitted

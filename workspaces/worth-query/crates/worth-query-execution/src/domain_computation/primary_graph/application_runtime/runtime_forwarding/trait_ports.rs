@@ -38,10 +38,8 @@ use crate::domain_computation::primary_graph::application_runtime::WorthQueryPri
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
-use {
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
-    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
-};
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema: 'static> ApplicationRuntimeRef<Schema>
     for WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -117,7 +115,7 @@ impl<Schema: ApplicationSchema> CommitAuthorizationRuntimePort<Schema>
             Input,
             Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     > {
         self.inner.authorize_with_commit_basis(
             execution,

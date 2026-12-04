@@ -3,6 +3,8 @@
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
 use worth_foundational::facade::InboundSourceControl;
+use worth_query_execution_contracts::facade::WorthQueryInboundSourcePosture;
+use worth_query_execution_contracts::facade::WorthQueryInboundVerifierInstallationDenial;
 
 use worth_query_installation::facade::{
     ApplicationSchema, InstalledInboundOccurrenceContract, WorthQueryInstalledApplicationOperation,
@@ -29,13 +31,12 @@ mod recover;
 pub use cost::WorthQueryInboundCostObservation;
 pub use maintenance::WorthQueryInboundMaintenanceReport;
 pub use observe::WorthQueryInboundTerminalObservation;
-pub use rebuild::WorthQueryInboundIndexRepairDenial;
 
 pub use receive::{
     WorthQueryAdmittedInboundOccurrence, WorthQueryAuthenticatedInboundOccurrence,
     WorthQueryCorrelatedInboundOccurrence, WorthQueryInboundAdmissionDenial,
-    WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundPendingReason,
-    WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
+    WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundPermanentDenialKind,
+    WorthQueryInboundReceipt,
 };
 
 pub struct WorthQueryInstalledInboundVerifier {
@@ -46,20 +47,10 @@ pub struct WorthQueryInstalledInboundVerifier {
     source_owner: std::sync::Weak<crate::domain_computation::application_aftermath::dispatch_journal::WorthQueryDispatchJournal>,
 }
 
-/// Admission state of one installed inbound source within this runtime.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundSourcePosture {
-    Active,
-    Retired,
-    Revoked,
-    /// A requested control has no proven physical fate yet; consumption is fenced.
-    ControlPending,
-}
-
 impl WorthQueryInstalledInboundVerifier {
     pub fn source_posture(&self) -> WorthQueryInboundSourcePosture {
         use crate::domain_computation::application_aftermath::dispatch_journal::QueryInboundSourceControlObservation;
-        use WorthQueryInboundSourcePosture as Posture;
+        use worth_query_execution_contracts::facade::WorthQueryInboundSourcePosture as Posture;
         match self
             .source_owner
             .upgrade()
@@ -91,18 +82,7 @@ impl WorthQueryInboundVerifierHandle {
     }
 }
 
-/// Why a verifier cannot be bound to a declared operation in this runtime.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundVerifierInstallationDenial {
-    ForeignSchemaBinding,
-    NoDeclaredInbound,
-    IncompatibleVerifier,
-    CompletionOperationMismatch,
-    AlreadyInstalled,
-}
-
 pub mod source_control;
-pub use source_control::WorthQueryInboundSourceControlDenial;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where

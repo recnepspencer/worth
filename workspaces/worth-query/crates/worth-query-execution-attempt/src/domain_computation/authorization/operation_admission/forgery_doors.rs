@@ -4,8 +4,8 @@
 //! forgery court can present what erasure would otherwise make unreachable.
 
 use super::WorthQueryAdmittedApplicationOperation;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::equality_type_id::EqualityTypeId;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>

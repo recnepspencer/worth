@@ -26,9 +26,17 @@ impl FullSourceFactRebase {
         let endpoint_count = facts.iter().try_fold(0usize, |count, fact| {
             fact_verification_observation::rebase_preparation();
             control.check_live()?;
-            if matches!(fact, WorthQueryApplicationObservedFact::Relation { .. } | WorthQueryApplicationObservedFact::Adjacency { .. }) {
-                count.checked_add(1).ok_or(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::Representability)
-            } else { Ok(count) }
+            if matches!(
+                fact,
+                WorthQueryApplicationObservedFact::Relation { .. }
+                    | WorthQueryApplicationObservedFact::Adjacency { .. }
+            ) {
+                count
+                    .checked_add(1)
+                    .ok_or(worth_query_execution_runtime::facade::StoreDenial::Representability)
+            } else {
+                Ok(count)
+            }
         })?;
         let mut endpoints =
             worth_execution::ExecutionArrayBuilder::allocate(endpoint_count, control.policy())?;

@@ -4,12 +4,11 @@ use graph::application_attempt::provider_compare_denial::provider_session_execut
 use graph::application_attempt::provider_execution::outcome::{
     progression_denied, progression_from_authorization_denial, WorthQueryProviderProgressionOutcome,
 };
-use graph::application_attempt::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialStage as DenialStage,
-};
+use graph::application_attempt::WorthQueryApplicationCommitDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as DenialStage;
 use graph::provider::WorthQueryProviderIdempotencyResolution;
-use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
-use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;

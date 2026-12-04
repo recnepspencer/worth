@@ -31,7 +31,7 @@ use {
 /// Current principal, execution and resource causes remain typed in their original owner.
 pub enum WorthQueryCorrectionDerivationDenial {
     DurableStateAdmission(crate::domain_computation::execution_runtime::product_world::WorthQueryDurableStateAdmissionDenial),
-    Idempotency(crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial),
+    Idempotency(worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial),
     Material(crate::facade::correction_material::QueryCorrectionMaterialDenial),
     ForeignPhase,
     ForeignSelection,
@@ -40,7 +40,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
     SourceAlreadyReversed,
     Selection(Box<super::WorthQueryCorrectionSelectionDenial>),
     History(
-        worth_query_execution_attempt::facade::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial,
+        worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial,
     ),
     OriginalSubjectChanged,
     SubjectNotDisclosed,
@@ -51,7 +51,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
         worth_query_declaration::facade::application_operation::ApplicationRetainedInputDenial,
     ),
     MissingTargetParent,
-    InputCapture(crate::domain_computation::primary_graph::WorthQueryOperationInputCaptureDenial),
+    InputCapture(worth_query_execution_runtime::facade::WorthQueryOperationInputCaptureDenial),
     CommandKey(worth_query_declaration::facade::application_schema::ApplicationValueEncodeDenial),
     SourceDiverged,
     RestoredSupport(super::WorthQueryCorrectionRestoredSupportDenial),
@@ -64,7 +64,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
     ),
     Action(worth_query_installation::facade::WorthQueryActionResolutionDenial),
     RequiredOutputReconciliation,
-    Workflow(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial),
+    Workflow(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
     TargetProgram(
         worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
     ),
@@ -76,7 +76,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
         >,
     ),
     Product(crate::basis::WorthQueryProductBranchAdmissionDenial),
-    Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
+    Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial),
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     Admission(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial),
     Read(crate::domain_computation::primary_graph::WorthQueryApplicationOneShotDenial),

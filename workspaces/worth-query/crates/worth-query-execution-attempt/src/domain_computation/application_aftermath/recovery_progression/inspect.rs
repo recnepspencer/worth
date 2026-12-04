@@ -6,10 +6,11 @@ use worth_query_installation::facade::{
 };
 
 use super::super::recovery_handle::{
-    WorthQueryOpaqueRecoveryWireIdentity, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial,
+    WorthQueryOpaqueRecoveryWireIdentity, WorthQueryRecoveryHandle,
 };
 use super::super::recovery_posture::WorthQueryRecoveryDurabilityPosture;
 use super::authority::{require_inspect_disclosure, WorthQueryRecoveryInspectAuthority};
+use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
 
 /// Descriptive inspection view. Not authority.
 #[derive(Clone, Debug, Eq, PartialEq)]

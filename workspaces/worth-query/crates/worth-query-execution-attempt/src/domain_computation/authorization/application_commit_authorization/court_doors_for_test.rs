@@ -20,7 +20,7 @@ impl<'serialization, 'admission, Schema, Operation, Input, Scope>
         Outcome,
         (
             Subject,
-            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
         ),
     > {
         Self::govern(self, subject, transition)

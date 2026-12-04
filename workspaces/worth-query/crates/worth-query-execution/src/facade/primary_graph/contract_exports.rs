@@ -30,14 +30,20 @@ pub use controls::{
 pub use inbound_completion::{
     WorldNativePreparationDenial, WorthQueryInboundAdmissionDenial,
     WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundCleanupReport,
-    WorthQueryInboundCompletionReadDenial, WorthQueryInboundCostObservation,
-    WorthQueryInboundIndexRepairDenial, WorthQueryInboundMaintenanceReport,
-    WorthQueryInboundPendingReason, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
-    WorthQueryInboundSourceControlDenial, WorthQueryInboundSourcePosture,
-    WorthQueryInboundTerminalIndexDenial, WorthQueryInboundTerminalObservation,
-    WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial,
+    WorthQueryInboundCostObservation, WorthQueryInboundMaintenanceReport,
+    WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
+    WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle,
+};
+pub use worth_query_execution_contracts::facade::WorthQueryInboundIndexRepairDenial;
+pub use worth_query_execution_contracts::facade::{
+    WorthQueryInboundCompletionReadDenial, WorthQueryInboundTerminalIndexDenial,
     WorthQueryRecordedCompletionDenial,
 };
+pub use worth_query_execution_contracts::facade::{
+    WorthQueryInboundPendingReason, WorthQueryInboundSourcePosture,
+    WorthQueryInboundVerifierInstallationDenial,
+};
+pub use worth_query_execution_runtime::facade::WorthQueryInboundSourceControlDenial;
 
 pub use managed_cleanup::{
     ManagedCleanupObligationIdentity, QueryManagedCleanupObligation, QueryManagedCleanupOriginal,
@@ -54,19 +60,20 @@ pub use managed_index::{
     WorthQueryManagedIndex, WorthQueryManagedIndexCandidateWriter,
     WorthQueryManagedIndexContentReadDenial, WorthQueryManagedIndexControl,
     WorthQueryManagedIndexDenial, WorthQueryManagedIndexDenialCause,
-    WorthQueryManagedIndexInvariantDenial, WorthQueryManagedIndexLifecycle,
-    WorthQueryManagedIndexNodeId, WorthQueryManagedIndexNodeRegion,
-    WorthQueryManagedIndexNodeWriter, WorthQueryManagedIndexNodes,
-    WorthQueryManagedIndexPredicateProvider, WorthQueryManagedIndexPredicateSummary,
-    WorthQueryManagedIndexProbeValue, WorthQueryManagedIndexProvider,
-    WorthQueryManagedIndexProviderFailure, WorthQueryManagedIndexProviderStop,
-    WorthQueryManagedIndexRefinementProvider, WorthQueryManagedIndexRefusal,
-    WorthQueryManagedIndexSourceChange, WorthQueryManagedIndexSourceRow,
-    WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
+    WorthQueryManagedIndexInvariantDenial, WorthQueryManagedIndexNodeId,
+    WorthQueryManagedIndexNodeRegion, WorthQueryManagedIndexNodeWriter,
+    WorthQueryManagedIndexNodes, WorthQueryManagedIndexPredicateProvider,
+    WorthQueryManagedIndexPredicateSummary, WorthQueryManagedIndexProbeValue,
+    WorthQueryManagedIndexProvider, WorthQueryManagedIndexProviderFailure,
+    WorthQueryManagedIndexProviderStop, WorthQueryManagedIndexRefinementProvider,
+    WorthQueryManagedIndexRefusal, WorthQueryManagedIndexSourceChange,
+    WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexSourceRows,
+    WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
     WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexWatch,
     WorthQueryManagedIndexWatchOutcome, WorthQueryManagedIndexWatchUpdate,
     WorthQueryManagedIndexWorkDenial,
 };
+pub use worth_query_execution_contracts::facade::WorthQueryManagedIndexLifecycle;
 
 pub use mutation_handler::{
     BeforeDecisionReader, BeforeEntity, BeforeRelation, CandidateWriter, DecisionReader,
@@ -116,10 +123,11 @@ pub use product::{
 
 pub use read_denials::{
     BoundedEntityFieldLookupDenialKind, CurrentProductReadDependencyDenial,
-    IndexedSelectionReobserveDenial, RebaseVerificationReason, RelationalBranchBasisDenial,
-    SourceQueryObservationStop, StoreDenial, WorthQueryAdmittedOneShotStop,
-    WorthQueryRequiredSetCurrentnessDenial,
+    RebaseVerificationReason, RelationalBranchBasisDenial, SourceQueryObservationStop,
+    WorthQueryAdmittedOneShotStop, WorthQueryRequiredSetCurrentnessDenial,
 };
+pub use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
+pub use worth_query_execution_runtime::facade::StoreDenial;
 
 pub use resources::{
     BridgeAsyncCompletionAdmissionReport, BridgeAsyncCompletionRejection,
@@ -146,9 +154,9 @@ pub use mutation_handler::{HandlerExecutionDenial, HandlerFailure, HandlerResult
 
 pub use read_denials::SelectedQueryBasisRetentionStop;
 
-pub use worth_query_execution_attempt::facade::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
+pub use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
 
-pub use worth_query_execution_attempt::facade::elevation_closure::WorthQueryElevationClosureKind;
+pub use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 
 pub use worth_query_execution_contracts::facade::{
     QueryDispatchUnresolvedCause, WorthQueryApplicationHistoryCaptureLimits,
@@ -157,12 +165,12 @@ pub use worth_query_execution_contracts::facade::{
     WorthQueryConditionalSignalDecision, WorthQuerySelectedProgramInspectionDenial,
 };
 
-pub use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole;
+pub use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
 
 pub use worth_query_execution_lineage::facade::output_settlement_posture::WorthQueryOutputSettlementPosture;
 
 pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind;
 
-pub use worth_query_execution_lineage::facade::projection_traversal_denial::{
+pub use worth_query_execution_contracts::facade::{
     WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
 };

@@ -1,6 +1,7 @@
 //! Resolve one occurrence-bound program owner.
 use super::*;
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
+use worth_query_execution_contracts::facade::WorthQuerySelectedProgramOwnerDenial;
 
 impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program>
 where

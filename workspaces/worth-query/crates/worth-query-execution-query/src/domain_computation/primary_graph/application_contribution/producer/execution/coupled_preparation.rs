@@ -88,7 +88,7 @@ where
         let bindings = runtime
             .installed_producers
             .family_output_bindings::<Binding::OutputFamily>();
-        let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(source.root());
+        let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source.root());
         let observation = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
             before.observation(),
         );

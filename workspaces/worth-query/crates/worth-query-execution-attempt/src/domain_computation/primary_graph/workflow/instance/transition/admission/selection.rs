@@ -1,9 +1,6 @@
 use worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome;
 use worth_relational::facade::identity::EntityId;
 
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
 use crate::domain_computation::primary_graph::workflow::definition::{
     CompiledWorkflowDefinition, CompiledWorkflowNode, CompiledWorkflowNodeKind,
 };
@@ -11,6 +8,8 @@ use crate::domain_computation::primary_graph::workflow::instance::{
     SettledWorkflowTransition, WorkflowInstanceProgress, WorkflowTransitionProgressBasis,
     WorkflowTransitionReplayProjection,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod proposal_need;
 pub use proposal_need::{select_current_proposal_need, SelectedWorkflowProposal};

@@ -3,10 +3,9 @@ use super::effect_lowering::{
     lower_provider_effect, AspectContracts, CreatedEffectReferences, ObservedFactIndex,
     WorthQueryLoweredProviderEffect,
 };
-use super::{
-    progression_denial, WorthQueryApplicationAttemptDenial, WorthQueryApplicationRealizedEffect,
-};
+use super::{progression_denial, WorthQueryApplicationRealizedEffect};
 use std::collections::BTreeSet;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     identity::PartitionId,
     transactions::{MutationIntent, WorkerIntentBatch},

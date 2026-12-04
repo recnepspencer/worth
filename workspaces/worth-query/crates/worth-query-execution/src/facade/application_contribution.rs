@@ -32,8 +32,8 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryComputationPartitionPlan, WorthQueryComputationPartitionStop,
     WorthQueryComputationPartitionView, WorthQueryComputationReadDenial,
     WorthQueryComputationReader, WorthQueryConditionalFeature,
-    WorthQueryConfiguredApplicationContributions, WorthQueryDecisionContextDependencies,
-    WorthQueryDeterministicReducer, WorthQueryInstalledApplicationConditionalRegistry,
+    WorthQueryConfiguredApplicationContributions, WorthQueryDeterministicReducer,
+    WorthQueryInstalledApplicationConditionalRegistry,
     WorthQueryInstalledApplicationProducerRegistry, WorthQueryInstalledManagedComputation,
     WorthQueryInstalledPartitionedComputation, WorthQueryManagedComputationCheckpoint,
     WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationDenial,
@@ -41,24 +41,27 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryManagedComputationOwner, WorthQueryManagedComputationResourceDenial,
     WorthQueryManagedIndexProviderRegistration, WorthQueryMemoryLimitLevel,
     WorthQueryOutputReadinessContract, WorthQueryOutputReadinessContractBuilder,
-    WorthQueryOutputReadinessContractDenial, WorthQueryPartitionedComputationDenial,
-    WorthQueryPartitionedComputationOwner, WorthQueryPreparedManagedComputation,
-    WorthQueryPreparedPartitionedComputation, WorthQueryProducerApplicability,
-    WorthQueryProducerDenialDeclaration, WorthQueryProducerDenialProjection,
-    WorthQueryProducerInputCaptureContract, WorthQueryProducerInputCaptureHandler,
-    WorthQueryProducerInputReader, WorthQueryProducerInputReuseContract,
+    WorthQueryPartitionedComputationDenial, WorthQueryPartitionedComputationOwner,
+    WorthQueryPreparedManagedComputation, WorthQueryPreparedPartitionedComputation,
+    WorthQueryProducerApplicability, WorthQueryProducerDenialDeclaration,
+    WorthQueryProducerDenialProjection, WorthQueryProducerInputCaptureContract,
+    WorthQueryProducerInputCaptureHandler, WorthQueryProducerInputReader,
     WorthQueryProducerInvariantRequirement, WorthQueryProducerLifecyclePosture,
     WorthQueryProducerObservationReadContract, WorthQueryProducerObservationReadDenial,
     WorthQueryProducerObservationReadOperation, WorthQueryProducerOutputEquivalence,
     WorthQueryProducerOutputFamily, WorthQueryProducerSpec, WorthQueryProjectedProducerDenial,
-    WorthQueryReadinessFieldUse, WorthQueryReductionInputDenial,
-    WorthQueryUndeclaredProducerDenial, WorthQueryWorkflowAssessmentOutputFamily,
-    WorthQueryWorkflowAssessmentPosture,
+    WorthQueryReadinessFieldUse, WorthQueryUndeclaredProducerDenial,
+    WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
 };
 /// What a partitioned owner's results and denials declare to execution, the
 /// identity of a planned item, and execution's refusal before dispatch.
 pub use worth_execution::{CanonicalBits, ChargedBytes, PartitionItemId};
 pub use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
+pub use worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial;
+pub use worth_query_execution_contracts::facade::{
+    WorthQueryDecisionContextDependencies, WorthQueryProducerInputReuseContract,
+    WorthQueryReductionInputDenial,
+};
 
 pub use crate::domain_computation::primary_graph::{
     with_bootstrap_advancement, with_bootstrap_advancement_from_request,

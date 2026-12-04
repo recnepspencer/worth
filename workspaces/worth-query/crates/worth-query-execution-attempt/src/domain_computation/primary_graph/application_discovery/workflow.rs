@@ -48,8 +48,10 @@ pub fn current_definition(
     layout: &WorthQueryWorkflowLayout,
     branch: crate::basis::WorthQueryProductBranch,
     lineage: EntityId,
-) -> Result<Option<WorkflowDefinitionCurrentness>, super::super::WorthQueryApplicationAttemptDenial>
-{
+) -> Result<
+    Option<WorkflowDefinitionCurrentness>,
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+> {
     let relations = observe_adjacency(
         runtime,
         execution,
@@ -76,7 +78,7 @@ pub fn current_definition(
         &layout.definition.content_identity,
     )?;
     execution.check_live().map_err(|stop| {
-        super::super::WorthQueryApplicationAttemptDenial::request_read_stopped(
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_read_stopped(
             stop,
             "workflow definition discovery",
         )

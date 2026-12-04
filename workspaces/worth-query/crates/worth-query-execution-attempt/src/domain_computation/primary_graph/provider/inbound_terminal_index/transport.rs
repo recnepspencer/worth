@@ -2,15 +2,13 @@
 
 use worth_runtime_world::facade::RuntimeWorldPerformedPublicationProtection;
 
-use super::{
-    WorthQueryCanonicalInboundCompletion, WorthQueryInboundTerminalIndex,
-    WorthQueryInboundTerminalIndexDenial,
-};
+use super::{WorthQueryCanonicalInboundCompletion, WorthQueryInboundTerminalIndex};
 use crate::domain_computation::primary_graph::provider::completion_provenance::WorthQueryCompletionProvenance;
 use crate::domain_computation::primary_graph::{
     InstalledTransportCompletion, PerformedInstalledTransportCompletion,
     WorthQueryInstalledTransportCompletionBinding,
 };
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial;
 
 impl WorthQueryCanonicalInboundCompletion {
     /// Match a completed transport report against the already World-performed

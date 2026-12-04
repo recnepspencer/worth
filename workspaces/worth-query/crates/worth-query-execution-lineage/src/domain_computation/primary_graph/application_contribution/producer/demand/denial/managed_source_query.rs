@@ -19,7 +19,7 @@ impl WorthQueryOutputDemandDenial {
                 Self::new(WorthQueryOutputDemandDenialKind::of_request_authorization(kind), subject)
                     .with_recovery_posture(WorthQueryOutputDemandRecoveryPosture::Retryable),
             Detail::SourceVerification { kind, .. } => {
-                use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind as Attempt;
+                use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Attempt;
                 let kind = match kind {
                     Attempt::Cancelled => WorthQueryOutputDemandDenialKind::Cancelled,
                     Attempt::DeadlineExceeded => WorthQueryOutputDemandDenialKind::TimedOut,

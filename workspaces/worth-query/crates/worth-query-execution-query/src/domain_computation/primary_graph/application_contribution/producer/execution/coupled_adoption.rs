@@ -123,7 +123,7 @@ impl CoupledAdoption {
             Resolution::RecoveredCommitted(original) => original,
             Resolution::ReleasedOriginal(_) => return Err(denial(
                 WorthQueryOutputDemandDenialKind::PublicationReceipt(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind::OriginalEffectReleased,
+                    worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind::OriginalEffectReleased,
                 ), Binding::IDENTITY,
             ).into()),
             Resolution::ProductUnpublished(unpublished) => return Err(denial(
@@ -217,8 +217,8 @@ impl CoupledAdoption {
             .graph_ref()
             .source_owner_ref()
             .invalidation_owner;
-        let mut claims =
-            required.prepare_prerequisites(self.candidate.performed_consumed_outputs().iter(), owner)?;
+        let mut claims = required
+            .prepare_prerequisites(self.candidate.performed_consumed_outputs().iter(), owner)?;
         let execution = phase
             .execution_request_for(&runtime.runtime.product_runtime)
             .map_err(|cause| {

@@ -1,6 +1,6 @@
 //! Admit cleanup before effects; completion cannot fail after Native eviction.
 use super::*;
-use WorthQueryManagedIndexLifecycle as Status;
+use worth_query_execution_contracts::facade::WorthQueryManagedIndexLifecycle as Status;
 use WorthQueryManagedIndexLifecycleDenial as Denial;
 impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedIndexState<S, I> {
     pub fn admit_eviction(&self) -> Result<(u64, u64), Denial> {

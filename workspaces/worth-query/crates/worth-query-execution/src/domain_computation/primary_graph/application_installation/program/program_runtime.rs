@@ -4,6 +4,7 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use crate::domain_computation::primary_graph::query_obligations::history::durable_retirement::QueryObligationHistoryDurableRetirementExt;
 use crate::equality_type_id::EqualityTypeId as TypeId;
+use worth_query_execution_contracts::facade::WorthQueryProgramSupportRetirementFailure;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -357,8 +358,6 @@ where
         backing.runtime_mut().close_conditional_runtime()
     }
 }
-
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_installation::WorthQueryProgramSupportRetirementFailure;
 
 impl<Schema, Program> Clone for WorthQueryProgramApplicationRuntime<Schema, Program> {
     fn clone(&self) -> Self {

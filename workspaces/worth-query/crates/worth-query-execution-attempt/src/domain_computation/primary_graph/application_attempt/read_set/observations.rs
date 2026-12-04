@@ -9,10 +9,9 @@ use worth_query_installation::facade::{
 use super::super::fact::{WorthQueryApplicationFactKey, WorthQueryApplicationObservedFact};
 use super::super::observation::{exact_relations, observe_field_value};
 use super::{denial, WorthQueryApplicationReadAttempt, WorthQueryObservedApplicationRelation};
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryApplicationEntityIdentity,
-};
+use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope, Phase>
     WorthQueryApplicationReadAttempt<'_, '_, Schema, Operation, Input, Scope, Phase>

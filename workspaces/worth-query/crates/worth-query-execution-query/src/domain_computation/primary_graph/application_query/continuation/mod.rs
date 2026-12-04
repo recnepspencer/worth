@@ -1,20 +1,18 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::marker::PhantomData;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationContinuationDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationContinuationDenialKind;
 
 use worth_query_admission::facade::application_query::WorthQueryApplicationQueryLane;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 
 mod affinity;
 pub mod authority;
-pub mod denial;
 mod outcome;
 mod readmission;
 
 pub use authority::WorthQueryApplicationQueryContinuation;
-pub use denial::{
-    WorthQueryApplicationContinuationDenial, WorthQueryApplicationContinuationDenialKind,
-};
 
 use super::{
     authorized_read::{
@@ -88,7 +86,7 @@ where
     {
         let request = match phase.execution_request_for(&self.runtime.product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(WorthQueryApplicationContinuationDenial::from_authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
+            Err(_) => return Err(WorthQueryApplicationContinuationDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
         let execution = &request;
 

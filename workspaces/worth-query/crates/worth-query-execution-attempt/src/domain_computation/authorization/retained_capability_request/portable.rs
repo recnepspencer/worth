@@ -59,7 +59,7 @@ pub enum WorkflowApprovalRequestEncodingDenial {
     TooLarge,
     NonPortableValue,
     InvalidRequest,
-    Native(Box<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>),
+    Native(Box<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>),
 }
 
 impl std::fmt::Display for WorkflowApprovalRequestEncodingDenial {
@@ -86,7 +86,7 @@ impl std::error::Error for WorkflowApprovalRequestEncodingDenial {
 pub enum WorkflowApprovalRequestDecodingDenial {
     InvalidRequest,
     Json(ApprovalJsonDenial),
-    Actor(Box<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>),
+    Actor(Box<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>),
 }
 
 impl std::fmt::Display for WorkflowApprovalRequestDecodingDenial {
@@ -113,7 +113,8 @@ pub struct ApprovalJsonDenial(serde_json::Error);
 
 impl std::fmt::Debug for ApprovalJsonDenial {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        output.debug_struct("ApprovalJsonDenial")
+        output
+            .debug_struct("ApprovalJsonDenial")
             .field("category", &self.0.classify())
             .field("line", &self.0.line())
             .field("column", &self.0.column())
@@ -139,11 +140,11 @@ impl From<serde_json::Error> for WorkflowApprovalRequestDecodingDenial {
     }
 }
 
-impl From<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+impl From<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
     for WorkflowApprovalRequestDecodingDenial
 {
     fn from(
-        cause: crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         Self::Actor(Box::new(cause))
     }
@@ -199,7 +200,7 @@ impl WorthQueryRetainedCapabilityRequest {
         let portable: PortableRequest = serde_json::from_str(encoded)?;
         crate::domain_computation::primary_graph::workflow::actor::encoding::check_live(execution)?;
         validate_portable(&portable).map_err(|cause| {
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(
                 "workflow approval request validation", cause,
             )
         })?;

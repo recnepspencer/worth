@@ -1,11 +1,6 @@
 //! Exact Source support equality; disclosed-row equality has different meaning.
 use super::*;
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ProjectionContentComparisonFault {
-    CapacityOverflow,
-    AllocationFailed,
-    ContentInconsistency,
-}
+use worth_query_execution_contracts::facade::ProjectionContentComparisonFault;
 
 impl WorthQueryApplicationDisclosedProjectionTree {
     pub fn same_one_hop_content<E>(
@@ -184,16 +179,3 @@ pub fn admit_pair_width<E>(
 }
 
 pub mod traversal;
-
-impl ProjectionContentComparisonFault {
-    pub fn into_native(
-        self,
-    ) -> worth_relational::facade::transactions::RelationalExecutionDenialCause {
-        use worth_relational::facade::transactions::RelationalExecutionDenialCause as Native;
-        match self {
-            Self::CapacityOverflow => Native::ChargedBytesOverflow,
-            Self::AllocationFailed => Native::AllocationFailed,
-            Self::ContentInconsistency => Native::ContentInconsistency,
-        }
-    }
-}

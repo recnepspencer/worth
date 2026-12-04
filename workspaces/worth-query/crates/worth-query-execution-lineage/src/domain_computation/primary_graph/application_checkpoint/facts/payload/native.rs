@@ -2,10 +2,10 @@
 //! Nested Fact heaps retain their original native admission. These arrays own
 //! inline payload backing, under Execution's existing metadata exclusions.
 use super::{Fact, FactPayload, StorageControl};
-use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
 use crate::domain_computation::primary_graph::fact_verification_observation;
 use std::cell::RefCell;
 use worth_execution::{ExecutionAllocationDenial, ExecutionArray, ExecutionArrayBuilder};
+use worth_query_execution_runtime::facade::StoreDenial;
 
 const CHUNK: usize = 32;
 type AuthorSlots<T> = ExecutionArray<RefCell<Option<T>>>;

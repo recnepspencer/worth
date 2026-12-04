@@ -6,13 +6,13 @@ use super::CommitId;
 use super::CompanionPreflightStop;
 use super::DeliveryEpoch;
 use super::FactPostingKey;
-use super::FullVerificationReason;
 use super::MarkState;
 use super::NativeMarkingReport;
 use super::RecordedSettlementIdentity;
 use super::WorthQueryNativeMarkingPrecision;
 use super::WorthQueryNativeMarkingWork;
 use im::OrdSet;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 pub mod posting_order;
 
 /// Touch matching visits only selected posting buckets. Each affected ordinal

@@ -1,17 +1,15 @@
 //! One typed refusal for the issued decision index read, owned twice: boxed
 //! for a handler exactly as before, retained comparable for a computation.
 use super::IndexDecisionStop;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
     application_query::{
         managed_index::WorthQueryManagedIndexDenial, WorthQueryApplicationQueryAdmissionDenial,
     },
     WorthQueryInvariantDecisionPlanDenial,
 };
-use crate::{
-    domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial,
-    projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
-};
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_installation::facade::WorthQueryApplicationQueryInstallationDenial;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 

@@ -10,7 +10,7 @@ impl WorthQueryOutputDemandRegistry {
         &self,
         original: WorthQueryRecoveredApplicationCommitReceipt,
         observation: worth_runtime_world::facade::ProductBranchObservation,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         root_kind: PreparedOutputRootKind,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let commit = observation.selected_commit().clone();

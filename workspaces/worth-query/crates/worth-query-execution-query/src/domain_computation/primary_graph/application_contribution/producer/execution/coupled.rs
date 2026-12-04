@@ -46,7 +46,7 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: &crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>;
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>;
 
     fn read_coupled_source(
         &self,
@@ -151,7 +151,7 @@ where
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: &crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         writer.authorize::<Schema, Binding::Operation>(execution, runtime, coordination)
     }

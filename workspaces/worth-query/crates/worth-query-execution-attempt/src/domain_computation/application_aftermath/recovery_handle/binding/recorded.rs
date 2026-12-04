@@ -15,7 +15,9 @@ impl WorthQueryRecoveryHandleBinding {
             crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxBinding,
         >,
         expires_at_unix_ms: u64,
-        recorded_provider_observation: Option<crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation>,
+        recorded_provider_observation: Option<
+            worth_query_execution_contracts::facade::QueryDispatchRecordedObservation,
+        >,
     ) -> Result<Self, WorthQueryRecoveryHandleDenial> {
         let aftermath = admission
             .allowed_graph_contract()

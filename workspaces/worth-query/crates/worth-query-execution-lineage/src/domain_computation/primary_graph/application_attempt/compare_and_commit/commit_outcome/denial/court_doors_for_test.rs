@@ -1,5 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 impl WorthQueryApplicationCommitDenial {
     #[doc(hidden)]

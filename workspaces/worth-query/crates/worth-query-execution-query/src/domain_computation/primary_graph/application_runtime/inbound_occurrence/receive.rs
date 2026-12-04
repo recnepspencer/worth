@@ -4,21 +4,20 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
 use worth_query_execution_attempt::facade::ports::InboundReceiptInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryInboundPendingReason;
 
 use worth_foundational::facade::{AspectValue, CanonicalDigestId};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 
-use super::{
-    WorthQueryInboundSourcePosture, WorthQueryInboundVerifierHandle,
-    WorthQueryPrimaryGraphApplicationRuntime,
-};
+use super::{WorthQueryInboundVerifierHandle, WorthQueryPrimaryGraphApplicationRuntime};
 use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryAcceptedInboundOccurrence,
-    WorthQueryInboundCustodyAdmission, WorthQueryInboundOccurrenceClaims,
-    WorthQueryInboundPublicationClaim,
+    WorthQueryAcceptedInboundOccurrence, WorthQueryInboundCustodyAdmission,
+    WorthQueryInboundOccurrenceClaims, WorthQueryInboundPublicationClaim,
 };
-use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxReadDenial;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial;
+use worth_query_execution_contracts::facade::WorthQueryInboundSourcePosture;
 
 pub enum WorthQueryInboundAdmission {
     New(Arc<WorthQueryAcceptedInboundOccurrence>, bool),
@@ -41,7 +40,7 @@ mod denial {
 mod home_acceptance;
 pub mod phases;
 pub mod receipt {
-    pub use worth_query_execution_attempt::facade::primary_graph::application_runtime::inbound_occurrence::receipt::{WorthQueryInboundPendingReason, WorthQueryInboundReceipt};
+    pub use worth_query_execution_attempt::facade::primary_graph::application_runtime::inbound_occurrence::receipt::WorthQueryInboundReceipt;
     use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;
 }
 pub use denial::{
@@ -51,7 +50,7 @@ pub use phases::{
     WorthQueryAdmittedInboundOccurrence, WorthQueryAuthenticatedInboundOccurrence,
     WorthQueryCorrelatedInboundOccurrence,
 };
-pub use receipt::{WorthQueryInboundPendingReason, WorthQueryInboundReceipt};
+pub use receipt::WorthQueryInboundReceipt;
 use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>

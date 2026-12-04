@@ -183,7 +183,9 @@ pub enum InstalledTransportPublicationDenial {
     TerminalIndexUnavailable,
     CorrelationAlreadyOwned,
     ProductAdmission,
-    CompletionPreparation(crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial),
+    CompletionPreparation(
+        worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial,
+    ),
 }
 
 #[must_use = "retain actual dispatch evidence and any World recovery custody"]

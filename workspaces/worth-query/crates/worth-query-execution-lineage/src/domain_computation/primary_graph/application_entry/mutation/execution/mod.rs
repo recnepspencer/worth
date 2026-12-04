@@ -2,9 +2,8 @@ pub mod decision_query;
 pub use decision_query::native_decision_cause;
 
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryOperationProjectionDenial,
-};
+use crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// Refusal to run a mutation handler for an admitted operation.
 #[derive(Debug)]

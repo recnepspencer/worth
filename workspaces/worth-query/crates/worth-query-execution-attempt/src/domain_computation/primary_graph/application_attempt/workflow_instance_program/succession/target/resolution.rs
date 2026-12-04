@@ -1,22 +1,21 @@
 //! Resolve on the admitted mutation basis and compile its actual retained pin once.
 use super::WorkflowSuccessionTarget;
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        PublishedWorkflowDefinitionRef, PublishedWorkflowInstanceRef,
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-        WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
-    },
-    program_occurrence::WorthQueryInstalledProgramSupport,
-    workflow::definition::{
-        reconstruct_compiled_definition, CompiledWorkflowDefinition,
-        WorkflowDefinitionCompilationPosture,
-    },
+use crate::domain_computation::primary_graph::application_attempt::{
+    PublishedWorkflowDefinitionRef, PublishedWorkflowInstanceRef,
+    WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet,
+    WorthQueryProjectedApplicationMutation,
+};
+use crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport;
+use crate::domain_computation::primary_graph::workflow::definition::{
+    reconstruct_compiled_definition, CompiledWorkflowDefinition,
+    WorkflowDefinitionCompilationPosture,
 };
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
 };
@@ -71,7 +70,7 @@ impl<
             WorkflowSuccessionTarget::Original(original) => {
                 if original.subject_entity_id() != self.admission.scope_entity_id() {
                     return Err(WorthQueryApplicationAttemptDenial::new(
-                        crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
+                        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
                         "original workflow intent belongs to another admitted subject",
                     ));
                 }

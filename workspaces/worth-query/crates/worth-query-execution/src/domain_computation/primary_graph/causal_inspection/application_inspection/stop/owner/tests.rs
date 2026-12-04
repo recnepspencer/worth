@@ -1,13 +1,11 @@
 //! Literal owner causes and pointer identity detect lossy public projections.
 use super::*;
-use crate::domain_computation::{
-    authorization::WorthQueryOperationAuthorizationRefusalKind as Authorization,
-    primary_graph::{
-        WorthQueryApplicationQueryAdmissionDenialKind as Query,
-        WorthQueryEntityResolutionDenialKind as Resolution,
-        WorthQueryEntityResolutionRefusalKind as Entity,
-    },
+use crate::domain_computation::primary_graph::{
+    WorthQueryApplicationQueryAdmissionDenialKind as Query,
+    WorthQueryEntityResolutionDenialKind as Resolution,
+    WorthQueryEntityResolutionRefusalKind as Entity,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as Authorization;
 
 fn denial(cause: InspectionAdmissionDenial) -> WorthQueryApplicationInspectionDenial {
     WorthQueryApplicationInspectionDenial::new(InspectionCause::Admission(cause), None)

@@ -3,17 +3,11 @@ use super::*;
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial;
 use worth_foundational::facade::InboundSourceControl;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryInboundSourcePosture;
 use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductRuntimeInternalPort as _,
 };
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundSourceControlDenial {
-    ForeignVerifier,
-    Execution(WorthQueryAdvancementDenial),
-    DurableStateAdmission(crate::domain_computation::execution_runtime::product_world::WorthQueryDurableStateAdmissionDenial),
-    Journal(QueryDispatchJournalDenial),
-}
+use worth_query_execution_runtime::facade::WorthQueryInboundSourceControlDenial;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Stop accepting new messages from this source throughout the Home.
@@ -39,7 +33,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         handle: &WorthQueryInboundVerifierHandle,
         posture: InboundSourceControl,
     ) -> Result<(), WorthQueryInboundSourceControlDenial> {
-        use WorthQueryInboundSourceControlDenial as Denial;
+        use worth_query_execution_runtime::facade::WorthQueryInboundSourceControlDenial as Denial;
         let installed = self
             .installed_inbound_verifier(handle)
             .ok_or(Denial::ForeignVerifier)?;

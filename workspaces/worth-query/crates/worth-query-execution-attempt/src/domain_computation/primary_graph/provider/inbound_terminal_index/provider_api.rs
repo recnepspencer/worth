@@ -3,12 +3,12 @@
 use super::source::InboundTerminalSourcePage;
 use worth_runtime_world::facade::RuntimeWorldPerformedPublicationProtection;
 
-use super::{WorthQueryCanonicalInboundCompletion, WorthQueryInboundTerminalIndexDenial};
-use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryInboundTerminalOwnerResult,
-};
+use super::WorthQueryCanonicalInboundCompletion;
+use crate::domain_computation::application_aftermath::WorthQueryInboundTerminalOwnerResult;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::PerformedInstalledTransportCompletion;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial;
 
 impl WorthQueryPrimaryGraphProvider {
     pub fn mark_inbound_completion_publication_pending(
@@ -106,13 +106,13 @@ impl WorthQueryPrimaryGraphProvider {
     }
 }
 
-
 impl WorthQueryPrimaryGraphProvider {
     pub fn retain_reconstructed_inbound_terminal(
         &self,
         sealed: WorthQueryCanonicalInboundCompletion,
         source: super::source::InboundTerminalSource,
     ) -> Result<(), WorthQueryInboundTerminalIndexDenial> {
-        self.inbound_terminal_index.retain_reconstructed(sealed, source)
+        self.inbound_terminal_index
+            .retain_reconstructed(sealed, source)
     }
 }

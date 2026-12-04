@@ -1,13 +1,12 @@
 use worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome;
 
 use super::denial;
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
 use crate::domain_computation::primary_graph::workflow::definition::{
     CompiledWorkflowDefinition, CompiledWorkflowNode,
 };
 use crate::domain_computation::primary_graph::workflow::instance::WorkflowInstanceProgress;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// Back cannot leave an operation while its approval authority is live.
 ///

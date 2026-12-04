@@ -13,7 +13,7 @@ pub fn remains_equal(
     lineage: EntityId,
     maximum_instances: usize,
     expected: &[WorthQueryApplicationObservedRelation],
-) -> Result<bool, super::super::WorthQueryApplicationAttemptDenial> {
+) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
     let image = FactReadImage {
         runtime,
         before: snapshot,

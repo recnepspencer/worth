@@ -262,7 +262,7 @@ pub fn primed_output(
         product.observation_for_test().lifecycle_incarnation(),
         product.observation_for_test().reference_generation().get(),
     );
-    let source = SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity), OutputBindingIdentity::declared_for_test("LabelOutput"));
+    let source = SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), OutputBindingIdentity::declared_for_test("LabelOutput"));
     (
         entity,
         RecordedSettlementIdentity::retain_for_test(&source, coordinate, 0),

@@ -166,7 +166,7 @@ impl WorthQueryApplicationRuntimeCore {
 impl WorthQueryApplicationRuntimeCore {
     pub fn workflow_compilation_reuse_counters(
         &self,
-    ) -> super::super::WorthQueryWorkflowCompilationReuseCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowCompilationReuseCounters {
         self.retain_primary_graph_integration_handle()
             .expect("a published application runtime retains its primary graph")
             .workflow_compilation_reuse_counters()
@@ -176,7 +176,7 @@ impl WorthQueryApplicationRuntimeCore {
 impl WorthQueryApplicationRuntimeCore {
     pub fn workflow_instance_progress_counters(
         &self,
-    ) -> super::super::WorthQueryWorkflowInstanceProgressCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters {
         self.retain_primary_graph_integration_handle()
             .expect("a published application runtime retains its primary graph")
             .workflow_instance_progress_counters()

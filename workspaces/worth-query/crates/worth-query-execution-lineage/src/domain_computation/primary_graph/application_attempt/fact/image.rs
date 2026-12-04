@@ -1,8 +1,9 @@
 //! Physical facts read one committed image or one actual applied Native pin.
-use super::super::{observation, WorthQueryApplicationAttemptDenial as Denial};
+use super::super::observation;
 use super::{WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedRelation};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectFieldLocator, AspectKey};
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::{
@@ -122,7 +123,7 @@ impl FactReadImage<'_> {
             Some(pin) => pin.project_candidate().read_entity_aspect_version(execution, entity, aspect)
                 .map_err(|cause| match cause {
                     worth_relational::facade::runtime::RelationalBorrowedRecordReadDenial::Execution(cause) => Denial::relational_read_stopped(cause, "source aspect comparison"),
-                    _ => Denial::new(super::super::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, "source aspect comparison"),
+                    _ => Denial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, "source aspect comparison"),
                 }),
             None => self.runtime.read_truth().read_exact_snapshot_entity_aspect_version(execution, self.before, entity, aspect)
                 .map_err(|cause| Denial::relational_read_stopped(cause, "source aspect comparison")),

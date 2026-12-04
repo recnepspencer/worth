@@ -9,7 +9,6 @@ pub use fragment_view::{
 pub use output_lineage::SourceInvalidationOwner;
 pub use principal_key::WorthQueryApplicationPrincipalKey;
 pub use program_occurrence::OriginalProgramMeaning;
-pub use retained_correction::WorthQueryCorrectionRetentionDenial;
 pub use source_facts::{validate_source_principal_facts, SourceFactsAllocation};
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::*;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::{
@@ -97,11 +96,7 @@ pub use original_operation::{
     WorthQueryOriginalOperationDenial, WorthQueryOriginalOperationOwner,
 };
 pub use product_activation::WorthQuerySelectedProgramInspection;
-pub use product_operation::{
-    WorthQueryAdmittedApplicationConditionalDefinition,
-    WorthQueryApplicationConditionalDefinitionAdmissionDenial, WorthQueryCorrectionIntent,
-    WorthQueryProductQueryControls,
-};
+pub use product_operation::{WorthQueryAdmittedApplicationConditionalDefinition, WorthQueryCorrectionIntent, WorthQueryProductQueryControls};
 pub use conditional_operation::installation::{
     WorthQueryConditionalClockHandle, WorthQueryConditionalRuntimeInstallationDenial,
     WorthQueryConditionalRuntimeInstallationDenialKind,
@@ -150,44 +145,39 @@ pub use application_attempt::{
     RequiredWorkflowActor, RequiredWorkflowApproval, RequiredWorkflowAssessment,
     RequiredWorkflowCondition, RequiredWorkflowEvidence, RequiredWorkflowOperation,
     RequiredWorkflowProposal, RetiredWorkflowDefinitionStart, SupersededWorkflowDefinitionStart,
-    WorkflowApprovalBodyDenial, WorkflowApprovalBodyPreparation, WorkflowApprovalDecision,
+    WorkflowApprovalBodyDenial, WorkflowApprovalBodyPreparation,
     WorkflowDefinitionExpectedPredecessor, WorkflowDefinitionPublicationOutcome,
-    WorkflowDefinitionRetirementOutcome, WorkflowInstanceBindingDenial,
-    WorkflowInstanceCancellationOutcome, WorkflowInstancePreparationDenial,
-    WorkflowInstanceStartOutcome, WorkflowLocalActionKind, WorkflowOperationAuthority,
-    WorkflowOperationAuthoritySlot, WorkflowProgressOutcome, WorkflowProposalBindingDenial,
-    WorkflowProposalOutcome, WorkflowProposalPreparationDenial, WorkflowTransitionBindingDenial,
-    WorkflowTransitionPreparationDenial, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationCleanupRequired,
+    WorkflowDefinitionRetirementOutcome, WorkflowInstanceCancellationOutcome,
+    WorkflowInstancePreparationDenial, WorkflowInstanceStartOutcome, WorkflowLocalActionKind,
+    WorkflowOperationAuthority, WorkflowOperationAuthoritySlot, WorkflowProgressOutcome,
+    WorkflowProposalOutcome, WorkflowProposalPreparationDenial,
+    WorkflowTransitionPreparationDenial, WorthQueryApplicationCleanupRequired,
     WorthQueryApplicationClosureEvidenceEntry, WorthQueryApplicationCommitAuthorityBinding,
     WorthQueryApplicationCommitDeferred, WorthQueryApplicationCommitDeferredKind,
     WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage, WorthQueryApplicationCommitOutcome,
-    WorthQueryApplicationCommitOutcomeIdentity, WorthQueryApplicationCommitPublicationSource,
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationCommitRecoveryKind,
-    WorthQueryApplicationCommitTerminalEvidence, WorthQueryApplicationCommitTerminalKind,
-    WorthQueryApplicationCommittedChanges, WorthQueryApplicationCreatedRelation,
-    WorthQueryApplicationEffectEntity, WorthQueryApplicationEffectProgram,
-    WorthQueryApplicationEffectProgramBuilder, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryApplicationIdempotencyResolution, WorthQueryApplicationIdempotencyResolutionDenial,
-    WorthQueryApplicationIdempotencyResolutionDenialKind, WorthQueryApplicationLandedCommit,
-    WorthQueryApplicationManagedCleanup, WorthQueryApplicationManagedCleanupFailure,
-    WorthQueryApplicationManagedCleanupReceipt, WorthQueryApplicationNoEffect,
-    WorthQueryApplicationNoEffectCause, WorthQueryApplicationOutputEntity,
-    WorthQueryApplicationOutputFamilyEntry, WorthQueryApplicationOutputPosture,
-    WorthQueryApplicationOutputProjectionDenial, WorthQueryApplicationReadAttempt,
-    WorthQueryApplicationRetainedCommitOutcome, WorthQueryApplicationSourceAdjacencyEndpoints,
-    WorthQueryApplicationStaleAttempt, WorthQueryApplicationTypedClosureEvidence,
-    WorthQueryApplicationTypedOutputCorrespondence, WorthQueryApplicationUncommitted,
-    WorthQueryApplicationUnobservedWrite, WorthQueryApplicationUnresolvedCommitEvidence,
+    WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitOutcomeIdentity,
+    WorthQueryApplicationCommitPublicationSource, WorthQueryApplicationCommitReceipt,
+    WorthQueryApplicationCommitRecoveryKind, WorthQueryApplicationCommitTerminalEvidence,
+    WorthQueryApplicationCommitTerminalKind, WorthQueryApplicationCommittedChanges,
+    WorthQueryApplicationCreatedRelation, WorthQueryApplicationEffectEntity,
+    WorthQueryApplicationEffectProgram, WorthQueryApplicationEffectProgramBuilder,
+    WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution,
+    WorthQueryApplicationLandedCommit, WorthQueryApplicationManagedCleanup,
+    WorthQueryApplicationManagedCleanupFailure, WorthQueryApplicationManagedCleanupReceipt,
+    WorthQueryApplicationNoEffect, WorthQueryApplicationNoEffectCause,
+    WorthQueryApplicationOutputEntity, WorthQueryApplicationOutputFamilyEntry,
+    WorthQueryApplicationOutputPosture, WorthQueryApplicationOutputProjectionDenial,
+    WorthQueryApplicationReadAttempt, WorthQueryApplicationRetainedCommitOutcome,
+    WorthQueryApplicationSourceAdjacencyEndpoints, WorthQueryApplicationStaleAttempt,
+    WorthQueryApplicationTypedClosureEvidence, WorthQueryApplicationTypedOutputCorrespondence,
+    WorthQueryApplicationUncommitted, WorthQueryApplicationUnresolvedCommitEvidence,
     WorthQueryApprovedElevation, WorthQueryCapabilityRevocationProgram,
     WorthQueryCleanupDispatchDenial, WorthQueryCleanupDispatchPosture,
     WorthQueryCommittedProductPublication, WorthQueryCompleteApplicationReadSet,
-    WorthQueryDelegationActivationProgram, WorthQueryDurableDispatchRecordDenial,
-    WorthQueryElevationApprovalOutcome, WorthQueryElevationApprovalProgram,
-    WorthQueryElevationCloseOutcome, WorthQueryElevationCloseProgram,
-    WorthQueryElevationRequestOutcome, WorthQueryElevationRequestProgram,
-    WorthQueryExternalDispatchAttemptDenial, WorthQueryExternalDispatchPreparationDenial,
+    WorthQueryDelegationActivationProgram, WorthQueryElevationApprovalOutcome,
+    WorthQueryElevationApprovalProgram, WorthQueryElevationCloseOutcome,
+    WorthQueryElevationCloseProgram, WorthQueryElevationRequestOutcome,
+    WorthQueryElevationRequestProgram, WorthQueryExternalDispatchPreparationDenial,
     WorthQueryExternalRedispatchDenial, WorthQueryExternalTransportInstallationDenial,
     WorthQueryMandatoryReview, WorthQueryMandatoryReviewOutcome, WorthQueryMandatoryReviewProgram,
     WorthQueryMutationPreconditionComparisonEvidence, WorthQueryObservedApplicationRelation,
@@ -223,7 +213,6 @@ pub use application_output_demand::{
     WorthQueryOutputDemandNotifications, WorthQueryOutputDemandSettlement,
     WorthQueryOutputReadinessDeliveryEvidence,
 };
-pub use application_query::observed_source::WorthQuerySourceExpectationKind;
 pub use application_query::WorthQueryApplicationQueryControls;
 pub use application_runtime::{
     InstalledTransportCompletion, InstalledTransportResumeOutcome,
@@ -233,20 +222,16 @@ pub use application_runtime::{
     WorthQueryCertificationCostObservation, WorthQueryCertificationCostRuntimeExt,
     WorthQueryCertificationCostScope, WorthQueryCertificationWorldHistory,
     WorthQueryCertificationWorldRetention, WorthQueryCorrelatedInboundOccurrence,
-    WorthQueryExecutionLeaseDenial, WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner,
+    WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner,
     WorthQueryInboundAdmissionDenial, WorthQueryInboundAuthenticatedPermanentDenial,
     WorthQueryInboundCleanupReport, WorthQueryInboundCostObservation,
-    WorthQueryInboundIndexRepairDenial, WorthQueryInboundMaintenanceReport,
-    WorthQueryInboundPendingReason, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
-    WorthQueryInboundSourceControlDenial, WorthQueryInboundSourcePosture,
-    WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle,
-    WorthQueryInboundVerifierInstallationDenial, WorthQueryInstalledTransportCompletionBinding,
-    WorthQueryOperationInputCaptureDenial, WorthQueryOracleHistoryPageForTest,
-    WorthQueryOracleOccurrenceForTest, WorthQueryOracleSignalMovementForTest,
-    WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQueryPrimaryGraphApplicationRuntimeInner, WorthQueryRecordedCompletionDenial,
-    WorthQueryStorageRetentionDenial, WorthQueryStorageRetentionProgress,
-    WorthQueryStorageRetentionStop, WorthQueryUnpublishedInboundCompletion,
+    WorthQueryInboundMaintenanceReport, WorthQueryInboundPermanentDenialKind,
+    WorthQueryInboundReceipt, WorthQueryInboundTerminalObservation,
+    WorthQueryInboundVerifierHandle, WorthQueryInstalledTransportCompletionBinding,
+    WorthQueryOracleHistoryPageForTest, WorthQueryOracleOccurrenceForTest,
+    WorthQueryOracleSignalMovementForTest, WorthQueryPerformedInboundCompletion,
+    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrimaryGraphApplicationRuntimeInner,
+    WorthQueryUnpublishedInboundCompletion,
 };
 pub use authenticated_principal::validate_freshness_at_snapshot;
 pub use authenticated_principal::{
@@ -263,7 +248,6 @@ pub use granular_invalidation::{
     WorthQueryBridgeGranularDeliveryCounters, WorthQueryGranularInvalidationCoverage,
     WorthQueryGranularInvalidationDeliveryBatch, WorthQueryGranularInvalidationInstallation,
     WorthQueryGranularInvalidationObservation, WorthQueryGranularSourceReadBasis,
-    WorthQueryGranularTransportMergeDenial,
 };
 pub use handler::{
     DecisionContextUse, ErasedCandidateFragmentWriter, ErasedDecisionFragmentReader,
@@ -309,9 +293,7 @@ pub use ordinary_read::{
     WorthQueryOrdinaryReadBatch, WorthQueryOrdinaryReadMetadata, WorthQueryOrdinaryReadProjection,
     WorthQueryOrdinaryReadVersion,
 };
-pub use principal_currentness_capture::{
-    capture_principal_currentness_admitted, PrincipalCurrentnessCaptureStop,
-};
+pub use principal_currentness_capture::capture_principal_currentness_admitted;
 pub use product_operation::{
     SharedSelectedProductOperation, WorthQueryProductEntry, WorthQuerySelectedProductOperation,
 };
@@ -327,14 +309,12 @@ mod provider_exports;
 pub use provider_exports::*;
 pub use resolution::WorthQueryIssuedSelectedPrincipal;
 pub use resolution::WorthQueryPrincipalResolutionMode;
-pub use workflow::definition::{
-    WorkflowConditionOperand, WorthQueryWorkflowCompilationReuseCounters,
-};
+pub use workflow::definition::WorkflowConditionOperand;
 pub use workflow::{
     WorkflowDefinitionBindingDenial, WorkflowDefinitionPreparationDenial,
     WorthQueryWorkflowDefinitionDisposition, WorthQueryWorkflowDefinitionPublicationAdapter,
     WorthQueryWorkflowDefinitionRetirementAdapter, WorthQueryWorkflowDispositions,
-    WorthQueryWorkflowInstanceDisposition, WorthQueryWorkflowInstanceProgressCounters,
+    WorthQueryWorkflowInstanceDisposition,
 };
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::bootstrap;
 
@@ -361,15 +341,7 @@ pub use application_query::{
 };
 pub use query_exports::*;
 
-pub use crate::domain_computation::authorization::{
-    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation,
-    WorthQueryApplicationAuthorizationExplanationCause,
-    WorthQueryElevationApprovalAuthorizationDenial, WorthQueryElevationCloseAuthorizationDenial,
-    WorthQueryMandatoryReviewAuthorizationDenial, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialIdentity, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryOperationAuthorizationRefusalKind, WorthQueryOperationScopeBinding,
-    WorthQueryOperationScopeEntityBinding,
-};
+pub use crate::domain_computation::authorization::{WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation, WorthQueryElevationApprovalAuthorizationDenial, WorthQueryElevationCloseAuthorizationDenial, WorthQueryMandatoryReviewAuthorizationDenial, WorthQueryOperationScopeBinding};
 pub use application_output_demand::settlement::{
     OriginalSettledProducerObservationExt, OutputDemandSettlementCurrentExt,
     OutputDemandSettlementReusedExt, OutputDemandSettlementRuntimeExt,

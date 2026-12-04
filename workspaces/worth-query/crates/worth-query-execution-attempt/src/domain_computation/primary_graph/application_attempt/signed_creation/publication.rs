@@ -183,7 +183,7 @@ fn validate_effects(
                     )
                     .map_err(|cause| {
                         Denial::provider_execution_denied(
-                            super::super::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
+                            worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
                             crate::facade::primary_graph::relational_execution_kind(cause, None),
                             "signed entity kind observation stopped",
                         )

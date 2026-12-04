@@ -87,8 +87,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .admit_query_prepared_read_security_basis(execution, security_product, basis, prepared),
         }
             .map_err(|denial| WorthQueryApplicationQueryAdmissionDenial::from_authorization(
-                crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(
-                    crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::from(denial), query.name(),
+                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::from(denial), query.name(),
                 ),
             ))?;
         let (authorization, authorization_work) =

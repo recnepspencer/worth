@@ -7,8 +7,8 @@ use worth_relational::facade::history::CommitId;
 
 use super::super::RecordedSettlementIdentity;
 use super::logical_marking::{NativeMarkingReport, WorthQueryNativeMarkingPrecision};
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
 use crate::domain_computation::execution_observation;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 
 /// One affected output described by its actual lineage identity. These copied
 /// fields cannot select a settlement or authorize a graph operation.

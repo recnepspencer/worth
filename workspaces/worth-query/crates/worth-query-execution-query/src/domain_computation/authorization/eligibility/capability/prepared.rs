@@ -29,9 +29,9 @@ use crate::domain_computation::authorization::operation_admission::capability_ad
     resolve_capability_request, resolve_capability_scope, WorthQueryResolvedCapabilityRequest,
 };
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind as AuthorizationKind;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as AuthorizationKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::authorization::WorthQueryRuntimeTimeSample;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::{

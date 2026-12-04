@@ -8,9 +8,9 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::super::RecordedSettlementIdentity;
 
-use super::mark_state::FullVerificationReason;
 use super::mark_state::MarkState;
 use super::mark_state::{SettlementCurrentness, SettlementMarks};
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub enum EqualOutputCurrentness {
     NoConsequence,

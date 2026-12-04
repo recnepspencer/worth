@@ -13,27 +13,22 @@ use super::super::super::{
     traversal::{foreign, work_budget_exceeded},
 };
 use super::decision_traversal_denial;
-use crate::{
-    domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial,
-    projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial,
+use crate::domain_computation::primary_graph::application_attempt::fact::owned_child::{
+    OwnedChildObservation, OwnedChildPoint,
 };
-use crate::{
-    domain_computation::primary_graph::{
-        application_attempt::{
-            fact::owned_child::{OwnedChildObservation, OwnedChildPoint},
-            WorthQueryApplicationAdjacencyDirection,
-            WorthQuerySourceCurrentnessFailure as ReadFailure,
-        },
-        schema_layout::WorthQueryOwnedChildrenLayout,
-        WorthQueryInvariantEntityIdentity,
-    },
-    projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
+use crate::domain_computation::primary_graph::application_attempt::{
+    WorthQueryApplicationAdjacencyDirection, WorthQuerySourceCurrentnessFailure as ReadFailure,
 };
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::schema_layout::WorthQueryOwnedChildrenLayout;
+use crate::domain_computation::primary_graph::WorthQueryInvariantEntityIdentity;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::{
     fragment::{Fragment, OwnedRelation, Scalar},
     ApplicationFieldBindingLocus, RelationDirection,
 };
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, ApplicationRelationRef, ApplicationScalarValueBinding,
     ApplicationSchema, OperationReads,

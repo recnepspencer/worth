@@ -4,7 +4,7 @@ mod observation;
 
 pub use delivery::{
     WorthQueryGranularInvalidationCoverage, WorthQueryGranularInvalidationDeliveryBatch,
-    WorthQueryGranularSourceReadBasis, WorthQueryGranularTransportMergeDenial,
+    WorthQueryGranularSourceReadBasis,
 };
 pub use installation::WorthQueryGranularInvalidationInstallation;
 pub use observation::{

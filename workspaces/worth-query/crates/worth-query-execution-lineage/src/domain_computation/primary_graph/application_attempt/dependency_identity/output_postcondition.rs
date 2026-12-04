@@ -55,7 +55,7 @@ impl OutputCurrentnessFacts {
     pub fn admit_owned_program_facts(
         facts: Vec<WorthQueryApplicationObservedFact>,
         control: super::super::retained_decision_facts::StorageControl<'_, '_>,
-    ) -> Result<Self, super::super::retained_decision_facts::StoreDenial> {
+    ) -> Result<Self, worth_query_execution_runtime::facade::StoreDenial> {
         use crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPayloadBuilder;
         control.check_live()?;
         let mut builder = NativeFactPayloadBuilder::allocate_completed_read(facts.len(), control)?;

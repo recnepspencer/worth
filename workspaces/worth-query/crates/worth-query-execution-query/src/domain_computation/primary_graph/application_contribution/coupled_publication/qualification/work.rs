@@ -2,14 +2,17 @@
 use super::LedgerStop;
 use super::*;
 
-pub(super) fn ledger_stop(subject: &'static str, LedgerStop(cause): LedgerStop) -> CoupledSourceReadStop {
-    use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial as Attempt;
+pub(super) fn ledger_stop(
+    subject: &'static str,
+    LedgerStop(cause): LedgerStop,
+) -> CoupledSourceReadStop {
     use worth_execution::ExecutionOrderedMapDenial as Map;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
     CoupledSourceReadStop::capture(match cause {
         Map::Allocation(cause) => Attempt::allocation_denied(subject, cause),
         Map::Request(cause) => Attempt::relational_read_stopped(cause.into(), subject),
         Map::CapacityOverflow => Attempt::new(
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::CandidateCapacityExceeded,
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::CandidateCapacityExceeded,
             subject,
         ),
     })
@@ -21,7 +24,7 @@ pub(super) fn charge(
     subject: &'static str,
     work: u64,
 ) -> Result<(), CoupledSourceReadStop> {
-    use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial as Attempt;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
     synchronous_outputs::observe_scheduling_work(work);
     let denied = |cause: worth_execution::WorkCeilingDenial| {
         CoupledSourceReadStop::capture(Attempt::relational_read_stopped(cause.into(), subject))

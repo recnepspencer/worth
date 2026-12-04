@@ -141,7 +141,7 @@ impl CheckedReadLayout {
         &self,
         transition: &crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition,
         control: super::super::super::retained_decision_facts::StorageControl<'_, '_>,
-    ) -> Result<Arc<Self>, super::super::super::retained_decision_facts::StoreDenial> {
+    ) -> Result<Arc<Self>, worth_query_execution_runtime::facade::StoreDenial> {
         use super::reattribution::storage_denial;
         control.check_live()?;
         let memory = if control.policy().uses_accounting() {

@@ -1,14 +1,12 @@
 //! Seals the actual prepared native body once, at its retained occurrence snapshot.
-use super::super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationCommitDenial,
-    WorthQueryApplicationEffectProgram,
-};
+use super::super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationEffectProgram};
 use worth_query_admission::facade::authentication_event::{
     WorthQueryAuthenticationEventDenial, WorthQueryAuthenticationEventIntent,
 };
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationScopeBinding,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub type BodyCandidate<Schema, Binding> = WorthQueryApplicationEffectProgram<Schema, <Binding as ApplicationMutationBinding<Schema>>::Operation, <Binding as ApplicationMutationBinding<Schema>>::Input, <<Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope>;
 

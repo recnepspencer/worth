@@ -15,10 +15,10 @@ use super::super::RecordedGeneration;
 use super::super::RecordedOutput;
 use super::generation_append::PreparedGenerationAppend;
 use super::stable_publication::PreparedStableLineagePublication;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind as Kind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub enum StablePublicationStop {
     Demand(WorthQueryOutputDemandDenial),

@@ -1,31 +1,14 @@
 //! A freshly performed consumer restores missing derived upstream rows.
 use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::PublicationRecoveryStop;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
-
-pub enum PublicationRecoveryStop {
-    Reason(FullVerificationReason),
-    Closure(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop),
-    Registration(crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementRegistrationStop),
-    Admission(worth_relational::facade::mvcc::CompanionPreflightStop),
-}
-
-impl PublicationRecoveryStop {
-    fn reason(self) -> FullVerificationReason {
-        match self {
-            Self::Reason(reason) => reason,
-            Self::Closure(_) | Self::Registration(_) | Self::Admission(_) => {
-                FullVerificationReason::RegistrationIncomplete
-            }
-        }
-    }
-}
 
 enum Visit<'a> {
     Enter(&'a ConsumedOutputEvidence),
@@ -68,7 +51,7 @@ impl ConsumedOutputEvidence {
                     checked.insert(Arc::clone(evidence.identity()));
                     let state = owner
                         .currentness(selected, evidence.identity())
-                        .map_err(|stop| PublicationRecoveryStop::Registration(crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementRegistrationStop::Admission(stop)))?;
+                        .map_err(|stop| PublicationRecoveryStop::Registration(worth_query_execution_contracts::facade::SettlementRegistrationStop::Admission(stop)))?;
                     if !state.no_row_answers() {
                         continue;
                     }

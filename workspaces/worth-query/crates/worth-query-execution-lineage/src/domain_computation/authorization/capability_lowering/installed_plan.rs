@@ -23,8 +23,8 @@ use crate::domain_computation::authorization::capability_registry::{
     WorthQueryCapabilityPathTemplate, WorthQueryCapabilityRequestBindings,
     WorthQueryCapabilityRuleBinding, WorthQueryCapabilityUpperBoundBindings,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct WorthQueryInstalledCapabilityPlan {
     correspondence: worth_runtime_bridge::facade::BridgeAuthorizationCorrespondenceIdentity,

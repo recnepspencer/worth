@@ -73,7 +73,8 @@ impl DeclaredProducerBinding {
     #[doc(hidden)]
     pub fn input_reuse_mut_for_test(
         &mut self,
-    ) -> &mut Option<super::super::WorthQueryProducerInputReuseContract> {
+    ) -> &mut Option<worth_query_execution_contracts::facade::WorthQueryProducerInputReuseContract>
+    {
         &mut self.input_reuse
     }
 }
@@ -203,7 +204,9 @@ impl DeclaredProducerBinding {
         supported: Vec<WorthQueryProducerApplicability>,
         required_invariants: Vec<WorthQueryProducerInvariantRequirement>,
         reuse_policy: String,
-        input_reuse: Option<super::super::WorthQueryProducerInputReuseContract>,
+        input_reuse: Option<
+            worth_query_execution_contracts::facade::WorthQueryProducerInputReuseContract,
+        >,
         output_equivalence: Option<
             super::super::super::native_field_contract::NativeFieldBindingExpectation,
         >,

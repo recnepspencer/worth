@@ -3,9 +3,10 @@ use worth_relational::facade::identity::EntityId;
 use super::{
     denial, select_transition, CompiledWorkflowDefinition, CompiledWorkflowNodeKind,
     SelectedWorkflowAssessment, SelectedWorkflowTransition, SelectedWorkflowTransitionKind,
-    WorkflowTransitionProgressBasis, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind,
+    WorkflowTransitionProgressBasis,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn select_assessment_collection(
     compiled: &CompiledWorkflowDefinition,

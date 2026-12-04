@@ -1,7 +1,7 @@
 use super::WorthQueryApplicationEffectEntity;
 use super::WorthQueryApplicationEffectProgramBuilder;
 use crate::domain_computation::primary_graph::application_attempt::effect_program::EffectEntityBorrowedExt;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>

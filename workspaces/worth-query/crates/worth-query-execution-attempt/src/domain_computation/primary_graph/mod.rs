@@ -15,7 +15,7 @@ pub use worth_query_execution_lineage::facade::primary_graph::{
     source_facts, source_read_equivalence, source_read_verification, structural_walk,
 };
 pub mod source_disclosure;
-pub use worth_query_execution_lineage::facade::primary_graph::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage, WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitOutcomeIdentity, WorthQueryApplicationCommitReceipt, WorthQueryApplicationManagedCleanup, WorthQueryApplicationObservedFact, WorthQueryApplicationOutputCorrespondence, WorthQueryApplicationOutputPosture, WorthQueryApplicationOutputProjectionDenial, WorthQueryApplicationReadObservation, WorthQueryApplicationTypedOutputCorrespondence, WorthQueryApplicationUncommitted, WorthQueryBootstrapAdvancementPhase, WorthQueryCommittedProductPublication, WorthQueryForeignAdvancementPhase, WorthQueryGeneratedOutputInvariantAdmissionDenial, WorthQueryObservedSource, WorthQueryOperationProjectionDenial, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind, WorthQueryOutputDemandSettlement, WorthQueryOutputReadCloseDenial, WorthQueryOutputSourceEvidence, WorthQueryOutputSourceReplay, WorthQueryPrimaryGraph, WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind, WorthQueryPrimaryGraphIntegrationHandle, WorthQueryPrincipalResolutionMode, WorthQueryRecoveredProducerPublication, WorthQuerySourceCurrentnessFailure};
+pub use worth_query_execution_lineage::facade::primary_graph::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitOutcomeIdentity, WorthQueryApplicationCommitReceipt, WorthQueryApplicationManagedCleanup, WorthQueryApplicationObservedFact, WorthQueryApplicationOutputCorrespondence, WorthQueryApplicationOutputPosture, WorthQueryApplicationOutputProjectionDenial, WorthQueryApplicationReadObservation, WorthQueryApplicationTypedOutputCorrespondence, WorthQueryApplicationUncommitted, WorthQueryBootstrapAdvancementPhase, WorthQueryCommittedProductPublication, WorthQueryForeignAdvancementPhase, WorthQueryGeneratedOutputInvariantAdmissionDenial, WorthQueryObservedSource, WorthQueryOperationProjectionDenial, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind, WorthQueryOutputDemandSettlement, WorthQueryOutputReadCloseDenial, WorthQueryOutputSourceEvidence, WorthQueryOutputSourceReplay, WorthQueryPrimaryGraph, WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind, WorthQueryPrimaryGraphIntegrationHandle, WorthQueryPrincipalResolutionMode, WorthQueryRecoveredProducerPublication, WorthQuerySourceCurrentnessFailure};
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_outcome::denial::advancement::WorthQueryAdvancementDenialCommitExt;
 pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::computation::WorthQueryMemoryLimitLevel;
 #[cfg(test)]
@@ -83,7 +83,6 @@ pub use provider::{
     WorthQueryPrimaryLogicalGraph, WorthQueryRetainedPreImageSeal,
     WorthQueryRetainedRelationPreImageSeal, WorthQueryUnpublishedIdempotencyDisposition,
 };
-pub use retained_correction::WorthQueryCorrectionRetentionDenial;
 pub use schema_layout::{WorthQueryPrimaryGraphLayout, WorthQueryPrimaryPrincipalBindingLayout};
 pub use source_facts::{validate_source_principal_facts, SourceFactsAllocation};
 
@@ -104,7 +103,6 @@ pub use worth_query_execution_foundation::facade::primary_graph::value_decode::W
 pub use worth_query_execution_lineage::facade::primary_graph::entity_key::WorthQueryApplicationEntityKey;
 pub use worth_query_execution_lineage::facade::primary_graph::entity_resolution::WorthQueryApplicationEntityIdentity;
 pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantMutationTarget;
-pub use worth_query_execution_lineage::facade::primary_graph::workflow::WorthQueryWorkflowInstanceProgressCounters;
 pub use worth_query_execution_lineage::facade::primary_graph::{
     WorthQuerySourceExpectationDenial, WorthQuerySourceExpectationDenialKind,
 };
@@ -132,15 +130,11 @@ pub use application_runtime::{
     PerformedInstalledTransportCompletion, WorthQueryPerformedInboundCompletion,
     WorthQueryUnpublishedInboundCompletion,
 };
-pub use worth_query_execution_lineage::facade::primary_graph::workflow::WorthQueryWorkflowCompilationReuseCounters;
 
 pub mod query_obligations;
 
+pub use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 pub use application_attempt::{PublishedWorkflowDefinitionRef, PublishedWorkflowInstanceRef};
-pub use crate::domain_computation::authorization::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryOperationAuthorizationDenial,
-};
-pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::idempotency_resolution::denial::WorthQueryApplicationIdempotencyResolutionDenial;
 
 pub use application_attempt::retained_decision_facts::StorageControl;
 
@@ -179,15 +173,10 @@ pub use worth_query_execution_contracts::facade::WorthQueryManagedComputationRes
 pub use worth_query_execution_contracts::facade::{
     relational_execution_kind, VerificationCapacityStop, WorthQueryEntityResolutionDenialKind,
 };
-pub use worth_query_execution_lineage::facade::primary_graph::{
-    application_attempt::compare_and_commit::commit_receipt::committed_changes::WorthQueryApplicationCommittedChanges,
-    application_attempt::idempotency_resolution::denial::WorthQueryApplicationIdempotencyResolutionDenialKind,
-    application_contribution::partitioned_computation::incremental::published_state::observe_discarded,
-    application_contribution::WorthQueryProducerInvariantRequirement,
-    application_query::observed_source::WorthQuerySourceExpectationKind,
-    handler::decision_context_use::DecisionContextUse,
-    resolution_denial::WorthQueryPrincipalResolutionDenial,
-};
+pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_receipt::committed_changes::WorthQueryApplicationCommittedChanges;
+pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::partitioned_computation::incremental::published_state::observe_discarded;
+pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::WorthQueryProducerInvariantRequirement;
+pub use worth_query_execution_lineage::facade::primary_graph::handler::decision_context_use::DecisionContextUse;
 pub use worth_query_execution_runtime::facade::basis_identities::WorthQueryApplicationBasisIdentity;
 
 pub use application_attempt::idempotency_resolution_types::{
@@ -203,7 +192,6 @@ pub mod program_occurrence;
 pub use program_occurrence::{OriginalProgramMeaning, WorthQueryProgramSupportInterpretation};
 
 pub use application_attempt::provider_execution::external_dispatch::durable_attempt;
-pub use application_runtime::recorded_completion_denial::WorthQueryRecordedCompletionDenial;
 pub use provider::WorthQueryReleasedApplicationEffect;
 pub use worth_query_execution_lineage::facade::primary_graph::program_occurrence::program_revision_rendering;
 

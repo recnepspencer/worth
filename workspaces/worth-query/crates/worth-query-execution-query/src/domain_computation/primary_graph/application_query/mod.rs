@@ -47,15 +47,15 @@ pub use managed_index::{
     WorthQueryManagedIndex, WorthQueryManagedIndexCandidateWriter,
     WorthQueryManagedIndexContentReadDenial, WorthQueryManagedIndexControl,
     WorthQueryManagedIndexDenial, WorthQueryManagedIndexDenialCause,
-    WorthQueryManagedIndexInvariantDenial, WorthQueryManagedIndexLifecycle,
-    WorthQueryManagedIndexNodeId, WorthQueryManagedIndexNodeRegion,
-    WorthQueryManagedIndexNodeWriter, WorthQueryManagedIndexNodes,
-    WorthQueryManagedIndexPredicateProvider, WorthQueryManagedIndexPredicateSummary,
-    WorthQueryManagedIndexProbeValue, WorthQueryManagedIndexProvider,
-    WorthQueryManagedIndexProviderFailure, WorthQueryManagedIndexProviderStop,
-    WorthQueryManagedIndexRefinementProvider, WorthQueryManagedIndexRefusal,
-    WorthQueryManagedIndexSourceChange, WorthQueryManagedIndexSourceRow,
-    WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
+    WorthQueryManagedIndexInvariantDenial, WorthQueryManagedIndexNodeId,
+    WorthQueryManagedIndexNodeRegion, WorthQueryManagedIndexNodeWriter,
+    WorthQueryManagedIndexNodes, WorthQueryManagedIndexPredicateProvider,
+    WorthQueryManagedIndexPredicateSummary, WorthQueryManagedIndexProbeValue,
+    WorthQueryManagedIndexProvider, WorthQueryManagedIndexProviderFailure,
+    WorthQueryManagedIndexProviderStop, WorthQueryManagedIndexRefinementProvider,
+    WorthQueryManagedIndexRefusal, WorthQueryManagedIndexSourceChange,
+    WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexSourceRows,
+    WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
     WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexWorkDenial,
 };
 pub use managed_index::{
@@ -102,8 +102,8 @@ pub mod resource_lifecycle;
 pub mod runtime_support;
 pub use access_context::WorthQueryApplicationQueryAccessContext;
 pub use access_receipt::{
-    WorthQueryApplicationQueryAccessReceipt, WorthQueryApplicationQueryOmissionPosture,
-    WorthQueryApplicationQueryRootPathStepRead, WorthQueryApplicationQueryWorkEvidence,
+    WorthQueryApplicationQueryAccessReceipt, WorthQueryApplicationQueryRootPathStepRead,
+    WorthQueryApplicationQueryWorkEvidence,
 };
 pub use admitted_result::WorthQueryApplicationQueryRequestAffinity;
 pub use admitted_result::{
@@ -113,7 +113,6 @@ pub use admitted_result::{
 pub use authorization_work::WorthQueryApplicationAuthorizationWorkEvidence;
 
 pub use continuation::{
-    WorthQueryApplicationContinuationDenial, WorthQueryApplicationContinuationDenialKind,
     WorthQueryApplicationContinuationPageResult, WorthQueryApplicationQueryContinuation,
 };
 pub use controls::WorthQueryApplicationQueryControls;
@@ -138,19 +137,18 @@ pub use disclosure::{
 pub use graph_read_plan_binding::WorthQueryAdmittedApplicationQueryPlan;
 pub use live::{
     WholeResultLiveStageForTest, WorthQueryApplicationLiveCauseDenialKind,
-    WorthQueryApplicationLiveCloseOutcome, WorthQueryApplicationLiveControlDenial,
-    WorthQueryApplicationLiveControls, WorthQueryApplicationLiveLease,
-    WorthQueryApplicationLiveOpenDenial, WorthQueryApplicationLiveOpenDenialKind,
-    WorthQueryApplicationLiveOutcome, WorthQueryApplicationLiveOverflow,
-    WorthQueryApplicationLiveUpdate, WorthQueryApplicationWholeResultLiveLease,
-    WorthQueryApplicationWholeResultLiveOutcome, WorthQueryApplicationWholeResultLiveSnapshot,
-    WorthQueryApplicationWholeResultLiveUpdate, WorthQuerySharedLiveRuntime,
+    WorthQueryApplicationLiveCloseOutcome, WorthQueryApplicationLiveControls,
+    WorthQueryApplicationLiveLease, WorthQueryApplicationLiveOpenDenial,
+    WorthQueryApplicationLiveOpenDenialKind, WorthQueryApplicationLiveOutcome,
+    WorthQueryApplicationLiveOverflow, WorthQueryApplicationLiveUpdate,
+    WorthQueryApplicationWholeResultLiveLease, WorthQueryApplicationWholeResultLiveOutcome,
+    WorthQueryApplicationWholeResultLiveSnapshot, WorthQueryApplicationWholeResultLiveUpdate,
+    WorthQuerySharedLiveRuntime,
 };
 pub use observed_source::{
     BoundStableObservedSourceFacts, PreparedObservedSourceExpectation,
     WorthQueryCheckpointSourceIdentity, WorthQueryObservedScopeSelector,
     WorthQueryObservedSourceEpoch, WorthQueryObservedSourceSelection,
-    WorthQueryRuntimeSourceIdentity,
 };
 pub use observed_source::{
     WorthQueryBoundSourceExpectation, WorthQueryObservedResultSet, WorthQueryObservedSource,
@@ -191,7 +189,6 @@ pub use projection::retained_projection::{
 };
 
 pub use observed_source::{AppliedQuerySource, AppliedQuerySupport, AppliedSourcePublication};
-pub use projection::ProjectionContentComparisonFault;
 
 pub use read_execution::dispatch_witness::DispatchWitness;
 #[cfg(test)]

@@ -5,10 +5,11 @@ use super::complete_read_set_core::{
 use super::mutation_read_attempt_core::MutationReadAttemptCore;
 use super::{
     denial, observation_admission, CompletedHandlerFactBoundary, SealedComputationFacts,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryCompleteApplicationReadSet,
 };
 use worth_execution::ExecutionAllocationPolicy;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl MutationReadAttemptCore<'_, '_, '_> {
     pub(super) fn complete_full(
@@ -225,7 +226,7 @@ impl MutationReadAttemptCore<'_, '_, '_> {
             .len()
             .checked_add(self.source_facts.len())
             .ok_or_else(|| {
-                super::super::retained_decision_facts::StoreDenial::Representability
+                worth_query_execution_runtime::facade::StoreDenial::Representability
                     .into_attempt_denial(operation)
             })?;
         let check_authority = || {

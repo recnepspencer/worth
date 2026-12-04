@@ -5,10 +5,8 @@ use super::{
     adjacency_with_kind, denial, exact, observed_text, observed_u64,
     WorthQueryApplicationObservedFact,
 };
-use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationAttemptDenial,
-    workflow::schema::WorthQueryWorkflowLayout,
-};
+use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 #[allow(clippy::too_many_arguments)]
 pub fn observe_retained_approval_binding(
@@ -123,7 +121,7 @@ pub fn observe_retained_approval_binding(
         })?
     {
         return Err(WorthQueryApplicationAttemptDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::WorkflowApprovalPrincipalStale,
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowApprovalPrincipalStale,
             "workflow approval principal evidence is stale",
         ));
     }
@@ -260,8 +258,15 @@ pub fn observe_retained_approval_binding(
         &layout.approval.authorization_support,
         facts,
         |support| {
-            crate::domain_computation::authorization::decode_workflow_approval_support(execution, support)
-            .map_err(|cause| crate::domain_computation::primary_graph::workflow::actor::decoded_denial(cause, "workflow approval capability support is invalid"))
+            crate::domain_computation::authorization::decode_workflow_approval_support(
+                execution, support,
+            )
+            .map_err(|cause| {
+                crate::domain_computation::primary_graph::workflow::actor::decoded_denial(
+                    cause,
+                    "workflow approval capability support is invalid",
+                )
+            })
         },
     )?;
     let dependencies = super::approval_text::decode(

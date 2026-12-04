@@ -5,9 +5,9 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
-use crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial as Preparation;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Preparation;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -30,11 +30,11 @@ use crate::domain_computation::execution_runtime::product_world::WorthQueryReser
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::WorthQueryProductUnpublishedApplication;
 
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::{
     WorthQueryCommittedDispatchOutboxObservation, WorthQueryInstalledTransportCompletionBinding,
 };
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 use worth_runtime_world::facade::ProductBranchIncarnation;
 
 pub(in crate::domain_computation::primary_graph::application_runtime) use super::pending::{

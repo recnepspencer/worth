@@ -3,6 +3,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::num::NonZeroU64;
 use worth_foundational::facade::BoundaryProtocolVersion;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
 const MAGIC: &[u8; 8] = b"WQDSP001";
 pub(super) const FRAME_ENVELOPE_BYTES: u64 = 8 + 4 + 16 + 8 + 32 + 8 + 32;
@@ -64,8 +65,8 @@ pub(super) fn encode(
 }
 
 fn observation_tag(observation: QueryDispatchRecordedObservation) -> [u8; 2] {
+    use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation as Observation;
     use worth_query_execution_contracts::facade::QueryDispatchUnresolvedCause as Cause;
-    use QueryDispatchRecordedObservation as Observation;
     match observation {
         Observation::Completed => [0, 0],
         Observation::Acknowledged => [1, 0],
@@ -89,8 +90,8 @@ fn observation_tag(observation: QueryDispatchRecordedObservation) -> [u8; 2] {
 fn read_observation(
     tag: [u8; 2],
 ) -> Result<QueryDispatchRecordedObservation, QueryDispatchJournalDenial> {
+    use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation as Observation;
     use worth_query_execution_contracts::facade::QueryDispatchUnresolvedCause as Cause;
-    use QueryDispatchRecordedObservation as Observation;
     Ok(match tag {
         [0, 0] => Observation::Completed,
         [1, 0] => Observation::Acknowledged,

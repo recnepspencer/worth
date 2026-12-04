@@ -1,6 +1,5 @@
 //! Prepare the whole settlement's cold-recovery facts before World submission.
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
 use crate::domain_computation::primary_graph::{
     application_attempt::{
         WorthQueryApplicationOutputPosture as Posture, WorthQueryCheckpointOutputRole,
@@ -13,6 +12,7 @@ use crate::domain_computation::primary_graph::{
     query_obligations::QueryAcceptedOutputRecord,
 };
 use worth_foundational::facade::DurableCompositeCommitIdentity;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 
 impl WorthQueryReservedSettlementCommit {
     /// Encode seed facts separately from accepted postconditions. The durable

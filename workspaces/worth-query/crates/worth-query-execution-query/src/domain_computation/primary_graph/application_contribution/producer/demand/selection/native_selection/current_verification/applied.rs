@@ -1,15 +1,11 @@
 //! Existing outputs verified at this exact proposed edit, never Current or settlement.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        retained_decision_facts::StorageControl,
-        WorthQueryApplicationAttemptDenial as AttemptDenial,
-    },
-    application_checkpoint::facts::{FactPayload, FactSequence},
-    application_contribution::producer::execution::denial::candidate_support_denied,
-    application_query::AppliedQuerySource,
-    WorthQueryApplicationObservedFact as Fact,
-};
+use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
+use crate::domain_computation::primary_graph::application_checkpoint::facts::{FactPayload, FactSequence};
+use crate::domain_computation::primary_graph::application_contribution::producer::execution::denial::candidate_support_denied;
+use crate::domain_computation::primary_graph::application_query::AppliedQuerySource;
+use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as AttemptDenial;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -110,7 +106,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         let observation = before.observation();
         let read_identity =
             crate::basis::WorthQueryProductBranchReadIdentity::from_observation(observation);
-        let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(source.root());
+        let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source.root());
         let mut lineage = graph
             .output_lineage_ref()
             .lock()

@@ -84,7 +84,7 @@ fn local_full_verification_requirement_overrides_a_clean_actor_row() {
         .authority_identity_for_test()
         .as_u64();
     let schema = (*world.application.installed_schema_for_test()).binding_identity();
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity);
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity);
     lineage.record_restoration_for_test(
         TypeId::of_for_test::<StatusOutput>(),
         runtime_authority,

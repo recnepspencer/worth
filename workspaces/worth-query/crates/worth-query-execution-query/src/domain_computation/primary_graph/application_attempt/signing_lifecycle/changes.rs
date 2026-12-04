@@ -78,7 +78,7 @@ pub fn select(
                         )
                         .map_err(|cause| {
                             attempt(
-                                super::super::super::WorthQueryApplicationAttemptDenial::from(
+                                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
                                     cause,
                                 ),
                             )
@@ -100,8 +100,9 @@ pub fn select(
         };
         for field in rule.subjects() {
             if match effect {
-                Effect::UpdateEntity { entity, .. }
-                | Effect::PatchEntityFields { entity, .. } => entity != field.entity(),
+                Effect::UpdateEntity { entity, .. } | Effect::PatchEntityFields { entity, .. } => {
+                    entity != field.entity()
+                }
                 _ => false,
             } {
                 continue;

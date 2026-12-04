@@ -124,11 +124,9 @@ impl FailedDecisionRead {
     pub fn into_attempt_denial(
         self,
         operation: &str,
-    ) -> crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial {
-        use crate::domain_computation::primary_graph::{
-            WorthQueryApplicationAttemptDenial as Denial,
-            WorthQueryApplicationAttemptDenialKind as Kind,
-        };
+    ) -> worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial {
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
         match self {
             Self::Execution(cause) => Denial::relational_read_stopped(cause, operation),
             failed => Denial::new(Kind::MissingAuthoritativeFact, format!("{failed:?}")),

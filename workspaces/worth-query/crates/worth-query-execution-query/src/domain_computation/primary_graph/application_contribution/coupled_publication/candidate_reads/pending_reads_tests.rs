@@ -2,7 +2,7 @@
 //! decision's frame is kept only once it is adopted, a chain's successor
 //! replaces what its superseded round read, and a reset forgets all.
 use super::{DecisionReads, PendingReads, ReadOwner};
-use worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::PendingNameRead;
+use worth_query_execution_contracts::facade::PendingNameRead;
 use worth_relational::facade::lineage::PersistentNameSubjectKind;
 
 fn birth(byte: u8) -> PendingNameRead {

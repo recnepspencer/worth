@@ -1,6 +1,7 @@
 //! Every outbox row one branch can see, with the branch that committed it.
 use super::*;
 use worth_foundational::facade::ContractValidatedAspectValueView;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::history::BranchId;
 

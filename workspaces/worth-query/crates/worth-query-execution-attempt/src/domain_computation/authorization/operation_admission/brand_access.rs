@@ -11,12 +11,13 @@ use worth_relational::facade::authorization::RelationalAuthorizationObservationC
 use super::access::WorthQueryWorkflowApprovalAuthority;
 use super::{WorthQueryAdmittedApplicationOperation, WorthQueryOperationAdmissionIdentity};
 use crate::domain_computation::authorization::{
-    WorkflowApprovalRequestEncodingDenial, WorthQueryAdmissionLapse,
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationScopeBinding,
+    WorkflowApprovalRequestEncodingDenial, WorthQueryOperationScopeBinding,
     WorthQueryRetainedAuthorizationDecisionFacts,
 };
 use crate::domain_computation::primary_graph::workflow::actor::encoding::FundedActorText;
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;
+use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>
@@ -143,7 +144,7 @@ impl<Schema, Operation, Input, Scope>
     #[inline]
     pub(crate) fn capability_authorization_refresh(
         &mut self,
-    ) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>> {
+    ) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>>{
         self.core.capability_authorization_refresh()
     }
 
@@ -241,7 +242,7 @@ impl<Schema, Operation, Input, Scope>
     #[inline]
     pub(crate) fn bind_source_expectation_kind(
         &mut self,
-        kind: crate::domain_computation::primary_graph::WorthQuerySourceExpectationKind,
+        kind: worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind,
     ) {
         self.core.bind_source_expectation_kind(kind)
     }
@@ -249,7 +250,7 @@ impl<Schema, Operation, Input, Scope>
     #[inline]
     pub(crate) const fn source_expectation_kind(
         &self,
-    ) -> Option<crate::domain_computation::primary_graph::WorthQuerySourceExpectationKind> {
+    ) -> Option<worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind> {
         self.core.source_expectation_kind()
     }
 

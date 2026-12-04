@@ -1,8 +1,9 @@
 //! Continuable unpublished dispatch correlations resolve strictly once published.
 use super::recovered::{describe_observed, native_denial, world_denial, RecoveredDispatchSelector};
 use super::*;
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use worth_foundational::facade::{DurableCompositePublicationAttemptIdentity, WorldOriginalFate};
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_runtime_world::facade::{
     RuntimeWorldInspectionPort, RuntimeWorldObservationPort, RuntimeWorldServiceDenial,
     WorldReadmittedPublicationDenial,

@@ -1,12 +1,11 @@
 use worth_relational::facade::identity::EntityId;
 
 use super::{denial, transition_identity, SettledWorkflowTransition};
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
 use crate::domain_computation::primary_graph::workflow::definition::{
     CompiledWorkflowDefinition, CompiledWorkflowNodeKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub struct SelectedWorkflowTransitionReplay {
     node_path: String,

@@ -4,8 +4,8 @@ use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 
 use super::causal_event::ExternalEffectPosture;
 use super::classification::{ExternalEffectClassification, ExternalRailTransportFault};
-use super::correlation::ExternalEffectCorrelationIdentity;
 use super::proven_no_effect::ExternalEffectProvenNoEffect;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryExternalDispatchPostureKind {

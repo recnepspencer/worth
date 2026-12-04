@@ -17,7 +17,7 @@ pub fn collect(census: &mut crate::inline_type_sizes::Census) {
         );
         owner.field::<worth_runtime_world::facade::CompositeCommitIdentity>("world");
         owner.field::<RelationalCommitReceipt>("relational");
-        owner.field::<super::super::correction_coordinates::WorthQueryCorrectionSourceMember>(
+        owner.field::<worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember>(
             "member",
         );
     }

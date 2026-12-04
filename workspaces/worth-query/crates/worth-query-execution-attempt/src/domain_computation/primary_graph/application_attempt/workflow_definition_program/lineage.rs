@@ -2,13 +2,12 @@ use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 
 use super::super::fact::{observe_adjacency, observe_indexed_entity_selection};
-use super::super::{
-    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
-};
+use super::super::{WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact};
 use super::WorkflowDefinitionExpectedPredecessor;
 use crate::domain_computation::primary_graph::workflow::definition::WorkflowLineagePublicationTarget;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 const LINEAGE_LOOKUP_LIMIT: usize = 2;
 pub(super) const CURRENT_DEFINITION_WORK_LIMIT: usize = 2;

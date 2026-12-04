@@ -35,9 +35,9 @@ use crate::domain_computation::primary_graph::{
 pub(in crate::domain_computation::primary_graph::product_operation) struct ExpectedSourceQualification {
     runtime_authority: u64,
     schema: worth_query_installation::facade::ApplicationSchemaBindingIdentity,
-    scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     runtime_source_identity:
-        crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity,
+        worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
     checkpoint_source_identity:
         crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity,
     selection: crate::basis::WorthQueryProductBranchReadIdentity,
@@ -99,7 +99,7 @@ where
             ExpectedSourceQualification {
                 runtime_authority: source.runtime_authority(),
                 schema: source.schema_binding(),
-                scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(source_root),
+                scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source_root),
                 runtime_source_identity: source_identity,
                 checkpoint_source_identity,
                 selection,

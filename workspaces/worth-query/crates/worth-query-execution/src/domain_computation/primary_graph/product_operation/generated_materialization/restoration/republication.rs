@@ -10,13 +10,12 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::super::ProducerQualification;
+use crate::domain_computation::primary_graph::output_lineage::invalidation::register_republished;
+use crate::domain_computation::primary_graph::output_lineage::PreparedNativeOutputWitness;
 use crate::domain_computation::primary_graph::{
-    output_lineage::{
-        invalidation::{register_republished, FullVerificationReason},
-        PreparedNativeOutputWitness,
-    },
     WorthQueryApplicationOutputCorrespondence, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// A restoration republishes the exact retained output on the runtime

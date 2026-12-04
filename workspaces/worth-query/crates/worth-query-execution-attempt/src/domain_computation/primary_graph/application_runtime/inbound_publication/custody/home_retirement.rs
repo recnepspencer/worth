@@ -1,6 +1,6 @@
 //! Close-custody correlation set for installed transport completion.
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use std::collections::BTreeSet;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 #[derive(Default)]
 pub struct InstalledTransportCloseCustody {

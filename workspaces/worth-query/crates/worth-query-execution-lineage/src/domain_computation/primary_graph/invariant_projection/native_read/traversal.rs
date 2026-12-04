@@ -2,8 +2,8 @@
 use super::super::relation_identity::RawInvariantRelation;
 use super::super::traversal::{endpoint_unavailable, foreign, work_budget_exceeded};
 use super::*;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_declaration::facade::application_schema::RelationDirection;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 use worth_relational::facade::{
     identity::RelationId,
     runtime::{ProjectionAspectScope, RelationReadRecord, VisibilityProjectionView},
@@ -245,4 +245,4 @@ impl NativeRead<'_, '_> {
     }
 }
 
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind;

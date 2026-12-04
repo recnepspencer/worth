@@ -41,7 +41,7 @@ impl PublishedStableLineage {
     }
     pub fn source_scope(
         &self,
-    ) -> crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding {
+    ) -> worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding {
         self.recorded().settlement_identity.source().scope
     }
     pub fn source_partition_identity(&self) -> Option<[u8; 32]> {

@@ -1,11 +1,11 @@
 //! Request-funded counters; a refused start never contacts the handler.
 use super::super::super::execution::CoupledSourceReadStop;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial as Attempt;
 use crate::domain_computation::primary_graph::{
     WorthQueryOutputDemandDenial as Denial, WorthQueryOutputDemandDenialKind as Kind,
 };
 use std::num::NonZeroUsize;
 use worth_execution::{ExecutionOrderedMap, ExecutionOrderedMapDenial, ExecutionRequest};
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::identity::EntityId;
 type Route = (EntityId, &'static str, [u8; 32]);
 pub struct ProducerRoundBudget {

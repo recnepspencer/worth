@@ -1,6 +1,7 @@
 //! Persistent canonical order; ranks are views, never stored suffix positions.
 use super::*;
 use worth_execution::ExecutionOrderedMap;
+use worth_query_execution_contracts::facade::CallSequenceDenial;
 pub struct CallShape {
     pub order: ExecutionOrderedMap<ComputationRead, ()>,
     pub prefix: usize,

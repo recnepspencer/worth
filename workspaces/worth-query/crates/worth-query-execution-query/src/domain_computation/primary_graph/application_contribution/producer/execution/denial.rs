@@ -1,8 +1,7 @@
 use super::{WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind};
-use crate::domain_computation::primary_graph::{
-    MutationHandlerExecutionDenial, WorthQueryApplicationAttemptDenialKind,
-};
+use crate::domain_computation::primary_graph::MutationHandlerExecutionDenial;
 use worth_query_declaration::facade::application_operation::ApplicationMutationIdentityDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 
 mod candidate_support;
 pub use candidate_support::candidate_support_denied;
@@ -80,7 +79,7 @@ pub fn request_admission_denied(
 /// The request's principal did not resolve; the stop stays with the request.
 pub fn principal_rejected(
     subject: &str,
-    error: crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial,
+    error: worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial,
 ) -> ProducerExecutionStop {
     let kind = WorthQueryOutputDemandDenialKind::of_principal_resolution(error.kind());
     request_admission_rejected(denial(kind, format!("{subject}: {error:?}")))
@@ -97,7 +96,7 @@ pub fn scope_rejected(
 
 pub fn request_authority_denied(
     subject: &str,
-    error: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    error: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
 ) -> ProducerExecutionStop {
     request_admission_rejected(request_authority_stop(subject, error.kind()))
 }
@@ -105,7 +104,7 @@ pub fn request_authority_denied(
 /// The stop of a request refused authorization.
 pub fn request_authority_stop(
     subject: &str,
-    kind: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+    kind: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
 ) -> WorthQueryOutputDemandDenial {
     denial(
         WorthQueryOutputDemandDenialKind::of_request_authorization(kind),
@@ -281,7 +280,7 @@ pub fn handler_execution_failed(
             denial
         }
         Err(error) => {
-            if let Some(attempt) = std::error::Error::source(&error).and_then(|source| source.downcast_ref::<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>())
+            if let Some(attempt) = std::error::Error::source(&error).and_then(|source| source.downcast_ref::<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>())
                 && let Some(cause) = attempt.unobserved_write()
             {
                 return denial(WorthQueryOutputDemandDenialKind::UnobservedWrite(cause.clone()), subject.to_owned());

@@ -1,6 +1,7 @@
 //! Source binding consumes the validation owner's unique admission loan.
 use super::*;
 use crate::domain_computation::primary_graph::SourceFactExpansionControlExt;
+use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
 use worth_query_execution_lineage::facade::ports::BoundSourceExpectationInternalPort as _;
 impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation, Input, Scope>
     CheckedMutableSourceAdmission<'_, Schema, Operation, Input, Scope>

@@ -1,5 +1,5 @@
 //! Completed effect and normalization addresses, paired with the current body.
-use super::super::retained_decision_facts::{StorageControl, StoreDenial};
+use super::super::retained_decision_facts::StorageControl;
 use super::super::WorthQueryApplicationObservedFact as Fact;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use std::collections::BTreeMap;
@@ -8,6 +8,7 @@ use worth_execution::ExecutionMemoryReservation;
 use worth_foundational::facade::{
     prepare_aspect_value_identity_basis, AspectFieldLocator, AspectKey,
 };
+use worth_query_execution_runtime::facade::StoreDenial;
 use worth_relational::facade::identity::{EntityId, RelationId};
 
 pub mod complete_sources;

@@ -1,8 +1,7 @@
 //! Declared output names keep their typed refusal through the commit denial.
-use super::{
-    denial_cause::DenialCause, WorthQueryApplicationCommitDenial,
-    WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
-};
+use super::denial_cause::DenialCause;
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 use worth_query_execution_naming::facade::{LineageNameDenial, WorthQueryOutputNameDenial};
 
 impl WorthQueryApplicationCommitDenial {

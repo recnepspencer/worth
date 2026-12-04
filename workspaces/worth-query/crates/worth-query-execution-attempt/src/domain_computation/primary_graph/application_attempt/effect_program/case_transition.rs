@@ -1,6 +1,4 @@
 //! Repeated case writes replace only their own pending sibling-clear slots.
-use super::WorthQueryApplicationAttemptDenial as Denial;
-use super::WorthQueryApplicationAttemptDenialKind as Kind;
 use super::WorthQueryApplicationEffectProgramBuilder as Builder;
 use super::WorthQueryApplicationRealizedEffect as Effect;
 use crate::domain_computation::primary_graph::fragment_view::ErasedCandidate;
@@ -9,6 +7,8 @@ use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::AspectDefinition;
 use worth_query_declaration::facade::application_schema::fragment::GroupDefinition;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 
 use worth_relational::facade::identity::EntityId;
 

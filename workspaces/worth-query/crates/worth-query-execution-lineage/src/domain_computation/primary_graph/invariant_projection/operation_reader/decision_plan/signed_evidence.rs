@@ -4,21 +4,20 @@ use super::{
     ApplicationSchema, WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryInvariantEntityIdentity,
 };
+use crate::domain_computation::primary_graph::application_contribution::{
+    advancement_denial, QueryRequestExecution,
+};
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::operation_body::PreparedRequirementOperand;
 use worth_foundational::expression_api::ExpressionValue;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationBodyRequirementDirection as Direction,
     ApplicationOperationBodyRequirementSource as Operand,
     ApplicationSigningEvidenceSource as Source,
 };
-use {
-    crate::domain_computation::primary_graph::{
-        application_contribution::{advancement_denial, QueryRequestExecution},
-        operation_body::PreparedRequirementOperand,
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    },
-    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
-};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>

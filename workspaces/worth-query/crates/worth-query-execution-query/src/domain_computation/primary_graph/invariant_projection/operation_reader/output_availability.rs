@@ -4,7 +4,11 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_lineage::facade::ports::InvariantProjectionReaderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::OperationInvariantProjectionReaderInternalPort as _;
 use super::*;
-use {crate::domain_computation::primary_graph::{application_attempt::{SourcePublicationRead, WorthQueryApplicationFactKey}, application_contribution::{WorthQueryApplicationOutputDemand, WorthQueryProducerOutputFamily}, application_query::{ApplicationQueryNativeAccess, SourceQueryObservationStop, SourceQueryReaderAccess}, invariant_projection::{ObservedOutputCandidate, WorthQueryObservedOutputAvailability, WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState}}, worth_query_execution_lineage::facade::observed_output_posture::ObservedOutputPosture};
+use crate::domain_computation::primary_graph::application_attempt::{SourcePublicationRead, WorthQueryApplicationFactKey};
+use crate::domain_computation::primary_graph::application_contribution::{WorthQueryApplicationOutputDemand, WorthQueryProducerOutputFamily};
+use crate::domain_computation::primary_graph::application_query::{ApplicationQueryNativeAccess, SourceQueryObservationStop, SourceQueryReaderAccess};
+use crate::domain_computation::primary_graph::invariant_projection::{ObservedOutputCandidate, WorthQueryObservedOutputAvailability, WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState};
+use worth_query_execution_contracts::facade::ObservedOutputPosture;
 use worth_query_declaration::facade::{
     application_query::{
         ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeBinding,
@@ -215,7 +219,7 @@ where
                 )
                 .map_err(|stop| {
                     Cause::Registration(
-                        crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementRegistrationStop::Admission(stop),
+                        worth_query_execution_contracts::facade::SettlementRegistrationStop::Admission(stop),
                     )
                 })?;
             Ok((posture, entity))

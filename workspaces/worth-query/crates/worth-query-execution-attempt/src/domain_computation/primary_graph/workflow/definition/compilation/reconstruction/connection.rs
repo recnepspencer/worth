@@ -4,8 +4,7 @@ use worth_relational::facade::identity::EntityId;
 
 use super::{exact_adjacent, observed_optional_text, observed_optional_u64, observed_u64};
 use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
+    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::{
     definition::{
@@ -14,6 +13,8 @@ use crate::domain_computation::primary_graph::workflow::{
     },
     schema::WorthQueryWorkflowLayout,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn compile_connection(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

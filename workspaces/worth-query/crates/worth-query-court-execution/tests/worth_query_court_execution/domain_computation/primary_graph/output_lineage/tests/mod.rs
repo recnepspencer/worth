@@ -32,7 +32,7 @@ fn restoration_keeps_sibling_parameter_partitions_in_one_generation_slot() {
         .authority_identity_for_test()
         .as_u64();
     let schema = (*world.application.installed_schema_for_test()).binding_identity();
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(
         worth_relational::facade::identity::EntityId::new(
             worth_relational::facade::identity::PartitionId::main(),
             1,
@@ -166,7 +166,7 @@ fn restoration_keeps_sibling_parameter_partitions_in_one_generation_slot() {
     let current_checkpoint =
         worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::observed_source::source_identity::identity_kind::WorthQueryCheckpointSourceIdentity::new_for_test([0x31; 32]);
     let current_runtime =
-        worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::observed_source::source_identity::identity_kind::WorthQueryRuntimeSourceIdentity::new_for_test([0x99; 32]);
+        worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::observed_source::source_identity::identity_kind::WorthQueryRuntimeSourceIdentity::new([0x99; 32]);
     let candidates = lineage
         .retained_output_candidates_metered_for_test(
             runtime_authority,

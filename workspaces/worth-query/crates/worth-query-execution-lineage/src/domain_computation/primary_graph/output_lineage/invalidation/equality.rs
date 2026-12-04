@@ -6,11 +6,11 @@ pub mod projection;
 use im::OrdSet;
 
 use super::mark_state::EqualOutputLink;
-use super::mark_state::FullVerificationReason;
 use super::mark_state::MarkState;
-use super::SettlementRegistrationStop;
 use crate::domain_computation::primary_graph::output_lineage::input_cutoff::StableEqualityConsequence;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 /// Register a sealed stable publication. Unsupported physical postings retain
 /// full verification and genuine output custody, without clean equality links.

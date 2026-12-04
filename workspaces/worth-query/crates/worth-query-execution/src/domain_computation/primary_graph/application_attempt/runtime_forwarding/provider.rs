@@ -5,7 +5,7 @@ mod domain_computation_primary_graph_provider_committed_dispatch_outbox {
     use crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt;
     use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::committed_dispatch_outbox::correlation;
     use worth_query_execution_lineage::facade::primary_graph::provider::committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxObservation;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::provider::committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -15,7 +15,7 @@ mod domain_computation_primary_graph_provider_committed_dispatch_outbox {
         pub fn observe_committed_dispatch_outbox_by_correlation(
             &self,
             phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-            correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+            correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
         ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
             self.inner
                 .observe_committed_dispatch_outbox_by_correlation(phase, correlation)

@@ -1,6 +1,7 @@
 use super::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
 use crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
 pub mod publication_appendix;
@@ -53,8 +54,6 @@ pub enum WorthQueryProviderGuardedWorkflowOperationCustody {
     ProductUnpublished(worth_runtime_world::facade::ProductUnpublishedRecoveryHandle),
     Indeterminate(WorthQueryProviderIdempotencyResolutionDenial),
 }
-
-pub use worth_query_execution_lineage::facade::primary_graph::provider::idempotency::WorthQueryProviderIdempotencyResolutionDenial;
 
 impl WorthQueryPrimaryGraphProvider {
     pub fn resolve_guarded_workflow_operation_custody(
@@ -308,18 +307,18 @@ fn pending_publication_denial(
 }
 
 fn idempotency_index_currency_denial(
-    denial: crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial,
 ) -> WorthQueryProviderIdempotencyResolutionDenial {
     match denial {
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Execution(stop) => WorthQueryProviderIdempotencyResolutionDenial::ExecutionDenied(crate::domain_computation::primary_graph::relational_execution_kind(stop, None)),
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Execution(stop) => WorthQueryProviderIdempotencyResolutionDenial::ExecutionDenied(crate::domain_computation::primary_graph::relational_execution_kind(stop, None)),
 
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Basis(
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Basis(
             crate::domain_computation::primary_graph::WorthQueryExactBasisSnapshotDenial::RetentionCapacityExhausted,
         ) => WorthQueryProviderIdempotencyResolutionDenial::RetentionCapacityExhausted,
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Basis(
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Basis(
             crate::domain_computation::primary_graph::WorthQueryExactBasisSnapshotDenial::RetentionIdentityExhausted,
         ) => WorthQueryProviderIdempotencyResolutionDenial::RetentionIdentityExhausted,
-        crate::domain_computation::primary_graph::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Basis(
+        worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Basis(
             crate::domain_computation::primary_graph::WorthQueryExactBasisSnapshotDenial::SnapshotIdentityExhausted,
         ) => WorthQueryProviderIdempotencyResolutionDenial::SnapshotIdentityExhausted,
         _ => WorthQueryProviderIdempotencyResolutionDenial::Unavailable,

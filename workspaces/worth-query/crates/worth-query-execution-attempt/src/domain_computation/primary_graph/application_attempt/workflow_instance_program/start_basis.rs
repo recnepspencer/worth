@@ -3,13 +3,14 @@ use super::{
     check_request_live, denial, observe_adjacency, reconstruct_compiled_definition, supersession,
     ApplicationOperationMarkerIdentity, ApplicationSchema, ApplicationWorkflowSpec,
     PublishedWorkflowDefinitionRef, WorkflowDefinitionCompilationPosture, WorkflowLineageCarry,
-    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
+    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact,
     WorthQueryCompleteApplicationReadSet, WorthQueryInstalledApplicationWorkflowSpec,
     WorthQueryProjectedApplicationMutation,
 };
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<

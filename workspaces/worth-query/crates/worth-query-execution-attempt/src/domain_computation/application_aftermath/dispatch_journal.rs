@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use worth_foundational::facade::{
     CanonicalDigestId, DispatchAttemptIdentity, HomeIdentity, InboundSourceControl,
 };
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 pub mod codec;
 pub mod custody;
 pub mod generation;
@@ -40,15 +41,6 @@ mod tests;
 pub const QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES: u64 = 157;
 
 pub use worth_foundational::facade::ExternalEffectNoEffectCause;
-
-/// The one durable observation of an attempt's external contact.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum QueryDispatchRecordedObservation {
-    Completed,
-    Acknowledged,
-    ProvenNoEffect(ExternalEffectNoEffectCause),
-    Unresolved(QueryDispatchUnresolvedCause),
-}
 
 /// Recorded DATA naming the co-committed outbox effect an attempt contacts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,6 +1,6 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::collections::BTreeMap;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationRequestProjection;
@@ -16,9 +16,8 @@ use super::super::capability_registry::{
 };
 use super::denial;
 use super::support::WorthQueryDelegationResolvedRequest;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 mod activation_material;
 pub use worth_query_execution_attempt::facade::domain_computation::authorization::delegation_progression::binding::program;
@@ -192,7 +191,11 @@ fn derive_activation_proposal<Schema, Scope, Context>(
         },
         authority.proposal_budget,
     )
-    .map_err(|worth_query_installation::facade::WorthQueryDelegationProposalIdentityDenial| delegation_denial(installed))?;
+    .map_err(
+        |worth_query_installation::facade::WorthQueryDelegationProposalIdentityDenial| {
+            delegation_denial(installed)
+        },
+    )?;
     Ok((proposal_identity, canonical_work))
 }
 

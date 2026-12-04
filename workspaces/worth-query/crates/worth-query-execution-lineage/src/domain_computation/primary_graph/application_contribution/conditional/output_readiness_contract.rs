@@ -2,6 +2,7 @@ use worth_query_declaration::facade::{
     canonicalization::CanonicalQueryBundle,
     domain_computation::WorthQueryCancellationSafePointFamily,
 };
+use worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial;
 use worth_query_installation::facade as domain;
 pub mod typed;
 use super::super::native_field_contract::FieldExpectation;
@@ -26,48 +27,6 @@ pub struct WorthQueryOutputReadinessContractBuilder {
         worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus,
     >,
 }
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorthQueryOutputReadinessContractDenial {
-    detail: String,
-    locus:
-        Option<worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus>,
-}
-
-impl From<super::super::native_field_contract::NativeFieldContractDenial>
-    for WorthQueryOutputReadinessContractDenial
-{
-    fn from(denial: super::super::native_field_contract::NativeFieldContractDenial) -> Self {
-        Self {
-            locus: Some(denial.locus),
-            detail: denial.detail,
-        }
-    }
-}
-
-impl WorthQueryOutputReadinessContractDenial {
-    pub fn from_detail(detail: impl Into<String>) -> Self {
-        Self {
-            locus: None,
-            detail: detail.into(),
-        }
-    }
-
-    pub fn field_locus(
-        &self,
-    ) -> Option<&worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus>
-    {
-        self.locus.as_ref()
-    }
-    pub fn detail(&self) -> &str {
-        &self.detail
-    }
-}
-
-worth_query_admission::query_denial_report!(
-    WorthQueryOutputReadinessContractDenial, "query.output.readiness_contract", "The output readiness contract was refused.",
-    match { Self { .. } => (InvalidInput) }
-);
 
 impl WorthQueryOutputReadinessContractBuilder {
     #[allow(clippy::too_many_arguments)]
@@ -302,8 +261,5 @@ fn support_contract() -> domain::WorthQueryOperationSupportRequirements {
 }
 
 pub fn denial(detail: impl Into<String>) -> WorthQueryOutputReadinessContractDenial {
-    WorthQueryOutputReadinessContractDenial {
-        detail: detail.into(),
-        locus: None,
-    }
+    WorthQueryOutputReadinessContractDenial::from_detail(detail)
 }

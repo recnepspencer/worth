@@ -1,9 +1,8 @@
 //! C issues permission; the candidate may not change that permission's support.
 use super::*;
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial as Stop, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use crate::ports::SourceAuthorizationLocus as Locus;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Stop;
 use worth_relational::facade::runtime::{
     ProjectionAspectScope, RelationalAdjacencyDirection as Direction,
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,

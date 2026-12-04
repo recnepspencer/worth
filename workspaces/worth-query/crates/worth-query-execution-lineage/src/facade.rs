@@ -60,17 +60,6 @@ pub mod test_read_stops {
     pub use crate::test_read_stops::*;
 }
 
-pub mod verification_result {
-    pub use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
-}
-
-pub mod projection_traversal_denial {
-    pub use crate::projection_traversal_denial::{
-        WorthQueryInvariantProjectionTraversalDenial,
-        WorthQueryInvariantProjectionTraversalDenialKind,
-    };
-}
-
 pub mod pending_output_read {
     pub use crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead;
 }
@@ -81,16 +70,8 @@ pub mod owned_relation_request {
     };
 }
 
-pub mod observed_output_posture {
-    pub use crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture;
-}
-
 pub mod basis_retention_stop {
     pub use crate::domain_computation::primary_graph::application_query::basis_retention_stop::SelectedQueryBasisRetentionStop;
-}
-
-pub mod aftermath_causal_role {
-    pub use crate::domain_computation::primary_graph::application_attempt::aftermath_causal_role::WorthQueryAftermathCausalRole;
 }
 
 pub mod output_settlement_posture {
@@ -104,5 +85,5 @@ pub mod handler_outcome {
 }
 
 pub mod transport_dispatch_outcome {
-    pub use crate::domain_computation::primary_graph::application_attempt::provider_execution::transport_dispatch_outcome::{InstalledTransportPendingReason, WorthQueryExternalDispatchAdmissionDenial};
+    pub use crate::domain_computation::primary_graph::application_attempt::provider_execution::transport_dispatch_outcome::InstalledTransportPendingReason;
 }

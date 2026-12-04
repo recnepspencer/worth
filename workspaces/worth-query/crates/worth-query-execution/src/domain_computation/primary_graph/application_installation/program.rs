@@ -43,12 +43,9 @@ pub use demand::{
     WorthQuerySettledProgramOutput,
 };
 pub use output_roots::WorthQueryApplicationProgramRoots;
-pub use program_owner::{
-    WorthQueryProgramOwner, WorthQuerySelectedProgramOwner, WorthQuerySelectedProgramOwnerDenial,
-};
+pub use program_owner::{WorthQueryProgramOwner, WorthQuerySelectedProgramOwner};
 pub use program_runtime::{
-    WorthQueryProgramApplicationRuntime, WorthQueryProgramSupportRetirementFailure,
-    WorthQueryProgramSupportRetirementReceipt,
+    WorthQueryProgramApplicationRuntime, WorthQueryProgramSupportRetirementReceipt,
 };
 pub use roster_authoring::WorthQueryApplicationProgramRoster;
 pub use specialized_action::WorthQueryAdmittedProgramOperation;

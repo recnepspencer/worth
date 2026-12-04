@@ -3,12 +3,8 @@ use std::marker::PhantomData;
 use worth_query_admission::facade::application_query::WorthQueryApplicationParameterCanonicalArtifact;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 
-use super::{
-    authority::WorthQueryApplicationQueryContinuation,
-    denial::WorthQueryApplicationContinuationDenial,
-    denial::WorthQueryApplicationContinuationDenialKind,
-    WorthQueryApplicationContinuationPageResult,
-};
+use super::authority::WorthQueryApplicationQueryContinuation;
+use super::WorthQueryApplicationContinuationPageResult;
 use crate::domain_computation::primary_graph::application_query::{
     access_receipt::{
         WorthQueryApplicationQueryReceiptBasis, WorthQueryApplicationQueryReceiptIdentity,
@@ -22,6 +18,9 @@ use crate::domain_computation::primary_graph::application_query::{
 };
 use crate::domain_computation::primary_graph::value_decode::ValueDecodeState;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_runtime::facade::{
+    WorthQueryApplicationContinuationDenial, WorthQueryApplicationContinuationDenialKind,
+};
 
 struct WorthQueryContinuationIdentity {
     runtime_authority: u64,

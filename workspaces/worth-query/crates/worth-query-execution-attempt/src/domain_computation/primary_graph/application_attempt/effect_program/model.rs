@@ -104,7 +104,7 @@ impl<Schema, Operation, Input, Scope>
         accepted: Arc<
             crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence,
         >,
-    ) -> Result<(), super::super::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
         use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
         let owner = accepted.owner();
         let operation = owner
@@ -127,8 +127,8 @@ impl<Schema, Operation, Input, Scope>
                     .handle()
                     .relational_runtime_instance_id()
         {
-            return Err(super::super::WorthQueryApplicationAttemptDenial::new(
-                super::super::WorthQueryApplicationAttemptDenialKind::InboundCompletionBindingMismatch,
+            return Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::InboundCompletionBindingMismatch,
                 "accepted inbound completion is outside the admitted operation or product",
             ));
         }
@@ -219,7 +219,7 @@ impl<Schema, Operation, Input, Scope>
     pub(crate) fn refuse_stale_home_authority(
         &self,
         current: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         self.read_set.admission.refuse_stale_home_authority(current)
     }

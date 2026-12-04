@@ -9,6 +9,7 @@ use worth_relational::facade::authorization::{
 use worth_relational::facade::identity::KindId;
 
 use super::accumulator::WorthQueryCapabilityRuleLoweringAccumulator;
+use crate::domain_computation::authorization::authorization_denial;
 use crate::domain_computation::authorization::capability_binding_lowering::{
     field_locator, kind, relation,
 };
@@ -17,10 +18,8 @@ use crate::domain_computation::authorization::capability_registry::{
     WorthQueryCapabilityElevationLifecycleBindings, WorthQueryCapabilityElevationTemporalBindings,
 };
 use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
-use crate::domain_computation::authorization::{
-    authorization_denial, WorthQueryOperationAuthorizationDenial,
-};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod active_use;
 pub mod approver_conflict;

@@ -1,12 +1,11 @@
 //! Crate-boundary internal port for `WorthQueryRecoveryHandleBinding`.
 //! Never exported on `worth-query-execution::facade` or Host.
 
-use crate::domain_computation::application_aftermath::recovery_handle::{
-    WorthQueryRecoveryHandleBinding, WorthQueryRecoveryHandleDenial,
-};
+use crate::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandleBinding;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
 };
+use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
 
 pub trait RecoveryHandleBindingInternalPort: Sized {
     fn from_receipt(
@@ -43,7 +42,7 @@ pub trait RecoveryHandleBindingInternalPort: Sized {
         >,
         expires_at_unix_ms: u64,
         recorded_provider_observation: Option<
-            crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation,
+            worth_query_execution_contracts::facade::QueryDispatchRecordedObservation,
         >,
     ) -> Result<Self, WorthQueryRecoveryHandleDenial>;
 
@@ -98,7 +97,7 @@ impl RecoveryHandleBindingInternalPort for WorthQueryRecoveryHandleBinding {
         >,
         expires_at_unix_ms: u64,
         recorded_provider_observation: Option<
-            crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation,
+            worth_query_execution_contracts::facade::QueryDispatchRecordedObservation,
         >,
     ) -> Result<Self, WorthQueryRecoveryHandleDenial> {
         Self::from_readmitted(

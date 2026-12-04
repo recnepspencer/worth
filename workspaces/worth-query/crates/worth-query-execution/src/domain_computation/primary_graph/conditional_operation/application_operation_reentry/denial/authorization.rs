@@ -1,7 +1,8 @@
 //! authorization refusal at conditional reentry.
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use super::WorthQueryTemporalReentryDenial;
-use crate::domain_computation::primary_graph::{WorthQueryOperationAuthorizationDenialKind as Kind, WorthQueryOperationAuthorizationDenial as Failure};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Failure;
 use crate::domain_computation::primary_graph::conditional_operation::application_operation_reentry::WorthQueryTemporalAdmissionTerminalFailure as Terminal;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Native;
 impl WorthQueryTemporalReentryDenial {

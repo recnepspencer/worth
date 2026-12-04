@@ -63,7 +63,7 @@ pub trait ConditionalDefinitionAdmissionPort: Send + Sync {
             ),
             worth_runtime_bridge::facade::BridgeConditionalDenial,
         >,
-        crate::domain_computation::primary_graph::WorthQueryApplicationConditionalDefinitionAdmissionDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationConditionalDefinitionAdmissionDenial,
     >;
 }
 
@@ -91,7 +91,6 @@ pub trait ExecutionRuntimePrimaryGraphPort {
         &self,
     ) -> Option<crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle>;
 }
-
 
 /// Crate-boundary port exposing owner-private `WorthQueryAdmittedApplicationQueryPlan`
 /// fields strictly to `worth-query-execution`. Never exported

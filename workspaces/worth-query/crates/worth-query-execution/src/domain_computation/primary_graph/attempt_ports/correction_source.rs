@@ -10,9 +10,7 @@ use worth_query_declaration::facade::{
     application_aftermath::DeclaredAuthoredCorrection,
     application_operation::ApplicationMutationOutputPosture,
 };
-use worth_query_execution_attempt::facade::ports::{
-    AuthoredCorrectionCandidateDenial as PortCandidateDenial, PreparedCorrectionSourcePort,
-};
+use worth_query_execution_attempt::facade::ports::PreparedCorrectionSourcePort;
 use worth_query_installation::facade::InstalledPreImageDemand;
 use worth_relational::facade::{
     history::{BranchId, RelationalCommitReceipt},
@@ -24,27 +22,15 @@ use worth_runtime_world::facade::{CompositeCommitIdentity, RuntimeWorldOwnerIden
 
 use crate::basis::WorthQueryProductBranchReadIdentity;
 use crate::domain_computation::application_aftermath::WorthQueryCorrectionLineageBinding;
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
+use crate::domain_computation::primary_graph::product_operation::correction_source::WorthQueryPreparedCorrectionSource;
 use crate::domain_computation::primary_graph::{
-    product_operation::correction_source::{
-        AuthoredCorrectionCandidateDenial, WorthQueryPreparedCorrectionSource,
-    },
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationCommitDenial,
-    WorthQueryPrimaryGraphLayout,
+    WorthQueryApplicationCommitDenial, WorthQueryPrimaryGraphLayout,
 };
 use crate::domain_computation::WorthQueryProviderSessionFailure;
-
-fn map_candidate_denial(denial: AuthoredCorrectionCandidateDenial) -> PortCandidateDenial {
-    match denial {
-        AuthoredCorrectionCandidateDenial::Identity(subject) => {
-            PortCandidateDenial::Identity(subject)
-        }
-        AuthoredCorrectionCandidateDenial::Interrupted(interruption) => {
-            PortCandidateDenial::Interrupted(interruption)
-        }
-    }
-}
+use worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn downcast_prepared_correction_source(
     port: &dyn PreparedCorrectionSourcePort,
@@ -86,7 +72,9 @@ impl PreparedCorrectionSourcePort for WorthQueryPreparedCorrectionSource {
         self.source_commit()
     }
 
-    fn source_member(&self) -> crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember {
+    fn source_member(
+        &self,
+    ) -> worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember {
         self.source_member()
     }
 
@@ -116,9 +104,8 @@ impl PreparedCorrectionSourcePort for WorthQueryPreparedCorrectionSource {
         )],
         batch: &WorkerIntentBatch,
         request: &WorthQueryRequestScope,
-    ) -> Result<Option<(EntityId, CreatedEntityRef)>, PortCandidateDenial> {
+    ) -> Result<Option<(EntityId, CreatedEntityRef)>, AuthoredCorrectionCandidateDenial> {
         self.authored_restoration_anchor(roles.iter().copied(), batch, request)
-            .map_err(map_candidate_denial)
     }
 
     fn authored_restoration_co_anchors(
@@ -171,9 +158,8 @@ impl PreparedCorrectionSourcePort for WorthQueryPreparedCorrectionSource {
         )],
         batch: &WorkerIntentBatch,
         request: &WorthQueryRequestScope,
-    ) -> Result<(), PortCandidateDenial> {
+    ) -> Result<(), AuthoredCorrectionCandidateDenial> {
         self.validate_authored_candidate(roles.iter().copied(), batch, request)
-            .map_err(map_candidate_denial)
     }
 
     fn validate_workflow_candidate(

@@ -8,11 +8,8 @@ pub mod observation;
 pub mod pins;
 pub mod prepared_commands;
 pub mod readmission;
-pub mod recovery_pins;
-pub use worth_query_execution_lineage::facade::primary_graph::retained_correction::{
-    retention_denial, WorthQueryCorrectionRetentionDenial,
-};
 pub mod record;
+pub mod recovery_pins;
 use crate::domain_computation::application_aftermath::correction_material::{
     QueryCorrectionMaterialDenial as Denial, QueryCorrectionMaterialFrame, QueryCorrectionsMedium,
 };

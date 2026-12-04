@@ -39,7 +39,7 @@ pub fn observe_actor_fields_for_test(
     facts: &mut Vec<crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact>,
 ) -> Result<
     Option<EntityId>,
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 > {
     observe_actor_fields(locators, runtime, execution, snapshot, entity, kind, facts)
 }

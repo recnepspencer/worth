@@ -1,8 +1,9 @@
 //! Replace actual fresh-call reader sets without changing the original key universe.
-use super::super::super::retained_decision_facts::{StorageControl, StoreDenial};
+use super::super::super::retained_decision_facts::StorageControl;
 use super::*;
 use std::sync::Arc;
 use worth_execution::{ChargedBytes, ExecutionOrderedMapDenial};
+use worth_query_execution_runtime::facade::StoreDenial;
 
 pub fn storage_denial(cause: ExecutionOrderedMapDenial) -> StoreDenial {
     match cause {

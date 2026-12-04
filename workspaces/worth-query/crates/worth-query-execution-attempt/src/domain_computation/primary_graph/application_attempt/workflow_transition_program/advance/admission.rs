@@ -1,10 +1,11 @@
 //! Ordinary progression requires the installed advance capability, not a business-action admission.
 use super::{
     denial, ApplicationCapabilityMarkerIdentity, ApplicationOperationMarkerIdentity,
-    ApplicationSchema, ApplicationWorkflowSpec, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryCompleteApplicationReadSet,
+    ApplicationSchema, ApplicationWorkflowSpec, WorthQueryCompleteApplicationReadSet,
     WorthQueryInstalledApplicationWorkflowSpec, WorthQueryProjectedApplicationMutation,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn authorize_advance<Capability, Spec, Schema, Operation, Input, Scope>(
     reads: &WorthQueryCompleteApplicationReadSet<

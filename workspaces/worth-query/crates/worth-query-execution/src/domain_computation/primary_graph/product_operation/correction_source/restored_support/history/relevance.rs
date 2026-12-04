@@ -4,13 +4,11 @@ use super::super::super::{
 };
 use super::super::{admit_work, ordered_visit, WorthQueryCorrectionRestoredSupportDenial as Stop};
 use super::{Occurrences, SelectedHistory};
-use crate::domain_computation::primary_graph::{
-    access_strategy::realized_footprint::ManagedHistoryRelevanceDenial,
-    application_attempt::WorthQueryApplicationObservedFact as Fact,
-    application_checkpoint::facts::FactPayload,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
+use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 

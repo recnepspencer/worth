@@ -2,6 +2,7 @@
 
 use std::any::Any;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial;
 
 use worth_execution::{ExecutionArray, ExecutionRequest};
 use worth_relational::facade::{
@@ -21,14 +22,11 @@ use worth_runtime_world::facade::{
     ProductBranchObservation,
 };
 
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact as Fact,
-    },
-    live_delivery::WorthQueryLivePredicatePreparation,
-    source_facts::SourceFactsAllocation,
-    WorthQueryCommittedProductPublication,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
+use crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePredicatePreparation;
+use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
+use crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// Upper-layer applied-read support checked during coupled candidate preparation.
 pub trait CandidateReadSupportPort: Send + Sync {
@@ -218,13 +216,6 @@ impl<Schema> OpaqueAuthoredEditStage<Schema> {
     }
 }
 
-pub enum AuthoredCorrectionCandidateDenial {
-    Identity(&'static str),
-    Interrupted(
-        worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption,
-    ),
-}
-
 /// Upper-layer prepared correction source port behind `WorthQueryPendingAftermathCausality`.
 pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
     fn as_any(&self) -> &dyn Any;
@@ -238,7 +229,7 @@ pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
     fn source_commit(&self) -> &worth_relational::facade::history::RelationalCommitReceipt;
     fn source_member(
         &self,
-    ) -> crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember;
+    ) -> worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember;
     fn intent_causal_key(&self) -> String;
     fn authored_declaration(
         &self,
@@ -267,8 +258,8 @@ pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
     fn matches_admission_basis(
         &self,
         runtime: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
-        principal: &crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        principal: &worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
+        scope: &worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         target: Option<&crate::basis::WorthQueryProductBranchReadIdentity>,
     ) -> bool;
     fn admit_home_receiver(
@@ -289,7 +280,7 @@ pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
     fn validate_workflow_candidate(
         &self,
         batch: &worth_relational::facade::transactions::WorkerIntentBatch,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>;
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>;
     fn capture_coupled_outputs(
         &self,
         execution: &ExecutionRequest<'_, '_>,

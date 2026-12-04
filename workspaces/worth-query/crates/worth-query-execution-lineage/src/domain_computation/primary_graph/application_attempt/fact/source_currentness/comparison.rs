@@ -1,5 +1,4 @@
 use super::super::super::observation::WorthQueryApplicationFieldObservation as FieldObservation;
-use super::super::super::WorthQueryApplicationAttemptDenial as Denial;
 use super::super::{
     effect_support::CoupledImages, image::FactReadImage,
     WorthQueryApplicationAdjacencyDirection as Direction,
@@ -10,6 +9,7 @@ use super::{
 };
 use crate::domain_computation::primary_graph::source_read_verification::SourceReadVerification;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::{
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
@@ -48,8 +48,10 @@ impl WorthQueryApplicationObservedFact {
         match self {
             Self::RelationFieldRevision(observed_field) => {
                 support!(pair => pair.recorded_equal(self, execution));
-                let view = image.view().ok_or(Stop::Observation(Failure::Unavailable))?;
-                observed(observed_field.remains_equal(execution, &view).map_err(Failure::Execution))
+                let unavailable = Stop::Observation(Failure::Unavailable);
+                let view = image.view().ok_or(unavailable)?;
+                let equal = observed_field.remains_equal(execution, &view);
+                observed(equal.map_err(Failure::Execution))
             }
             Self::SourceReadAuthorization { observation } => {
                 support!(pair =>

@@ -1,6 +1,7 @@
 //! Preserve the actual participant refusal, including any cleanup custody.
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 impl WorthQueryApplicationCommitDenial {
     pub fn coupled_producer(denial: WorthQueryOutputDemandDenial) -> Self {
         Self {

@@ -7,9 +7,9 @@
 
 use super::stops::{failure, snapshot_capacity_failure};
 use super::WorthQueryPendingApplicationPublication;
-use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::WorthQueryProviderSessionFailure;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
 
 pub(super) fn seal(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

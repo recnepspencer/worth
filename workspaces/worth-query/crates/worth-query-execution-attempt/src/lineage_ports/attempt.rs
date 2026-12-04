@@ -156,7 +156,7 @@ impl<Schema, Operation, Input, Scope> AdmittedOperationPort
     fn refuse_stale_home_authority(
         &self,
         owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         self.refuse_stale_home_authority(owner)
     }

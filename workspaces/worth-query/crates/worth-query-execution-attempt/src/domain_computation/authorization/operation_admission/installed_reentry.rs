@@ -1,12 +1,12 @@
 //! Re-entry compares admission facts with the installation owner's retained handle.
 use super::brand_tag::BrandTag;
 use super::*;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial as Denial,
+use crate::equality_type_id::EqualityTypeId;
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as Kind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use crate::equality_type_id::EqualityTypeId;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
 use worth_query_installation::facade::{InstalledOperationCatalog, InstalledOperationView};
 
 impl<Schema, Operation, Input, Scope>

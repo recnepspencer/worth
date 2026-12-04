@@ -33,17 +33,18 @@ use super::super::prepared::{admit_asker_at, authorization, requirement_for, wit
 use super::super::{WorthQueryAbilityEligibilityDenial as Denial, WorthQueryEligibilityBasis};
 use super::WorthQueryScopeEligibilityQuestion;
 use crate::domain_computation::authorization::admission::admit_request;
+use crate::domain_computation::authorization::bridge_authorization_binding_identity;
 use crate::domain_computation::authorization::fork_ceiling::{refused, CeilingSubject};
 use crate::domain_computation::authorization::installed_policy::{
     BridgeRuleBinding, WorthQueryInstalledAuthorizationPolicy,
 };
-use crate::domain_computation::authorization::{
-    bridge_authorization_binding_identity, WorthQueryOperationAuthorizationDenial,
+use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
+use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as AuthDenialKind,
     WorthQueryOperationAuthorizationRefusalKind as AuthRefusal,
 };
-use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
-use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use {
     crate::domain_computation::primary_graph::{
         WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation,

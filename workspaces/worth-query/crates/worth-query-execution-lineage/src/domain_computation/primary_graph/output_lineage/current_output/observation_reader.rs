@@ -13,7 +13,8 @@ pub struct ObservedRetainedOutput {
     pub stable: super::super::PublishedStableLineage,
     pub facts: Option<super::super::ComparableSourceFacts>,
     pub consumed_outputs: Arc<[ConsumedOutputEvidence]>,
-    pub verification_requirement: Option<super::super::invalidation::FullVerificationReason>,
+    pub verification_requirement:
+        Option<worth_query_execution_contracts::facade::FullVerificationReason>,
     pub native_output_witness: Option<Arc<OnceLock<super::super::SealedNativeOutputWitness>>>,
 }
 
@@ -25,7 +26,7 @@ impl WorthQueryApplicationOutputLineage {
         &self,
         runtime_authority: u64,
         schema: &ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         output_bindings: &[TypeId],
         source_partition_identity: [u8; 32],

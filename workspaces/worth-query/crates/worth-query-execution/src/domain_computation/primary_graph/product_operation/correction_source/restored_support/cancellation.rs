@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::provider::{
 };
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
-use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole as Role;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole as Role;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;

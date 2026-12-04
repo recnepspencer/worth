@@ -90,7 +90,7 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             .ok_or_else(|| capacity_denied(subject))?;
         let memory = context.execution.allocation_policy().reserve_memory(bytes)
             .map_err(|cause| SynchronousOutputFailure(CoupledSourceReadStop::capture(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::allocation_denied(subject, cause))))?;
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::allocation_denied(subject, cause))))?;
         self.reserve_slot(context, subject)?;
         let work = context.order.lookup_work(position).ok_or_else(|| {
             SynchronousOutputFailure(
@@ -186,7 +186,7 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             .ok_or_else(|| capacity_denied(subject))?;
         let memory = context.execution.allocation_policy().reserve_memory(bytes)
             .map_err(|cause| SynchronousOutputFailure(CoupledSourceReadStop::capture(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::allocation_denied(subject, cause))))?;
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::allocation_denied(subject, cause))))?;
         let mut replacement = Vec::new();
         replacement
             .try_reserve_exact(next)

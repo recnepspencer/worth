@@ -1,10 +1,9 @@
 //! Original outbox meaning comes from owner artifacts, never an ordinary live lease.
-use super::read::{
-    WorthQueryCanonicalCompletionRow, WorthQueryInboundCompletionReadDenial as Denial,
-};
+use super::read::WorthQueryCanonicalCompletionRow;
 use super::source_read::{native_read_denial, world_read_denial};
 use super::*;
 use crate::domain_computation::primary_graph::provider::OriginalPublication;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_runtime_world::facade::{
     CompositeCommitIdentity, ProductBranchIncarnation, RuntimeWorldObservationPort,
@@ -48,9 +47,13 @@ impl WorthQueryPrimaryGraphProvider {
         observation: &RuntimeWorldObservationPort,
     ) -> Result<worth_runtime_world::facade::WorldObservedMemoryPublication, Denial> {
         self.graph.with_runtime(execution, |runtime| {
-            let native = runtime.durability_authority().observe_memory_commit(execution, receipt)
+            let native = runtime
+                .durability_authority()
+                .observe_memory_commit(execution, receipt)
                 .map_err(native_read_denial)?;
-            observation.observe_memory_original_publication(execution, native).map_err(world_read_denial)
+            observation
+                .observe_memory_original_publication(execution, native)
+                .map_err(world_read_denial)
         })
     }
 
@@ -215,7 +218,7 @@ fn matches_world(
 }
 
 fn binding_read_denial(
-    cause: super::super::WorthQueryProviderIdempotencyResolutionDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
 ) -> Denial {
     Denial::SourceRead(
         super::super::committed_dispatch_outbox::recovered::idempotency_denial(cause),

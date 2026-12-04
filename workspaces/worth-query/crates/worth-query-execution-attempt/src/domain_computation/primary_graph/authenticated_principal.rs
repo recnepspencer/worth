@@ -20,7 +20,7 @@ pub fn validate_freshness_at_snapshot<Schema, Principal, PrincipalIdentity>(
     principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
     layout: &super::WorthQueryPrimaryPrincipalBindingLayout,
     expected_identity: &worth_foundational::facade::AspectValue,
-) -> Result<(), super::WorthQueryPrincipalResolutionDenial> {
+) -> Result<(), worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial> {
     super::freshness::validate_freshness_fields_at_snapshot(
         execution,
         runtime,

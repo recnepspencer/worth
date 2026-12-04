@@ -5,10 +5,11 @@ use worth_relational::facade::identity::EntityId;
 
 use crate::domain_computation::primary_graph::application_attempt::{
     observe_adjacency, observe_field_value, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod captured;
 pub mod captured_history;

@@ -1,13 +1,13 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RecordedSourceIdentity {
-    Runtime(super::super::application_query::WorthQueryRuntimeSourceIdentity),
+    Runtime(worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity),
     Checkpoint(super::super::application_query::WorthQueryCheckpointSourceIdentity),
 }
 
 impl RecordedSourceIdentity {
     pub fn matches_current(
         self,
-        runtime: super::super::application_query::WorthQueryRuntimeSourceIdentity,
+        runtime: worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
         checkpoint: super::super::application_query::WorthQueryCheckpointSourceIdentity,
     ) -> bool {
         match self {
@@ -20,9 +20,8 @@ impl RecordedSourceIdentity {
 #[cfg(test)]
 mod tests {
     use super::RecordedSourceIdentity;
-    use crate::domain_computation::primary_graph::application_query::{
-        WorthQueryCheckpointSourceIdentity, WorthQueryRuntimeSourceIdentity,
-    };
+    use crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity;
+    use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
 
     #[test]
     fn matching_never_crosses_runtime_and_checkpoint_lanes() {

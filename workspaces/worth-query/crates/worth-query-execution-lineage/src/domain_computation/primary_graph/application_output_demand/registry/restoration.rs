@@ -24,7 +24,7 @@ pub struct WorthQueryRestoredAcceptedOutput {
     pub observation:
         worth_runtime_world::facade::ProductBranchObservation,
     pub source_scope:
-        crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     pub source_identity:
         crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity,
     pub observed_source_facts:
@@ -68,7 +68,7 @@ impl WorthQueryOutputDemandRegistry {
     pub fn admit_restored(
         &self,
         requested_key: WorthQueryOutputDemandKey,
-        source_scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         admission_kind: super::DemandAdmissionKind,
         restored: super::WorthQueryRestoredAcceptedOutput,

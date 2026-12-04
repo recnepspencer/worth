@@ -1,7 +1,7 @@
 //! Inbound completion admission denial vocabulary.
 use super::receive_denial::WorthQueryInboundAuthenticatedPermanentDenial;
 use crate::domain_computation::application_aftermath::external_effect::inbound::WorthQueryInboundVerificationDenial;
-use crate::domain_computation::primary_graph::provider::WorthQueryCommittedDispatchOutboxReadDenial;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial;
 
 /// Why an authenticated completion could not enter or finish owner custody.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,7 +29,7 @@ pub enum WorthQueryInboundAdmissionDenial {
     PublicationInProgress,
     PublicationRetryRequired,
     PublicationAllocationDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         kind: worth_execution::ExecutionAllocationDenialClass,
         requested_payload_bytes: Option<u64>,
     },
@@ -39,12 +39,12 @@ pub enum WorthQueryInboundAdmissionDenial {
     },
     /// Publication remains retryable; the execution owner retains its cause.
     PublicationExecutionDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         kind: crate::domain_computation::WorthQueryProviderSessionDenialKind,
     },
     /// Cancellation or deadline during preparation remains retryable.
     PublicationExecutionControlStopped {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         kind: crate::domain_computation::WorthQueryProviderSessionControlStopKind,
     },
     RecoveryStaleProduct,
@@ -58,7 +58,7 @@ impl WorthQueryInboundAdmissionDenial {
     pub(crate) fn advancement(
         cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ) -> Self {
-        let stage = crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::ResourceAdmission;
+        let stage = worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ResourceAdmission;
         match cause.provider_denial_cause() {
             Ok(kind) => Self::PublicationExecutionDenied { stage, kind },
             Err(kind) => Self::PublicationExecutionControlStopped { stage, kind },

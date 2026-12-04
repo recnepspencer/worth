@@ -1,9 +1,9 @@
 //! Readmitted World facts can describe an original, never recreate its delivery.
 use super::*;
-use crate::domain_computation::primary_graph::provider::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_runtime_world::facade::{
-    CompositeCommitProvenance, CompositeRuntimeWorldCommit, WorldObservedHomePublication,
-    WorldReadmittedPublication,
+    CompositeCommitProvenance, CompositeRuntimeWorldCommit, ConsumedCompositePublication,
+    WorldObservedHomePublication, WorldReadmittedPublication,
 };
 
 impl WorthQueryCommittedProductPublication {
@@ -116,9 +116,7 @@ impl WorthQueryCommittedProductPublication {
         }
     }
 
-    pub(crate) fn original_movement(
-        &self,
-    ) -> Option<&worth_runtime_world::facade::ConsumedCompositePublication> {
+    pub(crate) fn original_movement(&self) -> Option<&ConsumedCompositePublication> {
         self.performed().map(|receipt| receipt.publication())
     }
 
@@ -245,7 +243,7 @@ pub trait CommittedProductPublicationInternalPort: Sized {
         crate::domain_computation::primary_graph::WorthQueryOperationHomeRetirementProgress,
         crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial,
     >;
-    fn original_movement(&self) -> Option<&worth_runtime_world::facade::ConsumedCompositePublication>;
+    fn original_movement(&self) -> Option<&ConsumedCompositePublication>;
     fn original_movement_endpoints(
         &self,
     ) -> Option<(
@@ -322,9 +320,7 @@ impl CommittedProductPublicationInternalPort for WorthQueryCommittedProductPubli
         Self::advance_home_retirement(self, request, native)
     }
 
-    fn original_movement(
-        &self,
-    ) -> Option<&worth_runtime_world::facade::ConsumedCompositePublication> {
+    fn original_movement(&self) -> Option<&ConsumedCompositePublication> {
         Self::original_movement(self)
     }
 

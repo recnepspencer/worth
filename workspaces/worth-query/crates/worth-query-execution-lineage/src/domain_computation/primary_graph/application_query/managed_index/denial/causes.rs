@@ -46,9 +46,9 @@ pub enum WorthQueryManagedIndexRefusal {
 pub enum WorthQueryManagedIndexDenialCause<'a> {
     CurrentControl(&'a crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial),
     SourceVerification {
-        kind: crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenialKind,
+        kind: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind,
         authorization: Option<
-            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
         >,
         execution: Option<worth_relational::facade::transactions::RelationalExecutionDenialCause>,
     },
@@ -63,7 +63,7 @@ pub enum WorthQueryManagedIndexDenialCause<'a> {
         &'a worth_query_installation::facade::WorthQueryApplicationQueryInstallationDenial,
     ),
     Product(&'a crate::basis::WorthQueryProductBranchAdmissionDenial),
-    Principal(&'a crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
+    Principal(&'a worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial),
     Scope(&'a crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     QueryAdmission(&'a application_query::WorthQueryApplicationQueryAdmissionDenial),
     QueryRead(&'a application_query::WorthQueryApplicationOneShotDenial),

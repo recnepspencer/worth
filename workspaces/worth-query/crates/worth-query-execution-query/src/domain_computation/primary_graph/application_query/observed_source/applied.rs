@@ -1,4 +1,5 @@
 //! Candidate source meaning is retained without issuing a Current observation.
+use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;

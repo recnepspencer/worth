@@ -44,6 +44,6 @@ where
         &self,
         subject: &str,
     ) -> Result<(), WorthQueryInvariantProjectionTraversalDenial> {
-        self.execution().execution_request().map(|_|()).map_err(|cause|WorthQueryInvariantProjectionTraversalDenial::new(worth_query_execution_lineage::facade::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause)),subject))
+        self.execution().execution_request().map(|_|()).map_err(|cause|WorthQueryInvariantProjectionTraversalDenial::new(worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause)),subject))
     }
 }

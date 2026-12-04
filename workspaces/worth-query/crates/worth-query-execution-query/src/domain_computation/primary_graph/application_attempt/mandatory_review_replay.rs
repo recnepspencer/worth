@@ -4,12 +4,12 @@ use worth_query_installation::facade::ApplicationSchema;
 use super::{
     reviewed_outcome, WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
     WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution,
-    WorthQueryApplicationIdempotencyResolutionDenial, WorthQueryMandatoryReview,
-    WorthQueryMandatoryReviewOutcome,
+    WorthQueryMandatoryReview, WorthQueryMandatoryReviewOutcome,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Resolve an exact mandatory-review replay before current-state program materialization.

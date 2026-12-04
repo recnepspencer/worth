@@ -1,7 +1,7 @@
 //! Exact request-projection validation for capability observation.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::collections::BTreeSet;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityCardinalityDimension, ApplicationCapabilityRelationDimension,
@@ -9,10 +9,9 @@ use worth_query_declaration::facade::application_capability::{
 
 use super::super::capability_registry::WorthQueryInstalledCapabilityPlan;
 use super::super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use super::super::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
 use super::path_preparation;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn validate_projection_shape(
     installed: &WorthQueryInstalledCapabilityPlan,

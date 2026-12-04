@@ -10,7 +10,7 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::super::recovery_handle::{
+use worth_query_execution_runtime::facade::{
     WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 

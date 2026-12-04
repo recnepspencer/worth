@@ -1,5 +1,4 @@
 pub use super::WorthQueryApplicationEffectProgram;
-pub use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema, Operation, Input, Scope>
     crate::domain_computation::primary_graph::WorthQueryApplicationEffectProgram<
@@ -12,7 +11,7 @@ impl<Schema, Operation, Input, Scope>
     #[inline]
     pub(crate) fn validate_current_authority(
         &self,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         self.read_set.admission.validate_current_authority()
     }
@@ -20,7 +19,7 @@ impl<Schema, Operation, Input, Scope>
     #[doc(hidden)]
     pub fn validate_current_authority_for_test(
         &self,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         Self::validate_current_authority(self)
     }

@@ -6,9 +6,9 @@ mod domain_computation_primary_graph_resolution_selected_product {
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+    use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
     use worth_query_execution_lineage::facade::primary_graph::resolution::WorthQueryPrincipalResolutionMode;
     use worth_query_execution_query::facade::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial;
     use worth_query_installation::facade::ApplicationIdentityScalarValueBinding;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_installation::facade::WorthQueryInstalledPrincipalBinding;

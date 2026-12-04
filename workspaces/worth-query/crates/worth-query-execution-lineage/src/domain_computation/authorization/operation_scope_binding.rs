@@ -1,47 +1,9 @@
 //! Stable typed binding between an operation admission and its exact scope.
 
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
-
-/// Exact identity of one entity (partition, slot, and generation) that an
-/// admitted operation was bound to as its principal or scope.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct WorthQueryOperationScopeEntityBinding {
-    partition_id: u32,
-    local_slot: u64,
-    generation: u32,
-}
-
-impl WorthQueryOperationScopeEntityBinding {
-    pub fn from_entity(entity: worth_relational::facade::identity::EntityId) -> Self {
-        Self {
-            partition_id: entity.partition_value(),
-            local_slot: entity.local_slot_value(),
-            generation: entity.generation_value(),
-        }
-    }
-
-    pub const fn from_recorded_parts(partition_id: u32, local_slot: u64, generation: u32) -> Self {
-        Self {
-            partition_id,
-            local_slot,
-            generation,
-        }
-    }
-
-    pub const fn partition_id(self) -> u32 {
-        self.partition_id
-    }
-
-    pub const fn local_slot(self) -> u64 {
-        self.local_slot
-    }
-
-    pub const fn generation(self) -> u32 {
-        self.generation
-    }
-}
 
 /// The runtime, installed schema binding, operation, principal, and scope that
 /// one operation admission was bound to.
@@ -135,16 +97,16 @@ impl WorthQueryOperationScopeBinding {
             runtime_authority,
             binding_identity,
             operation_authority_identity: Arc::from(operation_authority_identity),
-            principal: WorthQueryOperationScopeEntityBinding {
-                partition_id: principal_partition,
-                local_slot: principal_slot,
-                generation: principal_generation,
-            },
-            scope: WorthQueryOperationScopeEntityBinding {
-                partition_id: scope_partition,
-                local_slot: scope_slot,
-                generation: scope_generation,
-            },
+            principal: WorthQueryOperationScopeEntityBinding::from_recorded_parts(
+                principal_partition,
+                principal_slot,
+                principal_generation,
+            ),
+            scope: WorthQueryOperationScopeEntityBinding::from_recorded_parts(
+                scope_partition,
+                scope_slot,
+                scope_generation,
+            ),
         }
     }
 }

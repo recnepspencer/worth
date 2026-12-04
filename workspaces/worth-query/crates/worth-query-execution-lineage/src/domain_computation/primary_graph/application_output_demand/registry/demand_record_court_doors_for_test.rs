@@ -63,7 +63,7 @@ impl DemandRecord {
     #[doc(hidden)]
     pub fn source_scope_for_test(
         &self,
-    ) -> &Option<crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding>
+    ) -> &Option<worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding>
     {
         &self.source_scope
     }
@@ -87,7 +87,7 @@ impl DemandRecord {
     #[doc(hidden)]
     pub fn source_scope_mut_for_test(
         &mut self,
-    ) -> &mut Option<crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding>
+    ) -> &mut Option<worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding>
     {
         &mut self.source_scope
     }
@@ -209,7 +209,7 @@ impl DemandRecord {
     >,
         product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         source_scope: Option<
-            crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+            worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         >,
         source_commits: Vec<worth_runtime_world::facade::CompositeCommitIdentity>,
         state: DemandState,

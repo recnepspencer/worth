@@ -141,7 +141,7 @@ where
             mutation_run,
         } => {
             let denial = crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::provider_rejected_with_detail(
-                crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::ResourceAdmission,
+                worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ResourceAdmission,
                 format!("coupled provider run retention: {cause:?}"));
             return Err(finish_coupled_registration_failure(
                 execution,
@@ -210,7 +210,7 @@ where
     };
     let Some(authorization) = authorization.finish_registration() else {
         let completion = registered.deny(crate::domain_computation::primary_graph::application_attempt::provider_execution::progression_denied(
-            crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::DecisionReadSet));
+            worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet));
         return Err(finish_coupled_registration_failure(
             execution,
             phase,

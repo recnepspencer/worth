@@ -2,8 +2,8 @@
 
 use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -11,12 +11,11 @@ use super::{
     foreign_runtime, stale_authorization, stale_principal, RevalidationObservationAxes,
     WorthQueryAuthorizationRevalidationObservation,
 };
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryWorkflowApprovalAuthorityBasis,
-};
+use crate::domain_computation::authorization::WorthQueryWorkflowApprovalAuthorityBasis;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -65,14 +64,14 @@ where
         }
         if now > authority.expiry() {
             return Err(WorthQueryOperationAuthorizationDenial::new(
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityExpired),
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityExpired),
                 "workflow approval",
             ));
         }
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                super::super::denial::product_security_basis_denial(
+                worth_query_execution_runtime::facade::product_security_basis_denial(
                     denial,
                     "workflow approval authorization",
                 )
@@ -82,7 +81,7 @@ where
             let snapshot = security.snapshot_handle();
             if !authority
                 .principal()
-                .remains_current_in(execution, runtime, snapshot, graph.layout()).map_err(|denial| WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::denial::principal_currentness(denial), "workflow approval principal"))?
+                .remains_current_in(execution, runtime, snapshot, graph.layout()).map_err(|denial| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_runtime::facade::principal_currentness(denial), "workflow approval principal"))?
             {
                 return Err(stale_principal());
             }
@@ -122,7 +121,7 @@ where
                 }
                 if support_now > support.expiry() {
                     return Err(WorthQueryOperationAuthorizationDenial::new(
-                        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityExpired),
+                        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityExpired),
                         "workflow approval support",
                     ));
                 }

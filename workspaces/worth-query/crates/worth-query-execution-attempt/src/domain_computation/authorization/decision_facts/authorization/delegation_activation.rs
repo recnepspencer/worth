@@ -3,13 +3,13 @@ use std::sync::Arc;
 use crate::domain_computation::authorization::capability_registry::{
     WorthQueryCapabilityLineageBindings, WorthQueryInstalledCapabilityPlan,
 };
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial as Denial,
+use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
+use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationRequestProjection;
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as Kind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
-use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationRequestProjection;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
@@ -103,10 +103,8 @@ impl WorthQueryDelegationActivationDecisionFact {
         session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         narrowing: RelationalAuthorizationObservationEvidence,
-    ) -> Result<
-        Self,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
-    > {
+    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    {
         let native_dependencies =
             super::durable_dependencies::capture(execution, runtime, &narrowing)?;
         Ok(Self {

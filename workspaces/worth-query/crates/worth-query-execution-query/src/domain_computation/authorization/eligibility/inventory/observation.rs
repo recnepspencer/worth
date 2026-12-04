@@ -4,7 +4,6 @@
 //! before disclosure is decided. The inventory reads the head only: its
 //! capability entries judge grant validity at one trusted instant of now.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -15,6 +14,7 @@ use worth_query_declaration::facade::application_schema::{
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::runtime_time::WorthQueryRuntimeTimeReading;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
 use worth_relational::facade::identity::EntityId;
 
@@ -36,7 +36,7 @@ use crate::domain_computation::authorization::admission::admit_request;
 use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::preflight::bridge_matches_plan;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use {crate::domain_computation::primary_graph::{WorthQueryApplicationEntityIdentity, WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation}, worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase};
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
@@ -198,7 +198,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         installed: &WorthQueryInstalledCapabilityPlan,
     ) -> Result<WorthQueryRuntimeTimeReading<'_>, Denial> {
         self.runtime.authorization_clock.read().map_err(|cause| {
-            Denial::Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(installed.contract().name(), cause))
+            Denial::Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(installed.contract().name(), cause))
         })
     }
 
@@ -216,7 +216,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let name = installed.contract().name();
         let sample = reading
             .sample(installed.request().timeline)
-            .map_err(|cause| Denial::Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(name, cause)))?;
+            .map_err(|cause| Denial::Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(name, cause)))?;
         let session = WorthQueryGraphWorkSessionIdentity::for_fact_free_observation()
             .ok_or_else(|| authorization(AuthorizationRefusal::AdmissionIdentityExhausted, name))?;
         let request = WorthQueryRetainedCapabilityRequest::for_installed_target(

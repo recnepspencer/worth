@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryApplicationConditionalDefinitionAdmissionDenial;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 
 mod admission;
@@ -18,8 +19,6 @@ use worth_runtime_world::facade::{
 
 use super::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::conditional_operation::WorthQueryConditionalClockHandle;
-
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::conditional_definition::WorthQueryApplicationConditionalDefinitionAdmissionDenial;
 
 /// Why definition publication stopped. Durable preparation retains its original open.
 #[derive(Debug)]

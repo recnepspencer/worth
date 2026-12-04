@@ -1,9 +1,9 @@
 //! Original authentication lifetime carried into a split history-output read.
-use super::WorthQueryAdmissionLapse;
 use std::time::Instant;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryRequestInterruption, WorthQueryRequestScope,
 };
+use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
 
 /// This retains the actual admitted request, not a permission decision. Only
 /// the operation admission owner constructs it from its authentication facts.
@@ -42,6 +42,9 @@ pub fn request_lapse(
             }
         });
     }
-    (request.clock().deadline_at(authentication_valid_until).is_elapsed())
-        .then_some(WorthQueryAdmissionLapse::AuthenticationExpired)
+    (request
+        .clock()
+        .deadline_at(authentication_valid_until)
+        .is_elapsed())
+    .then_some(WorthQueryAdmissionLapse::AuthenticationExpired)
 }

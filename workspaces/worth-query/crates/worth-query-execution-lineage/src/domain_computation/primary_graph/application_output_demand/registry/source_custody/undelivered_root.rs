@@ -8,7 +8,7 @@ impl SourceCustody {
     pub fn return_undelivered_root(
         &mut self,
         identity: &SourceEpoch,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     ) {
         if self.retired.is_some() || self.completed || self.source.is_none() {
             return;

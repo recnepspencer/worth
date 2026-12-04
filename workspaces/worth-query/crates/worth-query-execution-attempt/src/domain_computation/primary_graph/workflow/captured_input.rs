@@ -53,7 +53,7 @@ pub enum WorkflowCapturedInputDenial {
     DuplicateTarget,
     TargetMismatch,
     ResourceObservation,
-    ResourceRead(Box<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>),
+    ResourceRead(Box<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>),
     Source(WorthQuerySourceExpectationDenial),
 }
 

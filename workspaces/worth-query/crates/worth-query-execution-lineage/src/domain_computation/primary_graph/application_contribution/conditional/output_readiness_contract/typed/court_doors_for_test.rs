@@ -1,5 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial;
 
 impl<D, O, F> WorthQueryOutputReadinessContract<D, O, F> {
     #[doc(hidden)]

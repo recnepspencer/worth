@@ -17,7 +17,10 @@ pub fn matches(
     let Some(checkpoint) = &candidate.recovered_checkpoint else {
         return Ok(false);
     };
-    let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(prior.meaning().source_scope);
+    let scope =
+        worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
+            prior.meaning().source_scope,
+        );
     if checkpoint.scope != scope {
         return Ok(false);
     }

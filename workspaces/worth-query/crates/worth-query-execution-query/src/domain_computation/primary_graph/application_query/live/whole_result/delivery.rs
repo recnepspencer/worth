@@ -19,17 +19,16 @@ use super::{
     WholeResultStageObserver, WorthQueryApplicationWholeResultLiveLease,
     WorthQueryApplicationWholeResultLiveOutcome,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::{
     authorized_read::{execute_authorized_read, refresh_governed_authorization},
     WorthQueryApplicationProjection, WorthQueryApplicationQueryAccessContext,
     WorthQueryApplicationQueryControls,
 };
 use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveBoundedPoll;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAuthenticatedPrincipal, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind,
-};
+use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 const MAX_HEAD_RECHECK_ATTEMPTS: usize = 8;
 

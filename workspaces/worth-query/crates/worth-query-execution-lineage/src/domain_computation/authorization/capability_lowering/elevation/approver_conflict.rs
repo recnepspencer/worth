@@ -13,13 +13,12 @@ use worth_runtime_bridge::facade::BridgeAuthorizationRuleEffect;
 use super::super::accumulator::WorthQueryCapabilityRuleLoweringAccumulator;
 use super::super::{clause_identity, grant_ordinal, lower_guard};
 use super::ElevationRelations;
+use crate::domain_computation::authorization::authorization_denial;
 use crate::domain_computation::authorization::capability_binding_lowering::lower_context_anchors;
 use crate::domain_computation::authorization::capability_registry::WorthQueryCapabilityPathTemplate;
 use crate::domain_computation::authorization::lowering::lower_authorization_path;
-use crate::domain_computation::authorization::{
-    authorization_denial, WorthQueryOperationAuthorizationDenial,
-};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn compile(
     contract: &ErasedApplicationCapabilityContract,

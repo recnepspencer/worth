@@ -46,8 +46,9 @@ pub enum WorthQuerySourceExpectationDenialKind {
 pub struct WorthQuerySourceExpectationDenial {
     kind: WorthQuerySourceExpectationDenialKind,
     subject: String,
-    retention_denial: Option<crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>,
-    authorization_denial: Option<Box<crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>>,
+    retention_denial: Option<worth_query_execution_runtime::facade::StoreDenial>,
+    authorization_denial:
+        Option<Box<worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>>,
 }
 
 impl WorthQuerySourceExpectationDenial {
@@ -61,7 +62,7 @@ impl WorthQuerySourceExpectationDenial {
 
     pub(crate) fn source_retention_denied(
         subject: &str,
-        denial: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
+        denial: worth_query_execution_runtime::facade::StoreDenial,
     ) -> Self {
         Self {
             kind: WorthQuerySourceExpectationDenialKind::RetainedSourceStorageDenied,
@@ -76,7 +77,9 @@ impl WorthQuerySourceExpectationDenial {
     ) -> Option<worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption>
     {
         match &self.retention_denial {
-            Some(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::RequestInterruption(stop)) => Some(*stop),
+            Some(worth_query_execution_runtime::facade::StoreDenial::RequestInterruption(stop)) => {
+                Some(*stop)
+            }
             _ => None,
         }
     }
@@ -84,31 +87,38 @@ impl WorthQuerySourceExpectationDenial {
     /// The exact original Execution request stop during source conversion.
     pub fn execution_denial(&self) -> Option<&worth_execution::WorkCeilingDenial> {
         match &self.retention_denial {
-            Some(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::ExecutionRequest(cause)) => Some(cause),
+            Some(worth_query_execution_runtime::facade::StoreDenial::ExecutionRequest(cause)) => {
+                Some(cause)
+            }
             _ => None,
         }
     }
-    pub(crate) fn retention_denial(&self) -> Option<&crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>{
+    pub(crate) fn retention_denial(
+        &self,
+    ) -> Option<&worth_query_execution_runtime::facade::StoreDenial> {
         self.retention_denial.as_ref()
     }
 
     pub fn allocation_denial(&self) -> Option<&worth_execution::ExecutionAllocationDenial> {
         match &self.retention_denial {
-            Some(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::Allocation(denial)) => Some(denial), _ => None,
+            Some(worth_query_execution_runtime::facade::StoreDenial::Allocation(denial)) => {
+                Some(denial)
+            }
+            _ => None,
         }
     }
 
     /// The original admission refusal, including its exact authorization cause.
     pub fn authorization_denial(
         &self,
-    ) -> Option<&crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         self.authorization_denial.as_deref()
     }
 
     pub(crate) fn admission_authorization(
         subject: &str,
-        denial: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     ) -> Self {
         Self {
             kind: WorthQuerySourceExpectationDenialKind::AdmissionAuthorization,
@@ -136,7 +146,7 @@ impl WorthQuerySourceExpectationDenial {
         if kind == WorthQuerySourceExpectationDenialKind::AdmissionAuthorization {
             return Self::admission_authorization(
                 &subject,
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::inconsistent(&subject),
+                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::inconsistent(&subject),
             );
         }
         Self {
@@ -158,17 +168,13 @@ pub trait SourceExpectationDenialInternalPort: Sized {
     ) -> Self;
     fn source_retention_denied(
         subject: &str,
-        denial: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
+        denial: worth_query_execution_runtime::facade::StoreDenial,
     ) -> Self;
     fn admission_authorization(
         subject: &str,
-        denial: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     ) -> Self;
-    fn retention_denial(
-        &self,
-    ) -> Option<
-        &crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
-    >;
+    fn retention_denial(&self) -> Option<&worth_query_execution_runtime::facade::StoreDenial>;
 }
 
 impl SourceExpectationDenialInternalPort for WorthQuerySourceExpectationDenial {
@@ -181,23 +187,19 @@ impl SourceExpectationDenialInternalPort for WorthQuerySourceExpectationDenial {
 
     fn source_retention_denied(
         subject: &str,
-        denial: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
+        denial: worth_query_execution_runtime::facade::StoreDenial,
     ) -> Self {
         Self::source_retention_denied(subject, denial)
     }
 
     fn admission_authorization(
         subject: &str,
-        denial: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     ) -> Self {
         Self::admission_authorization(subject, denial)
     }
 
-    fn retention_denial(
-        &self,
-    ) -> Option<
-        &crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
-    >{
+    fn retention_denial(&self) -> Option<&worth_query_execution_runtime::facade::StoreDenial> {
         Self::retention_denial(self)
     }
 }

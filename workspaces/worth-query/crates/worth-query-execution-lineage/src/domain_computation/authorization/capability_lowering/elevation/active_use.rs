@@ -15,8 +15,8 @@ use crate::domain_computation::authorization::capability_registry::{
     WorthQueryCapabilityContextAnchor, WorthQueryCapabilityPathTemplate,
     WorthQueryCapabilityRequestGuard,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct ActiveElevationPathIndices {
     pub active: usize,

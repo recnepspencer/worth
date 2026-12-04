@@ -77,7 +77,7 @@ impl WorthQueryPrimaryGraphProvider {
         product: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding,
     ) -> Result<
         super::WorthQueryProviderIdempotencyResolution,
-        super::WorthQueryProviderIdempotencyResolutionDenial,
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
     > {
         self.resolve_idempotency_binding_at_product(
             execution,
@@ -91,8 +91,11 @@ impl WorthQueryPrimaryGraphProvider {
     pub fn committed_dispatch_outbox_count_for_test(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<usize, committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadDenial> {
-        use committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
+    ) -> Result<
+        usize,
+        worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial,
+    > {
+        use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
         use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
         self.graph.with_runtime(execution, |runtime| {
             let (_, basis) = runtime

@@ -3,8 +3,8 @@
 use std::sync::{Arc, Mutex};
 
 use super::{decrement, OutstandingDispatchOwner};
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 pub use worth_query_execution_lineage::facade::primary_graph::provider::outstanding_dispatch::WorthQueryOutstandingInFlightDenial;
 

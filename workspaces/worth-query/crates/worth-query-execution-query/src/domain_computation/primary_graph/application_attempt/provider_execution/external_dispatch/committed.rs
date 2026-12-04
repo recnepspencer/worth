@@ -72,10 +72,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }) {
             Ok(dispatch) => dispatch,
             Err(denial) => {
-                use crate::domain_computation::application_aftermath::dispatch_journal::{
-                    ExternalEffectNoEffectCause, QueryDispatchRecordedObservation,
-                };
+                use crate::domain_computation::application_aftermath::dispatch_journal::ExternalEffectNoEffectCause;
                 use crate::domain_computation::application_aftermath::WorthQueryAftermathDerivationFailure as Failure;
+                use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
                 // Every derivation failure precedes the transport call.
                 contact.observe(
                     execution,

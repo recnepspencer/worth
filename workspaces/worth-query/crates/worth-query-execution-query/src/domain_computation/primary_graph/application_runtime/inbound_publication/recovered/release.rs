@@ -1,5 +1,6 @@
 //! A stale original releases through World before publication becomes retryable.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial;
 use worth_query_execution_runtime::facade::ports::ProductBranchOwnerCleanupInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeOwnerCleanupInternalPort as _;
@@ -23,7 +24,7 @@ impl RecordedCompletionContinuationReleaseExt for RecordedCompletionContinuation
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         retirements: &mut OwnerCleanupRetirements,
     ) -> Result<RecordedCompletionProgress, WorthQueryRecordedCompletionDenial> {
-        use WorthQueryRecordedCompletionDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial as Denial;
         match self.state.clone() {
             OriginalCompletionState::Releasing => {
                 let recovery = runtime.runtime.product_runtime.owner_ref().recovery_port();

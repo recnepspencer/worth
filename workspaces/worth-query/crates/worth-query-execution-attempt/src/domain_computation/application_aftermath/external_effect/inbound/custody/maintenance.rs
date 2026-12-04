@@ -3,7 +3,7 @@
 use std::ops::Bound::{Excluded, Unbounded};
 
 use super::{PublicationState, WorthQueryInboundCustody};
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 impl WorthQueryInboundCustody {
     /// Select at most `maximum_work` pending correlations for this operation.
@@ -53,12 +53,18 @@ impl WorthQueryInboundCustody {
     fn next_terminal_deadline(&self, operation: &str) -> Option<(std::time::Instant, u64)> {
         [&self.terminal_expiry, &self.compact_terminal_expiry]
             .into_iter()
-            .filter_map(|index| index.get(operation)?.first_key_value().map(|(expiry, _)| *expiry))
+            .filter_map(|index| {
+                index
+                    .get(operation)?
+                    .first_key_value()
+                    .map(|(expiry, _)| *expiry)
+            })
             .min()
     }
 
     pub fn next_terminal_expiry(&self, operation: &str) -> Option<u64> {
-        self.next_terminal_deadline(operation).map(|(_, cutoff)| cutoff)
+        self.next_terminal_deadline(operation)
+            .map(|(_, cutoff)| cutoff)
     }
 
     pub fn next_wake(&self, operation: &str) -> Option<worth_execution::MonotonicDeadline> {
@@ -66,7 +72,6 @@ impl WorthQueryInboundCustody {
         self.next_terminal_deadline(operation)
             .map(|(deadline, _)| self.clock.deadline_at(deadline))
     }
-
 }
 
 #[cfg(test)]

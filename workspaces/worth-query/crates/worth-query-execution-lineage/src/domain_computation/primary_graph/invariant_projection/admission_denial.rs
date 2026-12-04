@@ -34,7 +34,7 @@ pub enum WorthQueryInvariantProjectionDenialKind {
 pub struct WorthQueryInvariantProjectionDenial {
     kind: Box<WorthQueryInvariantProjectionDenialKind>,
     projection_work: Option<super::WorthQueryInvariantProjectionWork>,
-    retention_denial: Option<Box<crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>>,
+    retention_denial: Option<Box<worth_query_execution_runtime::facade::StoreDenial>>,
 }
 
 const PROJECTION_DENIAL_STACK_BOUND: usize = worth_foundational::allocation_layout::arc_bytes::<
@@ -108,13 +108,15 @@ impl WorthQueryInvariantProjectionDenial {
     /// Original source-retention failure; borrowing it grants no read authority.
     pub fn source_retention_denial(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>{
+    ) -> Option<&worth_query_execution_runtime::facade::StoreDenial> {
         self.retention_denial.as_deref()
     }
 
     pub fn allocation_denial(&self) -> Option<&worth_execution::ExecutionAllocationDenial> {
         match self.retention_denial.as_deref() {
-            Some(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::Allocation(denial)) => Some(denial),
+            Some(worth_query_execution_runtime::facade::StoreDenial::Allocation(denial)) => {
+                Some(denial)
+            }
             _ => None,
         }
     }
@@ -122,9 +124,9 @@ impl WorthQueryInvariantProjectionDenial {
         &self,
     ) -> Option<worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption>
     {
-        use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
         use worth_execution::{MapKernelStop as KernelStop, WorkCeilingDenial};
         use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption as Interruption;
+        use worth_query_execution_runtime::facade::StoreDenial;
         match self.retention_denial.as_deref() {
             Some(StoreDenial::RequestInterruption(stop)) => Some(*stop),
             Some(StoreDenial::ExecutionRequest(WorkCeilingDenial::Stopped(stop))) => match stop {
@@ -136,10 +138,13 @@ impl WorthQueryInvariantProjectionDenial {
         }
     }
     pub fn source_retention_denied(
-        denial: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
+        denial: worth_query_execution_runtime::facade::StoreDenial,
         work: super::WorthQueryInvariantProjectionWork,
     ) -> Self {
-        if let crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::ExecutionRequest(worth_execution::WorkCeilingDenial::Stopped(stop)) = &denial {
+        if let worth_query_execution_runtime::facade::StoreDenial::ExecutionRequest(
+            worth_execution::WorkCeilingDenial::Stopped(stop),
+        ) = &denial
+        {
             return Self::execution_request_stopped((*stop).into(), Some(work))
                 .with_retention_denial(denial);
         }
@@ -151,7 +156,7 @@ impl WorthQueryInvariantProjectionDenial {
     }
     pub fn with_retention_denial(
         mut self,
-        denial: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
+        denial: worth_query_execution_runtime::facade::StoreDenial,
     ) -> Self {
         self.retention_denial = Some(Box::new(denial));
         self
@@ -246,10 +251,10 @@ mod court_doors_for_test;
 #[cfg(test)]
 mod tests {
     use super::WorthQueryInvariantProjectionDenial as Denial;
-    use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
     use crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind;
     use worth_execution::{MapKernelStop as Stop, WorkCeilingDenial};
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption as Interruption;
+    use worth_query_execution_runtime::facade::StoreDenial;
     use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
     #[test]

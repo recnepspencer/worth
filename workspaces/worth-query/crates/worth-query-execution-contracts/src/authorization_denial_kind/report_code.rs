@@ -1,4 +1,4 @@
-use super::WorthQueryOperationAuthorizationRefusalKind;
+use crate::authorization_denial_kind::WorthQueryOperationAuthorizationRefusalKind;
 use worth_execution::report::ReportCode;
 use worth_query_admission::query_denial_description as describe;
 

@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
+use worth_query_execution_runtime::facade::StoreDenial;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FactDecodeDenial {
     Format(String),

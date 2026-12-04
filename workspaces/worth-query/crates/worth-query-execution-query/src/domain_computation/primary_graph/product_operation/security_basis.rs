@@ -123,7 +123,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     )
                 })
                 .map_err(|denial| {
-                    use super::super::index_currency::WorthQueryPrimaryIndexCurrencyDenial as Currency;
+                    use worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial as Currency;
                     match denial {
                         Currency::Execution(cause) => WorthQueryProductBranchAdmissionDenial::Stopped(
                             crate::facade::primary_graph::relational_execution_kind(cause, None)),

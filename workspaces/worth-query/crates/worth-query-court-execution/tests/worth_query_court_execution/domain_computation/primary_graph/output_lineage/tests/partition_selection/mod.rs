@@ -40,7 +40,7 @@ pub fn unrelated_partition_selection(population: u64) {
         .authority_identity_for_test()
         .as_u64();
     let schema = (*world.application.installed_schema_for_test()).binding_identity();
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(
         worth_relational::facade::identity::EntityId::new(
             worth_relational::facade::identity::PartitionId::main(),
             1,
@@ -253,7 +253,7 @@ fn fork_selection_uses_ancestor_partition_and_retirement_prunes_its_locator() {
         .authority_identity_for_test()
         .as_u64();
     let schema = (*world.application.installed_schema_for_test()).binding_identity();
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(
         worth_relational::facade::identity::EntityId::new(
             worth_relational::facade::identity::PartitionId::main(),
             1,

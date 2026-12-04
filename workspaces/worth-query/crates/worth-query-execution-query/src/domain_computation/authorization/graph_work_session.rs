@@ -1,9 +1,9 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkIntent;
 use worth_query_admission::integration::{
     admit_application_operation_graph_work, admit_application_operation_read_graph_work,
     select_installed_graph_obligations,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationOperation,
@@ -19,7 +19,8 @@ use crate::domain_computation::provider_session::{
     WorthQueryGraphWorkAccessContextAffinity, WorthQueryManagedGraphWorkSession,
 };
 
-use super::{WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 mod selected;
 pub use selected::{start_selected_operation_graph_work_admitted, SelectedOperationGraphWorkStop};
@@ -55,8 +56,9 @@ where
         WorthQueryGraphWorkIntent::application_operation(operation.graph_obligations().rows());
     let obligations = operation.retain_graph_obligations_for_admission();
     let obligation_identity = obligations.identity().clone();
-    let selected = select_installed_graph_obligations(obligations, intent)
-        .map_err(|cause| WorthQueryOperationAuthorizationDenial::graph_selection_denied(operation.operation(), cause))?;
+    let selected = select_installed_graph_obligations(obligations, intent).map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::graph_selection_denied(operation.operation(), cause)
+    })?;
     let request = application_resource_request(operation.contracts())
         .ok_or_else(|| graph_work_denial(operation.operation()))?;
     let plan = admit_application_operation_graph_work(
@@ -65,7 +67,9 @@ where
         &request,
         runtime.graph_work_resource_support(),
     )
-    .map_err(|cause| WorthQueryOperationAuthorizationDenial::graph_admission_denied(operation.operation(), cause))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::graph_admission_denied(operation.operation(), cause)
+    })?;
     WorthQueryManagedGraphWorkSession::start_mutation(
         plan,
         runtime.runtime.authority_identity(),
@@ -77,7 +81,9 @@ where
         Box::new(lease),
         runtime.graph_work_provider_identity(),
     )
-    .map_err(|cause| WorthQueryOperationAuthorizationDenial::graph_session_denied(operation.operation(), cause))
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::graph_session_denied(operation.operation(), cause)
+    })
 }
 
 pub fn start_capability_graph_work<Schema, Operation, Input>(
@@ -110,11 +116,17 @@ where
         WorthQueryGraphWorkIntent::application_operation(operation.graph_obligations().rows());
     let obligations = operation.retain_graph_obligations_for_admission();
     let obligation_identity = obligations.identity().clone();
-    let selected = select_installed_graph_obligations(obligations, intent)
-        .map_err(|cause| WorthQueryOperationAuthorizationDenial::graph_selection_denied(operation.operation(), cause))?;
+    let selected = select_installed_graph_obligations(obligations, intent).map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::graph_selection_denied(operation.operation(), cause)
+    })?;
     let support = runtime.graph_work_resource_support();
-    let plan = admit_application_operation_read_graph_work(selected, &support)
-        .map_err(|cause| WorthQueryOperationAuthorizationDenial::graph_admission_denied(operation.operation(), cause))?;
+    let plan =
+        admit_application_operation_read_graph_work(selected, &support).map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::graph_admission_denied(
+                operation.operation(),
+                cause,
+            )
+        })?;
     WorthQueryManagedGraphWorkSession::start_mutation(
         plan,
         runtime.runtime.authority_identity(),
@@ -126,7 +138,9 @@ where
         Box::new(lease),
         runtime.graph_work_provider_identity(),
     )
-    .map_err(|cause| WorthQueryOperationAuthorizationDenial::graph_session_denied(operation.operation(), cause))
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::graph_session_denied(operation.operation(), cause)
+    })
 }
 
 pub fn start_capability_operation_graph_work<Schema, Operation, Input>(

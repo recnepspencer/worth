@@ -17,15 +17,15 @@ pub struct WorthQueryCompletedCommitEvidenceStore {
     by_commit: BTreeMap<CommitId, WorthQueryPrimaryGraphCommittedApplication>,
     home_retired_through: Option<CommitId>,
     recovered_dispatch: BTreeMap<
-        crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
         super::super::committed_dispatch_outbox::recovered::RecoveredDispatchSelector,
     >,
     pending_recovered_dispatch: BTreeMap<
-        crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
         super::super::committed_dispatch_outbox::recovered::PendingRecoveredDispatch,
     >,
     by_dispatch_correlation: BTreeMap<
-        crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
         BTreeSet<CommitId>,
     >,
     by_session:
@@ -45,7 +45,7 @@ struct EvidenceKeys {
     affinity: crate::domain_computation::WorthQueryProviderSessionAffinityIdentity,
     idempotency: Option<WorthQueryIdempotencyLookupKey>,
     dispatch_correlation:
-        Option<crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity>,
+        Option<worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity>,
 }
 
 impl EvidenceKeys {
@@ -235,7 +235,7 @@ impl WorthQueryCompletedCommitEvidenceStore {
     /// exact Relational row and check its performed World publication.
     pub fn observe_correlation(
         &self,
-        correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) -> Result<Option<WorthQueryPrimaryGraphCommittedApplication>, ()> {
         let Some(commits) = self.by_dispatch_correlation.get(correlation) else {
             return Ok(None);

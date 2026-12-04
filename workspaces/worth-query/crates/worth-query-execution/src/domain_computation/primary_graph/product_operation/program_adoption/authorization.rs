@@ -33,7 +33,7 @@ pub enum WorthQueryProgramAdoptionAuthorizationDenial {
         worth_query_installation::facade::WorthQueryPrincipalBindingInstallationDenial,
     ),
     PrincipalResolution(
-        crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial,
+        worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial,
     ),
     OperationInstallation(
         worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenial,
@@ -41,7 +41,7 @@ pub enum WorthQueryProgramAdoptionAuthorizationDenial {
     CapabilityInstallation(
         worth_query_installation::facade::WorthQueryApplicationCapabilityInstallationDenial,
     ),
-    Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
 }
 
 pub(in crate::domain_computation::primary_graph) type ProgramAdoptionAdmission<Schema> =

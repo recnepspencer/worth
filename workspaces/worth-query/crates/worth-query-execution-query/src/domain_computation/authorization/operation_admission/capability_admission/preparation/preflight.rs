@@ -1,6 +1,5 @@
 //! Named preflight checks for capability admission preparation.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityRequest, ApplicationCapabilityRequestProjection,
 };
@@ -9,6 +8,7 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationOperationMarkerIdentity, ApplicationStructuredValueBinding,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationCapability,
     WorthQueryInstalledApplicationOperationGraphAuthority,
@@ -20,7 +20,6 @@ use crate::domain_computation::authorization::capability_registry::WorthQueryIns
 use crate::domain_computation::authorization::graph_work_session::start_capability_graph_work;
 use crate::domain_computation::authorization::{
     bridge_authorization_binding_identity, WorthQueryOperationAdmissionIdentity,
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
     WorthQueryRuntimeTimeSample,
 };
 use crate::domain_computation::primary_graph::{
@@ -30,6 +29,8 @@ use crate::domain_computation::primary_graph::{
 use crate::domain_computation::provider_session::{
     WorthQueryGraphWorkAccessContextAffinity, WorthQueryManagedGraphWorkSession,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn validate_static_authority<
     Schema,
@@ -184,7 +185,10 @@ where
         CapabilityAdmissionInput::Encoded(encoded) => Ok(encoded),
         CapabilityAdmissionInput::Derive(input) => {
             ApplicationEncodedInput::encode(input).map_err(|cause| {
-                WorthQueryOperationAuthorizationDenial::input_encoding_rejected(capability.contract().name(), cause)
+                WorthQueryOperationAuthorizationDenial::input_encoding_rejected(
+                    capability.contract().name(),
+                    cause,
+                )
             })
         }
     }
@@ -248,7 +252,12 @@ where
     runtime
         .installed_schema
         .installed_operation_for_capability(capability)
-        .map_err(|cause| WorthQueryOperationAuthorizationDenial::installed_operation_rejected(capability.contract().operation(), cause))
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::installed_operation_rejected(
+                capability.contract().operation(),
+                cause,
+            )
+        })
 }
 
 pub fn mint_operation_admission<Schema, Capability, Operation, Input>(

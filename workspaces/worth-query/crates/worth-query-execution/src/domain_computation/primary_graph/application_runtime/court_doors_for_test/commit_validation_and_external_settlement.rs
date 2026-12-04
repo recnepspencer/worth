@@ -109,7 +109,7 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_elev
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_idempotency_resolution_external_settlement_court_doors_for_test_doors {
     use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::provider::WorthQueryInboundTerminalIndexDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitReceipt;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

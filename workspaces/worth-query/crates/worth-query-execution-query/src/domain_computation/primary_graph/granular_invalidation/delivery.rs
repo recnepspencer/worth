@@ -1,6 +1,7 @@
 use super::{
     WorthQueryGranularInvalidationInstallation, WorthQueryGranularInvalidationObservation,
 };
+use worth_query_execution_contracts::facade::WorthQueryGranularTransportMergeDenial;
 
 /// Execution-owned identity of the settled primary truth basis that a
 /// transported invalidation batch may be read against.
@@ -62,15 +63,6 @@ pub struct WorthQueryGranularInvalidationDeliveryBatch {
     observation: WorthQueryGranularInvalidationObservation,
     source_read_basis: Option<WorthQueryGranularSourceReadBasis>,
     coverage: WorthQueryGranularInvalidationCoverage,
-}
-
-/// Why two granular invalidation batches could not be merged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorthQueryGranularTransportMergeDenial {
-    /// The batches come from different installations.
-    ForeignInstallation,
-    /// The batches were observed against different source read bases.
-    SourceReadBasisMismatch,
 }
 
 impl WorthQueryGranularInvalidationDeliveryBatch {

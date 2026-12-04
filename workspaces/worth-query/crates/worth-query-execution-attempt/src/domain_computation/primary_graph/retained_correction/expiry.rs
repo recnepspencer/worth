@@ -15,7 +15,7 @@ impl CorrectionMaterialOwner {
     }
     pub fn expire_at_coordinates(
         &self,
-        coordinates: &crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates,
+        coordinates: &worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates,
         originals: &worth_runtime_world::facade::WorldProgramActivationHistory,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<MaterialPublication<'_>, Denial> {
@@ -44,7 +44,7 @@ impl CorrectionMaterialOwner {
     }
     fn admit_coordinate_home(
         &self,
-        coordinates: &crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates,
+        coordinates: &worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates,
     ) -> Result<(), Denial> {
         let medium = self.medium()?;
         let worth_foundational::facade::WorldOwnerCoordinate::Home { owner } =
@@ -59,7 +59,7 @@ impl CorrectionMaterialOwner {
     }
     fn original_at_coordinates(
         &self,
-        coordinates: &crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates,
+        coordinates: &worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates,
         originals: &worth_runtime_world::facade::WorldProgramActivationHistory,
     ) -> Result<Original, Denial> {
         let worth_foundational::facade::WorldOwnerCoordinate::Home { owner } =

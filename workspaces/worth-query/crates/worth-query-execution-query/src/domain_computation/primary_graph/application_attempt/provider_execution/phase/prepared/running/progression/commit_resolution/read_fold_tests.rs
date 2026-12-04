@@ -1,10 +1,10 @@
 use super::*;
-use crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 use crate::domain_computation::{
     WorthQueryProviderSessionControlStopKind as Control,
     WorthQueryProviderSessionDenialKind as Kind, WorthQueryProviderSessionFailure,
     WorthQueryProviderSessionProtocolStage as Stage,
 };
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 #[test]
 fn read_fold_indeterminate_idempotency_stop_replaces_the_prior_failure() {
     let prior = WorthQueryProviderSessionFailure::new(

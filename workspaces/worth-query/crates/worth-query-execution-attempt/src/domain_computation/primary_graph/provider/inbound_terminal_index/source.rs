@@ -2,6 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as Denial;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial;
 use worth_runtime_world::facade::WorldObservedHomePublication;
 
 pub enum InboundTerminalSource {
@@ -60,7 +61,7 @@ impl WorthQueryInboundTerminalIndex {
         sealed: WorthQueryCanonicalInboundCompletion,
         source: InboundTerminalSource,
     ) -> Result<(), WorthQueryInboundTerminalIndexDenial> {
-        use WorthQueryInboundTerminalIndexDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
         if source.commit_identity() != sealed.completion_world_commit() {
             return Err(Denial::WorldPairMismatch);
         }

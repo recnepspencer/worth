@@ -3,8 +3,9 @@ use super::super::super::WorthQueryApplicationCommitReceipt;
 use super::super::PublishedWorkflowInstanceRef;
 use super::{
     mismatch, ApplicationMutationBinding, ApplicationSchema, RequiredWorkflowBirth, TypeId,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationOutputRole,
+    WorthQueryApplicationOutputRole,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl RequiredWorkflowBirth {
     pub fn instance_in(

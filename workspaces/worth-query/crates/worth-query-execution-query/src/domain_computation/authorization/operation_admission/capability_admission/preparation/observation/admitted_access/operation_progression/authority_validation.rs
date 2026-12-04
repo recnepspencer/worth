@@ -1,4 +1,4 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
@@ -10,10 +10,9 @@ use worth_query_installation::facade::{
 use super::super::WorthQueryAdmittedApplicationCapabilityAccess;
 use crate::domain_computation::authorization::admission::admit_request;
 use crate::domain_computation::authorization::operation_progression::WorthQueryCapabilityOperationProgression;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn validate_progression_authority<Schema, Capability, Operation, Input>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
@@ -128,7 +127,12 @@ where
         .runtime
         .installed_packages()
         .validate_application_operation(operation)
-        .map_err(|cause| WorthQueryOperationAuthorizationDenial::installed_operation_rejected(operation.operation(), cause))
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::installed_operation_rejected(
+                operation.operation(),
+                cause,
+            )
+        })
 }
 
 fn validate_capability_graph_work_authority<Schema, Capability, Operation, Input>(

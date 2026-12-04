@@ -10,11 +10,11 @@ use crate::domain_computation::primary_graph::application_output_demand::ReadyCo
 use crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputAuthority;
 
 use super::input_cutoff::RetainedInputCutoffCandidate;
-use super::invalidation::FullVerificationReason;
 use super::ProductCoordinate;
 use super::RecordedSourceIdentity;
 use super::SemanticSource;
 use super::WorthQueryApplicationOutputLineage;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub mod current_accepted;
 pub use current_accepted::BoundCurrentAcceptedOutput;
@@ -125,7 +125,7 @@ impl WorthQueryApplicationOutputLineage {
                             generation: publication.product_generation().get(),
                         },
                         RecordedSourceIdentity::Runtime(
-                            super::super::application_query::WorthQueryRuntimeSourceIdentity::new(
+                            worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(
                                 source,
                             ),
                         ),
@@ -158,7 +158,7 @@ impl WorthQueryApplicationOutputLineage {
                             generation: publication.product_generation().get(),
                         },
                         RecordedSourceIdentity::Runtime(
-                            super::super::application_query::WorthQueryRuntimeSourceIdentity::new(
+                            worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(
                                 source,
                             ),
                         ),
@@ -196,7 +196,7 @@ impl WorthQueryApplicationOutputLineage {
                             RecordedSourceIdentity::Checkpoint(restored.source_identity),
                             checkpoint.producer_dependency,
                             None,
-                        )
+                        ),
                     };
                     (
                         restored.correspondence.as_ref(),

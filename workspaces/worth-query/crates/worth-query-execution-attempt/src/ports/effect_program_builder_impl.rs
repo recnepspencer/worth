@@ -23,9 +23,9 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
     WorthQueryApplicationCreatedRelation, WorthQueryApplicationEffectEntity,
     WorthQueryApplicationEffectProgramBuilder,
 };
-use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial;
 use crate::domain_computation::primary_graph::operation_body::emission::BodyExternalEffectSelection;
 use crate::domain_computation::primary_graph::ContentWriteDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     EffectProgramBuilderAuthoringInternalPort<Schema, Operation, Input, Scope>

@@ -5,7 +5,8 @@ use worth_relational::facade::{
     snapshots::SnapshotHandle,
 };
 
-use super::{denial, WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact};
+use super::{denial, WorthQueryApplicationObservedFact};
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn observed_text(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

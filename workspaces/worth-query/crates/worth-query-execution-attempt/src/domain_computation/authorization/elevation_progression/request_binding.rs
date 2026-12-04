@@ -1,5 +1,5 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_installation::facade::ApplicationOperationProgramTarget;
@@ -73,7 +73,7 @@ impl WorthQueryCurrentElevationSupport {
         subject: &str,
     ) -> Result<
         crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     > {
         let decision = self
             .observed
@@ -93,9 +93,9 @@ impl WorthQueryCurrentElevationSupport {
 
 fn inconsistent_support(
     subject: &str,
-) -> crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial {
-    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::InconsistentDecision),
+) -> worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial {
+    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::InconsistentDecision),
         subject,
     )
 }
@@ -243,7 +243,7 @@ impl WorthQueryElevationRequestBinding {
         subject: &str,
     ) -> Result<
         crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     > {
         current.apply(self, access, subject)
     }

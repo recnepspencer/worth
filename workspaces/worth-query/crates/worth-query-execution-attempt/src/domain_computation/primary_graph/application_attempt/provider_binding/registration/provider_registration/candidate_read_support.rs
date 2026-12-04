@@ -1,11 +1,10 @@
 //! Actual graph discoveries belong to the registered edit, even without a new writer.
 use super::WorthQueryPrimaryGraphApplicationAttempt;
-use crate::domain_computation::primary_graph::{
-    provider::{
-        CandidateReadSupport, ParentRead, RetainedCandidateRead, RetainedReadRequalification,
-    },
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
+use crate::domain_computation::primary_graph::provider::{
+    CandidateReadSupport, ParentRead, RetainedCandidateRead, RetainedReadRequalification,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::identity::EntityId;
 mod outgoing;
 /// The retained discovery reads of one coupled root's wave. A registered

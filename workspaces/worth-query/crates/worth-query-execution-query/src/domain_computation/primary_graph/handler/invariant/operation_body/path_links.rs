@@ -1,10 +1,10 @@
 //! Resolve exact live anchors before any creation; no candidate-time graph lookup.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    operation_body::PreparedBodyPathLinks, WorthQueryApplicationAttemptDenial as Denial,
-    WorthQueryApplicationAttemptDenialKind as Kind, WorthQueryInvariantMutationTarget,
-};
+use crate::domain_computation::primary_graph::operation_body::PreparedBodyPathLinks;
+use crate::domain_computation::primary_graph::WorthQueryInvariantMutationTarget;
 use worth_query_declaration::facade::application_schema::ApplicationOperationBodyProgram;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> DecisionReader<'_, '_, '_, S, B> {
     pub(crate) fn body_path_links(
         &mut self,

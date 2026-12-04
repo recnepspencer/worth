@@ -15,16 +15,18 @@ use worth_relational::facade::history::{BranchId, RelationalCommitReceipt};
 
 use crate::domain_computation::application_aftermath::WorthQueryRetainedPreImage;
 use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryDispatchOutboxRecord,
-    WorthQueryExternalDispatchPosture,
+    WorthQueryDispatchOutboxRecord, WorthQueryExternalDispatchPosture,
 };
 use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
     WorthQueryPrimaryMutationWorkEvidence, WorthQueryRetainedGovernedInput,
 };
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
-use super::denial::{WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind};
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+};
 
 /// Binding axes a recovery handle retains from admitted commit truth.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,7 +43,8 @@ pub struct WorthQueryRecoveryHandleBinding {
     principal_scope: WorthQueryOperationScopeBinding,
     idempotency: WorthQueryApplicationIdempotencyBinding,
     provider_posture: Option<WorthQueryExternalDispatchPosture>,
-    recorded_provider_observation: Option<crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation>,
+    recorded_provider_observation:
+        Option<worth_query_execution_contracts::facade::QueryDispatchRecordedObservation>,
     /// Co-committed outbox record — R8.28 correlation evidence (R8.68).
     committed_dispatch_outbox:
         Option<crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxBinding>,
@@ -253,8 +256,8 @@ impl WorthQueryRecoveryHandleBinding {
     ) -> Option<
         crate::domain_computation::application_aftermath::WorthQueryExternalDispatchPostureKind,
     > {
-        use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation as Observation;
         use crate::domain_computation::application_aftermath::WorthQueryExternalDispatchPostureKind as Kind;
+        use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation as Observation;
         self.provider_posture
             .as_ref()
             .map(|posture| posture.kind())

@@ -26,11 +26,11 @@ pub use commit_deferred::{
 pub use commit_outcome::WorthQueryProgramActivationUnresolved;
 pub use commit_outcome::{
     WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage, WorthQueryApplicationCommitOutcome,
-    WorthQueryApplicationCommitRecoveryKind, WorthQueryApplicationLandedCommit,
-    WorthQueryApplicationManagedCleanupFailure, WorthQueryApplicationNoEffect,
-    WorthQueryApplicationNoEffectCause, WorthQueryApplicationStaleAttempt,
-    WorthQueryApplicationUncommitted, WorthQueryApplicationUnresolvedCommitEvidence,
+    WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitRecoveryKind,
+    WorthQueryApplicationLandedCommit, WorthQueryApplicationManagedCleanupFailure,
+    WorthQueryApplicationNoEffect, WorthQueryApplicationNoEffectCause,
+    WorthQueryApplicationStaleAttempt, WorthQueryApplicationUncommitted,
+    WorthQueryApplicationUnresolvedCommitEvidence,
 };
 pub use commit_receipt::WorthQueryCommittedReceiptProjection;
 pub use commit_receipt::{

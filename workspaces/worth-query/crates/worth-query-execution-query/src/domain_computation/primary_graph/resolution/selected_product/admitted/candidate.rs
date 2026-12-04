@@ -175,7 +175,7 @@ impl WorthQueryCandidatePrincipalRefusal {
     /// The refusal admission reports for an identity that resolves to no
     /// single enabled principal; `None` for every other resolution stop.
     pub const fn of(kind: WorthQueryPrincipalResolutionDenialKind) -> Option<Self> {
-        use WorthQueryPrincipalResolutionDenialKind::Refused;
+        use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind::Refused;
         match kind {
             Refused(
                 PrincipalRefusal::UnknownPrincipal | PrincipalRefusal::MissingPrincipalTarget,

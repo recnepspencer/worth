@@ -1,12 +1,10 @@
 //! Exact-snapshot aggregate identity paired with complete business successor truth.
+use super::{WorthQueryApplicationInvariantProjectionReader, WorthQueryInvariantEntityIdentity};
 use crate::domain_computation::primary_graph::aggregate_identity::WorthQueryAggregateIdentity;
 use crate::domain_computation::primary_graph::structural_walk::StructuralWalkObservation;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema};
-use {
-    super::{WorthQueryApplicationInvariantProjectionReader, WorthQueryInvariantEntityIdentity},
-    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 pub mod result;
 pub use result::WorthQueryInvariantProjectionOrbit;
 

@@ -4,7 +4,7 @@ use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_relational::facade::history::RelationalCommitReceipt;
 
 pub use worth_query_execution_lineage::facade::domain_computation::application_aftermath::causal_fact::{WorthQueryCommittedAftermathCausality, WorthQueryCorrectionLineageBinding, WorthQueryRecordedCorrectionSource};
-use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
 
 /// Query-owned semantic fact awaiting an ordinary Relational commit.
 #[derive(Clone, Debug)]

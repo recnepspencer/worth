@@ -16,11 +16,19 @@ pub fn relational_execution_stop(
     match relational_execution_kind(cause, partition_identity) {
         Ok(kind) => Stop::PreEffectDenied(
             WorthQueryProviderSessionFailure::new(
-                kind, WorthQueryProviderSessionProtocolStage::Commit, detail, Default::default(),
-            ).with_native_execution_denial(worth_relational::facade::transactions::CommitExecutionDenial {
-                kind: worth_relational::facade::transactions::CommitExecutionDenialKind::Cause(cause),
-                partition_identity,
-            }),
+                kind,
+                WorthQueryProviderSessionProtocolStage::Commit,
+                detail,
+                Default::default(),
+            )
+            .with_native_execution_denial(
+                worth_relational::facade::transactions::CommitExecutionDenial {
+                    kind: worth_relational::facade::transactions::CommitExecutionDenialKind::Cause(
+                        cause,
+                    ),
+                    partition_identity,
+                },
+            ),
         ),
         Err(kind) => Stop::ControlStopped(
             WorthQueryProviderSessionCommitControlStopped::execution_preparation(kind, detail),
@@ -44,19 +52,6 @@ pub fn native_preparation_kind(
         return Ok(None);
     };
     commit_execution_kind(*denial).map(Some)
-}
-
-/// Query reads retain native resource and control causes through this same conversion.
-pub fn query_read_execution_kind(
-    stop: &worth_relational::facade::runtime::QueryReadExecutionStop,
-) -> Result<
-    Option<crate::domain_computation::WorthQueryProviderSessionDenialKind>,
-    crate::domain_computation::WorthQueryProviderSessionControlStopKind,
-> {
-    let Some(denial) = stop.execution_denial() else {
-        return Ok(None);
-    };
-    commit_execution_kind(denial).map(Some)
 }
 
 #[cfg(test)]

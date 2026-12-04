@@ -23,7 +23,7 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             })?;
         let _memory = context.execution.allocation_policy().reserve_memory(bytes).map_err(|cause| {
             SynchronousOutputFailure(CoupledSourceReadStop::capture(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::allocation_denied(task.subject, cause)))
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::allocation_denied(task.subject, cause)))
         })?;
         let mut inputs = Vec::new();
         inputs.try_reserve_exact(capacity).map_err(|_| {

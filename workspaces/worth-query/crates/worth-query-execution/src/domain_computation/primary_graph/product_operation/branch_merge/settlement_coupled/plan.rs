@@ -11,8 +11,8 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     mvcc::{RelationalAuthoredCoupledCandidate, TransactionCommitError},
-    transactions::CommitExecutionDenialKind,
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime},
+    transactions::CommitExecutionDenialKind,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
 
@@ -197,7 +197,7 @@ impl RecomputePlan {
                 match fact.remains_equal_in_image(runtime, execution, snapshot, Some(staged)) {
                     Ok(true) => {}
                     Ok(false) => return Ok(true),
-                    Err(cause) if cause.kind() == crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact
+                    Err(cause) if cause.kind() == worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact
                         && cause.relational_execution_cause().is_none()
                         && cause.native_query_read_stop().is_none()
                         && cause.allocation_denial().is_none() => return Ok(true),

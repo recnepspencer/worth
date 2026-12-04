@@ -29,7 +29,7 @@ fn shared_original_facts_survive_restored_prerequisite_custody() {
         let (snapshot_handle, basis, identity, _facts, first, second) = handle.with_runtime_for_test(&execution, |runtime| {
             let (snapshot_handle, basis) = snapshot(runtime);
             let basis = Arc::new(basis);
-            let identity = RecordedSettlementIdentity::retain_for_test(&SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity), OutputBindingIdentity::declared_for_test("StatusOutput")), coordinate, 0);
+            let identity = RecordedSettlementIdentity::retain_for_test(&SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), OutputBindingIdentity::declared_for_test("StatusOutput")), coordinate, 0);
             let facts = RetainedSourceFacts::for_test_for_test(false, Arc::from([
                 field_fact(&execution, runtime, &snapshot_handle, entity, status),
             ])).for_comparison().unwrap();

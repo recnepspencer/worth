@@ -1,5 +1,7 @@
 //! Unit-only layout evidence; constructs no runtime, proof or authority.
-use super::*;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind,
+};
 
 pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
     {

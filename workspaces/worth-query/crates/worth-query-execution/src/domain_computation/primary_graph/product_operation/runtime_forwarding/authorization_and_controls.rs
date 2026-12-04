@@ -1,6 +1,5 @@
 //! Additional crate-internal forwarding shims for product-operation helpers.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::product_operation::query::WorthQueryProductQueryControls;
@@ -15,6 +14,7 @@ use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_schema::TypedMutationPreconditions,
 };
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationCapability,
     WorthQueryInstalledApplicationOperation, WorthQueryInstalledApplicationQuery,

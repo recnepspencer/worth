@@ -18,13 +18,18 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         phase: &WorthQueryAdvancementPhase<'_>,
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
         binding: WorthQueryApplicationIdempotencyBinding,
-    ) -> Result<Option<WorthQueryRecoveryClaimStatus>, super::WorthQueryRecoveryHandleDenial>
+    ) -> Result<
+        Option<WorthQueryRecoveryClaimStatus>,
+        worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial,
+    >
     where
         Input: Clone + Send + Sync + 'static,
     {
         let read = self
             .resolve_admitted_application_idempotency(phase, admission, binding)
-            .map_err(super::WorthQueryRecoveryHandleDenial::original)?;
+            .map_err(
+                worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial::original,
+            )?;
         match read.into_resolution() {
             WorthQueryApplicationIdempotencyResolution::RecoveredCommitted(original) => {
                 let (claimed, terminal) = self
@@ -37,7 +42,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                             .relational_runtime_instance_id(),
                         original.new_product_head(),
                     )
-                    .map_err(super::WorthQueryRecoveryHandleDenial::journal)?;
+                    .map_err(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial::journal)?;
                 Ok(Some(super::mint::status_from_claim_state(
                     claimed, terminal,
                 )))

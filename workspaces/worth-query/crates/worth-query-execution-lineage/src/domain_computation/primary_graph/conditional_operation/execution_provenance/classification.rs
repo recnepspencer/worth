@@ -54,7 +54,7 @@ pub enum WorthQueryConditionalExecutionCause {
     ),
     /// Execution evidence whose HEAD application category and stage are preserved.
     ApplicationExecutionDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
+        stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage,
         cause: Result<
             crate::domain_computation::WorthQueryProviderSessionDenialKind,
             crate::domain_computation::WorthQueryProviderSessionControlStopKind,

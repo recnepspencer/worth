@@ -1,7 +1,6 @@
 //! An accepted occurrence reports the cause without changing retry custody.
-use super::{
-    WorthQueryInboundAdmissionDenial as Denial, WorthQueryInboundPendingReason as Pending,
-};
+use super::WorthQueryInboundAdmissionDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInboundPendingReason as Pending;
 impl Denial {
     pub fn pending_reason(self) -> Pending {
         match self {

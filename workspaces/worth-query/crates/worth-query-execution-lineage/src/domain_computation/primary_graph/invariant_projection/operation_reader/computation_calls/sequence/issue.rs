@@ -1,6 +1,7 @@
 //! Canonical call storage; only explicitly accounted runs perform admission.
 use super::funding::shape_bound;
 use super::*;
+use worth_query_execution_contracts::facade::CallSequenceDenial;
 impl ComputationCallSequence {
     pub fn build<'a, I>(
         calls: impl Fn() -> I,

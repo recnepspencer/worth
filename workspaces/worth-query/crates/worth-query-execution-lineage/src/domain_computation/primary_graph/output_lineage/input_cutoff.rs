@@ -26,7 +26,6 @@ use std::sync::OnceLock;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_runtime_world::facade::ProductBranchObservation;
 
-use super::invalidation::FullVerificationReason;
 use super::PreparedInputReuseKey;
 use super::ProductCoordinate;
 use super::RecordedOutput;
@@ -35,6 +34,7 @@ use super::SealedNativeOutputWitness;
 use super::SemanticSource;
 use super::WorthQueryApplicationOutputLineage;
 use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 /// Pins the exact owner-selected record, including its retained capacity and
 /// source evidence. A restored row may lack the proofs needed for input reuse.
@@ -112,7 +112,6 @@ impl RetainedInputCutoffCandidate {
     pub fn settlement_identity(&self) -> &Arc<RecordedSettlementIdentity> {
         &self.recorded().settlement_identity
     }
-
 
     /// Provenance, for a performed coupled completion only, which is never
     /// transported (`historical_transport` copies performed rows alone).

@@ -91,6 +91,5 @@ pub use receiver::{
     WorthQueryManagedIndexWatch, WorthQueryManagedIndexWatchOutcome,
     WorthQueryManagedIndexWatchUpdate,
 };
-pub use retention::WorthQueryManagedIndexLifecycle;
 pub use source_rows::{WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot};
 pub use stop::{WorthQueryManagedIndexProviderStop, WorthQueryManagedIndexStop};

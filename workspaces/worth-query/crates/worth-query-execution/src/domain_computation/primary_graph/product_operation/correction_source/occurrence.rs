@@ -37,8 +37,7 @@ pub(in crate::domain_computation::primary_graph) struct HomeCorrectionOccurrence
 
 /// Source-backed descriptive lineage, with identities read from this receiver's history.
 pub(super) struct OriginalCorrectionLineage {
-    pub(super) role:
-        worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
+    pub(super) role: worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole,
     pub(super) lineage:
         crate::domain_computation::application_aftermath::WorthQueryCorrectionLineageBinding,
 }
@@ -49,8 +48,7 @@ pub(super) enum CorrectionLineageObservation<'a> {
 impl<'a> CorrectionLineageObservation<'a> {
     pub(super) fn role(
         &self,
-    ) -> worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole
-    {
+    ) -> worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole {
         match self {
             Self::Memory(value) => value.role(),
             Self::Home(value) => value.role,
@@ -83,11 +81,16 @@ impl CorrectionOccurrence {
     /// The writer of the commit's coupled group this occurrence is (public #368).
     pub(super) fn member(
         &self,
-    ) -> crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember {
+    ) -> worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember {
         match self {
-            Self::Memory(value) => crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::of_writer(
-                value.commit_evidence().idempotency().authored_stage_identity(),
-            ),
+            Self::Memory(value) => {
+                worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::of_writer(
+                    value
+                        .commit_evidence()
+                        .idempotency()
+                        .authored_stage_identity(),
+                )
+            }
             Self::Home(value) => value.material.ready.member,
         }
     }

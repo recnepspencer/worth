@@ -13,15 +13,12 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         receipt: &super::super::WorthQueryApplicationCommitReceipt,
         approval: EntityId,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
-    {
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
         use crate::domain_computation::authorization::{
             WorkflowApprovalRequestDecodingDenial as Decode, WorthQueryRetainedCapabilityRequest,
         };
-        use crate::domain_computation::primary_graph::{
-            WorthQueryApplicationAttemptDenial as Denial,
-            WorthQueryApplicationAttemptDenialKind as Kind,
-        };
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
         let invalid = |subject: &str| Denial::new(Kind::InvalidAuthoritativeValue, subject);
         let locator =
             crate::domain_computation::primary_graph::schema_layout::planned_field_locator(

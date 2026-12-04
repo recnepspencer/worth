@@ -2,7 +2,7 @@
 //! input that compares as changed. Missing or withheld comparisons refuse another
 //! attempt; readers own currentness verification.
 use super::AcceptedCurrentCandidate;
-pub use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub enum CapturedDecisionInput {
     Uncaptured,

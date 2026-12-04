@@ -333,7 +333,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
-    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         for writer in self.authored.borrow().iter() {
             let Some(CoupledWriterStage::Prepared(prepared)) = writer.stage.as_ref() else {

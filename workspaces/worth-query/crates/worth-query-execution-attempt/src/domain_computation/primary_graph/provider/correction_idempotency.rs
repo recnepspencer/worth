@@ -25,7 +25,7 @@ impl WorthQueryPrimaryGraphProvider {
         key: &[u8; 32],
     ) -> Result<
         CorrectionIdempotencyObservation,
-        super::idempotency::WorthQueryProviderIdempotencyResolutionDenial,
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
     > {
         if product.observation().owner_identity().durable().is_none() {
             return Ok(self.observe_correction_key(product.observation(), key));

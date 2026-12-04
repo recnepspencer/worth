@@ -10,7 +10,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_clea
         WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
         #[doc(hidden)]
-        pub fn retained_accepted_for_cleanup_test_for_test(&self, correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity) -> Option<
+        pub fn retained_accepted_for_cleanup_test_for_test(&self, correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity) -> Option<
             std::sync::Arc<
                 crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence,
             >,
@@ -165,7 +165,7 @@ mod domain_computation_primary_graph_application_runtime_operation_control_coupl
 mod domain_computation_primary_graph_application_runtime_inbound_publication_custody_court_doors_for_test_doors {
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_publication::installed_transport::InstalledTransportCompletion;
-    use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
+    use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
     use crate::domain_computation::primary_graph::OutstandingDispatchInFlightLease;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_publication::custody::InstalledTransportCustodyDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
@@ -197,7 +197,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_publication_cus
     use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_installation::facade::ApplicationSchema;
-    use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
+    use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_publication::custody::InstalledTransportResumeOutcome;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

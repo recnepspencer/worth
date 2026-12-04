@@ -37,7 +37,10 @@ pub fn resolve_elevation_identity<Schema, Capability, Operation, Input>(
     capability_identity: [u8; 32],
     installed: &WorthQueryInstalledCapabilityPlan,
     value: &AspectValue,
-) -> Result<Option<EntityId>, super::super::WorthQueryOperationAuthorizationDenial>
+) -> Result<
+    Option<EntityId>,
+    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+>
 where
     Schema: ApplicationSchema,
     Input: ApplicationCapabilityRequest<Schema, Capability>,
@@ -61,7 +64,10 @@ pub fn resolve_review_identity<Schema, Capability, Operation, Input>(
     capability_identity: [u8; 32],
     installed: &WorthQueryInstalledCapabilityPlan,
     value: &AspectValue,
-) -> Result<Option<EntityId>, super::super::WorthQueryOperationAuthorizationDenial>
+) -> Result<
+    Option<EntityId>,
+    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+>
 where
     Schema: ApplicationSchema,
     Input: ApplicationCapabilityRequest<Schema, Capability>,

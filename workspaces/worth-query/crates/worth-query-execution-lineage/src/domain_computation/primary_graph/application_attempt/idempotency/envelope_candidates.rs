@@ -1,6 +1,6 @@
 //! Complete, individually admitted prefix meanings for one canonical envelope key.
 use super::{WorthQueryApplicationIdempotencyBinding as Binding, WorthQueryRecordedIntentMatch};
-use crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 
 pub struct EnvelopeCandidates<'a> {
     bindings: &'a [Binding],

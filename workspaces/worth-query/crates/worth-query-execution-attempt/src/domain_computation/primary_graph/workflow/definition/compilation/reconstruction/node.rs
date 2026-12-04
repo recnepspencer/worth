@@ -6,9 +6,7 @@ use decode::decode_kind;
 use shape::{empty_node_fields, empty_optional_node_fields, invalid_node};
 
 use super::{observed_bool, observed_optional_text, observed_text, observed_u64};
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::workflow::{
     definition::{
         codec::WorkflowNodeTag,
@@ -20,6 +18,7 @@ use crate::domain_computation::primary_graph::workflow::{
     },
     schema::WorthQueryWorkflowLayout,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn compile_node(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

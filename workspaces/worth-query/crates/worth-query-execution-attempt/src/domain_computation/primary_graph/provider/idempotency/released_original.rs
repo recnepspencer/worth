@@ -1,8 +1,8 @@
 //! Read-only terminal original: an owner effect was released, never published.
 use super::snapshot_resolution::RecordedOriginalBinding;
-use super::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 use worth_relational::facade::{
     durability::ReadmittedRelationalCreatedEntity, transactions::RelationalCommitSemanticResult,
 };

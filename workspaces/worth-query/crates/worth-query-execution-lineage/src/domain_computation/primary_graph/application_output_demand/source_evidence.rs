@@ -16,7 +16,7 @@ enum SourceOrigin {
     Readmitted {
         original: WorthQueryRecoveredApplicationCommitReceipt,
         observation: ProductBranchObservation,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     },
 }
 impl From<WorthQueryApplicationCommitReceipt> for WorthQueryOutputSourceEvidence {
@@ -30,7 +30,7 @@ impl WorthQueryOutputSourceEvidence {
     pub fn readmitted(
         original: WorthQueryRecoveredApplicationCommitReceipt,
         observation: ProductBranchObservation,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     ) -> Self {
         Self {
             origin: SourceOrigin::Readmitted {
@@ -128,7 +128,7 @@ impl WorthQueryOutputSourceEvidence {
     }
     pub fn scope(
         &self,
-    ) -> crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding {
+    ) -> worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding {
         match &self.origin {
             SourceOrigin::Retained(receipt) => receipt.principal_scope().scope(),
             SourceOrigin::Readmitted { scope, .. } => *scope,

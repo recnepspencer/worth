@@ -1,13 +1,11 @@
 //! Descriptive canonical facts survive optional source availability.
 use super::*;
-use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
-use worth_relational::facade::history::CommitId;
-use {
-    crate::domain_computation::application_aftermath::{
-        WorthQueryCorrectionSourceCoordinates, WorthQueryCorrectionSourceMember,
-    },
-    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
+use worth_query_execution_contracts::facade::{
+    WorthQueryAftermathCausalRole, WorthQueryCorrectionSourceMember,
 };
+use worth_relational::facade::history::CommitId;
 pub mod borrowed;
 pub(super) use borrowed::matches_reverse;
 
@@ -111,7 +109,7 @@ pub(super) fn decode(
     (version, values): AftermathCausalityRecord,
     owner: worth_foundational::facade::WorldOwnerCoordinate,
 ) -> Result<WorthQueryCanonicalCorrectionFact, WorthQueryAftermathCausalityReadDenial> {
-    use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::Unavailable;
+    use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial::Unavailable;
     let role = match number(&values, 1)? {
         3 => WorthQueryAftermathCausalRole::RecordedReverse,
         4 => WorthQueryAftermathCausalRole::RecordedReapply,
@@ -176,7 +174,7 @@ fn coordinates(
     start: usize,
     owner: worth_foundational::facade::WorldOwnerCoordinate,
 ) -> Result<Option<WorthQueryCorrectionSourceCoordinates>, WorthQueryAftermathCausalityReadDenial> {
-    use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::Unavailable;
+    use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial::Unavailable;
     if values[start..start + 5].iter().all(Option::is_none) {
         return Ok(None);
     }

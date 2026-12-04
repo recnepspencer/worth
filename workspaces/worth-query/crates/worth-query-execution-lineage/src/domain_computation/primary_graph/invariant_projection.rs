@@ -72,9 +72,9 @@ pub use aggregate::{
     WorthQueryInvariantAggregate, WorthQueryInvariantAggregateDenial,
     WorthQueryInvariantAggregateDenialKind,
 };
+pub use consumed_output::ConsumedOutputEvidence;
 pub use consumed_output::SelectedPendingConsumedOutput;
 pub use consumed_output::VerificationCapacityStop;
-pub use consumed_output::{ConsumedOutputEvidence, PublicationRecoveryStop};
 pub use field_projection::WorthQueryRetainedSnapshotRead;
 pub use locked_reader::{
     WorthQueryApplicationInvariantProjectionReader, WorthQueryCompletedInvariantProjection,
@@ -89,9 +89,9 @@ pub use operation_reader::naming::{
 };
 pub use operation_reader::WorthQueryPriorOutputRead;
 pub use operation_reader::{
-    AppliedOperationProjection, CallSequenceDenial, CallShape, CallShapeTransition, CallVisit,
-    ComputationCallCharge, ComputationCallSequence, DecisionReads, ExpectedFactKeys,
-    ObservedComputationInputs, PreparedCurrentInputs,
+    AppliedOperationProjection, CallShape, CallShapeTransition, CallVisit, ComputationCallCharge,
+    ComputationCallSequence, DecisionReads, ExpectedFactKeys, ObservedComputationInputs,
+    PreparedCurrentInputs,
 };
 pub use operation_reader::{
     WorthQueryApplicationOperationInvariantProjectionReader,

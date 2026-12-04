@@ -12,9 +12,6 @@ pub mod replay;
 pub mod retention;
 
 pub mod update;
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
 use crate::domain_computation::primary_graph::workflow::definition::{
     CompiledWorkflowDefinition, CompiledWorkflowNodeKind,
 };
@@ -24,13 +21,14 @@ pub use locator::{
 };
 use navigation::unique_successor;
 pub use replay::{WorkflowTransitionReplayProjection, WorkflowTransitionReplayRetention};
-pub use retention::WorthQueryWorkflowInstanceProgressCounters;
 pub use retention::{
     default_progress_retention_shards, RetainedWorkflowInstanceProgressProjection,
     WorkflowInstanceProgressKey, WorkflowInstanceProgressRetention,
     WorkflowInstanceProgressRetentionDenial,
 };
 pub use update::{PreparedWorkflowProgressUpdate, WorkflowTransitionProgressBasis};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SettledWorkflowTransition {

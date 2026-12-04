@@ -90,8 +90,14 @@ impl<'lane, 'selected> PreparedStableLineageAddress<'lane, 'selected> {
             required_publication: Some(adoption.publication().clone()),
             native_prior_checkpoint: None,
             computation_source,
-            performed_origin: Some(self.candidate.recorded().performed_origin.as_ref()
-                .map(Arc::clone).unwrap_or_else(|| Arc::clone(&self.candidate.cell))),
+            performed_origin: Some(
+                self.candidate
+                    .recorded()
+                    .performed_origin
+                    .as_ref()
+                    .map(Arc::clone)
+                    .unwrap_or_else(|| Arc::clone(&self.candidate.cell)),
+            ),
             consumed_outputs: attempt.retain_consumed_outputs(),
             completed_handler_facts: Some(boundary),
             completed_decision_reuse: required.take_completed_decision_reuse(),
@@ -101,14 +107,22 @@ impl<'lane, 'selected> PreparedStableLineageAddress<'lane, 'selected> {
             correspondence: Arc::clone(&prior.correspondence),
             source_identity: attempt.idempotency().source_identity().map(|identity| {
                 RecordedSourceIdentity::Runtime(
-                    crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity::new(identity))
+                    worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(
+                        identity,
+                    ),
+                )
             }),
             source_partition_identity: Some(self.partition),
             producer_dependency_identity: prior.producer_dependency_identity,
             idempotency_key_identity: prior.idempotency_key_identity,
-            mutable: Mutex::new(RecordedOutputMutable::new(None,
-                Some(computation_source.retain_facts(facts.clone())), computation)
-                .with_stable_fact_spans(spans)),
+            mutable: Mutex::new(
+                RecordedOutputMutable::new(
+                    None,
+                    Some(computation_source.retain_facts(facts.clone())),
+                    computation,
+                )
+                .with_stable_fact_spans(spans),
+            ),
         };
         Ok(PreparedStableLineagePublication {
             address: self,

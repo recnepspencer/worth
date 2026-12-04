@@ -67,6 +67,6 @@ pub use crate::domain_computation::primary_graph::invariant_projection::{
     WorthQueryInvariantProjectionWalk, WorthQueryRelationWalkLimit, WorthQueryRelationWalkLimits,
 };
 
-pub use worth_query_execution_lineage::facade::projection_traversal_denial::{
+pub use worth_query_execution_contracts::facade::{
     WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
 };

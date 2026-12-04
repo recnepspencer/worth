@@ -59,7 +59,7 @@ pub fn prepared_key<Query>(
 /// Capture only the decision context declared by this producer. Completion
 /// still seals actual context use; this preparation alone proves no reuse.
 pub fn prepared_context(
-    contract: Option<crate::domain_computation::primary_graph::application_contribution::WorthQueryProducerInputReuseContract>,
+    contract: Option<worth_query_execution_contracts::facade::WorthQueryProducerInputReuseContract>,
     key: [u8; 32],
     principal: impl FnOnce() -> crate::domain_computation::primary_graph::freshness::WorthQueryPrincipalReuseWitness,
     scope: impl FnOnce() -> crate::domain_computation::authorization::WorthQueryDecisionScopeWitness,
@@ -69,7 +69,7 @@ pub fn prepared_context(
         contract.determinism() == worth_foundational::facade::DeterminismContract::CanonicalBitwise
     })?;
     let declared = contract.context();
-    use super::super::WorthQueryDecisionContextDependencies as Context;
+    use worth_query_execution_contracts::facade::WorthQueryDecisionContextDependencies as Context;
     crate::domain_computation::primary_graph::output_lineage::PreparedDecisionReuseContext::new(
         contract,
         declared.contains(Context::KEY).then_some(key),

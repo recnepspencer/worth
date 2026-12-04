@@ -18,7 +18,7 @@ impl Denial {
         kind: Kind,
     ) -> Terminal {
         Terminal::ApplicationExecution {
-            stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
+            stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
             cause: Ok(kind),
         }
     }

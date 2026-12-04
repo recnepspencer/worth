@@ -6,7 +6,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod active_currentness;
 use worth_query_execution_attempt::facade::domain_computation::authorization::capability_revalidation::denial as denial_mod;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use denial_mod::{denial, inconsistent_refresh};
 use worth_query_execution_attempt::facade::domain_computation::authorization::capability_revalidation::WorthQueryCapabilityRefresh;
 mod installed_basis;
@@ -16,11 +16,10 @@ use super::capability_decision_fact::CapabilityAuthorizationRefresh;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use super::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryRetainedCapabilityAuthorization,
-};
+use super::WorthQueryRetainedCapabilityAuthorization;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub use worth_query_execution_attempt::facade::domain_computation::authorization::capability_revalidation::observation;
 pub use observation::WorthQueryCapabilityRevalidationObservation;
@@ -206,7 +205,7 @@ where
         let security = self
             .admit_product_security_basis(execution, refresh.product)
             .map_err(|denial| {
-                super::denial::product_security_basis_denial(
+                worth_query_execution_runtime::facade::product_security_basis_denial(
                     denial,
                     refresh.installed.contract().name(),
                 )
@@ -327,7 +326,7 @@ where
         let security = self
             .admit_product_security_basis(execution, refresh.product)
             .map_err(|denial| {
-                super::denial::product_security_basis_denial(
+                worth_query_execution_runtime::facade::product_security_basis_denial(
                     denial,
                     refresh.installed.contract().name(),
                 )

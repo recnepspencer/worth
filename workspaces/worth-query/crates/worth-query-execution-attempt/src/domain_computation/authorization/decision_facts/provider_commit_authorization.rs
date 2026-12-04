@@ -52,7 +52,7 @@ impl WorthQueryProviderCommitAuthorization {
         let Some(provider) = self.provider.take() else {
             let _ = staged.abort();
             return Err(crate::domain_computation::primary_graph::progression_denied(
-                crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
+                worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
             ));
         };
         prepared.register(staged, provider, attempt_basis, context, allocation_policy)
@@ -100,7 +100,7 @@ impl WorthQueryProviderCommitAuthorization {
             Input,
             Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
@@ -137,7 +137,7 @@ impl WorthQueryProviderCommitAuthorization {
             Input,
             Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
@@ -169,7 +169,7 @@ impl WorthQueryRegisteredCommitAuthorization {
             Input,
             Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,

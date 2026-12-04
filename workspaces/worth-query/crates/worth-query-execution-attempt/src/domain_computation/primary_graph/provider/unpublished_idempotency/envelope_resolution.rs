@@ -8,7 +8,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
         candidates: &EnvelopeCandidates<'_>,
     ) -> Result<
         Option<WorthQueryProviderIdempotencyResolution>,
-        super::super::WorthQueryProviderIdempotencyResolutionDenial,
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
     > {
         let store = self
             .unpublished_idempotency

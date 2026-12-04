@@ -151,7 +151,7 @@ impl WorthQueryApplicationAttemptBasis {
                     .version_id()
         {
             return Err(super::provider_denial::denied(
-                super::super::WorthQueryApplicationCommitDenialStage::ManagedRunAdmission,
+                worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ManagedRunAdmission,
             ));
         }
         let (completion, receiver) =

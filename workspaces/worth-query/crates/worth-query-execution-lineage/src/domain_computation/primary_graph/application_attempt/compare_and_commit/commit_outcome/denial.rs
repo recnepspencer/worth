@@ -1,5 +1,6 @@
 //! Pre-publication application denial categories and owner evidence.
 
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 pub mod advancement;
 pub use advancement::WorthQueryAdvancementDenialCommitExt;
 pub mod authored_retirement;
@@ -64,7 +65,7 @@ pub enum WorthQueryApplicationCommitDenialKind {
 
     /// The workflow step this commit carries could not be settled; `kind` says why.
     WorkflowSettlementDenied {
-        kind: crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenialKind,
+        kind: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind,
     },
     /// The product basis the attempt relied on was no longer current.
     ProductBasisStale,
@@ -131,7 +132,7 @@ pub enum WorthQueryApplicationCommitDenialKind {
     SigningLifecycleEvidenceCapacity { maximum_evidence: usize },
     SigningLifecycleSubjectCapacity { maximum_subjects: usize },
     SigningLifecycleRepresentationCapacity,
-    SigningLifecycleObservation { kind: crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind },
+    SigningLifecycleObservation { kind: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind },
     /// The operation is bound to an elevation lifecycle and must be committed
     /// through its elevation lane, not as a plain commit.
     ElevationTransitionRequired,
@@ -196,27 +197,6 @@ impl WorthQueryProgramActivationUnresolved {
             Self::NamesNoRosteredProgram => "branch program activation names no rostered program",
         }
     }
-}
-
-/// The commit stage at which a denial was decided, for diagnostics.
-///
-/// The stage locates the refusal; the denial kind says what it was.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryApplicationCommitDenialStage {
-    ProposalBinding,
-    BridgePlanning,
-    BasisAdmission,
-    ResourceAdmission,
-    ManagedRunAdmission,
-    ProviderPlan,
-    Idempotency,
-    DecisionReadSet,
-    EffectLowering,
-    ElevationTransition,
-    DelegationTransition,
-    ProvisionalState,
-    InvariantExecution,
-    ProviderCommit,
 }
 
 /// A typed refusal of a commit before publication, carried by the `Denied`

@@ -165,7 +165,7 @@ fn a_clean_settlement_reuses_without_fact_reverification() {
                 )
                 .unwrap(),
             );
-            let source = SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity), OutputBindingIdentity::declared_for_test("ProbeOutput"));
+            let source = SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), WorthQueryOperationScopeEntityBinding::from_entity(entity), OutputBindingIdentity::declared_for_test("ProbeOutput"));
             let identity = RecordedSettlementIdentity::retain_for_test(
                 &source,
                 ProductCoordinate::new_for_test(observation.lifecycle_incarnation(), observation.reference_generation().get()),

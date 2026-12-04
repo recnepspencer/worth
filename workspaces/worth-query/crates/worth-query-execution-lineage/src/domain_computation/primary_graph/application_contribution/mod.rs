@@ -4,7 +4,7 @@ pub mod conditional {
     pub mod package_contract;
     pub use output_readiness_contract::{
         WorthQueryOutputReadinessContract, WorthQueryOutputReadinessContractBuilder,
-        WorthQueryOutputReadinessContractDenial, WorthQueryReadinessFieldUse,
+        WorthQueryReadinessFieldUse,
     };
     pub use package_contract::WorthQueryApplicationConditionalPackageContract;
     pub use worth_query_declaration::facade::application_schema::ApplicationSchema;
@@ -48,7 +48,6 @@ pub mod producer {
         pub use read_close::{WorthQueryOutputReadCleanup, WorthQueryOutputReadCloseDenial};
     }
     pub mod denial_value;
-    pub mod input_reuse_contract;
     pub mod observation_reads;
     pub mod output_equivalence_contract;
     pub mod output_evaluation;
@@ -131,9 +130,7 @@ pub mod producer {
         WorthQueryRecordedProducerDenialEncodingRefusal, WorthQueryRecordedProducerDenialValue,
         WorthQueryUndeclaredProducerDenial,
     };
-    pub use input_reuse_contract::{
-        WorthQueryDecisionContextDependencies, WorthQueryProducerInputReuseContract,
-    };
+
     pub use observation_reads::{
         WorthQueryProducerObservationReadContract, WorthQueryProducerObservationReadDenial,
         WorthQueryProducerObservationReadOperation,
@@ -156,7 +153,7 @@ pub use computation::{
 };
 pub use conditional::{
     WorthQueryOutputReadinessContract, WorthQueryOutputReadinessContractBuilder,
-    WorthQueryOutputReadinessContractDenial, WorthQueryReadinessFieldUse,
+    WorthQueryReadinessFieldUse,
 };
 pub use execution_denial::publication_execution_kind;
 pub use partitioned_computation::{
@@ -174,24 +171,22 @@ pub use partitioned_computation::{
     WorthQueryPartitionedComputationFullCause, WorthQueryPartitionedComputationRunForTest,
     WorthQueryPartitionedTreeAccounting, WorthQueryPartitionedTreeMetrics,
     WorthQueryPartitionedTreeRebuildCause, WorthQueryPartitionedTreeRun,
-    WorthQueryPublishedComputationStateForTest, WorthQueryReductionInputDenial,
+    WorthQueryPublishedComputationStateForTest,
 };
 pub use producer::{
     ComparedProducerOutput, CurrentBasis, InstalledProducerEdition, MatchedRequiredPredecessors,
     OutputSourceAddress, ProducerOutputEvaluation, ProducerOutputEvaluationState,
-    QualifiedOutputSource, WorthQueryApplicationOutputDemand,
-    WorthQueryDecisionContextDependencies, WorthQueryOutputDemandDenial,
+    QualifiedOutputSource, WorthQueryApplicationOutputDemand, WorthQueryOutputDemandDenial,
     WorthQueryOutputDemandDenialKind, WorthQueryOutputDemandRecoveryPosture,
     WorthQueryOutputReadCleanup, WorthQueryOutputReadCloseDenial, WorthQueryProducerApplicability,
     WorthQueryProducerCommitAuthority, WorthQueryProducerDenialDeclaration,
     WorthQueryProducerDenialDecodeDenial, WorthQueryProducerDenialEncodingRefusal,
     WorthQueryProducerDenialProjection, WorthQueryProducerDenialValue,
-    WorthQueryProducerInputReuseContract, WorthQueryProducerInvariantRequirement,
-    WorthQueryProducerLifecyclePosture, WorthQueryProducerObservationReadContract,
-    WorthQueryProducerObservationReadDenial, WorthQueryProducerObservationReadOperation,
-    WorthQueryProducerOutputFamily, WorthQueryProjectedProducerDenial,
-    WorthQueryRecordedProducerDenialEncodingRefusal, WorthQueryRecordedProducerDenialValue,
-    WorthQueryUndeclaredProducerDenial,
+    WorthQueryProducerInvariantRequirement, WorthQueryProducerLifecyclePosture,
+    WorthQueryProducerObservationReadContract, WorthQueryProducerObservationReadDenial,
+    WorthQueryProducerObservationReadOperation, WorthQueryProducerOutputFamily,
+    WorthQueryProjectedProducerDenial, WorthQueryRecordedProducerDenialEncodingRefusal,
+    WorthQueryRecordedProducerDenialValue, WorthQueryUndeclaredProducerDenial,
 };
 pub use request_execution::{
     advancement_denial, advancement_observations_on_this_thread_for_test,

@@ -2,8 +2,8 @@
 
 use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use crate::domain_computation::authorization::decision_facts::WorthQueryDelegationActivationDecisionFact;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationRequestProjection;
@@ -17,10 +17,9 @@ use super::WorthQueryExactCapabilityObservation;
 use crate::domain_computation::authorization::capability_binding_lowering::relation;
 use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryRetainedCapabilitySupport,
-};
+use crate::domain_computation::authorization::WorthQueryRetainedCapabilitySupport;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct WorthQueryDelegationResolvedRequest {
     parent: EntityId,

@@ -9,6 +9,7 @@ use worth_foundational::facade::{
     CanonicalDigestId, CanonicalDigestWorkBudget, CanonicalIntegerWidth,
     CanonicalizationRuleVersion,
 };
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 use worth_query_installation::facade::WorthQueryExternalEffectCorrelationFamily;
 
 use super::super::WorthQueryAftermathDerivationFailure;
@@ -20,26 +21,6 @@ const BUDGET: CanonicalDigestWorkBudget = match CanonicalDigestWorkBudget::new(2
     Some(budget) => budget,
     None => panic!("fixed external-effect correlation budget is valid"),
 };
-
-/// Query-owned correlation identity. Equality is digest equality only.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct ExternalEffectCorrelationIdentity {
-    digest: CanonicalDigestId,
-}
-
-impl ExternalEffectCorrelationIdentity {
-    pub const fn from_digest(digest: CanonicalDigestId) -> Self {
-        Self { digest }
-    }
-
-    pub const fn digest(&self) -> &CanonicalDigestId {
-        &self.digest
-    }
-
-    pub fn bytes(&self) -> &[u8; 32] {
-        self.digest.bytes()
-    }
-}
 
 /// Inputs that may bind correlation. Provider strings are excluded by type.
 pub struct ExternalEffectCorrelationBasis<'a> {
@@ -104,9 +85,9 @@ pub fn derive_external_effect_correlation_identity(
         .into_result()
         .map_err(|_| WorthQueryAftermathDerivationFailure::DigestRejected)?;
     let derived = canonicalization().digest().derive(ready);
-    Ok(ExternalEffectCorrelationIdentity {
-        digest: CanonicalDigestId::new(*derived.value().bytes()),
-    })
+    Ok(ExternalEffectCorrelationIdentity::from_digest(
+        CanonicalDigestId::new(*derived.value().bytes()),
+    ))
 }
 
 fn entry(locus: &str, value: CanonicalBasisValue) -> CanonicalBasisEntry {
@@ -117,5 +98,3 @@ fn entry(locus: &str, value: CanonicalBasisValue) -> CanonicalBasisEntry {
         value,
     )
 }
-
-mod court_doors_for_test;

@@ -1,19 +1,18 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryRequestInterruption, WorthQueryRequestScope,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationOperation,
 };
 
-use super::super::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
     WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 mod conventional_preflight;
 pub use conventional_preflight::{validate_conventional_preflight, ConventionalPreflightEntrance};
@@ -30,7 +29,12 @@ pub fn validate_installed_operation<S: ApplicationSchema, O, I>(
         .runtime
         .installed_packages()
         .validate_application_operation(operation)
-        .map_err(|cause| WorthQueryOperationAuthorizationDenial::installed_operation_rejected(operation.operation(), cause))
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::installed_operation_rejected(
+                operation.operation(),
+                cause,
+            )
+        })
 }
 
 pub fn validate_static_authority_prefix<Schema, Principal, PrincipalIdentity, Scope>(

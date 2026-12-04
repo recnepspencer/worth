@@ -3,13 +3,13 @@
 use crate::domain_computation::managed_run::RecoveryClaimDisposition;
 
 use super::super::external_effect::WorthQueryExternalEffectDispatch;
-use super::super::recovery_handle::{
-    WorthQueryRecoveryHandle, WorthQueryRecoveryHandleBinding, WorthQueryRecoveryHandleDenial,
-    WorthQueryRecoveryHandleDenialKind,
-};
+use super::super::recovery_handle::{WorthQueryRecoveryHandle, WorthQueryRecoveryHandleBinding};
 use super::super::recovery_posture::WorthQueryDispatchOutboxDurabilityPosture;
 use super::authority::WorthQueryRecoveryEffectAuthority;
 use super::redispatch::WorthQueryPerformedExternalRedispatch;
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+};
 
 /// Proof that safe-retry was admitted after a real re-dispatch and the handle
 /// was consumed.

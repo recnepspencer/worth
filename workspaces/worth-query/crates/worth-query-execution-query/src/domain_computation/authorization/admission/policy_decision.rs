@@ -6,20 +6,19 @@
 //! two cannot disagree about who may act.
 
 use super::validation::{denial, validate_decision_consistency};
+use crate::domain_computation::authorization::bridge_authorization_binding_identity;
 use crate::domain_computation::authorization::bridge_observation::lower_bridge_observation;
 use crate::domain_computation::authorization::fork_ceiling::CeilingSubject;
 use crate::domain_computation::authorization::installed_policy::{
     BridgeRuleBinding, WorthQueryInstalledAuthorizationPolicy,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use crate::domain_computation::authorization::{
-    bridge_authorization_binding_identity, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind,
-};
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledAbilityRequirement,
 };

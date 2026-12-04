@@ -6,7 +6,7 @@ impl SemanticSource {
     pub fn new_for_test(
         runtime_authority: u64,
         schema: ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         output_binding: super::super::super::output_binding_identity::OutputBindingIdentity,
     ) -> Self {
         Self {

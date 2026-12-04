@@ -93,11 +93,11 @@ impl WorthQueryPrincipalCurrentnessDependency {
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
     ) -> Result<
         bool,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
     > {
         self.freshness
             .remains_current_in(execution, runtime, snapshot, &self.layout, &self.binding)
-            .map_err(super::super::denial::principal_currentness)
+            .map_err(worth_query_execution_runtime::facade::principal_currentness)
     }
 }
 

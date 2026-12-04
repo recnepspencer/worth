@@ -20,5 +20,3 @@ pub use outcome::WorthQueryUnpublishedInboundCompletion;
 pub use outcome::{WorthQueryInboundPublicationDenial, WorthQueryInboundPublicationOutcome};
 
 mod completion_publication;
-
-pub use recovered::WorthQueryRecordedCompletionDenial;

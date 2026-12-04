@@ -8,8 +8,8 @@ use crate::basis::WorthQueryProductObservationLease;
 use crate::domain_computation::primary_graph::application_output_demand::ReadyCompletion;
 use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::invariant_projection::SelectedPendingConsumedOutput;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 pub mod consumer_identity;
@@ -20,10 +20,10 @@ pub mod own_evidence;
 
 pub mod recovery;
 
-use super::super::invalidation::FullVerificationReason;
-use super::super::invalidation::SettlementRegistrationStop;
 use super::super::invalidation::VerifiedCurrentCleanup;
 use super::AcceptedCurrentCandidate;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 pub enum CurrentAcceptedResult<'basis> {
     Current(CurrentAcceptedOutput<'basis>),

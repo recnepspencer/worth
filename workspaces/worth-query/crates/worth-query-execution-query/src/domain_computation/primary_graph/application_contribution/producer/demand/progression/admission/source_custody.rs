@@ -182,7 +182,7 @@ where
         self.runtime.output_demands.bind_prepared_output_source(
             &prepared.source_commit(),
             crate::domain_computation::primary_graph::application_output_demand::BoundOutputSource {
-                scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(observed.source_root()),
+                scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(observed.source_root()),
                 identity: observed.output_source_epoch().ok_or_else(|| {
                     denial(
                         WorthQueryOutputDemandDenialKind::ForeignSource,
@@ -221,7 +221,7 @@ where
                     observed,
                 )?;
                 Ok(crate::domain_computation::primary_graph::application_output_demand::BoundOutputSource {
-                    scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(observed.source_root()),
+                    scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(observed.source_root()),
                     identity: observed.output_source_epoch().ok_or_else(|| {
                         denial(
                             WorthQueryOutputDemandDenialKind::ForeignSource,

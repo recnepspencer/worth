@@ -80,7 +80,7 @@ impl ObservedSourcePublication {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
     {
         self.read_closure
             .applied_current_in(execution, runtime, before, candidate)
@@ -97,7 +97,7 @@ impl ObservedSourcePublication {
         complete: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
     {
         self.read_closure
             .applied_support_equal(execution, runtime, before, after_own, complete)
@@ -106,11 +106,9 @@ impl ObservedSourcePublication {
         Arc::clone(&self.address)
     }
 
-    pub fn posture(
-        &self,
-    ) -> crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture{
+    pub fn posture(&self) -> worth_query_execution_contracts::facade::ObservedOutputPosture {
         self.candidate.as_ref().map_or(
-            crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture::Pending,
+            worth_query_execution_contracts::facade::ObservedOutputPosture::Pending,
             |c| c.as_candidate().expected(),
         )
     }

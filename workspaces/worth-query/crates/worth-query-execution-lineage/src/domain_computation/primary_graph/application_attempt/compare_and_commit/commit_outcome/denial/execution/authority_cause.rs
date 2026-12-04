@@ -1,7 +1,7 @@
 //! The retained request authority exposes execution causes without changing ordinary authorization.
 
 pub fn authority_execution(
-    kind: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+    kind: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
 ) -> Option<
     Result<
         crate::domain_computation::WorthQueryProviderSessionDenialKind,
@@ -9,7 +9,7 @@ pub fn authority_execution(
     >,
 > {
     match kind {
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Stopped(stop) => Some(stop),
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(_) => None,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Stopped(stop) => Some(stop),
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(_) => None,
     }
 }

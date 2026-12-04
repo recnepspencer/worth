@@ -24,8 +24,8 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationBindingContext, ApplicationOperationRef, ApplicationSchema,
 };
 
-use crate::domain_computation::authorization::WorthQueryApplicationAuthorizationExplanationCause;
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAuthorizationExplanationCause;
 
 /// Whether one principal may exercise one installed capability on the
 /// request a question projects.

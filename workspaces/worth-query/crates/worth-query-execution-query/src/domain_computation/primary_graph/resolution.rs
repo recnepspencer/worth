@@ -1,9 +1,9 @@
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_foundational::facade::AspectValue;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_installation::facade::ApplicationIdentityScalarValueBinding;
 use worth_query_installation::facade::ApplicationScalarValueBinding;
@@ -32,8 +32,8 @@ use super::resolution_denial::resolution_denial;
 use super::root::WorthQueryPrimaryGraph;
 use super::schema_layout::WorthQueryPrimaryPrincipalBindingLayout;
 use super::WorthQueryAuthenticatedPrincipal;
-use super::WorthQueryPrincipalResolutionDenial;
-use super::WorthQueryPrincipalResolutionDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind;
 
 pub use worth_query_execution_lineage::facade::primary_graph::resolution::WorthQueryPrincipalResolutionMode;
 
@@ -364,7 +364,7 @@ fn validate_principal_clock(
     } else {
         Err(resolution_denial(
             WorthQueryPrincipalResolutionDenialKind::Refused(
-                super::WorthQueryPrincipalResolutionRefusalKind::ForeignRuntime,
+                worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind::ForeignRuntime,
             ),
             binding,
         ))

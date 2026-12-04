@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
+use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
 
 use super::super::resource_lifecycle::WorthQueryApplicationBasisSelectionIdentity;
 use super::WorthQueryObservedSourceFootprint;
@@ -16,7 +17,7 @@ pub use material_storage::admit_footprint_comparison;
 pub mod membership;
 pub mod ordering;
 pub mod runtime_commitment;
-pub use identity_kind::{WorthQueryCheckpointSourceIdentity, WorthQueryRuntimeSourceIdentity};
+pub use identity_kind::WorthQueryCheckpointSourceIdentity;
 pub use membership::WorthQueryObservedSourceSelection;
 use runtime_commitment::stable_runtime_identity;
 

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 pub mod completion_cues;
 pub mod exceptional_epoch;
@@ -14,7 +15,6 @@ use super::super::input_cutoff::StableEqualityConsequence;
 use super::super::RecordedSettlementIdentity;
 
 use super::equality;
-use super::mark_state::FullVerificationReason;
 use super::mark_state::SettlementCurrentness;
 use super::owner::SourceInvalidationOwner;
 use super::settlement;
@@ -23,6 +23,7 @@ use super::settlement::SettlementRegistration;
 use super::source_alignment::BranchMarkRoot;
 use super::source_alignment::EqualOutputCurrentness;
 use super::source_alignment::SnapshotAlignedMarkState;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub mod current_registration;
 pub mod prepared;
@@ -31,17 +32,6 @@ pub use current_registration::PreparedCurrentSettlementRegistration;
 pub use prepared::PreparedSettlementRegistration;
 pub use prepared::SettlementRegistrationCleanup;
 pub use prepared::StoppedSettlementRegistration;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SettlementRegistrationStop {
-    Alignment(FullVerificationReason),
-    /// The registration's basis or equality belongs to another source.
-    Foreign,
-    /// The selected source snapshot cannot be positioned.
-    SourceUnavailable,
-    Admission(CompanionPreflightStop),
-    Edit(CompanionCellEditStop),
-}
 
 pub enum SourceSettlementCurrentness {
     Clean,
@@ -83,12 +73,6 @@ enum RegistrationOutputBasis<'a, 'selected> {
 enum RegistrationReadBasis {
     CurrentOnly,
     RetainedReadAllowed,
-}
-
-impl From<CompanionPreflightStop> for SettlementRegistrationStop {
-    fn from(value: CompanionPreflightStop) -> Self {
-        Self::Admission(value)
-    }
 }
 
 impl SourceInvalidationOwner {

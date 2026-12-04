@@ -6,10 +6,12 @@ use crate::domain_computation::managed_run::RecoveryClaimDisposition;
 
 use super::super::recovery_handle::{
     RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleBinding,
-    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 use super::authority::{
     admit_funded_effect, relinquish_effect_refusal, WorthQueryRecoveryEffectAuthority,
+};
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 
 /// Proof that compensate was admitted against the installed mechanism axis.

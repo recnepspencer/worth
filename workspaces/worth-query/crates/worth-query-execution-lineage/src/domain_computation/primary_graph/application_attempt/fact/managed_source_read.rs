@@ -1,8 +1,9 @@
 //! Managed expectations retain owner-issued support, never an Execution loan.
 use crate::domain_computation::primary_graph::access_strategy::realized_footprint::{
-    CapturedManagedInfluence, CheckedRealizedSource, ManagedHistoryRelevanceDenial as HistoryDenial,
+    CapturedManagedInfluence, CheckedRealizedSource,
 };
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial as HistoryDenial;
 use worth_relational::facade::{
     history::{
         RelationalAuthoredManagedSourceImpact, RelationalAuthoredWriteDenial,
@@ -147,7 +148,9 @@ impl ManagedSourceRead {
         other: &Self,
         admit: &mut impl FnMut(u64) -> Result<(), E>,
         reserve: &mut impl FnMut(u64) -> Result<Option<worth_execution::ExecutionMemoryReservation>, E>,
-        fault: &mut impl FnMut(crate::domain_computation::primary_graph::application_query::ProjectionContentComparisonFault) -> E,
+        fault: &mut impl FnMut(
+            worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
+        ) -> E,
         frames: &mut dyn FnMut(
             &worth_relational::facade::content::RelationalContentFrame,
             &worth_relational::facade::content::RelationalContentFrame,

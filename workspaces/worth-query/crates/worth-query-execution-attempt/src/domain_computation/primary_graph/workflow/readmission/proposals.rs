@@ -161,7 +161,7 @@ pub(super) fn readmit(source: &WorkflowSourceRecords<'_, '_, '_>) -> Result<(), 
     Ok(())
 }
 fn record_denial(
-    cause: crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 ) -> Denial {
     Denial::Record(WorthQueryWorkflowReadDenial::Execution(cause))
 }

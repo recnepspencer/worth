@@ -25,7 +25,7 @@ pub fn real_scope_and_occurrence() -> (
                 &custody,
                 &world, "open", &request,
             );
-        let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(account.entity_id_for_test());
+        let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(account.entity_id_for_test());
         let product = world
             .application
             .product_runtime()

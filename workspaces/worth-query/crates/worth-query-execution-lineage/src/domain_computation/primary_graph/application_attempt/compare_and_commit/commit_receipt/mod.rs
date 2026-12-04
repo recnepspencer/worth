@@ -122,7 +122,7 @@ impl WorthQueryApplicationCommitReceipt {
             ARCHIVE_DECODE,
             self.committed_product_publication.composite_commit().clone(),
             self.commit.clone(),
-            crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::of_writer(
+            worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::of_writer(
                 self.idempotency_binding().authored_stage_identity(),
             ),
         )

@@ -27,7 +27,8 @@ pub struct RetainedOutputCurrentnessRead {
     pub native_output_witness: Option<Arc<OnceLock<super::SealedNativeOutputWitness>>>,
     /// The facts and the witness are everything this output depends on.
     pub consumed_nothing: bool,
-    pub verification_requirement: Option<super::invalidation::FullVerificationReason>,
+    pub verification_requirement:
+        Option<worth_query_execution_contracts::facade::FullVerificationReason>,
 }
 
 impl WorthQueryApplicationOutputLineage {
@@ -130,7 +131,7 @@ impl WorthQueryApplicationOutputLineage {
             let matches = |recorded: &super::RecordedOutput| {
                 recorded.source_identity
                         == Some(RecordedSourceIdentity::Runtime(
-                            crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity::new(source_identity),
+                            worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(source_identity),
                         ))
                         && std::ptr::eq(
                             recorded.correspondence.as_ref(),

@@ -51,11 +51,11 @@ impl<'a> CheckpointCursor<'a> {
     pub fn next_scope(
         &mut self,
     ) -> Result<
-        crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         String,
     > {
         Ok(
-            crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(
+            worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
                 self.next_entity()?,
             ),
         )

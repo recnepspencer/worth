@@ -7,16 +7,14 @@ use super::{
     cold, observed_u64,
     publication_header::{self, recorded},
 };
-use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationAttemptDenial,
-    workflow::schema::WorthQueryWorkflowLayout,
-};
+use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use std::collections::BTreeMap;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_program::{
     ApplicationWorkflowDataFlow, ApplicationWorkflowDefinitionContentIdentity,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     identity::EntityId, runtime::RelationalRuntime, snapshots::SnapshotHandle,
 };

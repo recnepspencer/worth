@@ -7,13 +7,14 @@ use super::{
 };
 use crate::domain_computation::primary_graph::application_attempt::{
     PublishedWorkflowDefinitionRef, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
+    WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::{
     definition::compilation::publication_binding::ColdCompiledWorkflowDefinition,
     schema::WorthQueryWorkflowLayout,
 };
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::{EntityId, KindId};
 
 #[allow(clippy::too_many_arguments)]

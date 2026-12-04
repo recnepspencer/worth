@@ -18,8 +18,8 @@ use super::mark_state::EqualOutputLink;
 use super::mark_state::MarkState;
 use super::settlement;
 use super::source_alignment::BranchMarkRoot;
-use super::SettlementRegistrationStop;
 use super::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 type Identity = Arc<RecordedSettlementIdentity>;
 

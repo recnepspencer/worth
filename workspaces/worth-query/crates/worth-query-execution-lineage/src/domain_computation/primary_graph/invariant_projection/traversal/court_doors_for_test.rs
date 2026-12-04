@@ -1,6 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 
 impl<Schema> WorthQueryApplicationInvariantProjectionReader<'_, Schema>
 where

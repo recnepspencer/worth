@@ -1,13 +1,13 @@
 //! Exact equality-index currency consumed by one admitted capability projection.
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryOperationAuthorizationRefusalKind,
-};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequestProjection;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind,
+};
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::indexes::DerivedIndexBuildRequest;
 

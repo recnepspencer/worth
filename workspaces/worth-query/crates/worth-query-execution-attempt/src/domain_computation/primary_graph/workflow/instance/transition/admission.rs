@@ -86,10 +86,13 @@ impl WorkflowOperationSettlementBasis {
     pub fn prepare_progress_update(
         &self,
         operation_receipt_identity: [u8; 32],
-    ) -> Result<PreparedWorkflowProgressUpdate, crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial>{
+    ) -> Result<
+        PreparedWorkflowProgressUpdate,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    > {
         self.progress_basis.as_ref().ok_or_else(|| {
-            crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial::new(
-                crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
                 "workflow transition progress basis is unavailable",
             )
         })?.prepare(
@@ -149,10 +152,13 @@ impl<Schema, Operation, Input, Scope> AdmittedWorkflowTransition<Schema, Operati
         &self,
         outcome: ApplicationWorkflowControlOutcome,
         operation_receipt_identity: Option<[u8; 32]>,
-    ) -> Result<PreparedWorkflowProgressUpdate, crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial>{
+    ) -> Result<
+        PreparedWorkflowProgressUpdate,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    > {
         self.progress_basis.as_ref().ok_or_else(|| {
-            crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial::new(
-                crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
                 "workflow transition progress basis is unavailable",
             )
         })?.prepare(
@@ -174,10 +180,13 @@ impl<Schema, Operation, Input, Scope> AdmittedWorkflowTransition<Schema, Operati
 
     pub fn prepare_assessment_collection_update(
         &self,
-    ) -> Result<PreparedWorkflowProgressUpdate, crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial>{
+    ) -> Result<
+        PreparedWorkflowProgressUpdate,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    > {
         self.progress_basis.as_ref().ok_or_else(|| {
-            crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial::new(
-                crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
                 "assessment collection progress basis is unavailable",
             )
         })?.prepare_assessment_collection(

@@ -148,7 +148,7 @@ pub fn begin<Key, Item, Reduced, Schema, Operation>(
     input_digest: [u8; 32],
 ) -> Result<
     Begun<Key, Item, Reduced>,
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 >
 where
     Key: Send + Sync + 'static,
@@ -247,9 +247,9 @@ where
                 Movement::Moved => KeyMovement::Changed,
             },
             Err(denial) if matches!(denial.kind(),
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ExecutionRequest(_)
-                | crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::Cancelled
-                | crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ExecutionRequest(_)
+                | worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled
+                | worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded
             ) => return Err(denial),
             Err(_) => KeyMovement::NotObservable,
         };

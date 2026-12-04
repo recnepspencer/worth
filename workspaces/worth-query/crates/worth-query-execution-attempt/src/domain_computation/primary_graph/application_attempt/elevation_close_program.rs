@@ -10,7 +10,6 @@ use super::elevation_lifecycle_facts::{
     WorthQueryExpectedLifecycleRelation,
 };
 use super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
 };
@@ -18,6 +17,8 @@ use crate::domain_computation::application_contract_admission::{
     application_contract_exactly_matches_program_targets, graph_reads_exactly_match_targets,
 };
 use crate::domain_computation::authorization::WorthQueryElevationCloseBinding;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 super::governance_materialization::governance_program! {
     /// The exact effect program that closes one approved elevation, ready to commit

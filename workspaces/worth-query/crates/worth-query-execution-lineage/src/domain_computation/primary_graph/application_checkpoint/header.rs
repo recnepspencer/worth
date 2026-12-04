@@ -53,8 +53,8 @@ impl CheckpointDecodeDenial {
         ))
     }
     pub fn from_fact(cause: FactDecodeDenial) -> Self {
-        use super::super::application_attempt::retained_decision_facts::StoreDenial;
         use worth_execution::{ExecutionAllocationDenialClass, MapKernelStop, WorkCeilingDenial};
+        use worth_query_execution_runtime::facade::StoreDenial;
         match cause {
             FactDecodeDenial::Format(message) => message.into(),
             FactDecodeDenial::Execution(cause) => Self::native_execution(cause,

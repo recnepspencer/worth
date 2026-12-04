@@ -63,7 +63,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .observe_correction_material(
                 original.commit_reference(),
                 // A commit's recovery is admitted through its root writer's material.
-                worth_query_execution_attempt::facade::application_aftermath::WorthQueryCorrectionSourceMember::Primary,
+                worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary,
             )
             .map_err(Denial::material)?;
         material
@@ -222,13 +222,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 }
 
 fn observed_home_read_denial(
-    cause: crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionReadDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial,
 ) -> Denial {
-    use crate::domain_computation::primary_graph::provider::{
-        relational_execution_denial::relational_execution_kind,
-        WorthQueryCommittedDispatchOutboxReadDenial as OutboxDenial,
-        WorthQueryInboundCompletionReadDenial as ReadDenial,
-    };
+    use crate::domain_computation::primary_graph::provider::relational_execution_denial::relational_execution_kind;
+    use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as OutboxDenial;
+    use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as ReadDenial;
     match cause {
         ReadDenial::SourceRead(cause) => Denial::new(Kind::DispatchOwnerReadDenied(cause)),
         ReadDenial::ReadRequest(cause) => Denial::new(Kind::DispatchOwnerReadDenied(
@@ -246,8 +244,8 @@ fn history_read_denial(
         worth_runtime_world::facade::CompositeHistoryCatalogDenial,
     >,
 ) -> Denial {
-    use crate::domain_computation::primary_graph::provider::WorthQueryCommittedDispatchOutboxReadDenial as OutboxDenial;
     use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Stop;
+    use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as OutboxDenial;
     use worth_runtime_world::facade::{
         CompositeHistoryCatalogDenial as HistoryDenial, RuntimeWorldServiceDenial as ServiceDenial,
     };
@@ -267,7 +265,7 @@ fn world_readmission_denial(
         worth_runtime_world::facade::WorldReadmittedPublicationDenial,
     >,
 ) -> Denial {
-    use crate::domain_computation::primary_graph::provider::WorthQueryCommittedDispatchOutboxReadDenial as OutboxDenial;
+    use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as OutboxDenial;
     let mapped = crate::domain_computation::primary_graph::provider::committed_dispatch_outbox::recovered::world_denial(cause);
     match mapped {
         OutboxDenial::ReadExecution(_) => Denial::new(Kind::DispatchOwnerReadDenied(mapped)),

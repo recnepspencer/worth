@@ -79,7 +79,7 @@ pub mod observed_source {
     pub mod source_identity {
         pub mod identity_kind {
             pub use crate::domain_computation::primary_graph::application_query::observed_source::source_identity::identity_kind::WorthQueryCheckpointSourceIdentity;
-            pub use crate::domain_computation::primary_graph::application_query::observed_source::source_identity::identity_kind::WorthQueryRuntimeSourceIdentity;
+            pub use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
         }
         pub mod membership {
             pub use crate::domain_computation::primary_graph::application_query::observed_source::source_identity::membership::WorthQueryObservedSourceSelection;
@@ -113,7 +113,7 @@ pub mod projection {
             pub use crate::domain_computation::primary_graph::application_query::projection::projected_tree::content::ContentWriter;
         }
         pub mod content_comparison {
-            pub use crate::domain_computation::primary_graph::application_query::projection::projected_tree::content_comparison::ProjectionContentComparisonFault;
+            pub use worth_query_execution_contracts::facade::ProjectionContentComparisonFault;
             pub use crate::domain_computation::primary_graph::application_query::projection::projected_tree::content_comparison::admit_pair_width;
             pub use crate::domain_computation::primary_graph::application_query::projection::projected_tree::content_comparison::same_value;
         }

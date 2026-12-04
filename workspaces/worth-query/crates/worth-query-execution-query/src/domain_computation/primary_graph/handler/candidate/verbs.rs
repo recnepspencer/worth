@@ -10,9 +10,9 @@ use worth_query_installation::facade::{
 
 use super::CandidateWriter;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationEffectEntity,
-    WorthQueryApplicationEntityKey,
+    WorthQueryApplicationEffectEntity, WorthQueryApplicationEntityKey,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Binding> CandidateWriter<'_, Schema, Binding>
 where

@@ -17,12 +17,12 @@ use super::installed_transport::{
     InstalledTransportCompletion, InstalledTransportPublicationOutcome,
     PerformedInstalledTransportCompletion,
 };
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanup;
 use crate::domain_computation::primary_graph::{
     OutstandingDispatchInFlightLease, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use crate::domain_computation::WorthQueryProductUnpublishedRecovery;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstalledTransportCustodyDenial {
@@ -100,7 +100,8 @@ impl InstalledTransportCompletionCustody {
         &self,
         operation: &str,
         correlation: &ExternalEffectCorrelationIdentity,
-    ) -> Option<Arc<super::recovered::WorthQueryRecordedCompletionDenial>> {
+    ) -> Option<Arc<worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial>>
+    {
         let entry = self.entries.get(correlation)?;
         if entry.operation.as_deref() != Some(operation) {
             return None;

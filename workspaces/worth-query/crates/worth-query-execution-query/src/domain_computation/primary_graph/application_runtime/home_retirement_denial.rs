@@ -5,8 +5,8 @@ use worth_query_execution_contracts::facade::WorthQueryOperationHomeRetirementDe
 
 #[derive(Debug)]
 pub enum WorthQueryHomeRetirementDenial {
-    RecoveryCustody(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial),
-    CorrectionRetention(crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial),
+    RecoveryCustody(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial),
+    CorrectionRetention(worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial),
     ManagedCleanup(crate::domain_computation::primary_graph::query_obligations::QueryObligationDenial),
     Resource(crate::domain_computation::primary_graph::application_resource::WorthQueryResourceActionDenial),
     ConditionalClock(worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind),
@@ -30,7 +30,7 @@ pub enum WorthQueryHomeRetirementDenial {
     Bridge(worth_runtime_bridge::facade::BridgeHomeRetirementDenial),
     Publication(worth_runtime_world::facade::ConsumedPublicationRetirementDenial),
     DispatchCustody(
-        crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial,
+        worth_query_execution_contracts::facade::QueryDispatchJournalDenial,
     ),
     Execution(worth_execution::WorkCeilingDenial),
 }

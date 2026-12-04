@@ -1,7 +1,7 @@
 //! Pure canonical correction fact record.
 
-use crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates;
-use crate::domain_computation::primary_graph::application_attempt::aftermath_causal_role::WorthQueryAftermathCausalRole;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
 use worth_relational::facade::{history::RelationalCommitReceipt, transactions::RecordRef};
 
 #[derive(Clone, Debug, Eq, PartialEq)]

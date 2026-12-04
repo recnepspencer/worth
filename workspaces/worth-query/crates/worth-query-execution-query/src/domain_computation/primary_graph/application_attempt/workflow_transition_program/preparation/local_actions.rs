@@ -1,13 +1,12 @@
 //! A local business action uses its installed binding's native admission, never Advance.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    workflow::instance::SelectedWorkflowOperation, WorthQueryApplicationAttemptDenialKind,
-};
+use crate::domain_computation::primary_graph::workflow::instance::SelectedWorkflowOperation;
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationAdmissionBinding, ApplicationMutationIdentities,
 };
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
 #[allow(clippy::too_many_arguments)]

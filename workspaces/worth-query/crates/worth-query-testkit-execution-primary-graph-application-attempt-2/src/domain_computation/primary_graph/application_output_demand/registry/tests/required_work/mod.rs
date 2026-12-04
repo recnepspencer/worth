@@ -71,7 +71,7 @@ fn fixture_work_membership_at(
         worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::WorthQueryOutputDemandInterest,
         Arc<RequiredWorkMembership>,
     ) {
-        let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root);
+        let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root);
         let interest = self
             .admit_for_test(
                 output.clone(),
