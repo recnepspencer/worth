@@ -101,9 +101,12 @@ fn transitive_frame_outputs_settle_with_their_authored_merge() {
         let session = workshop.session();
         let seeded = session
             .batch()
-            .ordered_runtime_stages(1_u64, |draft| {
+            .ordered()
+            .run(1_u64, |draft| {
                 draft.push_stage::<FootprintGraph, _>(WidenAndMeasure { part: 1, width: 4 });
+                Ok::<(), std::convert::Infallible>(())
             })
+            .map(Result::unwrap)
             .unwrap();
         assert!(
             matches!(seeded, WorthQueryEditEnvelopeOutcome::Committed(_)),

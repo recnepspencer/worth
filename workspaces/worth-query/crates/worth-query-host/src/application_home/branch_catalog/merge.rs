@@ -275,13 +275,14 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 let revision = ProductRevision(revision);
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = source.selected_commit().ordinal();
+                self.settled_branch_write(BranchAuditOperation::Merge.code(), into, revision);
                 self.record_provenance(branch, revision, HomeCommitProvenanceKind::Merge, origin);
                 let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
                 MergeOutcome::Merged {
-                        revision,
-                        commit: self.disclose_at(into, revision),
-                        merged,
-                        recomputed,
+                    revision,
+                    commit: self.disclose_at(into, revision),
+                    merged,
+                    recomputed,
                 }
             }
         })

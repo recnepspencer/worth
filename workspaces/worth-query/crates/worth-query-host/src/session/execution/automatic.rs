@@ -42,9 +42,14 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        self.tapped_action::<Intent::Binding>(|session| {
-            map_mutation_outcome(session.advance_auto_intent(intent, AutoMutationMode::Publish)?)
-        })
+        self.observe_mutation::<Intent::Binding, _>(
+            crate::application_home::diagnostics::TransactionKind::Action,
+            |session| {
+                map_mutation_outcome(
+                    session.advance_auto_intent(intent, AutoMutationMode::Publish)?,
+                )
+            },
+        )
     }
 
     /// Run a sourceless intent through Query and Native preparation and discard
@@ -148,7 +153,7 @@ where
                             ) {
                                 continue;
                             }
-                            clear_superseded_redo(self, &worth_execution::ExecutionRequest::leased(&lease), &committed);
+                            self.settle_mutation(&phase, &committed);
                             return Ok(committed);
                         }
                     }

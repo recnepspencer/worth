@@ -159,7 +159,10 @@ where
         Some(QueryTruthWritebackAuthority {
             home,
             commit: Box::new(move |request| {
-                session.commit_writeback(home, request, &map, &semantic_noop)
+                session.observe_mutation::<Intent::Binding, _>(
+                    crate::application_home::diagnostics::TransactionKind::Writeback,
+                    |session| session.commit_writeback(home, request, &map, &semantic_noop),
+                )
             }),
             pending: Mutex::default(),
         })
@@ -237,6 +240,7 @@ where
                             .commit_report_in_advancement(&phase, allocation)
                             .into_outcome(),
                     };
+                    self.settle_mutation(&phase, &outcome);
                     settle_writeback(writeback, outcome, semantic_noop, |commit| {
                         graph.record_committed_writeback_origin(commit, writeback);
                     })

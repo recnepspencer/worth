@@ -204,13 +204,15 @@ fn adversarial_same_query_identity_alternate_row_selector_shift() {
     let execution = worth_execution::ExecutionRequest::leased(&lease);
 
     let home = open_custom_home::<AliasWatchProgram>(&dir, execution);
-    home.grant_scope_access(
-        ProjectId::project1(),
-        alice_identity(),
-        ScopeAccess::read_and_watch(),
-    )
-    .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project1(),
+            alice_identity(),
+            ScopeAccess::read_and_watch(),
+        )
+        .unwrap();
     let p2_grant = home
+        .shared_access()
         .grant_scope_access(
             ProjectId::project2(),
             alice_identity(),
@@ -221,6 +223,7 @@ fn adversarial_same_query_identity_alternate_row_selector_shift() {
     let cfg = make_auth_config();
     let tok = issue_alice_tok(&cfg, home.home_identity().unwrap(), 0x71);
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg)
         .unwrap();
     let mut alice = WorthQueryRemoteClient::connect(server.local_addr(), tok).unwrap();
@@ -264,7 +267,9 @@ fn assert_poll_rejects_shifted_alias(
     // Shift ProjectAlias="Project2" onto Project1 while Project2 keeps ProjectKey="Project2".
     owner_set_alias(home, "Project2", "Detached2");
     owner_set_alias(home, "Project1", "Project2");
-    home.revoke_scope_access(p2_grant_id).unwrap();
+    home.shared_access()
+        .revoke_scope_access(p2_grant_id)
+        .unwrap();
     owner_write_version(home, "Project2", 5);
 
     // WatchProjectByAliasCapability admits Entity(Project1) != bound Entity(Project2) -> StaleScope.
@@ -288,12 +293,13 @@ fn assert_open_rejects_shifted_alias(
     >,
     alice: &mut WorthQueryRemoteClient,
 ) {
-    home.grant_scope_access(
-        ProjectId::project2(),
-        alice_identity(),
-        ScopeAccess::read_only(),
-    )
-    .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project2(),
+            alice_identity(),
+            ScopeAccess::read_only(),
+        )
+        .unwrap();
     alice
         .send_watch_open::<SharedProjectSchema, AliasWatchProgram>(
             &ProjectId::project2(),

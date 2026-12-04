@@ -8,7 +8,7 @@ use super::{BranchOperation, StepWay, UndoDenial};
 use crate::program::InstallableProgram;
 
 impl StepWay {
-    const fn audited(self) -> BranchAuditOperation {
+    pub(super) const fn audited(self) -> BranchAuditOperation {
         match self {
             Self::Undo => BranchAuditOperation::Undo,
             Self::Redo => BranchAuditOperation::Redo,
@@ -23,7 +23,6 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         moved: &ProductBranchObservation,
     ) -> Option<String> {
         let operation = way.audited().code();
-        self.tap_workspace_step(operation, moved);
         self.custody()
             .record_navigation_audit(
                 self.execution,

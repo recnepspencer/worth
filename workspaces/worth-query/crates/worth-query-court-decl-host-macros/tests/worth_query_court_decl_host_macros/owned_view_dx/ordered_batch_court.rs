@@ -65,16 +65,29 @@ fn author(stages: &mut Stages<'_, '_>, authored: &[Stage]) -> Option<Looked> {
 
 fn ordered(session: &Owned, key: u64, stages: &[Stage]) -> (Ended, Option<Looked>) {
     let mut looked = None;
-    let ended = session
-        .batch()
-        .ordered_runtime_stages(key, |draft| looked = author(draft, stages));
+    let ended = session.try_with_session(|session| {
+        session
+            .batch()
+            .ordered()
+            .run(key, |draft| {
+                looked = author(draft, stages);
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .map(Result::unwrap)
+    });
     (ended, looked)
 }
 
 fn unordered(session: &Owned, key: u64, stages: &[Stage]) -> Ended {
-    session
-        .batch()
-        .runtime_stages(key, |draft| drop(author(draft, stages)))
+    session.try_with_session(|session| {
+        session
+            .batch()
+            .run(key, |draft| {
+                drop(author(draft, stages));
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .map(Result::unwrap)
+    })
 }
 
 fn assert_unchanged(sketches: &Sketches) {

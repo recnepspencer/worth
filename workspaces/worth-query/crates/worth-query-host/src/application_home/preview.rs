@@ -295,7 +295,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             &scope,
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             |_| Ok(()),
-            |_| {},
+            "adopt_preview",
         )
         .map(|(previous, _)| previous)
     }
@@ -306,7 +306,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         scope: &WorthQueryRequestScope,
         funding: worth_execution::ExecutionAllocationPolicy<'_, '_>,
         admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), SessionWorkspaceDenial>,
-        on_adopted: impl FnOnce(&worth_runtime_world::facade::ProductBranchObservation),
+        operation: &str,
     ) -> Result<
         (
             WorthQueryProductBranch,
@@ -327,35 +327,43 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             .redo_tip(source)
             .ok()
             .flatten();
-        let result =
-            self.graph_runtime()
-                .with_funded_application_completion(scope, funding, |phase| {
-                    let _root_change = self.lock_root_change();
-                    admit(&phase).map_err(WorthQueryPreviewAdoptDenial::Authorization)?;
-                    Ok(preview
-                        .expected
-                        .adopt_product_root(&phase, Some(preview.label())))
-                });
-        let adopted = result
-            .map_err(WorthQueryPreviewAdoptDenial::Advancement)
-            .and_then(|admitted| admitted)
-            .and_then(|adopted| {
-                if let Some(head) = adopted.adopted_head() {
-                    on_adopted(head);
+        let graph = self.graph_runtime();
+        let result = graph.with_funded_application_completion(scope, funding, |phase| {
+            let _root_change = self.lock_root_change();
+            admit(&phase).map_err(WorthQueryPreviewAdoptDenial::Authorization)?;
+            let adopted = preview
+                .expected
+                .adopt_product_root(&phase, Some(preview.label()));
+            if let Some(head) = adopted.adopted_head() {
+                if let (Some(tip), Ok(execution)) = (
+                    observed_tip,
+                    phase.checked_execution_request_for(graph.product_runtime()),
+                ) {
+                    let _ = self
+                        .environments
+                        .branch_custody()
+                        .release_observed_redo_tip(&execution, source, tip);
                 }
-                adopted
-                    .into_outcome()
-                    .map_err(WorthQueryPreviewAdoptDenial::Adoption)
-            });
-        match adopted {
-            Ok((previous, tip)) => {
-                if let Some(tip) = observed_tip {
-                    super::branch_catalog::release_adopted_redo_tip(self, source, tip);
+                if self.transaction_taps.is_active() {
+                    use super::diagnostics::{SettledHead, TransactionKind, WorkLedgerSummary};
+                    Self::record_head_transition(
+                        &self.transaction_taps,
+                        graph,
+                        TransactionKind::BranchOperation,
+                        operation,
+                        SettledHead::Reference(head),
+                        WorkLedgerSummary::default(),
+                    );
                 }
-                Ok((previous, tip))
             }
-            Err(denial) => Err(WorthQueryPreviewAdoptFailure { preview, denial }),
-        }
+            adopted
+                .into_outcome()
+                .map_err(WorthQueryPreviewAdoptDenial::Adoption)
+        });
+        result
+            .map_err(WorthQueryPreviewAdoptDenial::Advancement)
+            .and_then(|adopted| adopted)
+            .map_err(|denial| WorthQueryPreviewAdoptFailure { preview, denial })
     }
 
     /// Closes a previously replaced branch (such as the branch returned by

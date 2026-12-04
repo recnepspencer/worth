@@ -179,6 +179,15 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 };
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = commit.selected_commit().ordinal();
+                let operation = match usage {
+                    WorthQueryPatchUse::Pick { .. } => BranchAuditOperation::CherryPick,
+                    WorthQueryPatchUse::Revert => BranchAuditOperation::RevertCommit,
+                };
+                self.settled_branch_write(
+                    operation.code(),
+                    home_product_branch(target.lifecycle_incarnation()),
+                    revision,
+                );
                 self.record_provenance(branch, revision, kind, origin);
                 let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
                 PatchOutcome::Applied {

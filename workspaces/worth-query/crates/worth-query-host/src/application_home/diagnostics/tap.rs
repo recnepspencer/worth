@@ -12,11 +12,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::events::{DiagnosticsDenial, TransactionEvent, TransactionEventBatch};
-use super::{TransactionKind, TransactionOutcome, TransactionTapConfig, WorkLedgerSummary};
+use super::TransactionTapConfig;
 use crate::application_home::owned_holds::{OwnedRuntimeHold, OwnedRuntimeHolds};
 use crate::background::thread_site::spawn_named;
-use crate::session::UndoHeadToken;
-use worth_runtime_world::facade::ProductBranchObservation;
 
 type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 
@@ -113,31 +111,6 @@ impl Drop for TransactionTapGuard {
 }
 
 impl TransactionTapRegistry {
-    /// A settled reference movement authors no record changes or effects.
-    /// Callers check tap interest before projecting its exact head.
-    pub(crate) fn publish_workspace_movement(
-        &self,
-        operation: &str,
-        moved: &ProductBranchObservation,
-        work_ledger: WorkLedgerSummary,
-    ) {
-        let head = UndoHeadToken::of(moved);
-        self.publish(TransactionEvent {
-            seq: 0,
-            kind: TransactionKind::BranchOperation,
-            operation_id: operation.to_owned(),
-            branch_name: moved.branch_identity().name().as_str().to_owned(),
-            outcome: TransactionOutcome::Committed {
-                revision: Some(head.generation()),
-            },
-            resulting_head: Some(head),
-            changed_record_count: 0,
-            emitted_effect_count: 0,
-            aftermath_correlation_family: None,
-            work_ledger,
-        });
-    }
-
     /// Whether any tap is open: the one load a detached call pays.
     pub(crate) fn is_active(&self) -> bool {
         self.active_taps.load(Ordering::Relaxed) != 0
@@ -194,7 +167,7 @@ impl TransactionTapRegistry {
 
     /// Appends `event` to every open tap and wakes the notifier. Never runs a
     /// callback.
-    pub(crate) fn publish(&self, event: TransactionEvent) {
+    pub(super) fn publish(&self, event: TransactionEvent) {
         let mut state = self.lock();
         if state.closed || state.taps.is_empty() {
             return;

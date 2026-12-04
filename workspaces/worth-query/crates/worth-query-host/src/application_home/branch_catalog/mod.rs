@@ -48,7 +48,6 @@ mod recomputation;
 mod reference;
 mod review;
 mod tags;
-mod transaction_tap;
 mod watch;
 mod workspace_step;
 
@@ -73,11 +72,10 @@ pub use review::{
 };
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
-pub(crate) use workspace_step::labels::record_step_label_in_phase;
+pub(crate) use workspace_step::labels::settle_commit;
 pub(crate) use workspace_step::{
-    admit_workspace_head_read, cursor as workspace_cursor, record_step_label,
-    release_adopted_redo_tip, step as workspace_step, step_to_cut as workspace_step_to_cut,
-    HomeUndoStepLabel, StepCut, StepWay,
+    admit_workspace_head_read, cursor as workspace_cursor, step as workspace_step,
+    step_to_cut as workspace_step_to_cut, StepCut, StepWay,
 };
 pub use worth_query_execution::facade::application_home_integration::{
     WorthQueryChangeCheckpoint, WorthQueryChangeStreamDenial, WorthQueryChangeStreamPage,
@@ -122,4 +120,4 @@ pub use worth_runtime_world::facade::{
 
 pub(crate) use tags::tagged_branch;
 
-pub(crate) use custody::release_superseded_redo_tip;
+pub(crate) use worth_store_application::HomeUndoStepLabel;

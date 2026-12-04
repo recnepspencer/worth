@@ -48,8 +48,11 @@ fn snapshot_readings_share_the_pinned_commit_on_borrowed_and_owned_sessions() {
             .head_token()
             .unwrap()
             .unwrap();
-        let snapshot = reader.snapshot_at_head(expected).unwrap();
-        compose(&snapshot, AREA, 31);
+        let pinned = reader.pin_snapshot_at_head(expected).unwrap();
+        reader
+            .snapshot_at_head(expected, |snapshot| compose(snapshot, AREA, 31))
+            .unwrap();
+        assert_eq!(*pinned.read::<Governed>(&body, &()).unwrap(), AREA);
         let expected = reader
             .pin_snapshot()
             .unwrap()
@@ -57,9 +60,11 @@ fn snapshot_readings_share_the_pinned_commit_on_borrowed_and_owned_sessions() {
             .unwrap()
             .unwrap();
         let owned = reader.clone().into_owned();
+        let pinned = owned.pin_snapshot_at_head(expected).unwrap();
         owned
             .snapshot_at_head(expected, |snapshot| compose(snapshot, 31, 47))
             .unwrap();
+        assert_eq!(*pinned.read::<Governed>(&body, &()).unwrap(), 31);
 
         let outsider = home
             .local_session(program::local(OUTSIDER), &clock)

@@ -77,6 +77,7 @@ fn governed_managed_watch_rechecks_its_grant_on_refresh() {
     let access = || WorthQueryGovernedReadAccess::new(capability, operation, PROJECT.to_owned());
 
     let grant = home
+        .shared_access()
         .grant_scope_access(
             PROJECT.to_owned(),
             identity(ALICE),
@@ -98,7 +99,9 @@ fn governed_managed_watch_rechecks_its_grant_on_refresh() {
         .refresh(&session)
         .expect("the grant is still active")
         .is_none());
-    home.revoke_scope_access(grant.id()).unwrap();
+    home.shared_access()
+        .revoke_scope_access(grant.id())
+        .unwrap();
     assert!(matches!(
         watch.refresh(&session),
         Err(WorthQueryTypedManagedIndexRefreshDenial::Query(
@@ -137,6 +140,7 @@ fn governed_watch_delivers_merge_updates_and_rechecks_a_merged_revocation() {
         let reader = home.local_session(program::local(ALICE), &clock).unwrap();
         let editor = || home.session(program::owner(&home));
         let grant = home
+            .shared_access()
             .grant_scope_access(
                 PROJECT.to_owned(),
                 identity(ALICE),

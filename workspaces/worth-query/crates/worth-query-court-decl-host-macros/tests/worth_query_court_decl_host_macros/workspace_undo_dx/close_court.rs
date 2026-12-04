@@ -31,14 +31,15 @@ fn a_retired_home_refuses_fallible_batch_before_authoring() {
     on_each_medium("retire-fallible-batch", |desk| {
         let session = desk.session().into_owned();
         let labeled = session.with_step_label("Closed Wall").unwrap();
-        let batch = labeled.batch();
         let Desk { home, .. } = desk;
         WorthQueryHomeRetirement::new(home)
             .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
             .map_err(|(_, stop)| stop)
             .expect("the Home retires with the owned batch handle live");
-        let outcome = batch.try_ordered_runtime_stages(1_u64, |_| -> Result<(), ()> {
-            panic!("a retired Home must refuse before authoring");
+        let outcome = labeled.try_with_session(|session| {
+            session.batch().ordered().run(1_u64, |_| -> Result<(), ()> {
+                panic!("a retired Home must refuse before authoring");
+            })
         });
         assert!(matches!(
             outcome,

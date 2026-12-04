@@ -5,6 +5,7 @@ mod document_rules;
 mod domain_values;
 mod execution_boundaries;
 mod graph_rules;
+mod host_refusals;
 mod inputs;
 mod lexical;
 mod runtime_courts;
@@ -80,8 +81,9 @@ fn main() {
     }
     let outcome = match result {
         Ok(input) => thread::scope(|s| {
-            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 8] = [
+            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 9] = [
                 graph_rules::check,
+                host_refusals::check,
                 clock_rules::check,
                 allocation_quote_rules::check,
                 text_rules::check,

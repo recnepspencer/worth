@@ -258,6 +258,11 @@ fn perform_workflow_operation(
         let principal = authenticate(home, &scope);
         let session = home.session(&principal).on_branch(required.branch());
         let before = verify_undo_labels.then(|| session.undo().cursor().unwrap());
+        use worth_query_host::facade::diagnostics::{TransactionKind, TransactionTapConfig};
+        let tap = home
+            .diagnostics()
+            .subscribe_transactions(TransactionTapConfig::bounded(4).unwrap(), || {})
+            .unwrap();
         let commit = session
             .with_step_label("Advance Stage")
             .unwrap()
@@ -297,8 +302,19 @@ fn perform_workflow_operation(
             .unwrap()
             .entity::<DocumentOutput>()
             .is_ok());
+        let events = tap.drain_since(0).events;
+        assert_eq!(events.len(), 1, "{events:#?}");
+        assert_eq!(events[0].kind, TransactionKind::Workflow);
+        assert_eq!(
+            events[0].resulting_head.unwrap().selected_commit(),
+            commit
+                .receipt()
+                .committed_product_publication()
+                .composite_commit()
+        );
         if let Some(before) = before {
             let cursor = session.undo().cursor().unwrap();
+            assert_eq!(events[0].resulting_head, Some(cursor.head));
             assert_eq!(cursor.current_label.as_deref(), Some("Advance Stage"));
             assert_eq!(cursor.next_undo_label.as_deref(), Some("Advance Stage"));
             let undone = session.undo().undo(cursor.head).unwrap();

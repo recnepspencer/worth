@@ -24,7 +24,6 @@ use super::{
     SessionHome, SessionSettings, WorthQueryAutoIdempotencyKey, WorthQueryHostSession,
     WorthQueryOwnedSession, WorthQuerySessionCommit, WorthQuerySessionRunDenial,
 };
-use crate::application_home::diagnostics::WorkLedgerSummary;
 use crate::application_home::gesture_authorization::{authorize, GestureAction};
 use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::{
@@ -236,23 +235,12 @@ where
             }
         };
         let branch = preview.selected_branch();
-        let taps = &home.transaction_taps;
         let failure = match home.adopt_preview_with_head(
             preview,
             &scope,
             worth_execution::ExecutionAllocationPolicy::Execution(&lease),
             |phase| authorize(&session, &principal, &scope, phase, GestureAction::Adopt),
-            |head| {
-                if taps.is_active() {
-                    // Adoption selects a settled fork. Its edits already reported their
-                    // own work; the root switch runs no declared work from the ledger.
-                    taps.publish_workspace_movement(
-                        "adopt_gesture",
-                        head,
-                        WorkLedgerSummary::default(),
-                    );
-                }
-            },
+            "adopt_gesture",
         ) {
             Ok((previous, commit)) => {
                 let _ = home.close_branch(previous);

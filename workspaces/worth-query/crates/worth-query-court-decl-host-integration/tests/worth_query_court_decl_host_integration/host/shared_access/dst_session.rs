@@ -110,6 +110,7 @@ impl<'a> SeedRunner<'a> {
         let mut pending_close: Option<([u64; 2], [[GrantState; 2]; 2])> = None;
         {
             let server = home
+                .shared_access()
                 .serve_remote("127.0.0.1:0".parse().unwrap(), self.auth_config.clone())
                 .map_err(|e| format!("seed {}: serve_remote failed: {e:?}", self.seed))?;
             let addr = server.local_addr();

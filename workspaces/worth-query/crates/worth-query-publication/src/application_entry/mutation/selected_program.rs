@@ -90,6 +90,30 @@ where
     where
         Program: ApplicationProgramDefinition<Schema>,
     {
+        self.execute_in_program_with_settlement(application, allocation_policy, |_, _| {})
+    }
+
+    /// Runs the commit and handles its fresh receipt before waking the Home.
+    pub fn execute_in_program_with_settlement<Program>(
+        self,
+        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
+        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        settled: impl FnOnce(
+            &WorthQueryAdvancementPhase<'_>,
+            &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
+        ),
+    ) -> super::WorthQueryApplicationMutationAttemptReport<
+        Result<
+            WorthQueryApplicationMutationOutcome<
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::Denial,
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::Result,
+            >,
+            WorthQueryApplicationRequestMutationDenial,
+        >,
+    >
+    where
+        Program: ApplicationProgramDefinition<Schema>,
+    {
         match self.recorded_replay(allocation_policy, |phase, request, identities, staged| {
             let selected = request.select_program_owner(phase, application)?.selected;
             super::authorization::prepare_selected(phase, request, identities, staged, &selected)
@@ -106,7 +130,14 @@ where
         let runtime = self.request.application;
         runtime
             .with_funded_application_advancement(&scope, allocation_policy, |phase| {
-                self.execute_selected_program_report(&phase, application, allocation_policy)
+                let report =
+                    self.execute_selected_program_report(&phase, application, allocation_policy);
+                if let Ok(WorthQueryApplicationMutationOutcome::Committed { receipt, .. }) =
+                    report.outcome()
+                {
+                    settled(&phase, receipt);
+                }
+                report
             })
             .unwrap_or_else(|cause| {
                 super::WorthQueryApplicationMutationAttemptReport::new(

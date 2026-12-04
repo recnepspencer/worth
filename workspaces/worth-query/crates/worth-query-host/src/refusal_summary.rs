@@ -44,6 +44,7 @@ mod custody;
 mod derived_reading;
 mod diagnostics;
 mod eligibility;
+mod facade_reports;
 mod history_read;
 mod home;
 mod inspection_owner;

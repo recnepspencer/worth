@@ -133,14 +133,21 @@ fn owned_index_folds_match_borrowed_folds_and_refuse_after_retirement() {
         let session = home.local_session(local_owner(), &clock).unwrap();
         session.ensure_index_ready(survey::everywhere()).unwrap();
         let owned = session.clone().into_owned();
-        let owned_index = owned.index::<EdgeBoxes>();
         let borrowed = session.index::<EdgeBoxes>();
-        let root = owned_index
-            .root_summary(survey::everywhere())
+        let root = owned
+            .try_with_session(|session| {
+                session
+                    .index::<EdgeBoxes>()
+                    .root_summary(survey::everywhere())
+            })
             .unwrap()
             .into_summary();
-        let range = owned_index
-            .range_summary(survey::everywhere(), 3..=7)
+        let range = owned
+            .try_with_session(|session| {
+                session
+                    .index::<EdgeBoxes>()
+                    .range_summary(survey::everywhere(), 3..=7)
+            })
             .unwrap()
             .into_summary();
         assert_eq!(
@@ -164,11 +171,15 @@ fn owned_index_folds_match_borrowed_folds_and_refuse_after_retirement() {
             .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
             .unwrap_or_else(|(_, stop)| panic!("Home retires: {stop:?}"));
         assert!(matches!(
-            owned_index.root_summary(survey::everywhere()),
+            owned.try_with_session(|session| session
+                .index::<EdgeBoxes>()
+                .root_summary(survey::everywhere())),
             Err(WorthQueryOwnedSessionDenial::HomeClosed)
         ));
         assert!(matches!(
-            owned_index.range_summary(survey::everywhere(), 3..=7),
+            owned.try_with_session(|session| session
+                .index::<EdgeBoxes>()
+                .range_summary(survey::everywhere(), 3..=7)),
             Err(WorthQueryOwnedSessionDenial::HomeClosed)
         ));
     }

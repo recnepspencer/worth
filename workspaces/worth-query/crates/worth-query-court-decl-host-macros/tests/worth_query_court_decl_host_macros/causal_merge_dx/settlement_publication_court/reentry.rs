@@ -249,12 +249,17 @@ fn interrupted_merge_replays_once_and_wakes_after_releasing_the_branch() {
 #[test]
 fn an_authored_edit_resumes_settlement_and_wakes_after_releasing_the_branch() {
     let edit = |session: &Session<'_>, edited: u64| {
-        session.batch().ordered_runtime_stages(1_u64, |draft| {
-            draft.push_stage::<ApplicationNoOutputGraph, _>(Widen {
-                part: edited,
-                width: 9,
-            });
-        })
+        session
+            .batch()
+            .ordered()
+            .run(1_u64, |draft| {
+                draft.push_stage::<ApplicationNoOutputGraph, _>(Widen {
+                    part: edited,
+                    width: 9,
+                });
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .map(Result::unwrap)
     };
     assert_recovery_wakes_after_branch_release(
         |session, edited| {

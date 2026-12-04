@@ -33,6 +33,18 @@ use super::{
 pub type WorthQuerySessionSnapshotDenial = WorthQueryApplicationReadObservationDenial;
 
 /// Why a snapshot could not pin the requested serving head.
+///
+/// A disclosure refusal carries the underlying authorization denial. A
+/// caller can inspect a current head only in the admitted `HeadMoved` case.
+///
+/// ```compile_fail,E0026
+/// use worth_query_host::facade::{undo::UndoDenial, WorthQuerySnapshotAtHeadDenial};
+/// fn disclose(denial: WorthQuerySnapshotAtHeadDenial) {
+///     if let WorthQuerySnapshotAtHeadDenial::Disclosure(UndoDenial::Unauthorized { actual }) = denial {
+///         println!("{actual:?}");
+///     }
+/// }
+/// ```
 #[derive(Debug)]
 pub enum WorthQuerySnapshotAtHeadDenial {
     /// The session cannot inspect the workspace head.
@@ -91,11 +103,25 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         })
     }
 
+    /// Lends a snapshot at the expected head for the duration of `body`.
+    /// If disclosure is refused or the head differs, `body` does not run.
+    pub fn snapshot_at_head<R>(
+        &self,
+        expected: UndoHeadToken,
+        body: impl FnOnce(&WorthQuerySessionSnapshot<'_, 'home, Schema, Program>) -> R,
+    ) -> Result<R, WorthQuerySnapshotAtHeadDenial>
+    where
+        Program: InstallableProgram<Schema = Schema>,
+    {
+        self.pin_snapshot_at_head(expected)
+            .map(|snapshot| body(&snapshot))
+    }
+
     /// Pins the current branch head only if it equals `expected` in every
     /// axis, including reference generation. The comparison uses the pin
     /// itself, so later commits cannot change the basis delivered on success.
     /// Requires the same branch-read disclosure as the undo cursor.
-    pub fn snapshot_at_head(
+    pub fn pin_snapshot_at_head(
         &self,
         expected: UndoHeadToken,
     ) -> Result<WorthQuerySessionSnapshot<'_, 'home, Schema, Program>, WorthQuerySnapshotAtHeadDenial>

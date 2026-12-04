@@ -5581,8 +5581,8 @@ builder. Inputs are encoded and admitted at execution in the existing funded
 request; collecting the list does not run handlers. Call `execute_performed`
 once. The static `stage` builder remains available and unchanged in meaning.
 A session authors the same envelope in one call with
-`session.batch().runtime_stages(key, |stages| ..)`, or in the ordered mode below
-with `session.batch().ordered_runtime_stages(key, |stages| ..)`.
+`session.batch().run(key, |stages| ..)`. For ordered execution, use
+`session.batch().ordered().run(key, |stages| ..)`.
 
 For a binding with a declared source expectation, append its genuine issued row
 or result-set witness with `push_stage_with_source::<RequiredRoot, _, _>(intent,
@@ -5598,7 +5598,7 @@ source witness does not add undeclared producer prerequisites.
 The default mode retains declared dependency ordering and the bounded pure
 candidate-planning contract below. An application that promises an authored
 sequence explicitly selects `ordered()` **before appending** (or calls
-`ordered_runtime_stages`). Stages whose declared reads and writes overlap then
+`batch().ordered().run(..)`). Stages whose declared reads and writes overlap then
 run in that sequence, where the default mode refuses `CyclicStages`. This
 binds that mode and the complete original sequence into the whole intent under
 the same key. Mode changes and reordered requests therefore drift before
