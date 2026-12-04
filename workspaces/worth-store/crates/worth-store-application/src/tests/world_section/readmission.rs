@@ -18,6 +18,8 @@ mod discard_derived;
 mod maintenance_allowance;
 #[path = "readmission/not_due_maintenance.rs"]
 mod not_due_maintenance;
+#[path = "readmission/reclamation_writer_deferral.rs"]
+mod reclamation_writer_deferral;
 #[path = "readmission/selected_source.rs"]
 mod selected_source;
 
