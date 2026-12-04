@@ -98,7 +98,7 @@ pub(super) fn query(
         .order_by(task_key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
-pub(super) struct TitleTerms;
+pub(super) struct TitleTerms(pub(super) Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>);
 
 impl WorthQueryMultikeyIndexDomain<DaymarkSchema, RankedTitles> for TitleTerms {
     type Key = String;
@@ -114,6 +114,9 @@ impl WorthQueryMultikeyIndexDomain<DaymarkSchema, RankedTitles> for TitleTerms {
         WorthQueryMultikeyRowEmission<String>,
         WorthQueryManagedIndexProviderStop<Self::Denial>,
     > {
+        if let Some(emissions) = &self.0 {
+            emissions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         row.with_text(task_title(), |title| {
             let terms: Vec<_> = title
                 .split_ascii_whitespace()
@@ -139,6 +142,9 @@ impl WorthQueryMultikeyIndexDomain<DaymarkSchema, RankedTitles> for TitleTerms {
     ) -> Result<WorthQueryMultikeyProbe<String>, WorthQueryManagedIndexProviderStop<Self::Denial>>
     {
         control.checkpoint(1)?;
+        if let Some(term) = probe.strip_prefix("posting:") {
+            return Ok(WorthQueryMultikeyProbe::Exact(term.to_owned()));
+        }
         Ok(WorthQueryMultikeyProbe::TopK {
             keys: vec![probe.clone()],
             k: 1,

@@ -152,10 +152,57 @@ impl ManagedIndexSourceRows<'_> {
 
 #[doc(hidden)]
 pub trait ManagedIndexSourceRowsOwnerPort {
+    /// Rebind coordinates only from the Native-admitted checkpoint for the selected Source.
+    fn checkpoint_occurrences(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: &worth_relational_branch::internal_port::validation::candidate_source::image::checkpoint::AdmittedManagedIndexCheckpoint,
+    ) -> Result<Option<Vec<ManagedIndexSourceOccurrence>>, crate::contracts::validation::candidate_source::denial::ManagedIndexSourcePreparationDenial>;
     fn entity_kind(&self, entity: EntityId) -> Result<KindId, ReadDenial>;
 }
 
 impl ManagedIndexSourceRowsOwnerPort for ManagedIndexSourceRows<'_> {
+    /// Rebind coordinates only from the Native-admitted checkpoint for the selected Source.
+    fn checkpoint_occurrences(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: &worth_relational_branch::internal_port::validation::candidate_source::image::checkpoint::AdmittedManagedIndexCheckpoint,
+    ) -> Result<Option<Vec<ManagedIndexSourceOccurrence>>, crate::contracts::validation::candidate_source::denial::ManagedIndexSourcePreparationDenial> {
+        use crate::contracts::validation::candidate_source::denial::ManagedIndexSourcePreparationDenial as Denial;
+        use crate::contracts::validation::candidate_source::program::SourceProgramCommitmentDenial;
+        let artifact = admitted.artifact();
+        let program = self.program().catalog_commitment(execution).map_err(|cause| match cause {
+            SourceProgramCommitmentDenial::Encoding => Denial::ForeignSource,
+            SourceProgramCommitmentDenial::Request(cause) => Denial::Source(ReadDenial::Request(cause.into())),
+        })?;
+        if artifact.scope != self.scope || artifact.program != program {
+            return Err(Denial::ForeignSource);
+        }
+        let Some(rows) = &artifact.contents.inline_rows else {
+            return Ok(None);
+        };
+        if rows.windows(2).any(|pair| pair[0].entity >= pair[1].entity) {
+            return Err(Denial::ForeignSource);
+        }
+        self.projection.claim_retained(
+            rows.len().checked_mul(size_of::<ManagedIndexSourceOccurrence>())
+                .ok_or(Definition::WorkBudgetExceeded)? as u64,
+        )?;
+        let mut occurrences = Vec::new();
+        occurrences.try_reserve_exact(rows.len()).map_err(|_| {
+            ReadDenial::Request(crate::contracts::execution::denial_cause::RelationalExecutionDenialCause::AllocationFailed)
+        })?;
+        for row in rows {
+            self.projection.checkpoint(1)?;
+            occurrences.push(ManagedIndexSourceOccurrence {
+                program: self.program().clone(),
+                scope: self.scope,
+                row: row.entity,
+            });
+        }
+        Ok(Some(occurrences))
+    }
+
     fn entity_kind(&self, entity: EntityId) -> Result<KindId, ReadDenial> {
         self.projection.entity_kind(entity)
     }

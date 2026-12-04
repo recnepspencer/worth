@@ -46,7 +46,7 @@ where
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
 {
-    type Key: Ord + Clone + Send + Sync + 'static;
+    type Key: Ord + Clone + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static;
     type Denial: Copy + Eq + std::error::Error + Send + Sync + 'static;
     const IDENTITY: &'static str;
     const VERSION: u32;
@@ -110,6 +110,48 @@ where
     type Denial = D::Denial;
     const IDENTITY: &'static str = D::IDENTITY;
     const VERSION: u32 = D::VERSION;
+    const CHECKPOINTED: bool = true;
+
+    fn checkpoint_root(
+        &self,
+        root: &Self::Node,
+        position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
+    ) -> Result<Option<Vec<u8>>, String> {
+        use worth_relational::facade::indexes::{seal_persisted_pages, PersistedMultikeyIndexStamp};
+
+        let stamp = PersistedMultikeyIndexStamp {
+            basis_version: position.version,
+            branch_incarnation: position.branch_incarnation,
+            branch_lineage: position.branch_lineage,
+            domain_identity: D::IDENTITY.into(),
+            domain_version: D::VERSION,
+        };
+        let payload = seal_persisted_pages(&root.index, stamp)?;
+        rmp_serde::to_vec(&payload)
+            .map(Some)
+            .map_err(|cause| cause.to_string())
+    }
+
+    fn readmit_root(&self, artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Self::Node> {
+        use worth_relational::facade::indexes::{
+            reopen_persisted_pages, AuthorityReopenContext, PersistedIndexReopenOutcome,
+        };
+        let position = &artifact.position;
+        let authority = AuthorityReopenContext {
+            expected_incarnation: position.branch_incarnation,
+            expected_lineage: position.branch_lineage,
+            expected_domain_identity: D::IDENTITY.into(),
+            expected_domain_version: D::VERSION,
+            authoritative_data_basis: position.version,
+        };
+        let persisted = rmp_serde::from_slice(&artifact.contents.postings).ok()?;
+        match reopen_persisted_pages(&authority, Some(&persisted), &[]) {
+            PersistedIndexReopenOutcome::Ready(index) => Some(WorthQueryMultikeyRootNode {
+                index: Arc::new(index),
+            }),
+            PersistedIndexReopenOutcome::Rebuilding => None,
+        }
+    }
 
     fn node_capacity(
         &self,

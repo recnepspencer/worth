@@ -61,6 +61,7 @@ pub(super) fn manifest_with_symbols(
         )),
         naming: Default::default(),
         derived_indexes: member_frame::locator(b"derived-indexes"),
+        managed_indexes: None,
         allocations: Default::default(),
     }
     .seal_ordinary()

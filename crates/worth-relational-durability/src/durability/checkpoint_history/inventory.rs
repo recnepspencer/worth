@@ -176,6 +176,7 @@ pub(crate) fn validate(
     }
     let canonical = |member| members.binary_search(&member).is_ok();
     if canonical(manifest.derived_indexes)
+        || manifest.managed_indexes.is_some_and(canonical)
         || manifest.commits.page_members().any(canonical)
         || manifest
             .roots

@@ -139,6 +139,11 @@ impl RelationalDurableColdSource for LayeredColdSource {
             self.base.observe_canonical_member_read(member);
         }
     }
+    fn observe_region_member_read(&self, member: Locator) {
+        if !self.overlay.contains_key(&member) {
+            self.base.observe_region_member_read(member);
+        }
+    }
     fn read_member_prefix_owned(
         &self,
         request: &ExecutionRequest<'_, '_>,

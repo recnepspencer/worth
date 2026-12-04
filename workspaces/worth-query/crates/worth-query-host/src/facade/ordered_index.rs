@@ -231,3 +231,5 @@ pub use worth_query_execution::facade::ordered_index::{
     WorthQuerySpatialBox3D, WorthQueryStockIndexDenial, WorthQueryTextPrefixDomain,
     WorthQueryTextPrefixIndex, POSTING_BLOCK_SIZE,
 };
+
+pub use worth_relational::facade::runtime::{ManagedIndexCheckpointArtifact, ManagedIndexCheckpointPosition};

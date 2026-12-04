@@ -16,8 +16,7 @@ where
         let parent = scope.ordered_predecessor()?;
         let (proposed, changes) = match (parent, predecessor) {
             (Some(parent), Some(payload)) => {
-                let root = payload
-                    .downcast_ref::<ManagedSourceRoot<S, I>>()
+                let root = ManagedSourceRoot::<S, I>::from_payload(payload.as_ref())
                     .ok_or(Denial::ForeignSource)?;
                 if !root.installed.same_installation(&self.provider.installed)
                     || root.rows.program() != scope.program()
@@ -98,8 +97,7 @@ where
         let Some(parent) = scope.ordered_predecessor_rows()? else {
             return super::entered_all::<S, I>(scope, built);
         };
-        let root = built
-            .downcast_ref::<ManagedSourceRoot<S, I>>()
+        let root = ManagedSourceRoot::<S, I>::from_payload(built.as_ref())
             .ok_or(Denial::ForeignSource)?;
         born_relative(
             execution,

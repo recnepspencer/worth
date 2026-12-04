@@ -124,6 +124,8 @@ pub struct Configuration {
     title_observer: Option<courts_rollback::TitlePassObserver>,
     fold_records: Option<std::sync::Arc<fold_court::FoldRecords>>,
     require_title_footprint: bool,
+    ranked_emissions: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    ranked_checkpoint_damage: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl ApplicationSchemaContribution<DaymarkSchema> for Contribution {
@@ -166,8 +168,8 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
             .install()?;
         setup
             .managed_index_provider::<ranked_titles::RankedTitles, _>(
-                worth_query_host::facade::ordered_index::WorthQueryMultikeyIndexAdapter::new(
-                    ranked_titles::TitleTerms,
+                ranked_disclosure_court::persisted_ranking::provider::CheckpointTitles::new(
+                    configuration.ranked_emissions, configuration.ranked_checkpoint_damage,
                 ),
             )
             .install()?;

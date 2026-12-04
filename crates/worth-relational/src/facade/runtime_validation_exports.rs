@@ -38,7 +38,8 @@ pub use crate::validation::engine::{InvariantExecutionResult, InvariantObservati
 
 pub use crate::mvcc::{ManagedIndexSourceObservation, ManagedIndexSourceRebuild};
 pub use crate::validation::candidate_source::{
-    ManagedIndexBranchImage, ManagedIndexPublishedSourceRoot, ManagedIndexSourceAvailability,
+    AdmittedManagedIndexCheckpoint, CheckpointableManagedIndexSource, ManagedIndexCheckpointContents, ManagedIndexCheckpointInlineRow, ManagedIndexBranchImage, ManagedIndexCheckpointArtifact, ManagedIndexCheckpointLoad, ManagedIndexCheckpointPosition,
+    ManagedIndexPublishedSourceRoot, ManagedIndexSourceAvailability,
     ManagedIndexSourceCacheRetirement, ManagedIndexSourceChanges, ManagedIndexSourceContextFactory,
     ManagedIndexSourceContextReceipt, ManagedIndexSourceContextShare, ManagedIndexSourceField,
     ManagedIndexSourceOccurrence, ManagedIndexSourcePreparation,

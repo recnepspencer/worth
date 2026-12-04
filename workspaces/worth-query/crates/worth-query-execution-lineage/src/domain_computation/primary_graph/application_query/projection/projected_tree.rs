@@ -100,6 +100,10 @@ impl WorthQueryApplicationProjectionNode {
         self.source_dependencies_complete
     }
 
+    pub fn fields(&self) -> &[WorthQueryApplicationProjectedField] {
+        &self.fields
+    }
+
     pub fn relations(&self) -> &[WorthQueryApplicationProjectedRelation] {
         &self.relations
     }

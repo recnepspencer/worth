@@ -50,6 +50,7 @@ pub fn prepare(
         &dictionary,
         &lineage,
         &frozen.indexes,
+        &super::managed_indexes::capture(&frozen.components, execution)?,
         &issued,
         &super::metadata::retained_selection(&roots, &issued),
         frozen
@@ -57,6 +58,12 @@ pub fn prepare(
             .base
             .as_ref()
             .map(|base| &base.directory.manifest),
+        execution,
+    )?;
+    super::managed_indexes::carry_if_unopened(
+        &mut metadata,
+        frozen.original.base.as_ref().map(|base| &base.directory.manifest),
+        &placement,
         execution,
     )?;
     let canonical = CanonicalOutput::prepare(
@@ -168,7 +175,8 @@ pub fn prepare(
         RelationalNativeCheckpoint::from_captured_bytes(bytes, sections, coverage, through)
             .with_complete_component_holds(holds, region_custody.cells, original_read, execution)?
             .with_canonical_publication(Some(canonical_publication))
-            .with_captured_members(members);
+            .with_captured_members(members)
+            .with_managed_index_member(manifest.managed_indexes);
     if publication.is_some() {
         checkpoint = checkpoint.with_complete_region_publications(
             region_custody.publications.len(),

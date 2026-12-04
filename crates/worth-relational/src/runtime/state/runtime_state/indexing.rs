@@ -17,6 +17,7 @@ mod retirement;
 #[derive(Clone, Debug)]
 struct InstalledIndexImage {
     image: Arc<DeferredIndexImage>,
+    native_installed: bool,
     history_routes: Arc<RelationalCanonicalPublicationRoutes>,
 }
 
@@ -65,8 +66,12 @@ impl RuntimeIndexingSubsystem {
         let indexes = self.catalog.checkpoint_inputs_for_request(request)?;
         Ok(FrozenIndexCheckpoint::new(
             indexes,
-            cold.as_ref().map(|original| original.image.clone()),
+            cold.as_ref().filter(|original| !original.native_installed).map(|original| original.image.clone()),
         ))
+    }
+
+    pub(crate) fn original_checkpoint_image(&self) -> Option<Arc<DeferredIndexImage>> {
+        self.cold.read().as_ref().map(|original| Arc::clone(&original.image))
     }
 
     pub(crate) fn snapshot_with_original(
@@ -75,7 +80,7 @@ impl RuntimeIndexingSubsystem {
         let cold = self.cold.read();
         (
             self.catalog.snapshot(),
-            cold.as_ref().map(|original| original.image.clone()),
+            cold.as_ref().filter(|original| !original.native_installed).map(|original| original.image.clone()),
         )
     }
 }
@@ -111,7 +116,7 @@ impl RuntimeIndexDefinitionReadBinding {
         let Some(image) = ({
             let cold = self.cold.read();
             cold.as_ref()
-                .filter(|_| self.catalog.has_definitions())
+                .filter(|original| !original.native_installed && self.catalog.has_definitions())
                 .map(|original| original.image.clone())
         }) else {
             return Ok(());
@@ -124,12 +129,16 @@ impl RuntimeIndexDefinitionReadBinding {
             .prepare_checkpoint_merge(execution)
             .map_err(Failure::Request)?;
         let mut cold = self.cold.write();
-        if cold
-            .as_ref()
-            .is_some_and(|pending| Arc::ptr_eq(&pending.image, &image))
+        if let Some(pending) = cold.as_mut()
+            && !pending.native_installed
+            && Arc::ptr_eq(&pending.image, &image)
         {
             merge.install(&admitted);
-            *cold = None;
+            if image.has_managed_sources() {
+                pending.native_installed = true;
+            } else {
+                *cold = None;
+            }
         }
         Ok(())
     }

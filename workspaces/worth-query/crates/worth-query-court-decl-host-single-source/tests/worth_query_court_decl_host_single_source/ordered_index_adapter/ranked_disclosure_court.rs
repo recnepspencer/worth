@@ -14,6 +14,7 @@ use worth_query_testkit_document_retention::facade::document_retention_model::op
     authenticate_operator, request_scope,
 };
 
+pub(super) mod persisted_ranking;
 mod principal_scopes;
 
 type Corpus<'a> = &'a [(u64, &'a str)];
@@ -134,7 +135,6 @@ fn check_reopened_disclosure(
     let main_request = reader.request(&scope);
     let side_request = fork.request(&scope);
     for (request, corpus) in [(&main_request, full), (&side_request, restricted)] {
-        rebuild_ranking(request);
         assert_eq!(winners(request, "term"), authorized_winner(corpus));
     }
 

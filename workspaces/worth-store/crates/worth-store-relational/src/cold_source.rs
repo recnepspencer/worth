@@ -17,6 +17,8 @@ use worth_store::physical_runtime::{
     OrderedJournalReadFailure, RecordReadDenial, RecordReadError, ServingPhysicalRuntime,
 };
 
+mod counters;
+pub use counters::RelationalStoreColdReadCounters;
 mod frame_prefix;
 mod home_retirement;
 mod initial_inputs;
@@ -38,18 +40,12 @@ pub(crate) mod test_store;
 mod tests;
 pub(crate) use member_custody::RetainedMemberPublication;
 
-/// Canonical transport/demand and member reads, including typed refusals.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RelationalStoreColdReadCounters {
-    pub member_reads: u64,
-    pub commit_reads: u64,
-}
-
 pub(crate) struct StoreColdSource {
     weak_self: Weak<Self>,
     members: RwLock<selection::SelectedMembers>,
     custody: member_custody::MemberCustodyRegistry,
     member_reads: AtomicU64,
+    region_member_reads: AtomicU64,
     commit_reads: AtomicU64,
     /// Positions of every canonical journal read or transport, so a court
     /// can tell covered demand from an uncovered tail read.
@@ -119,6 +115,7 @@ impl StoreColdSource {
             members: RwLock::new(Default::default()),
             custody: Default::default(),
             member_reads: AtomicU64::new(0),
+            region_member_reads: AtomicU64::new(0),
             commit_reads: AtomicU64::new(0),
             #[cfg(test)]
             canonical_journal_positions: std::sync::Mutex::new(Vec::new()),
@@ -128,12 +125,6 @@ impl StoreColdSource {
             serving: Some(serving),
             _allocation_memory: memory,
         })
-    }
-    pub(crate) fn counters(&self) -> RelationalStoreColdReadCounters {
-        RelationalStoreColdReadCounters {
-            member_reads: self.member_reads.load(Ordering::Relaxed),
-            commit_reads: self.commit_reads.load(Ordering::Relaxed),
-        }
     }
     #[cfg(test)]
     fn record_canonical_journal_attempt(&self, position: PatchStreamPosition) {
@@ -218,6 +209,10 @@ impl StoreColdSource {
 }
 
 impl RelationalDurableColdSource for StoreColdSource {
+    fn observe_region_member_read(&self, _: RelationalDurableMemberLocator) {
+        self.region_member_reads.fetch_add(1, Ordering::Relaxed);
+    }
+
     fn observe_canonical_member_read(&self, _member: RelationalDurableMemberLocator) {
         self.commit_reads.fetch_add(1, Ordering::Relaxed);
     }

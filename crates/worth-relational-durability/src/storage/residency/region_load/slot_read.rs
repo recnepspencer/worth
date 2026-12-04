@@ -30,6 +30,7 @@ pub(super) fn load_slot(
             execution,
         )?;
         funding::work(execution, length)?;
+        source.observe_region_member_read(reference.locator);
         let bytes = source
             .read_member(reference.locator, limit)
             .map_err(|cause| unavailable(cold, cause))?;

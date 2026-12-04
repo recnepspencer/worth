@@ -41,6 +41,20 @@ where
     type Denial: Copy + Eq + std::error::Error + Send + Sync + 'static;
     const IDENTITY: &'static str;
     const VERSION: u32;
+    const CHECKPOINTED: bool = false;
+
+    /// Only providers with a durable representation emit checkpoint material.
+    fn checkpoint_root(
+        &self,
+        _root: &Self::Node,
+        _position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
+    ) -> Result<Option<Vec<u8>>, String> {
+        Ok(None)
+    }
+
+    fn readmit_root(&self, _artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Self::Node> {
+        None
+    }
 
     /// Opt in to reading the verified root as a monoidal fold. The declared
     /// merge must be associative and this identity must be neutral on both sides.

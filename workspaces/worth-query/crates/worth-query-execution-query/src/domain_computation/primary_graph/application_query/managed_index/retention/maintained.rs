@@ -8,9 +8,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedIndexSta
         observation: ManagedIndexSourceObservation,
     ) -> Result<(), WorthQueryManagedIndexLifecycleDenial> {
         use WorthQueryManagedIndexLifecycleDenial as Denial;
-        let root = observation
-            .payload()
-            .downcast_ref::<ManagedSourceRoot<S, I>>()
+        let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
             .ok_or(Denial::ForeignAssociation)?;
         if !root.installed.same_installation(self.adapter.installed())
             || !Arc::ptr_eq(&root.adapter, &self.adapter)
@@ -45,9 +43,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedIndexSta
         observation: ManagedIndexSourceObservation,
     ) -> Result<bool, WorthQueryManagedIndexLifecycleDenial> {
         use WorthQueryManagedIndexLifecycleDenial as Denial;
-        let root = observation
-            .payload()
-            .downcast_ref::<ManagedSourceRoot<S, I>>()
+        let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
             .ok_or(Denial::ForeignAssociation)?;
         if !root.installed.same_installation(self.adapter.installed())
             || !Arc::ptr_eq(&root.adapter, &self.adapter)

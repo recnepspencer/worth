@@ -13,6 +13,7 @@ pub mod draft;
 pub mod identity_members;
 pub mod metadata;
 pub mod original_image;
+mod managed_indexes;
 pub mod prepare;
 pub mod regions;
 pub mod roots;

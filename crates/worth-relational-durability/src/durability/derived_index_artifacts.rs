@@ -9,6 +9,7 @@ pub use frozen_checkpoint::FrozenIndexCheckpoint;
 pub mod basis_root_readmission;
 pub mod cold_checkpoint;
 pub mod generation_decode_quote;
+pub(crate) mod managed_position;
 pub mod original_capture;
 
 pub(crate) use checkpoint_delta::CompleteIndexCheckpointView;

@@ -9,6 +9,11 @@ use contracts::storage::data::storage_unavailable::{
     RelationalStorageUnavailableCause as Cause, RelationalStorageUnavailableCauseOwnerPort as _,
 };
 use std::sync::{Arc, Mutex};
+use worth_relational_branch::internal_port::validation::candidate_source::image::checkpoint::{
+    AdmittedManagedIndexCheckpoint, AdmittedManagedIndexCheckpointOwnerPort as _,
+    ManagedIndexCheckpointArtifact,
+};
+use worth_relational_branch::internal_port::visibility::materialization::read_records::reader::positioned_snapshot::PositionedRelationalSnapshot;
 use worth_relational_branch::internal_port::indexes::data::DerivedIndexArtifacts;
 use worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem;
 use worth_relational_contracts::internal_port as contracts;
@@ -34,6 +39,7 @@ pub struct DeferredIndexImage {
 #[derive(Debug)]
 struct DeferredIndexState {
     data: Option<Result<Arc<IndexingState>, RelationalStorageUnavailable>>,
+    managed: Option<Vec<Arc<ManagedIndexCheckpointArtifact>>>,
     directory: crate::durability::data::NativeCheckpointDirectoryEdge,
     physical: worth_relational_storage::internal_port::durability::medium::member_custody::native_source_slot::NativeSourceMemberState,
 }
@@ -58,6 +64,69 @@ impl DeferredIndexImage {
         let admitted = self.readmit(execution)?;
         snapshot.merge_checkpoint_image(&admitted);
         Ok(())
+    }
+
+    pub fn has_managed_sources(&self) -> bool {
+        self.directory().manifest.managed_indexes.is_some()
+    }
+
+    pub fn readmit_managed_scope(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        selected: &PositionedRelationalSnapshot,
+        schema: contracts::schema::data::SchemaVersionId,
+        program: [u8; 32],
+        scope: contracts::identity::data::EntityId,
+    ) -> Result<Option<AdmittedManagedIndexCheckpoint>, Failure> {
+        contracts::execution::request_custody::check_request(execution).map_err(Failure::Request)?;
+        let Some(commit) = selected.commit_id() else {
+            return Ok(None);
+        };
+        let directory = self.directory();
+        let Some(member) = directory.manifest.managed_indexes else {
+            return Ok(None);
+        };
+        let subject = storage_subject(&directory);
+        let refusal = |cause| RelationalStorageUnavailable { subject, cause };
+        let mut admitted = self.admitted.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if admitted.managed.is_none() {
+            let bytes = directory.source.read_member(member, 1 << 30).map_err(refusal)?;
+            let payload = member_frame::decode_for_request(
+                execution, &bytes, member, MemberKind::DerivedIndex, subject,
+            ).map_err(|stop| map_recovery_stop(stop, refusal))?;
+            let artifacts: Vec<ManagedIndexCheckpointArtifact> =
+                rmp_serde::from_slice(payload).map_err(|_| refusal(Cause::Damaged))?;
+            admitted.managed = Some(artifacts.into_iter().map(Arc::new).collect());
+        }
+        let managed = admitted.managed.as_ref().expect("managed member read");
+        let found = managed.iter().find(|artifact| {
+            artifact.program == program
+                && artifact.scope == scope
+                && artifact.position.schema == schema
+                && &artifact.position.branch == selected.branch_id()
+                && artifact.position.commit == commit
+                && artifact.position.version == selected.version_id().0
+        }).cloned();
+        drop(admitted);
+        if let Some(artifact) = &found {
+            let roots = &directory.manifest.roots;
+            let exact_component = roots.binary_search_by_key(&commit, |entry| entry.commit_id)
+                .ok().is_some_and(|index| roots[index].recorded_components.iter().any(|basis| {
+                    super::managed_position::position(basis, schema).ok().flatten().as_ref()
+                        == Some(&artifact.position)
+                }));
+            if !exact_component {
+                return Err(refusal(Cause::Damaged).into());
+            }
+            self.history.validate_recovered_scoped_index_basis(
+                execution,
+                selected.branch_id(),
+                commit,
+                selected.version_id(),
+                schema,
+            ).map_err(|stop| map_recovery_stop(stop, refusal))?;
+        }
+        Ok(found.map(|artifact| AdmittedManagedIndexCheckpoint::readmitted(artifact, selected.clone())))
     }
 
     pub fn history(&self) -> &HistorySubsystem {
@@ -209,9 +278,10 @@ impl PreparedIndexImage {
     pub fn prepare(
         directory: Arc<RelationalCheckpointDirectory>,
     ) -> Result<Self, RelationalStorageUnavailable> {
+        let members: Vec<_> = std::iter::once(directory.manifest.derived_indexes).chain(directory.manifest.managed_indexes).collect();
         let placement = directory
             .source
-            .retain_members(&[directory.manifest.derived_indexes])
+            .retain_members(&members)
             .map_err(|cause| RelationalStorageUnavailable {
                 subject: storage_subject(&directory),
                 cause,
@@ -259,6 +329,7 @@ impl PreparedIndexImage {
                         directory,
                     ),
                     data: None,
+                    managed: None,
                 }),
                 history,
                 symbols,

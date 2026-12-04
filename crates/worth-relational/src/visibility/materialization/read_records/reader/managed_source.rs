@@ -57,6 +57,46 @@ impl VisibilityReadContext<'_> {
         })
     }
 
+    /// Read derived checkpoint bytes for the already selected Native basis.
+    /// This does not admit a Query Source or create a published index root.
+    pub fn managed_index_checkpoint(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        handle: &SnapshotHandle,
+        program: &ManagedIndexSourceProgram,
+        scope: EntityId,
+    ) -> Result<crate::facade::runtime::ManagedIndexCheckpointLoad, Denial> {
+        use crate::facade::runtime::ManagedIndexCheckpointLoad as Load;
+        use crate::storage::residency::RelationalResidencyDemandFailure as Failure;
+
+        let Some(checkpoint) = self.runtime.indexes.original_checkpoint_image() else {
+            return Ok(Load::Missing);
+        };
+        let (selected, _memory) = self.managed_source_position(execution, handle)?;
+        let basis = crate::visibility::snapshot_states::resolution::resolve_snapshot_basis(
+            self.runtime, handle,
+        ).ok_or(Denial::RootUnavailable)?;
+        let program = program.catalog_commitment(execution).map_err(|cause| {
+            use crate::validation::candidate_source::SourceProgramCommitmentDenial;
+            match cause {
+                SourceProgramCommitmentDenial::Encoding => Denial::ForeignSource,
+                SourceProgramCommitmentDenial::Request(cause) => Denial::Source(
+                    crate::derived_relation::read_denial::DerivedRelationReadDenial::Request(cause.into()),
+                ),
+            }
+        })?;
+        match checkpoint.readmit_managed_scope(
+            execution, &selected, basis.root().schema_authority().schema_version(), program, scope,
+        ) {
+            Err(Failure::StorageUnavailable(_)) => Ok(Load::Damaged),
+            Err(cause) => Err(Denial::Source(
+                crate::derived_relation::read_denial::DerivedRelationReadDenial::Request(cause.into()),
+            )),
+            Ok(Some(found)) => Ok(Load::Present(found)),
+            Ok(None) => Ok(Load::Missing),
+        }
+    }
+
     /// Evict only the selected current image's derived material. Retained
     /// historical images remain temporal shares; this grants no Source READ.
     pub fn evict_managed_index_source(

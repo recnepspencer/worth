@@ -5,6 +5,7 @@ pub use context::{
 };
 pub use denial::ManagedIndexSourcePreparationDenial;
 pub use image::ManagedIndexSourceCacheRetirement;
+pub use image::checkpoint::{AdmittedManagedIndexCheckpoint, CheckpointableManagedIndexSource, ManagedIndexCheckpointContents, ManagedIndexCheckpointInlineRow, ManagedIndexCheckpointArtifact, ManagedIndexCheckpointLoad, ManagedIndexCheckpointPosition};
 pub use image::{ManagedIndexBranchImage, ManagedIndexPublishedSourceRoot};
 pub(crate) use interpretation::{
     ManagedSourceIssueInputs, NativeManagedSourceInterpretation, NativeMaterializationSource,

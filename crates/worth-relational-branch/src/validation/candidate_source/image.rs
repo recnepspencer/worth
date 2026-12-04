@@ -9,6 +9,7 @@ use std::{
 };
 use worth_execution::ExecutionOrderedMap;
 
+pub mod checkpoint;
 pub mod entry;
 pub mod eviction;
 pub mod inspection;

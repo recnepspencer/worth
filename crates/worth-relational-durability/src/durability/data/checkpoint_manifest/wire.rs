@@ -34,6 +34,7 @@ struct ManifestView<'a> {
     lineage_basis: &'a super::CheckpointLineageBasis,
     naming: &'a worth_relational_lineage::internal_port::lineage::naming_pages::CheckpointNamingState,
     derived_indexes: &'a RelationalDurableMemberLocator,
+    managed_indexes: &'a Option<RelationalDurableMemberLocator>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +68,7 @@ struct ManifestWire {
         contracts::lineage::data::artifacts::checkpoint_artifact::LineageCheckpointDigestBasis,
     naming: worth_relational_lineage::internal_port::lineage::naming_pages::CheckpointNamingState,
     derived_indexes: RelationalDurableMemberLocator,
+    managed_indexes: Option<RelationalDurableMemberLocator>,
 }
 
 impl Serialize for RelationalCheckpointManifestDraft {
@@ -99,6 +101,7 @@ impl Serialize for RelationalCheckpointManifestDraft {
             lineage_basis: &self.lineage_basis,
             naming: &self.naming,
             derived_indexes: &self.derived_indexes,
+            managed_indexes: &self.managed_indexes,
         }
         .serialize(serializer)
     }
@@ -139,6 +142,7 @@ impl<'de> Deserialize<'de> for RelationalCheckpointManifestDraft {
             lineage_basis: super::CheckpointLineageBasis::from_ordinary(wire.lineage_basis),
             naming: wire.naming,
             derived_indexes: wire.derived_indexes,
+            managed_indexes: wire.managed_indexes,
             allocations: Default::default(),
         })
     }
@@ -159,7 +163,7 @@ impl Serialize for OriginalFlat<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         let manifest = self.0;
-        let mut state = serializer.serialize_struct("RelationalCheckpointManifest", 27)?;
+        let mut state = serializer.serialize_struct("RelationalCheckpointManifest", 28)?;
         state.serialize_field("coverage", &manifest.coverage)?;
         state.serialize_field("covered_position", &manifest.covered_position)?;
         state.serialize_field("runtime_name", &manifest.runtime_name)?;
@@ -199,6 +203,7 @@ impl Serialize for OriginalFlat<'_> {
         state.serialize_field("lineage_basis", &manifest.lineage_basis)?;
         state.serialize_field("naming", &manifest.naming)?;
         state.serialize_field("derived_indexes", &manifest.derived_indexes)?;
+        state.serialize_field("managed_indexes", &manifest.managed_indexes)?;
         state.end()
     }
 }

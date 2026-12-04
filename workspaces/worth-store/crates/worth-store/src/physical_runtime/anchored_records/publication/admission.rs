@@ -30,7 +30,9 @@ impl AdmittedMembers {
             });
         }
         for (index, member) in members.iter().enumerate() {
-            let AnchoredRecordMember::New { key, bytes } = member else {
+            let (AnchoredRecordMember::New { key, bytes }
+            | AnchoredRecordMember::NewIsolated { key, bytes }) = member
+            else {
                 continue;
             };
             if bytes.len() as u64 > capacity.bytes {
@@ -59,7 +61,7 @@ impl AdmittedMembers {
     ) -> impl Iterator<Item = worth_store_physical_format::PersistedRecordIdentity> + '_ {
         self.members.iter().filter_map(|member| match member {
             AnchoredRecordMember::Carried { locator } => Some(locator.record().persisted()),
-            AnchoredRecordMember::New { .. } => None,
+            AnchoredRecordMember::New { .. } | AnchoredRecordMember::NewIsolated { .. } => None,
         })
     }
 
@@ -103,8 +105,12 @@ impl AdmittedMembers {
         sha.update((self.members.len() as u64).to_le_bytes());
         for member in &self.members {
             let (key, length) = member.content();
-            let carried = matches!(member, AnchoredRecordMember::Carried { .. });
-            sha.update([u8::from(carried)]);
+            let kind = match member {
+                AnchoredRecordMember::New { .. } => 0,
+                AnchoredRecordMember::Carried { .. } => 1,
+                AnchoredRecordMember::NewIsolated { .. } => 2,
+            };
+            sha.update([kind]);
             sha.update(key);
             sha.update(length.to_le_bytes());
         }

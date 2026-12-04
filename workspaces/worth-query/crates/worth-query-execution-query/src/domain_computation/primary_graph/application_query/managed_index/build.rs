@@ -16,6 +16,7 @@ pub fn build<S, I, P>(
     provider: &P,
     build_session: WorthQueryGraphWorkSessionIdentity,
     image: SourceImageView<'_>,
+    checkpoint: Option<P::Node>,
 ) -> Result<
     (
         WorthQueryManagedIndexNodes<P::Node>,
@@ -47,9 +48,13 @@ where
             sources.len(),
             control,
         )?;
-        let result = provider.build(&sources, &mut writer, control);
-        sources.check()?;
-        let root = provider_result(execution, control, result)?;
+        let root = if let Some(node) = checkpoint {
+            Some(writer.push(node)?)
+        } else {
+            let result = provider.build(&sources, &mut writer, control);
+            sources.check()?;
+            provider_result(execution, control, result)?
+        };
         let mut nodes = writer.seal(execution, root)?;
         let structure = super::source_structure::qualify(
             execution,

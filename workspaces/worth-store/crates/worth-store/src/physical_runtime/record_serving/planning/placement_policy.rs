@@ -143,6 +143,11 @@ impl AdmittedRecordPlacementPolicy {
         self.policy.segment_pages
     }
 
+    pub(in crate::physical_runtime) fn for_isolated_member(mut self) -> Self {
+        self.policy.extent_threshold = RecordByteLimit(1);
+        self
+    }
+
     pub const fn extent_threshold(self) -> RecordByteLimit {
         self.policy.extent_threshold
     }
