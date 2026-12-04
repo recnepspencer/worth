@@ -14,8 +14,9 @@ use worth_runtime_world::facade::ProductBranchObservation;
 use super::archive_import::WorthQueryArchivedOrigin;
 use super::{custody, Denial};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 pub fn archive_program_epoch<Schema: ApplicationSchema>(

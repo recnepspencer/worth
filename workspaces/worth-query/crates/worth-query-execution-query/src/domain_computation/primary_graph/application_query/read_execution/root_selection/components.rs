@@ -1,28 +1,29 @@
 //! Complete governed Native components become roots only after whole-cohort visibility.
 use super::super::interruption::NativeReadInterruption;
 use super::*;
-use crate::domain_computation::primary_graph::{
-    aggregate_observation::{AggregateObservation, AggregateQuery, AggregateSelection},
-    application_query::{
-        observed_source::{DeclaredComponentSelection, WorthQueryObservedRootSelection},
-        read_execution::read_plan::ReadPlan,
-    },
-    component_selection::{
-        acquisition::{self, CohortSourceCapture, ComponentAcquisitionReader},
-        ComponentSelection, ComponentSelectionSubject,
-    },
-    root_path_selection::{
-        RootPathOrientation, RootPathReadBasis, RootPathSelection, RootPathSelectionRequest,
-    },
-    schema_layout::ComponentSetBinding,
-    source_facts::{SourceFactReadDenial, SourceFacts, SourceFactsAllocation, SourceFactsBuilder},
-};
 use std::{collections::BTreeMap, sync::Arc};
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryComponentMeaning, ApplicationQueryComponentSelection,
 };
 use worth_relational::facade::{
     runtime::RelationalPinnedRead, transactions::RelationalExecutionDenialCause as Cause,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        aggregate_observation::{AggregateObservation, AggregateQuery, AggregateSelection},
+        application_query::{
+            observed_source::{DeclaredComponentSelection, WorthQueryObservedRootSelection},
+            read_execution::read_plan::ReadPlan,
+        },
+        component_selection::{
+            acquisition::{self, CohortSourceCapture, ComponentAcquisitionReader},
+            ComponentSelection, ComponentSelectionSubject,
+        },
+        root_path_selection::{RootPathReadBasis, RootPathSelection, RootPathSelectionRequest},
+        schema_layout::ComponentSetBinding,
+        source_facts::{SourceFacts, SourceFactsAllocation, SourceFactsBuilder},
+    },
+    worth_query_execution_contracts::facade::{RootPathOrientation, SourceFactReadDenial},
 };
 mod projected;
 mod sources;

@@ -24,7 +24,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     #[doc(hidden)]
     pub fn compare_and_commit_application_in_advancement<Operation, Input, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
@@ -42,5 +42,4 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         };
         entry.compare_and_commit_application_in_advancement(idempotency, allocation_policy)
     }
-
 }

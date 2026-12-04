@@ -1,13 +1,14 @@
 //! Host maintenance borrows the exact application's original advancement request.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
-};
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::runtime::{
     RelationalRetentionPassProgress, RelationalRetentionPassStop,
+};
+use {
+    crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// Actual completed prefix. Maintenance can stop after reclaiming some records.

@@ -6,12 +6,12 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 use super::WorthQueryWorkflowIndexRead;
 use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
-use super::admission::WorthQueryWorkflowReadDenial as Denial;
+use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::history_projection;
 use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_fields::ReadFields;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryWorkflowVocabulary;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_execution::ExecutionArrayBuilder;
 use worth_query_execution_attempt::facade::ports::{

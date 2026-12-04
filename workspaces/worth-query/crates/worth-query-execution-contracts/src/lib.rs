@@ -46,3 +46,29 @@ pub mod facade;
 
 #[cfg(test)]
 mod denial_report_tests;
+
+pub(crate) mod live_admission_denial;
+
+pub(crate) mod conditional_signal_decision;
+
+pub(crate) mod root_path_orientation;
+
+pub(crate) mod query_basis_posture;
+
+pub(crate) mod history_capture_limits;
+
+pub(crate) mod history_page_limits;
+
+pub(crate) mod advancement_denial;
+
+pub(crate) mod consumed_output_verification_stop;
+
+pub(crate) mod managed_index_text_read_denial;
+
+pub(crate) mod dispatch_unresolved_cause;
+
+pub(crate) mod inbound_receipt_posture;
+
+pub(crate) mod selected_program_inspection_denial;
+
+pub(crate) mod source_fact_read_denial;

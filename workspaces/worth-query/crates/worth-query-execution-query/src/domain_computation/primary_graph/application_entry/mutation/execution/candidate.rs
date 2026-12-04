@@ -1,5 +1,4 @@
 //! One candidate construction tail for ordinary decisions and native body continuations.
-use super::super::{CandidateWriter, HandlerFailure, OperationHandler};
 use super::*;
 use crate::domain_computation::primary_graph::{
     application_attempt::WorthQueryProjectedApplicationMutation,
@@ -7,6 +6,10 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_attempt::facade::ports::EffectProgramBuilderAuthoringInternalPort as _;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
+use {
+    super::super::{CandidateWriter, OperationHandler},
+    worth_query_execution_lineage::facade::handler_outcome::HandlerFailure,
+};
 
 pub fn build_handler_candidate<Schema, Binding>(
     reads: WorthQueryCompleteApplicationReadSet<

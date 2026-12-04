@@ -3,7 +3,7 @@
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_provider_execution_capability_revocation {
     use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcome;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
@@ -35,7 +35,7 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_capa
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_provider_execution_delegation_activation {
     use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcome;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
@@ -67,7 +67,7 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_dele
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_provider_execution_external_dispatch {
     use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::provider_execution::external_dispatch::*;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use std::sync::Arc;
     use worth_query_installation::facade::ApplicationSchema;
     use crate::domain_computation::application_aftermath::WorthQueryExternalEffectTransport;
@@ -92,7 +92,7 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_exte
         }
         pub fn redispatch_admitted_external_effect<Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             handle: &WorthQueryRecoveryHandle,
             authority: &WorthQueryRecoveryEffectAuthority,
             admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,

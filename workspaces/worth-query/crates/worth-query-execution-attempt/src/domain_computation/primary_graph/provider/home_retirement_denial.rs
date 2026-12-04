@@ -124,5 +124,3 @@ impl From<worth_query_execution_obligations::facade::aftermath::correction_mater
         Self::CorrectionMaterial(value)
     }
 }
-
-pub type WorthQueryHomeRetirementDenial = WorthQueryAttemptHomeRetirementDenial;

@@ -1,7 +1,7 @@
 //! Bounded dependency identities, including anchors of currently absent workflow edges.
 use super::read_fields::ReadFields;
 use super::*;
-use crate::domain_computation::primary_graph::application_discovery::WorthQueryWorkflowReadDenial as Denial;
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial as Denial;
 pub fn observe(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,

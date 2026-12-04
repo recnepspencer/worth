@@ -1,8 +1,8 @@
 //! Live predicate custody for a proposal against an observed World parent.
 use super::WorthQueryPrimaryGraphProvider;
-use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial;
 use crate::ports::PredicatePreparationFactoryPort;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 use worth_runtime_world::facade::ProductBranchObservation;
 
 impl WorthQueryPrimaryGraphProvider {

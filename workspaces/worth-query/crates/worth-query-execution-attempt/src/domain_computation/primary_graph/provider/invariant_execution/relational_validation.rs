@@ -1,7 +1,7 @@
 //! The actual Relational validation, under the admitted request control.
 use super::*;
-use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial;
 use crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl;
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 

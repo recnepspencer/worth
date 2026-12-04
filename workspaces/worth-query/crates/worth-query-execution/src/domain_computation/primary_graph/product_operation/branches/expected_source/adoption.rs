@@ -1,7 +1,7 @@
 //! Replace an application head only while the candidate's exact source is current.
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;

@@ -74,14 +74,13 @@ pub use super::convergence_epoch::{
 };
 include!("domain_computation/primary_graph_exports.rs");
 pub use super::provider_session::{
-    ExecutionRequest, InvariantViolationFields,
-    WorthQueryAdmittedProviderExecutionPlan, WorthQueryBoundGraphExecutionReceipt,
-    WorthQueryClosedProviderSessionDisposition, WorthQueryCommittedProviderSession,
-    WorthQueryCompleteDecisionReadSetReceipt, WorthQueryCooperativeGraphProviderExecution,
-    WorthQueryDecisionFactAdmission, WorthQueryDecisionFactComparisonAdmission,
-    WorthQueryDecisionFactComparisonEvidence, WorthQueryDecisionFactEvidence,
-    WorthQueryDecisionFactEvidenceView, WorthQueryDecisionFactLocator,
-    WorthQueryDecisionFactProvider, WorthQueryDecisionFactRequest,
+    ExecutionRequest, InvariantViolationFields, WorthQueryAdmittedProviderExecutionPlan,
+    WorthQueryBoundGraphExecutionReceipt, WorthQueryClosedProviderSessionDisposition,
+    WorthQueryCommittedProviderSession, WorthQueryCompleteDecisionReadSetReceipt,
+    WorthQueryCooperativeGraphProviderExecution, WorthQueryDecisionFactAdmission,
+    WorthQueryDecisionFactComparisonAdmission, WorthQueryDecisionFactComparisonEvidence,
+    WorthQueryDecisionFactEvidence, WorthQueryDecisionFactEvidenceView,
+    WorthQueryDecisionFactLocator, WorthQueryDecisionFactProvider, WorthQueryDecisionFactRequest,
     WorthQueryDecisionFactRequestView, WorthQueryDecisionReadSetCounters,
     WorthQueryDecisionReadSetDenialKind, WorthQueryDecisionReadSetFailure,
     WorthQueryDecisionReadSetFreshnessOutcome, WorthQueryDirectExecutionAttemptReleaseReceipt,
@@ -243,4 +242,32 @@ pub use crate::domain_computation::operation_binding::{
 pub use crate::domain_computation::{
     canonical_indexed_operation_material, canonical_operation_material,
     WorthQueryConvergenceDomainEvidenceBindingDenial,
+};
+
+pub use worth_query_execution_attempt::facade::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
+
+pub use worth_query_execution_attempt::facade::elevation_closure::WorthQueryElevationClosureKind;
+
+pub use worth_query_execution_contracts::facade::{
+    QueryDispatchUnresolvedCause, WorthQueryApplicationHistoryCaptureLimits,
+    WorthQueryApplicationHistoryPageLimits, WorthQueryApplicationQueryBasisPosture,
+    WorthQueryApplicationQueryConsistency, WorthQueryApplicationQueryFreshness,
+    WorthQueryConditionalSignalDecision, WorthQueryInboundReceiptPosture,
+    WorthQueryManagedIndexTextReadDenial, WorthQuerySelectedProgramInspectionDenial,
+};
+
+pub use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole;
+
+pub use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
+
+pub use worth_query_execution_lineage::facade::handler_outcome::{
+    HandlerExecutionDenial, HandlerFailure, HandlerResult,
+};
+
+pub use worth_query_execution_lineage::facade::output_settlement_posture::WorthQueryOutputSettlementPosture;
+
+pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind;
+
+pub use worth_query_execution_lineage::facade::projection_traversal_denial::{
+    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
 };

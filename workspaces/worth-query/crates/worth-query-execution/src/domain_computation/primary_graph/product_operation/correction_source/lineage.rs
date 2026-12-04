@@ -1,13 +1,15 @@
 //! First-use reversal derives its canonical lineage at the exact selected basis.
 use super::*;
-use crate::domain_computation::application_aftermath::{
-    WorthQueryAftermathCausalRole, WorthQueryCorrectionLineageBinding,
-    WorthQueryRecordedCorrectionSource,
-};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use {
+    crate::domain_computation::application_aftermath::{
+        WorthQueryCorrectionLineageBinding, WorthQueryRecordedCorrectionSource,
+    },
+    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
+};
 
 pub(super) fn source_locator<Schema>(
     source: &WorthQuerySelectedCorrectionSource<'_, Schema>,

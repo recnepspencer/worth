@@ -8,7 +8,7 @@ use crate::domain_computation::managed_run::{
     graph_execution::{ActiveGraphExecution, GraphStep},
     paused_graph_execution::PausedGraphExecution,
 };
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 use crate::domain_computation::WorthQueryGraphReadMaterial;
 use worth_runtime_bridge::facade::{
     BridgeManagedExecutionCancellation, BridgeManagedExecutionCancellationReason,

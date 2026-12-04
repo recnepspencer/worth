@@ -14,11 +14,14 @@ use crate::basis::WorthQueryProductBranch;
 use crate::domain_computation::application_aftermath::{
     WorthQueryAcceptedInboundOccurrence, WorthQueryInboundOccurrenceClaims,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationEffectProgram,
-    WorthQueryApplicationUncommitted, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQueryRecoveredApplicationCommitReceipt, WorthQueryPerformedInboundCompletion,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationAttemptDenial, WorthQueryApplicationCommitReceipt,
+        WorthQueryApplicationEffectProgram, WorthQueryApplicationUncommitted,
+        WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntime,
+        WorthQueryRecoveredApplicationCommitReceipt,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 pub type InboundApplication = dyn Any + Send + Sync;
@@ -84,10 +87,16 @@ pub enum InboundDomainPublication {
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub(super) fn publish_atomic<'a>(
         &self,
-        (execution, phase): (worth_execution::ExecutionRequest<'_, '_>, &WorthQueryAdvancementPhase<'_>),
+        (execution, phase): (
+            worth_execution::ExecutionRequest<'_, '_>,
+            &WorthQueryAdvancementPhase<'_>,
+        ),
         request: &WorthQueryRequestScope,
         application: &InboundApplication,
-        (branch, incarnation): (WorthQueryProductBranch, worth_runtime_world::facade::ProductBranchIncarnation),
+        (branch, incarnation): (
+            WorthQueryProductBranch,
+            worth_runtime_world::facade::ProductBranchIncarnation,
+        ),
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
         pending: PendingCompletion<'a>,
     ) -> CompletionProgress<'a> {
@@ -129,7 +138,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     ));
                 };
                 let performed = WorthQueryPerformedInboundCompletion::new(
-                    Arc::clone(accepted), incarnation, publication.clone(),
+                    Arc::clone(accepted),
+                    incarnation,
+                    publication.clone(),
                 );
                 let Some(_delivery) = receipt.take_performed_relational_product_change() else {
                     return Progress::Denied(Denial::TerminalIndexUnavailable);
@@ -143,18 +154,29 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 self.settle_atomic_recovered_original(&execution, accepted, &receipt, pending)
             }
             Ok(InboundDomainPublication::Rejected) => Progress::Rejected(pending),
-            Ok(InboundDomainPublication::Uncommitted(Uncommitted::ProductUnpublished(unpublished))) =>
-                Progress::ProductUnpublished(unpublished, pending),
+            Ok(InboundDomainPublication::Uncommitted(Uncommitted::ProductUnpublished(
+                unpublished,
+            ))) => Progress::ProductUnpublished(unpublished, pending),
             Ok(InboundDomainPublication::Uncommitted(
-                unresolved @ (Uncommitted::CleanupRequired(_) | Uncommitted::Indeterminate(_) | Uncommitted::ProductPreparationPending(_)),
+                unresolved @ (Uncommitted::CleanupRequired(_)
+                | Uncommitted::Indeterminate(_)
+                | Uncommitted::ProductPreparationPending(_)),
             )) => Progress::AtomicUnresolved(unresolved, pending),
-            Ok(InboundDomainPublication::Uncommitted(
-                Uncommitted::ProductStale(_)
-                | Uncommitted::ProductPreparationRefused(_) | Uncommitted::NoEffect(_)
-                | Uncommitted::OutputAdopted(_) | Uncommitted::Stale(_) | Uncommitted::Cancelled
-                | Uncommitted::TimedOut | Uncommitted::Denied(_) | Uncommitted::Aborted
-                | Uncommitted::Deferred(_),
-            ) | InboundDomainPublication::Refused) => Progress::NoEffect,
+            Ok(
+                InboundDomainPublication::Uncommitted(
+                    Uncommitted::ProductStale(_)
+                    | Uncommitted::ProductPreparationRefused(_)
+                    | Uncommitted::NoEffect(_)
+                    | Uncommitted::OutputAdopted(_)
+                    | Uncommitted::Stale(_)
+                    | Uncommitted::Cancelled
+                    | Uncommitted::TimedOut
+                    | Uncommitted::Denied(_)
+                    | Uncommitted::Aborted
+                    | Uncommitted::Deferred(_),
+                )
+                | InboundDomainPublication::Refused,
+            ) => Progress::NoEffect,
             Err(denial) => Progress::Denied(Denial::ExecutionDenied(denial)),
         }
     }

@@ -1,9 +1,9 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 
@@ -200,7 +200,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             crate::domain_computation::primary_graph::conditional_operation::classify_bridge_signal(
                 &execution,
             );
-        if decision != crate::domain_computation::primary_graph::WorthQueryConditionalSignalDecision::Eligible {
+        if decision != worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision::Eligible {
             return Err(denial(
                 WorthQueryOutputDemandDenialKind::SchedulingRejected,
                 if admitted.is_some() {

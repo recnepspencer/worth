@@ -17,16 +17,15 @@ mod workflow_membership;
 use worth_execution::ExecutionAllocationPolicy as NativeAllocationPolicy;
 use worth_query_installation::facade::ApplicationSchema;
 
+use super::WorthQueryPrimaryGraphApplicationRuntime;
 use std::collections::BTreeMap;
 use worth_foundational::facade::{AspectValue, InternedString};
-use super::WorthQueryPrimaryGraphApplicationRuntime;
 mod native_field_write;
 mod owned_publication;
 mod publication;
 mod signal_publication;
 mod workflow_approval;
 mod workflow_definition;
-use worth_runtime_bridge::facade::TruthSnapshotIdentity;
 use worth_relational::facade::{
     branch::RelationalBranchBasisDenial,
     identity::PartitionId,
@@ -37,6 +36,7 @@ use worth_relational::facade::{
         RelationSpec, UpdateEntityFieldsIntent, WorkerIntentBatch,
     },
 };
+use worth_runtime_bridge::facade::TruthSnapshotIdentity;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -210,7 +210,7 @@ where
     #[doc(hidden)]
     pub fn attempt_workflow_node_field_update_for_test(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         definition: &crate::domain_computation::primary_graph::PublishedWorkflowDefinitionRef,
     ) -> Result<
         Result<(), worth_relational::facade::transactions::TransactionCommitError>,
@@ -271,7 +271,7 @@ where
     #[doc(hidden)]
     pub fn attempt_workflow_existing_node_attachment_for_test(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         definition: &crate::domain_computation::primary_graph::PublishedWorkflowDefinitionRef,
     ) -> Result<
         Result<(), worth_relational::facade::transactions::TransactionCommitError>,

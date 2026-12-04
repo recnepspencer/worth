@@ -2,8 +2,8 @@
 //! Each stage of a coupled group is its own source (public #368), so sources and
 //! roots are keyed by their commit and member.
 use super::*;
-use crate::domain_computation::application_aftermath::WorthQueryAftermathCausalRole as Role;
 use std::collections::BTreeSet;
+use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole as Role;
 pub(super) fn readmit(
     facts: &BTreeMap<CommitId, WorthQueryCanonicalCorrectionFact>,
 ) -> Result<(), Denial> {

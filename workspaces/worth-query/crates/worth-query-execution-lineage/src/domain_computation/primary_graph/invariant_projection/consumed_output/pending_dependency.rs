@@ -7,13 +7,13 @@ use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
 use super::verification::map_admission_stop as admission_stop;
-use super::verification::ConsumedOutputVerification;
-use super::verification::ConsumedOutputVerificationStop;
 use super::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::ConsumedOutputCurrentness;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 /// Scheduling custody only. The retained evidence funds its exact identity;
 /// the selected native root remains borrowed from the admitted Product read.

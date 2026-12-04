@@ -37,7 +37,7 @@ pub struct WorthQueryYieldedDirectRun {
 impl WorthQueryYieldedDirectRun {
     pub(super) fn request_for_phase<'a>(
         &self,
-        phase: &'a crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &'a crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         worth_execution::ExecutionRequest<'a, 'a>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
@@ -182,7 +182,7 @@ impl WorthQueryYieldedDirectRun {
 
     pub fn readmit_same_runtime(
         self,
-        active_request: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        active_request: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
 
         query_runtime: &crate::domain_computation::WorthQueryExecutionRuntime,
         bridge_runtime: &worth_runtime_bridge::facade::RuntimeBridge,

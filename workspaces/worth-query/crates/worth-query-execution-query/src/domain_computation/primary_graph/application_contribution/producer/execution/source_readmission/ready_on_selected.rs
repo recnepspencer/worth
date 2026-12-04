@@ -4,11 +4,11 @@ use super::*;
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::MatchedRequiredPredecessors;
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::ResolvedRequiredPredecessors;
 use crate::domain_computation::primary_graph::application_query::PreparedApplicationQueryPermission;
-use crate::domain_computation::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
 use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::OutputDemandSettlementCurrentExt;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -98,12 +98,12 @@ where
             }
         })?;
     let controls = WorthQueryApplicationQueryControls::selected_read_one_shot(
-            product,
-            basis,
-            installed_limits.maximum_results(),
-            request,
-        )
-        .map_err(|stop| ready::ready_resource_denial(Binding::IDENTITY, stop))?
+        product,
+        basis,
+        installed_limits.maximum_results(),
+        request,
+    )
+    .map_err(|stop| ready::ready_resource_denial(Binding::IDENTITY, stop))?
     .with_selection_origin(shared.selected().selection_origin())
     .with_original_settled_producer(shared.selected().original_settled_producer().cloned());
     runtime

@@ -34,7 +34,9 @@ where
                         "retained output basis",
                     )
                 }
-                error @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
+                error @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
                     WorthQueryOutputDemandDenial::new(
                         WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
                         format!("retained output basis unavailable: {error:?}"),
@@ -124,3 +126,5 @@ where
             })
     }
 }
+
+use worth_query_execution_lineage::facade::output_settlement_posture::WorthQueryOutputSettlementPosture;

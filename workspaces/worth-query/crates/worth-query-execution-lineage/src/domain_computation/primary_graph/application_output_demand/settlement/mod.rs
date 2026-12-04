@@ -1,5 +1,6 @@
 //! Owner-retained result of one settled output demand (pure core + accessors).
 
+use crate::domain_computation::primary_graph::application_attempt::output_settlement_posture::WorthQueryOutputSettlementPosture;
 use std::sync::Arc;
 
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
@@ -17,14 +18,12 @@ use crate::domain_computation::primary_graph::{
 
 pub mod authority;
 pub mod observation;
-pub mod posture;
 pub mod producer_identity;
 pub mod producing_publication;
 pub mod receipt_custody;
 pub mod route;
 
 pub use observation::{OriginalSettledProducerObservation, OriginalSettledProducerSource};
-pub use posture::WorthQueryOutputSettlementPosture;
 pub use producer_identity::SettlementProducerIdentity;
 pub use producing_publication::OriginalProducingPublication;
 pub use receipt_custody::SettlementReceiptCustody;

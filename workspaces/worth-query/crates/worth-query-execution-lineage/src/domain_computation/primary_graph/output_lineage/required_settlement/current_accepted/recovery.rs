@@ -1,6 +1,7 @@
 //! A committed member recovers derived registration without another publication.
 
 use super::*;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 
 impl AcceptedCurrentCandidate {
     pub fn recover_registration<'basis>(
@@ -65,12 +66,7 @@ impl AcceptedCurrentCandidate {
         } else {
             use crate::domain_computation::primary_graph::invariant_projection::PublicationRecoveryStop;
             match ConsumedOutputEvidence::recover_missing(
-                execution,
-                owner,
-                &consumed,
-                runtime,
-                snapshot,
-                selected,
+                execution, owner, &consumed, runtime, snapshot, selected,
             ) {
                 Ok(()) => {}
                 Err(PublicationRecoveryStop::Reason(_)) => {
@@ -88,12 +84,13 @@ impl AcceptedCurrentCandidate {
                     ))
                 }
             }
-            let upstream = super::super::super::invalidation::collect_consumed_output_upstream(
-                &*consumed,
-            )
-            .map_err(|stop| {
-                CurrentAcceptedStop::Registration(SettlementRegistrationStop::Admission(stop))
-            })?;
+            let upstream =
+                super::super::super::invalidation::collect_consumed_output_upstream(&*consumed)
+                    .map_err(|stop| {
+                        CurrentAcceptedStop::Registration(SettlementRegistrationStop::Admission(
+                            stop,
+                        ))
+                    })?;
             owner
                 .establish_verified_consumed(
                     selected,

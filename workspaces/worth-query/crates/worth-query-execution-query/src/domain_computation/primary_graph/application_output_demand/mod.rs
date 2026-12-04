@@ -109,7 +109,6 @@ pub use settlement::observation::{
     OriginalSettledProducerObservation, OriginalSettledProducerSource,
 };
 pub use settlement::WorthQueryOutputDemandSettlement;
-pub use settlement::WorthQueryOutputSettlementPosture;
 
 pub use registry::join_observation::observe_required_refresh_stop;
 pub use registry::join_observation::observe_retained_source_selection;

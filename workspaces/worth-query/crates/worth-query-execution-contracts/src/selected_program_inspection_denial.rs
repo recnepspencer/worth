@@ -4,8 +4,8 @@
 pub enum WorthQuerySelectedProgramInspectionDenial {
     ReadExecution(
         Result<
-            crate::domain_computation::WorthQueryProviderSessionDenialKind,
-            crate::domain_computation::WorthQueryProviderSessionControlStopKind,
+            crate::provider_session_denial_kind::WorthQueryProviderSessionDenialKind,
+            crate::provider_session_denial_kind::WorthQueryProviderSessionControlStopKind,
         >,
     ),
     ProgramSupportUnavailable,

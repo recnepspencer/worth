@@ -9,7 +9,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryMandatoryReviewProgram,
 };
 use crate::domain_computation::primary_graph::application_runtime::inbound_occurrence::WorthQueryInboundAdmissionDenial;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 pub trait SpecializedEffectProgramInternalPort<Schema, Operation, Input, Scope>: Sized {
     fn application_program(

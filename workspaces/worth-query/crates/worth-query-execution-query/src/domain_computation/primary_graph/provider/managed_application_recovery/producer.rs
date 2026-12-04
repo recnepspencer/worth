@@ -11,7 +11,7 @@ pub struct ProducerRecoveryCustody {
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     pub fn recover_original_producer_publication<Operation, Input, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         recovery: &WorthQueryProductUnpublishedRecovery,
         admission: &WorthQueryAdmittedApplicationOperation<S, Operation, Input, Scope>,
         idempotency: WorthQueryApplicationIdempotencyBinding,

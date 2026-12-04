@@ -1,4 +1,5 @@
 //! Home-retirement denial vocabulary.
+use worth_query_execution_attempt::facade::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial;
 pub use worth_query_execution_contracts::facade::WorthQueryHomeRetirementOwner;
 use worth_query_execution_contracts::facade::WorthQueryOperationHomeRetirementDenial;
 
@@ -34,13 +35,9 @@ pub enum WorthQueryHomeRetirementDenial {
     Execution(worth_execution::WorkCeilingDenial),
 }
 
-impl From<worth_query_execution_attempt::facade::domain_computation::primary_graph::WorthQueryAttemptHomeRetirementDenial>
-    for WorthQueryHomeRetirementDenial
-{
-    fn from(
-        value: worth_query_execution_attempt::facade::domain_computation::primary_graph::WorthQueryAttemptHomeRetirementDenial,
-    ) -> Self {
-        use worth_query_execution_attempt::facade::domain_computation::primary_graph::WorthQueryAttemptHomeRetirementDenial as A;
+impl From<WorthQueryAttemptHomeRetirementDenial> for WorthQueryHomeRetirementDenial {
+    fn from(value: WorthQueryAttemptHomeRetirementDenial) -> Self {
+        use worth_query_execution_attempt::facade::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as A;
         match value {
             A::RecoveryCustody(cause) => Self::RecoveryCustody(cause),
             A::CorrectionRetention(cause) => Self::CorrectionRetention(cause),

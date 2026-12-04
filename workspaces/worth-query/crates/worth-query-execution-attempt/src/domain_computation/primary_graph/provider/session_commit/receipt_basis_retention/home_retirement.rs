@@ -1,9 +1,9 @@
 //! Each original receipt-map slot retains its own Native retirement progress.
 use super::*;
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchCloseCustody;
+use crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as Denial;
 use crate::domain_computation::primary_graph::{
-    WorthQueryHomeRetirementDenial as Denial, WorthQueryHomeRetirementOwner as Owner,
-    WorthQueryOperationHomeRetirementProgress as Progress,
+    WorthQueryHomeRetirementOwner as Owner, WorthQueryOperationHomeRetirementProgress as Progress,
 };
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::change_source::{

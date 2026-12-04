@@ -33,10 +33,9 @@ pub mod execution_validation;
 mod graph_read_plan_binding;
 pub mod history;
 pub use history::{
-    WorthQueryAdmittedApplicationHistoryCapture, WorthQueryApplicationHistoryCaptureLimits,
-    WorthQueryApplicationHistoryCursor, WorthQueryApplicationHistoryDenial,
-    WorthQueryApplicationHistoryEntry, WorthQueryApplicationHistoryPage,
-    WorthQueryApplicationHistoryPageLimits, WorthQueryCapturedApplicationHistorySubjects,
+    WorthQueryAdmittedApplicationHistoryCapture, WorthQueryApplicationHistoryCursor,
+    WorthQueryApplicationHistoryDenial, WorthQueryApplicationHistoryEntry,
+    WorthQueryApplicationHistoryPage, WorthQueryCapturedApplicationHistorySubjects,
 };
 pub use one_shot::WorthQueryApplicationHistoryCaptureResult;
 mod installed_schema_currentness;
@@ -57,8 +56,7 @@ pub use managed_index::{
     WorthQueryManagedIndexRefinementProvider, WorthQueryManagedIndexRefusal,
     WorthQueryManagedIndexSourceChange, WorthQueryManagedIndexSourceRow,
     WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
-    WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexTextReadDenial,
-    WorthQueryManagedIndexWorkDenial,
+    WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexWorkDenial,
 };
 pub use managed_index::{
     WorthQueryManagedIndexWatch, WorthQueryManagedIndexWatchOutcome,
@@ -120,9 +118,7 @@ pub use continuation::{
 };
 pub use controls::WorthQueryApplicationQueryControls;
 pub use controls::{
-    WorthQueryAdmittedApplicationQueryControls, WorthQueryApplicationQueryBasisPosture,
-    WorthQueryApplicationQueryConsistency, WorthQueryApplicationQueryFreshness,
-    WorthQueryApplicationQueryResumeControls,
+    WorthQueryAdmittedApplicationQueryControls, WorthQueryApplicationQueryResumeControls,
 };
 pub use denial::{
     WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryAdmissionDenialKind,

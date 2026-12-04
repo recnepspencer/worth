@@ -1,8 +1,10 @@
 //! Unique native cleanup transfer; diagnostic copies never contain authority.
 use crate::domain_computation::primary_graph::WorthQueryApplicationManagedCleanupReceipt as Receipt;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationCleanupRequired as Required,
-    WorthQueryApplicationCommitOutcome,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationCleanupRequired as Required, WorthQueryApplicationCommitOutcome,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 type Recovery = crate::domain_computation::WorthQueryProductUnpublishedRecovery;
 type ReleaseFailure = crate::domain_computation::WorthQueryProductUnpublishedRecoveryReleaseFailure;

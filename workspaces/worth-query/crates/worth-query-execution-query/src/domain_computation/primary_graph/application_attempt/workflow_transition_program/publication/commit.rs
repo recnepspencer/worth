@@ -3,7 +3,7 @@ use worth_query_execution_attempt::facade::ports::{CompleteReadSetInternalPort a
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::transition_replay::PreparedWorkflowAdvanceTransitionReplayExt as _;
 use crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_foundational::facade::{AspectValue, InternedString};
 #[path = "commit/completion.rs"]
 mod completion;
@@ -32,7 +32,7 @@ where
     {
         if let Err(cause) = phase.execution_request_for(&self.runtime.product_runtime) {
             return WorkflowProgressOutcome::Application(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                     .into_commit_outcome()
                     .landed()
                     .expect_err("a foreign phase cannot commit"),
@@ -112,16 +112,29 @@ where
             PreparedWorkflowAdvance::AwaitingApproval { required, .. } => {
                 return WorkflowProgressOutcome::AwaitingApproval(required)
             }
-            PreparedWorkflowAdvance::ReplayOnly { read_set, denial, deadline, .. } => {
+            PreparedWorkflowAdvance::ReplayOnly {
+                read_set,
+                denial,
+                deadline,
+                ..
+            } => {
                 let Some(deadline) = deadline else {
                     return WorkflowProgressOutcome::PreparationDenied(denial);
                 };
                 use crate::domain_computation::primary_graph::WorthQueryApplicationLandedCommit;
-                return match self.commit_workflow_deadline(execution, phase, read_set, deadline, idempotency) {
-                    Ok((WorthQueryApplicationLandedCommit::Live { receipt }, Some(target))) =>
-                        WorkflowProgressOutcome::TimedOut { target, receipt },
-                    Ok((WorthQueryApplicationLandedCommit::Recovered(receipt), Some(_))) =>
-                        WorkflowProgressOutcome::RecoveredCommitted(receipt),
+                return match self.commit_workflow_deadline(
+                    execution,
+                    phase,
+                    read_set,
+                    deadline,
+                    idempotency,
+                ) {
+                    Ok((WorthQueryApplicationLandedCommit::Live { receipt }, Some(target))) => {
+                        WorkflowProgressOutcome::TimedOut { target, receipt }
+                    }
+                    Ok((WorthQueryApplicationLandedCommit::Recovered(receipt), Some(_))) => {
+                        WorkflowProgressOutcome::RecoveredCommitted(receipt)
+                    }
                     Ok((_, None)) => WorkflowProgressOutcome::PreparationDenied(denial),
                     Err(uncommitted) => WorkflowProgressOutcome::Application(uncommitted),
                 };

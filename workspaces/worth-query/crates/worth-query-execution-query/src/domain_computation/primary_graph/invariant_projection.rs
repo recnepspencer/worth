@@ -2,7 +2,9 @@ pub use worth_query_execution_lineage::facade::primary_graph::invariant_projecti
 
 /// Tier 3 compatibility for Execution integration and downstream consumers.
 #[doc(hidden)]
-#[deprecated(note = "Tier 3 will remove this name. Use WorthQueryApplicationProjectionAuthority.")]
+#[deprecated(
+    note = "Tier 3 will remove this name. Use WorthQueryApplicationProjectionAuthority."
+)]
 pub use WorthQueryApplicationProjectionAuthority as WorthQueryApplicationInvariantProjectionAuthority;
 
 pub mod operation_reader {
@@ -13,10 +15,7 @@ pub mod operation_reader {
         ApplicationReadableScalarValueBinding, ApplicationRelationRef, ApplicationSchema,
         OperationReads,
     };
-    use crate::domain_computation::primary_graph::{
-        WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionDenial,
-        WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantRelation,
-    };
+    use {crate::domain_computation::primary_graph::{WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionDenial, WorthQueryInvariantRelation}, worth_query_execution_lineage::facade::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial};
     pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::*;
     pub mod managed_index;
     pub mod original;

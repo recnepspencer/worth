@@ -10,7 +10,7 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn recover_admitted_unpublished_application_delivery<Operation, Input, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         recovery: &WorthQueryProductUnpublishedRecovery,
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
@@ -121,7 +121,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             drop(lease);
             match outcome {
                 Err(PublicationDenial::ClockMismatch) => {
-                    Err(Denial::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)))
+                    Err(Denial::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)))
                 },
 Err(PublicationDenial::Stopped(stop)) => {
                     Err(Denial::ExecutionDenied(advancement_denial(stop)))
@@ -173,7 +173,7 @@ Err(PublicationDenial::Stopped(stop)) => {
     #[allow(clippy::too_many_arguments)]
     fn complete_performed_unpublished_recovery<Operation, Input, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         recovery: &WorthQueryProductUnpublishedRecovery,
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,

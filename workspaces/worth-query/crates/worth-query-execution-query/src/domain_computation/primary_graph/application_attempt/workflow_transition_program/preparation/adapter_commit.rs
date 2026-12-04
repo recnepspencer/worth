@@ -3,7 +3,7 @@ use crate::domain_computation::primary_graph::application_attempt::workflow_tran
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::operation::settlement::PreparedWorkflowOperationSettlementExt as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_phase;
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 pub fn compare_and_commit_assessment<Schema, Operation, Input, Scope, Query>(
     phase: &WorthQueryAdvancementPhase<'_>,
@@ -25,11 +25,11 @@ where
 {
     let runtime = runtime.runtime_inner();
 
-    let phase_request =
-        match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
-            Ok(request) => request,
-            Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
-        };
+    let phase_request = match workflow_phase::request(phase, runtime, workflow_phase::commit_denial)
+    {
+        Ok(request) => request,
+        Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
+    };
     let execution = &phase_request;
 
     let prepared = prepared.settle(execution, runtime, settlement, source, posture)?;
@@ -41,9 +41,7 @@ pub fn compare_and_commit_condition<Schema, Operation, Input, Scope>(
 
     runtime: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
     prepared: super::super::PreparedWorkflowCondition<Schema, Operation, Input, Scope>,
-    sources: crate::domain_computation::primary_graph::WorthQueryWorkflowConditionSources<
-        Schema,
-    >,
+    sources: crate::domain_computation::primary_graph::WorthQueryWorkflowConditionSources<Schema>,
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     WorkflowProgressOutcome,
@@ -56,11 +54,11 @@ where
 {
     let runtime = runtime.runtime_inner();
 
-    let phase_request =
-        match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
-            Ok(request) => request,
-            Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
-        };
+    let phase_request = match workflow_phase::request(phase, runtime, workflow_phase::commit_denial)
+    {
+        Ok(request) => request,
+        Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
+    };
     let execution = &phase_request;
 
     let prepared = prepared.settle(execution, runtime, sources)?;
@@ -97,18 +95,17 @@ where
     Schema: ApplicationSchema,
     Operation: 'static,
     Input: Clone + Send + Sync + 'static,
-    Binding: worth_query_declaration::facade::application_operation::ApplicationMutationBinding<
-        Schema,
-    >,
+    Binding:
+        worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>,
     EffectInput: Clone + Send + Sync + 'static,
 {
     let runtime = runtime.runtime_inner();
 
-    let phase_request =
-        match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
-            Ok(request) => request,
-            Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
-        };
+    let phase_request = match workflow_phase::request(phase, runtime, workflow_phase::commit_denial)
+    {
+        Ok(request) => request,
+        Err(cause) => return Ok(WorkflowProgressOutcome::Application(cause)),
+    };
     let execution = &phase_request;
 
     let custody = runtime
@@ -151,11 +148,11 @@ where
 {
     let runtime = runtime.runtime_inner();
 
-    let phase_request =
-        match workflow_phase::request(phase, runtime, workflow_phase::commit_denial) {
-            Ok(request) => request,
-            Err(cause) => return WorkflowProgressOutcome::Application(cause),
-        };
+    let phase_request = match workflow_phase::request(phase, runtime, workflow_phase::commit_denial)
+    {
+        Ok(request) => request,
+        Err(cause) => return WorkflowProgressOutcome::Application(cause),
+    };
     let execution = &phase_request;
 
     runtime.compare_and_commit_workflow_advance(execution, phase, prepared, idempotency)

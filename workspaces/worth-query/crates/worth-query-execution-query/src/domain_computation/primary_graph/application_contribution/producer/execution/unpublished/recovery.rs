@@ -271,9 +271,9 @@ fn recovery_denial(stop: RecoveryDenial) -> WorthQueryOutputDemandDenial {
 }
 
 fn readmission_denial(stop: WorthQueryOutputDemandDenial) -> WorthQueryOutputDemandDenial {
-    use crate::domain_computation::primary_graph::{
-        WorthQueryAdvancementDenial as Advance,
-        WorthQueryManagedComputationResourceDenial as Resource,
+    use {
+        crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial as Resource,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advance,
     };
     if matches!(
         stop.kind(),

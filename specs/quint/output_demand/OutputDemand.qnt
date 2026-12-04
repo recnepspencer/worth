@@ -16,8 +16,8 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/validated/execution_completion.rs:40-122 sha256:8948b635d78f7f39bb3c24e73d9276503a6a0c087e05c455b4465865d2f718e7
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/checkpoint_delivery.rs:47-149 sha256:73d07dc4196c046d70be626b43b5cf7974beca3fd97031fed692cf650fcc4898
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/rejoin.rs:20-98 sha256:03da4f2a24d0d81a596a2887ece7b93ef8e11db1b7a0550f6ce012db568eb727
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/source_readmission.rs:128-173 sha256:0fe9b187679920acfe6c255f6311f4d111f34ab1db2ad9195164a2d37f36061a
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/own_effect_assertions.rs:45-104 sha256:e9769532aa3aae562454dd3bb346bd3f968ddd8a5440ca924812ca384e5a4f54
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/source_readmission.rs:130-175 sha256:0fe9b187679920acfe6c255f6311f4d111f34ab1db2ad9195164a2d37f36061a
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/own_effect_assertions.rs:47-106 sha256:e9769532aa3aae562454dd3bb346bd3f968ddd8a5440ca924812ca384e5a4f54
 module OutputDemand {
   const SINGLE_DRIVER: bool
   const READY_REQUIRES_CURRENT_OUTPUT: bool

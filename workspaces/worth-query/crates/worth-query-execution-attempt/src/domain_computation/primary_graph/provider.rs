@@ -8,7 +8,6 @@ pub mod authored_retirement_selection;
 pub mod mutation_work;
 pub mod original_attempt_completion;
 pub mod publication_posture;
-pub use aftermath_causality::WorthQueryAftermathCausalityReadDenial;
 pub use aftermath_causality::{
     WorthQueryActiveReversalProgress, WorthQueryCanonicalCorrectionFact,
     WorthQueryCorrectionHistoryPageAllocation, WorthQueryCorrectionHistoryProgress,
@@ -372,3 +371,11 @@ pub mod history_retirement;
 #[cfg(test)]
 #[path = "provider_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+pub(crate) mod aftermath_read_denial;
+
+pub(crate) mod completion_provenance;
+
+pub(crate) mod external_dispatch_attempt_ordinal;
+
+pub(crate) mod home_retirement_denial;

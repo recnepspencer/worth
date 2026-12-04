@@ -143,7 +143,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn attempt_workflow_node_field_update_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             definition: &crate::domain_computation::primary_graph::PublishedWorkflowDefinitionRef,
         ) -> Result<
             Result<(), worth_relational::facade::transactions::TransactionCommitError>,
@@ -155,7 +155,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn attempt_workflow_existing_node_attachment_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             definition: &crate::domain_computation::primary_graph::PublishedWorkflowDefinitionRef,
         ) -> Result<
             Result<(), worth_relational::facade::transactions::TransactionCommitError>,

@@ -27,8 +27,9 @@ mod tests {
 
     #[test]
     fn native_decode_cancellation_remains_control_stop_and_codec_refusal_remains_terminal() {
-        use crate::domain_computation::primary_graph::{
-            WorthQueryInvariantProjectionDenialKind as Kind, WorthQueryValueDecodeDenial as Decode,
+        use {
+            crate::domain_computation::primary_graph::WorthQueryValueDecodeDenial as Decode,
+            worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind as Kind,
         };
         assert!(matches!(
             WorthQueryTemporalReentryDenial::invariant_kind(

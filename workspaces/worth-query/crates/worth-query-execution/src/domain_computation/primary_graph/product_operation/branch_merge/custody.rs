@@ -12,9 +12,11 @@ use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_environments::home_product_branch;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQuerySelectedProgramInspection as Program,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProgramInspection as Program,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// Admit two sides that run one program at one revision. A source on another
@@ -49,7 +51,7 @@ pub(super) fn selected_program<Schema: ApplicationSchema>(
     phase: &WorthQueryAdvancementPhase<'_>,
     observed: &ProductBranchObservation,
 ) -> Result<Option<Program>, Denial> {
-    use crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial as Inspection;
+    use worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial as Inspection;
     let branch = home_product_branch(observed.lifecycle_incarnation());
     let selected = application
         .on_branch(branch)

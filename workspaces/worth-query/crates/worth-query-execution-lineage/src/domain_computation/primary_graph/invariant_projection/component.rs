@@ -1,14 +1,14 @@
 //! Complete component inspection under installation-owned projection authority.
-use super::{
-    WorthQueryApplicationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
-    WorthQueryInvariantProjectionTraversalDenial as Denial,
-    WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use crate::domain_computation::primary_graph::{
     aggregate_observation::AggregateSelection, schema_layout::ComponentSetBinding,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 use worth_query_declaration::facade::application_schema::ApplicationComponentSetRef;
 use worth_query_installation::facade::ApplicationSchema;
+use {
+    super::{WorthQueryApplicationInvariantProjectionReader, WorthQueryInvariantEntityIdentity},
+    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
+};
 pub mod result;
 pub use result::WorthQueryInvariantProjectionComponent;
 

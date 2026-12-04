@@ -3,11 +3,14 @@ use worth_query_declaration::facade::application_operation::ApplicationMutationB
 use worth_query_installation::facade::{ApplicationReadableScalarValueBinding, ApplicationSchema};
 
 use super::DecisionReader;
-use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
-    WorthQueryInvariantEntityIdentity, WorthQueryKeyedEntityRefusal,
-};
 use worth_query_declaration::facade::application_schema::OperationReads;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
+        WorthQueryInvariantEntityIdentity, WorthQueryKeyedEntityRefusal,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
+};
 
 impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
     DecisionReader<'_, '_, '_, Schema, Binding>

@@ -7,7 +7,7 @@ use worth_relational::facade::transactions::RelationalExecutionDenialCause as Ca
 
 use super::WorthQueryApplicationInvariantProjectionReader;
 use super::WorthQueryInvariantEntityIdentity;
-use super::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 
 pub mod result;
 

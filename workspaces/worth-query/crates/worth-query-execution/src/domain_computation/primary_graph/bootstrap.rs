@@ -284,7 +284,7 @@ fn primary_graph_denial(
 }
 
 pub(super) fn request_denial(
-    cause: super::WorthQueryAdvancementDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 ) -> WorthQueryPrimaryGraphInstallationDenial {
     let kind = match cause.provider_denial_cause() {
         Ok(kind) => WorthQueryPrimaryGraphInstallationDenialKind::ExecutionDenied { kind },

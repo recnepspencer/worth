@@ -11,7 +11,7 @@ pub struct SharedSelectedProductOperation<'runtime, Schema> {
     selected: WorthQuerySelectedProductOperation<'runtime, Schema>,
 }
 
-pub use worth_query_execution_lineage::facade::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
+use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
 
 impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
     /// This phase preserves the issued snapshot and its program interpretation;

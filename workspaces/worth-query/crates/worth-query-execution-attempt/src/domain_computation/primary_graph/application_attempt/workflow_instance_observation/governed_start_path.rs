@@ -1,6 +1,6 @@
 //! Retained native resume-path selection and exact definition membership.
 use super::*;
-use crate::domain_computation::primary_graph::application_discovery::WorthQueryWorkflowReadDenial as Denial;
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_foundational::facade::InternedString;
 
 pub fn observe(

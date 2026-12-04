@@ -92,7 +92,7 @@ impl WorthQueryApplicationPreviewSession {
     /// Fresh selection refusal returns the complete original owner without cleanup.
     pub fn readmit<Schema, Program>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryProgramApplicationRuntime<Schema, Program>,
     ) -> Result<
         WorthQueryReadmittedApplicationPreview,
@@ -110,7 +110,7 @@ impl WorthQueryApplicationPreviewSession {
 
     fn check_readmission<Schema, Program>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryProgramApplicationRuntime<Schema, Program>,
     ) -> Result<(), WorthQueryApplicationPreviewReadmissionDenial>
     where
@@ -182,7 +182,7 @@ where
 {
     pub fn begin_preview(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         observation: &WorthQueryApplicationReadObservation,
         request: WorthQueryApplicationPreviewRequest,
     ) -> Result<WorthQueryApplicationPreviewSession, WorthQueryApplicationPreviewReadmissionDenial>
@@ -200,7 +200,9 @@ where
                 crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
                     AdmissionRefusal::ForeignOwner,
                 ) => WorthQueryApplicationPreviewReadmissionDenial::ForeignObservation,
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                     WorthQueryApplicationPreviewReadmissionDenial::SourceUnavailable
                 }
             })?;
@@ -225,7 +227,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     #[doc(hidden)]
     pub fn bind_branch_preview(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         branch: WorthQueryProductBranch,
         identity: &str,
     ) -> Result<BridgePreviewSessionHandle, WorthQueryProductBranchAdmissionDenial> {
@@ -239,13 +241,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         identity: impl Into<std::sync::Arc<str>>,
     ) -> BridgePreviewSessionHandle {
         let relational = selected.relational_basis().identity().branch_id();
-        self.inner.runtime.bridge_ref().ordinary().begin_retained_preview(
-            BridgePreviewSessionIdentity::from_stable_name(identity),
-            BridgePreviewBranchBinding::new(
-                TruthBranchIdentity::relational(relational.clone()),
-                BridgeSignalBranchIdentity::from_basis(selected.signal_basis()),
-            ),
-            selected.bridge_source(),
-        )
+        self.inner
+            .runtime
+            .bridge_ref()
+            .ordinary()
+            .begin_retained_preview(
+                BridgePreviewSessionIdentity::from_stable_name(identity),
+                BridgePreviewBranchBinding::new(
+                    TruthBranchIdentity::relational(relational.clone()),
+                    BridgeSignalBranchIdentity::from_basis(selected.signal_basis()),
+                ),
+                selected.bridge_source(),
+            )
     }
 }

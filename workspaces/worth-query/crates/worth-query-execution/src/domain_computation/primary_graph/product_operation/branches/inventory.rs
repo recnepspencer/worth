@@ -1,9 +1,6 @@
 //! Fresh selectors come from World's admitted cells, never stored live descriptors.
 use super::WorthQueryApplicationProductBranches;
 use crate::basis::WorthQueryProductBranch;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
-};
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -11,6 +8,10 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
     InstalledProductBranches, ObservedProductBranches, ProductBranchInventoryDenial,
     RuntimeWorldServiceDenial,
+};
+use {
+    crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 /// Retains the actual request-funded World observations for this membership cut.
 /// Concurrently moving branches need ordinary selection before domain work.

@@ -19,9 +19,9 @@ use crate::domain_computation::authorization::{
     WorthQueryAdmissionLapse, WorthQueryAdmittedApplicationOperation,
 };
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryTerminalEffectRefusal;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use std::sync::Arc;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::{ApplicationSchema, InstalledAftermathRecoveryContract};
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -52,7 +52,7 @@ where
     /// `dispatch_external_effect` step (R8.67). The returned proof is privately minted.
     pub fn redispatch_admitted_external_effect<Operation, Input, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
 
         handle: &WorthQueryRecoveryHandle,
         authority: &WorthQueryRecoveryEffectAuthority,

@@ -1,7 +1,6 @@
 //! Original causal row meaning, without a correction source or live authority.
-use crate::domain_computation::application_aftermath::{
-    WorthQueryAftermathCausalRole, WorthQueryCorrectionSourceCoordinates,
-};
+use crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates;
+use crate::domain_computation::primary_graph::application_attempt::aftermath_causal_role::WorthQueryAftermathCausalRole;
 use crate::domain_computation::primary_graph::provider::aftermath_causality::WorthQueryCanonicalCorrectionFact;
 use worth_relational::facade::{history::RelationalCommitReceipt, transactions::RecordRef};
 

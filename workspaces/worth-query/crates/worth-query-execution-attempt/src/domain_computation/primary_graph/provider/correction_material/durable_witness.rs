@@ -1,14 +1,9 @@
 //! A durable Home's performed witness, rejoined from its retained native effect
 //! and World original history, so it survives a reopen exactly as captured.
-use super::super::correction_witness::{retain, run, CorrectionPerformedWitness};
 use super::super::correction_witness::CorrectionWitnessDenial as Denial;
+use super::super::correction_witness::{retain, run, CorrectionPerformedWitness};
 use super::super::WorthQueryCanonicalCorrectionFact as Fact;
 use super::WorthQueryPrimaryGraphProvider;
-use crate::domain_computation::application_aftermath::{
-    WorthQueryAftermathCausalRole as Role, WorthQueryCommittedAftermathCausality as Sealed,
-    WorthQueryCorrectionLineageBinding as Lineage, WorthQueryCorrectionSourceCoordinates,
-    WorthQueryRecordedCorrectionSource as Recorded,
-};
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::WorldOwnerCoordinate;
@@ -18,6 +13,14 @@ use worth_relational::facade::history::RelationalCommitReceipt;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_world::facade::{
     CompositeCommitIdentity, RuntimeWorldOwnerIdentity, WorldProgramActivationHistory,
+};
+use {
+    crate::domain_computation::application_aftermath::{
+        WorthQueryCommittedAftermathCausality as Sealed,
+        WorthQueryCorrectionLineageBinding as Lineage, WorthQueryCorrectionSourceCoordinates,
+        WorthQueryRecordedCorrectionSource as Recorded,
+    },
+    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole as Role,
 };
 
 /// One durable Home's retained originals and the native runtime they join.
@@ -86,10 +89,9 @@ impl WorthQueryPrimaryGraphProvider {
 
 impl DurableOriginals<'_> {
     fn coordinate(&self) -> Result<WorldOwnerCoordinate, Denial> {
-        let owner = self
-            .owner
-            .durable()
-            .ok_or(Denial::OriginalHistory(worth_runtime_world::facade::WorldReadmissionDenial::ForeignOwner))?;
+        let owner = self.owner.durable().ok_or(Denial::OriginalHistory(
+            worth_runtime_world::facade::WorldReadmissionDenial::ForeignOwner,
+        ))?;
         Ok(WorldOwnerCoordinate::Home { owner })
     }
 

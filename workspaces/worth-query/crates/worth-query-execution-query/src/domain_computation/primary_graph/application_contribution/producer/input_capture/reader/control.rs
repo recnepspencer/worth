@@ -1,8 +1,6 @@
 //! Input preparation retains the original request's work and stop lineage.
 use super::*;
-use crate::domain_computation::primary_graph::application_contribution::{
-    request_execution::advancement::advancement_denial, WorthQueryAdvancementDenial,
-};
+use {crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::advancement_denial, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial};
 
 impl<S, B, C> WorthQueryProducerInputReader<'_, '_, '_, S, B, C>
 where

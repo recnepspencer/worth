@@ -12,8 +12,11 @@ use super::read_execution::NonLiveKernelReceiptEvidence;
 
 use super::{
     disclosure::WorthQueryApplicationDisclosureReceipt,
-    WorthQueryApplicationAuthorizationWorkEvidence, WorthQueryApplicationQueryBasisPosture,
-    WorthQueryApplicationQueryConsistency, WorthQueryApplicationQueryFreshness,
+    WorthQueryApplicationAuthorizationWorkEvidence,
+};
+use worth_query_execution_contracts::facade::{
+    WorthQueryApplicationQueryBasisPosture, WorthQueryApplicationQueryConsistency,
+    WorthQueryApplicationQueryFreshness,
 };
 
 mod omission_posture;

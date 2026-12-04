@@ -126,9 +126,7 @@ pub use elevation_approval_outcome::{
 pub use elevation_approval_program::validate_elevation_approval_program;
 pub use elevation_approval_program::WorthQueryElevationApprovalProgram;
 pub use elevation_close_outcome::closed_outcome;
-pub use elevation_close_outcome::{
-    WorthQueryElevationCloseOutcome, WorthQueryElevationClosureKind, WorthQueryMandatoryReview,
-};
+pub use elevation_close_outcome::{WorthQueryElevationCloseOutcome, WorthQueryMandatoryReview};
 pub use elevation_close_program::validate_elevation_close_program;
 pub use elevation_close_program::WorthQueryElevationCloseProgram;
 pub use elevation_request_outcome::requested_outcome;
@@ -203,3 +201,7 @@ pub use workflow_proposal_program::PublishedWorkflowProposalRef;
 
 pub use workflow_definition_program::PublishedWorkflowDefinitionRef;
 pub use workflow_transition_program::WorkflowApprovalDecision;
+
+pub(crate) mod elevation_closure;
+
+pub(crate) mod authored_resolution_purpose;

@@ -77,7 +77,7 @@ where
     pub fn requested_readmission(
         &mut self,
         registry: &WorthQueryOutputDemandRegistry,
-        requested: &crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead,
+        requested: &worth_query_execution_lineage::facade::pending_output_read::RequestedOutputRead,
         selected: &worth_relational::facade::runtime::PositionedRelationalSnapshot,
     ) -> Result<
         crate::domain_computation::primary_graph::application_output_demand::PendingUpstream,

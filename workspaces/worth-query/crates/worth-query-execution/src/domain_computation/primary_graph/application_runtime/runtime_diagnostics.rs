@@ -44,7 +44,7 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn inspect_retained_storage(
         &self,
-        phase: &crate::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
     {
         self.inner.inspect_retained_storage(phase)
@@ -54,7 +54,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn capture_storage_counter_scope(
         &self,
-        phase: &crate::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         branch: crate::facade::product::WorthQueryProductBranch,
     ) -> Result<
         worth_relational::facade::inspection::RelationalMvccCostScope,
@@ -65,7 +65,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 
     pub fn observe_storage_counters(
         &self,
-        phase: &crate::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         baseline: &worth_relational::facade::inspection::RelationalMvccCostScope,
     ) -> Result<
         worth_relational::facade::inspection::RelationalMvccCounterObservation,

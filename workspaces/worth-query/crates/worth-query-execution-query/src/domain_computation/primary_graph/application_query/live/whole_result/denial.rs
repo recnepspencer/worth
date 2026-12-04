@@ -17,11 +17,11 @@ use crate::domain_computation::primary_graph::application_query::{
     WorthQueryApplicationQueryAdmissionDenial,
     WorthQueryApplicationQueryAdmissionDenialKind as AdmissionKind,
 };
-use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
 };
 use crate::domain_computation::WorthQueryProviderSessionControlStopKind as ControlStop;
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 
 pub(super) fn map_open_live_admission_denial(
     denial: WorthQueryLiveAdmissionDenial,
@@ -51,7 +51,9 @@ pub(super) fn map_open_branch_admission_denial(
         crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(Err(
             ControlStop::TimedOut,
         )) => WorthQueryApplicationLiveOpenDenialKind::Admission(AdmissionKind::DeadlineExceeded),
-        crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
+        crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+        | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+        | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
             WorthQueryApplicationLiveOpenDenialKind::ProviderVersionUnavailable
         }
     };
@@ -144,7 +146,9 @@ impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope
             crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(Err(
                 ControlStop::TimedOut,
             )) => self.deadline_exceeded_outcome(),
-            crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
+            crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+            | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+            | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                 self.terminate_outcome(WorthQueryApplicationWholeResultLiveOutcome::Unavailable)
             }
         }

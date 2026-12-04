@@ -197,7 +197,6 @@ pub use application_output_demand::*;
 pub use application_program::WorthQueryPreparedRequiredOutputSource;
 pub use application_query::*;
 pub use bootstrap::WorthQueryPrimaryGraphPublication;
-pub use conditional_operation::WorthQueryConditionalSignalDecision;
 pub use content::{
     retention_checkpoint, AdmittedContent, ContentReadDenial, ContentWriteDenial,
     RelationalContentDenial, RelationalContentRejection,

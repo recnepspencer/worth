@@ -1,16 +1,19 @@
 //! Extend the approval's actual readset, build its installed body, then append native effects.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    application_entry::mutation::{
-        build_handler_candidate, DecisionReader, HandlerInterruption, HandlerResult,
-    },
-    DecisionContextUse,
-};
 use std::cell::Cell;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::CompleteReadSetProjectedInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ApplicationInvariantProjectionExecutionInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use {
+    crate::domain_computation::primary_graph::{
+        application_entry::mutation::{
+            build_handler_candidate, DecisionReader, HandlerInterruption,
+        },
+        DecisionContextUse,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
+};
 
 pub fn compose<Schema, Binding>(
     access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,

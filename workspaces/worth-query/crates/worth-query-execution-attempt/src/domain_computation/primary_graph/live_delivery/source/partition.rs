@@ -1,5 +1,6 @@
 //! One partition directory, with backing retired before its final funding.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 
 pub(super) struct RetiredPartition {
     _empty_backing: Option<BTreeMap<WorthQueryLiveProductKey, WorthQueryLiveProductPartition>>,
@@ -155,3 +156,5 @@ impl WorthQueryLiveDeliverySource {
         Ok(())
     }
 }
+
+use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;

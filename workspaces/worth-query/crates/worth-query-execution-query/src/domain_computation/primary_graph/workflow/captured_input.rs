@@ -13,11 +13,7 @@ use worth_query_declaration::facade::{
 };
 use worth_query_installation::facade::ApplicationSchema;
 
-use crate::domain_computation::primary_graph::{
-    application_attempt::precondition_binding::bind_mutation_preconditions,
-    WorthQueryAdvancementPhase, WorthQueryApplicationEntityIdentity,
-    WorthQueryApplicationObservedFact, WorthQuerySelectedProductOperation,
-};
+use {crate::domain_computation::primary_graph::{application_attempt::precondition_binding::bind_mutation_preconditions, WorthQueryApplicationEntityIdentity, WorthQueryApplicationObservedFact, WorthQuerySelectedProductOperation}, worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase};
 use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::workflow::captured_input::inventory;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::workflow::captured_input::support;

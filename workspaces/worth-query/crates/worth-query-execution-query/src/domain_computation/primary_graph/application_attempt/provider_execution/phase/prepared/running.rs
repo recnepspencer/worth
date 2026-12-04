@@ -1,6 +1,5 @@
 use super::ApplicationCommitMode;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::basis::{
     admit_basis_capability, evaluate_basis_mutation_preparation_eligibility,
     normalize_raw_basis_intent, BasisOperationLane, MutationPreparationLaneWitness, RawBasisIntent,
@@ -11,6 +10,7 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::{
     start_reserved_direct_resource_attempt, ProductRuntimeInternalPort as _,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_bridge::facade::{
     BridgeDeliveryIntent, BridgeReplayMode, BridgeTruthViewSelector,
@@ -177,7 +177,7 @@ fn prepare_commit_start<'scope>(
     let execution = phase
         .execution_request_for(&runtime.product_runtime)
         .map_err(|foreign| {
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(foreign)
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(foreign)
                 .into_commit_outcome()
         })?;
     let storage = completion_storage::ApplicationCommitCompletionStorage::prepare(&execution)?;

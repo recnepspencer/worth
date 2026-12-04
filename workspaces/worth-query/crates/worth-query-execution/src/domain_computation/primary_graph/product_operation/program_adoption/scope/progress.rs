@@ -20,7 +20,7 @@ pub enum WorthQueryBranchSetAdoptionProgress {
     /// The host call was refused before any owner effects.
     ExecutionDenied {
         branch: WorthQueryProductBranch,
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     },
     /// The branch's adoption is published.
     Performed {

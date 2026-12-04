@@ -71,7 +71,7 @@ mod domain_computation_primary_graph_application_query_derived_view_registration
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::derived_view::registration::collection::pair::WorthQueryManagedDerivedViewKey;
     use crate::basis::WorthQueryProductBranchLease;
     use crate::domain_computation::primary_graph::application_query::derived_view::retention::WorthQueryManagedDerivedMemberToken;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_declaration::facade::application_schema::ApplicationSchema;
     use worth_relational::facade::identity::EntityId;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;

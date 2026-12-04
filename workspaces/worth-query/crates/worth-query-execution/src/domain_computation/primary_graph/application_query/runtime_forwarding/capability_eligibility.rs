@@ -2,7 +2,6 @@
 
 use crate::basis::WorthQueryProductBranch;
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -16,6 +15,7 @@ use worth_query_execution_query::facade::domain_computation::authorization::elig
     WorthQueryAbilityEligibilityDenial, WorthQueryAbilityKey, WorthQueryCapabilityEligibility,
     WorthQueryCapabilityEligibilityQuestion,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 type Question<Schema, Context, Capability, Operation, Input> =
     WorthQueryCapabilityEligibilityQuestion<Schema, Context, Capability, Operation, Input>;

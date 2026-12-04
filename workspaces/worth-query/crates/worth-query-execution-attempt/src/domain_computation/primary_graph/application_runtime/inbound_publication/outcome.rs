@@ -73,7 +73,7 @@ impl WorthQueryUnpublishedInboundCompletion {
 
 #[derive(Debug)]
 pub enum WorthQueryInboundPublicationDenial {
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     ForeignRelationalRuntime,
     ForeignProductWorld,
     OriginalPublicationCommitMismatch,

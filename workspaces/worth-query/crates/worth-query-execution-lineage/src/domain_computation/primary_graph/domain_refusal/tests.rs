@@ -1,6 +1,7 @@
 //! The refusal grammar, its bounds and every decoder that must re-admit it.
 use super::*;
-use crate::domain_computation::primary_graph::{HandlerResult, WorthQueryOperationBodyDenial};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerResult;
+use crate::domain_computation::primary_graph::WorthQueryOperationBodyDenial;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::{
     ApplicationReadableScalarValueBinding, ApplicationScalarValueBinding,

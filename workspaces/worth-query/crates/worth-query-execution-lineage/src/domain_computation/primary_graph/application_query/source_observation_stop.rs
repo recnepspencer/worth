@@ -19,7 +19,7 @@ pub enum SourceQueryObservationStop {
         cause: WorthQueryApplicationQueryAdmissionDenial,
     },
     Read(WorthQueryAdmittedOneShotStop),
-    Basis(crate::domain_computation::primary_graph::product_operation::SelectedQueryBasisRetentionStop),
+    Basis(crate::domain_computation::primary_graph::application_query::basis_retention_stop::SelectedQueryBasisRetentionStop),
     Missing,
     Ambiguous,
     ForeignClosure,

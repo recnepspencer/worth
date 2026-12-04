@@ -4,7 +4,7 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 
 impl WorthQueryWorkflowAdvanceAdapter {
     pub fn prepare<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &WorthQuerySelectedProductOperation<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,
@@ -33,7 +33,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     }
 
     pub fn prepare_navigate_back<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &WorthQuerySelectedProductOperation<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,
@@ -62,7 +62,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
     }
 
     pub fn prepare_collect_assessment<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &WorthQuerySelectedProductOperation<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,
@@ -93,7 +93,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
 
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_approval<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &WorthQuerySelectedProductOperation<'_, Schema>,
         workflow: WorthQueryWorkflowVocabulary<'_, Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,

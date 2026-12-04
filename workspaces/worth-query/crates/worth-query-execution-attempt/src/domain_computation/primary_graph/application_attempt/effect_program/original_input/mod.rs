@@ -57,7 +57,7 @@ impl<Schema, Operation, Input, Scope>
     pub fn retain_original_mutation_input<Binding>(
         self,
         _access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &dyn crate::ports::EffectProgramOriginalInputRuntimePort<Schema>,
         input: ApplicationEncodedInput<Binding::InputBinding>,
     ) -> Result<Self, WorthQueryApplicationAttemptDenial>
@@ -72,7 +72,7 @@ impl<Schema, Operation, Input, Scope>
     /// The owned SDK stage uses the same checked retention without issuing a publication token.
     pub(crate) fn retain_admitted_source_input<Binding>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &dyn crate::ports::EffectProgramOriginalInputRuntimePort<Schema>,
         input: ApplicationEncodedInput<Binding::InputBinding>,
     ) -> Result<Self, WorthQueryApplicationAttemptDenial>
@@ -93,7 +93,7 @@ impl<Schema, Operation, Input, Scope>
     pub fn retain_performed_correction_input<Binding>(
         self,
         _access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &dyn crate::ports::EffectProgramOriginalInputRuntimePort<Schema>,
         input: ApplicationEncodedInput<Binding::InputBinding>,
     ) -> Result<Self, WorthQueryApplicationAttemptDenial>
@@ -107,7 +107,7 @@ impl<Schema, Operation, Input, Scope>
 
     fn retain_checked_input<Binding>(
         mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &dyn crate::ports::EffectProgramOriginalInputRuntimePort<Schema>,
         input: ApplicationEncodedInput<Binding::InputBinding>,
         retain_input: bool,

@@ -1,4 +1,5 @@
 //! Managed openings join the existing publication partition, never a second fence.
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 pub mod custody;
 use super::*;
 use worth_runtime_world::facade::{

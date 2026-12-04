@@ -14,8 +14,7 @@ use super::super::invariant_projection::read_basis::{
 };
 use super::super::invariant_projection::work::WorthQueryInvariantProjectionWorkBudget;
 use super::super::invariant_projection::{
-    admission_denial, WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionDenialKind,
-    WorthQueryOperationProjectionDenialKind,
+    admission_denial, WorthQueryInvariantProjectionDenial, WorthQueryOperationProjectionDenialKind,
 };
 use super::projection::{InspectProjectionReader, WorthQueryApplicationProjectionAuthority};
 use super::reading::WorthQueryReading;
@@ -24,10 +23,7 @@ use super::reading_memo::{InstalledReadingMemo, KeptReading};
 use super::reading_table::InstalledReading;
 use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryInvariantEntityIdentity,
-    WorthQueryManagedComputationDenial, WorthQueryOperationProjectionDenial,
-};
+use crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind;
 use crate::ports::TypedAdmittedOperationPort;
 use serde::Serialize;
 use std::any::Any;
@@ -41,6 +37,13 @@ use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
 };
 use worth_relational::facade::history::CommitId;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryInvariantEntityIdentity, WorthQueryManagedComputationDenial,
+        WorthQueryOperationProjectionDenial,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 /// Why an installed reading returned no answer. Nothing was kept or written.
 #[derive(Debug)]

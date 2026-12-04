@@ -119,9 +119,7 @@ pub(super) enum QueryCandidatePreparationDenial {
     MissingCustody(&'static str),
     ConsumedOutput(consumed_output::ConsumedOutputPreparationDenial),
     CoupledSupport(coupled::CoupledSupportPreparationDenial),
-    Dispatch(
-        crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial,
-    ),
+    Dispatch(worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial),
     Correspondence(correspondence::OutputCorrespondencePreparationDenial),
     ManagedSource(managed_source::ManagedSourcePreparationDenial),
     Native(worth_relational::facade::mvcc::TransactionCommitError),

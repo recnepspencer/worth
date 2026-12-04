@@ -1,7 +1,8 @@
 //! The admitted demand, never a diagnostic clone, owns failed producer cleanup.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationCleanupRequired,
+use {
+    crate::domain_computation::primary_graph::WorthQueryApplicationCleanupRequired,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
     WorthQueryAdmittedOutputDemand<S, F>

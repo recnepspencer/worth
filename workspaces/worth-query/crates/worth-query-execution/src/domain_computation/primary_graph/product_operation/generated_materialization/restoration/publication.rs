@@ -16,7 +16,7 @@ where
     pub(super) fn publish_restoration(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         publication: WorthQueryProductPublicationBinding,
         branch: crate::basis::WorthQueryProductBranch,
         correspondence: std::sync::Arc<WorthQueryApplicationOutputCorrespondence>,
@@ -60,7 +60,7 @@ where
                         producer,
                     },
                     WorthQueryGeneratedOutputRestorationFailureCause::advancement(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
                     ),
                 ))
             }
@@ -133,7 +133,7 @@ where
                                 completion,
                             ),
                             WorthQueryGeneratedOutputRestorationFailureCause::advancement(
-                                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
+                                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
                             ),
                         ))
                     }
@@ -191,12 +191,14 @@ where
                             .finish(candidate)
                     },
                 ) {
-                    Ok((outcome, completion)) => {
-                        (outcome.map_err(PublicationDenial::Refused), Some(completion))
-                    }
-                    Err((PublicationOutcome::ProductUnpublished(effects), completion)) => {
-                        (Ok(PublicationOutcome::ProductUnpublished(effects)), completion)
-                    }
+                    Ok((outcome, completion)) => (
+                        outcome.map_err(PublicationDenial::Refused),
+                        Some(completion),
+                    ),
+                    Err((PublicationOutcome::ProductUnpublished(effects), completion)) => (
+                        Ok(PublicationOutcome::ProductUnpublished(effects)),
+                        completion,
+                    ),
                     Err(_) => {
                         return Err(restoration_failure(
                             WorthQuerySuspendedGeneratedOutput {
@@ -255,7 +257,7 @@ where
                     producer,
                     completion.expect("memory restoration carries prepared completion"),
                 ),
-                WorthQueryGeneratedOutputRestorationFailureCause::advancement(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
+                WorthQueryGeneratedOutputRestorationFailureCause::advancement(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
             )),
 Err(PublicationDenial::Stopped(stop)) => Err(restoration_failure(
                 suspended_from_completion(

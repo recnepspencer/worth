@@ -9,8 +9,8 @@ use super::*;
 use crate::domain_computation::primary_graph::application_output_demand::HeldRequiredSuccessor;
 use crate::domain_computation::primary_graph::application_output_demand::OutputRowStage;
 use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandKey;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 pub use local_resume::resume as resume_local;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 /// The registry's copy of one frame successor and the custody it is funded by.
 pub struct HeldFrameSuccessor<Schema>
@@ -243,8 +243,7 @@ where
     }
 }
 
-impl<Schema: ApplicationSchema + 'static> RequiredFreshProgress<Schema> {
-}
+impl<Schema: ApplicationSchema + 'static> RequiredFreshProgress<Schema> {}
 
 impl<Schema, Family> TypedRequiredSuccessor<Schema, Family>
 where
@@ -287,14 +286,7 @@ where
             .commit_authority()
             .clone();
         runtime.advance_retained_with_commit_authority(
-            execution,
-            phase,
-            demand,
-            principal,
-            request,
-            branch,
-            authority,
-            performed,
+            execution, phase, demand, principal, request, branch, authority, performed,
         )
     }
 }

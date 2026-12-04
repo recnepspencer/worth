@@ -1,13 +1,11 @@
 //! Derived reads issue the complete physical dependency closure, not cached authority.
-use super::super::{
-    WorthQueryInvariantProjectionTraversalDenial as Denial,
-    WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use super::decision_reads::DecisionReadOutcome;
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationAdjacencyDirection as Direction, WorthQueryApplicationFactKey as Fact,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_query_declaration::facade::application_schema::{
     ApplicationDerivedRelationRef, ApplicationOperationMarkerIdentity,
 };

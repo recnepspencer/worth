@@ -12,7 +12,7 @@ mod domain_computation_primary_graph_entity_resolution_product {
     impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         pub fn resolve_entity<Aspect, Entity, Field, Value>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             field: Field,
             value: Value,
             request: &WorthQueryRequestScope,

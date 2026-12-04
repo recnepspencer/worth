@@ -7,9 +7,11 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryInboundCleanupReport, WorthQueryInboundCostObservation,
     WorthQueryInboundIndexRepairDenial, WorthQueryInboundMaintenanceReport,
     WorthQueryInboundPendingReason, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
-    WorthQueryInboundReceiptPosture, WorthQueryInboundSourceControlDenial,
-    WorthQueryInboundSourcePosture, WorthQueryInboundTerminalObservation,
-    WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial,
+    WorthQueryInboundSourceControlDenial, WorthQueryInboundSourcePosture,
+    WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle,
+    WorthQueryInboundVerifierInstallationDenial,
 };
 
 pub use worth_runtime_world::facade::WorldNativePreparationDenial;
+
+pub use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;

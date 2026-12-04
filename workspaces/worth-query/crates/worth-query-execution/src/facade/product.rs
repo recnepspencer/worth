@@ -40,10 +40,10 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryApplicationQueryAccessContext, WorthQueryAppliedProductTransaction,
     WorthQueryConditionalClockObservationOutcome,
     WorthQueryConditionalDefinitionPublicationOutcome, WorthQueryConditionalExecutionCause,
-    WorthQueryConditionalExecutionTerminal, WorthQueryConditionalSignalDecision,
-    WorthQueryDetachedExpectedProductBranch, WorthQueryExpectedProductBasisSelectionDenial,
-    WorthQueryExpectedProductBranch, WorthQueryExpectedProductBranchAdoptionDenial,
-    WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
+    WorthQueryConditionalExecutionTerminal, WorthQueryDetachedExpectedProductBranch,
+    WorthQueryExpectedProductBasisSelectionDenial, WorthQueryExpectedProductBranch,
+    WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
+    WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionMode,
     WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial,
@@ -58,3 +58,5 @@ pub use worth_runtime_world::facade::{
 pub use crate::domain_computation::{
     WorthQueryProductUnpublishedRecoveryReleaseDenial, WorthQueryRecoveredProductReleaseDenial,
 };
+
+pub use worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision;

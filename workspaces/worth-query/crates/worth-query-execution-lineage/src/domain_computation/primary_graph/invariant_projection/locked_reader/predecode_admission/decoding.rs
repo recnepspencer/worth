@@ -1,5 +1,6 @@
 //! Domain admission gates the unchanged declared scalar decoder.
-use crate::domain_computation::primary_graph::{HandlerExecutionDenial, HandlerInterruption};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::HandlerInterruption;
 use worth_foundational::facade::AspectValue;
 
 #[allow(clippy::type_complexity)]

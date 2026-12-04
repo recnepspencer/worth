@@ -8,26 +8,36 @@ pub use worth_query_execution_contracts::facade::{
 };
 
 /// Native lifecycle owners keep the original admitted request's exact stop cause.
-pub fn advancement_scope_stop(denial: WorkCeilingDenial) -> super::WorthQueryAdvancementDenial {
+pub fn advancement_scope_stop(
+    denial: WorkCeilingDenial,
+) -> worth_query_execution_contracts::facade::WorthQueryAdvancementDenial {
     match denial {
         WorkCeilingDenial::Admission(denial) => {
-            super::WorthQueryAdvancementDenial::Resource(lease_denial(denial))
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
+                lease_denial(denial),
+            )
         }
         WorkCeilingDenial::Stopped(stop) => advancement_checkpoint_stop(stop),
-        WorkCeilingDenial::Panicked => super::WorthQueryAdvancementDenial::Panicked,
+        WorkCeilingDenial::Panicked => {
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Panicked
+        }
     }
 }
 
-pub fn advancement_checkpoint_stop(stop: MapKernelStop) -> super::WorthQueryAdvancementDenial {
+pub fn advancement_checkpoint_stop(
+    stop: MapKernelStop,
+) -> worth_query_execution_contracts::facade::WorthQueryAdvancementDenial {
     match checkpoint_denial(stop) {
         WorthQueryManagedComputationCheckpointDenial::Resource(resource) => {
-            super::WorthQueryAdvancementDenial::Resource(resource)
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(resource)
         }
         WorthQueryManagedComputationCheckpointDenial::Interrupted(interruption) => {
-            super::WorthQueryAdvancementDenial::Interrupted(interruption)
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Interrupted(
+                interruption,
+            )
         }
         WorthQueryManagedComputationCheckpointDenial::NestedPatternStopped => {
-            super::WorthQueryAdvancementDenial::NestedStopped
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::NestedStopped
         }
     }
 }
@@ -36,8 +46,8 @@ pub fn advancement_checkpoint_stop(stop: MapKernelStop) -> super::WorthQueryAdva
 mod tests {
     use super::advancement_scope_stop;
     use crate::domain_computation::managed_run::lower_admission::bridge_read_stop;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
     use worth_execution::{LeaseDenial, MemoryLimitDenial, MemoryLimitLevel, WorkCeilingDenial};
+    use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
     use worth_query_execution_contracts::facade::{
         relational_execution_kind, WorthQueryManagedComputationResourceDenial,
         WorthQueryMemoryLimitLevel, WorthQueryProviderSessionDenialKind,

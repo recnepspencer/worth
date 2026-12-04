@@ -7,10 +7,13 @@ use crate::domain_computation::primary_graph as graph;
 use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use classification::WorthQueryConditionalExecutionCause as Cause;
-use graph::{
-    WorthQueryInvariantProjectionDenialKind as InvariantKind,
-    WorthQueryOperationAuthorizationDenialKind as AuthorizationKind,
-    WorthQueryPrincipalResolutionDenialKind as PrincipalKind,
+use worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision;
+use {
+    graph::{
+        WorthQueryOperationAuthorizationDenialKind as AuthorizationKind,
+        WorthQueryPrincipalResolutionDenialKind as PrincipalKind,
+    },
+    worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind as InvariantKind,
 };
 
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::conditional_operation::execution_provenance::classification;
@@ -18,7 +21,6 @@ mod commit_cause;
 pub(in crate::domain_computation::primary_graph::conditional_operation) use classification::signal_decision;
 pub use classification::{
     WorthQueryConditionalExecutionCause, WorthQueryConditionalExecutionTerminal,
-    WorthQueryConditionalSignalDecision,
 };
 use commit_cause::application_commit_cause;
 
@@ -61,7 +63,9 @@ impl WorthQueryConditionalExecutionProvenance {
         self.signal_decision
     }
     /// Signal's settled value before this wake evaluated.
-    pub fn previous_temporal_value(&self) -> Option<&worth_signal::facade::TemporalPreviousValueReference> {
+    pub fn previous_temporal_value(
+        &self,
+    ) -> Option<&worth_signal::facade::TemporalPreviousValueReference> {
         self.previous_temporal_value.as_ref()
     }
 
@@ -110,7 +114,9 @@ pub(super) fn execution_provenance(
             signal_decision: wake.last_signal_decision,
             previous_temporal_value: match &wake.decision {
                 WorthQueryRetainedConditionalDecision::Evaluated(evidence, _) => evidence
-                    .retain_causal_observation().previous_temporal_value().cloned(),
+                    .retain_causal_observation()
+                    .previous_temporal_value()
+                    .cloned(),
                 _ => None,
             },
             application_attempt_ordinal: wake.application_attempted.then_some(wake.attempt),

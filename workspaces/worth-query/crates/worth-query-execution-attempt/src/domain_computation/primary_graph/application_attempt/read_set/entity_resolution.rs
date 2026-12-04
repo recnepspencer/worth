@@ -7,7 +7,7 @@ impl<Schema, Operation, Input, Scope, Phase>
 {
     pub fn resolve_entity<Aspect, Entity, Field, Value>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         field: Field,
         value: Value,
     ) -> Result<

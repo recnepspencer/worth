@@ -38,8 +38,9 @@ use crate::domain_computation::primary_graph::application_runtime::WorthQueryPri
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationAttemptDenial,
+use {
+    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 impl<Schema: 'static> ApplicationRuntimeRef<Schema>

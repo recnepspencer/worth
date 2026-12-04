@@ -1,8 +1,8 @@
 //! Typed content reads retain the ordinary field dependency and sticky refusal.
 use super::WorthQueryApplicationOperationInvariantProjectionReader as Reader;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
-    AdmittedContent, ContentReadDenial as Denial, HandlerExecutionDenial,
-    WorthQueryInvariantEntityIdentity,
+    AdmittedContent, ContentReadDenial as Denial, WorthQueryInvariantEntityIdentity,
 };
 
 use worth_query_declaration::facade::application_schema::{

@@ -13,11 +13,10 @@ pub use rt_req::{
     test_placement::{self, test_policy},
     with_advancement_for_test, with_bootstrap_advancement, with_bootstrap_advancement_from_request,
     MemberRequestExecution, QueryDispatch, QueryMemoryReservation, QueryRequestExecution,
-    TestHostRequest, WorthQueryAdvancementDenial, WorthQueryAdvancementEventForTest,
-    WorthQueryAdvancementEventKindForTest, WorthQueryAdvancementIdentityForTest,
-    WorthQueryAdvancementObservationForTest, WorthQueryAdvancementPhase,
-    WorthQueryBootstrapAdvancementPhase, WorthQueryReductionCourtSchedule,
-    WorthQueryForeignAdvancementPhase,
+    TestHostRequest, WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
+    WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
+    WorthQueryBootstrapAdvancementPhase, WorthQueryForeignAdvancementPhase,
+    WorthQueryReductionCourtSchedule,
 };
 
 mod bootstrap;
@@ -27,8 +26,8 @@ pub mod advancement {
     pub use super::advancement_denial;
     pub use super::{
         with_advancement_for_test, with_bootstrap_advancement, with_bootstrap_advancement_for_test,
-        with_bootstrap_advancement_from_request, TestHostRequest, WorthQueryAdvancementDenial,
-        WorthQueryAdvancementPhase, WorthQueryBootstrapAdvancementPhase,
+        with_bootstrap_advancement_from_request, TestHostRequest,
+        WorthQueryBootstrapAdvancementPhase,
     };
     pub use worth_query_execution_runtime::facade::request_execution::advancement::{
         advancement_observations_on_this_thread_for_test,

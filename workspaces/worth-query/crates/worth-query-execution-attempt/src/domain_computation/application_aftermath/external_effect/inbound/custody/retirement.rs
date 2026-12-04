@@ -1,8 +1,8 @@
 //! Accepted metadata stays inert while actual terminal receipts consume retirement.
 use super::*;
+use crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as Denial;
 use crate::domain_computation::primary_graph::{
-    WorthQueryHomeRetirementDenial as Denial, WorthQueryHomeRetirementOwner as Owner,
-    WorthQueryOperationHomeRetirementProgress as Progress,
+    WorthQueryHomeRetirementOwner as Owner, WorthQueryOperationHomeRetirementProgress as Progress,
 };
 use worth_query_execution_runtime::facade::ports::ProductPublicationReceiptInternalPort as _;
 

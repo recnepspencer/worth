@@ -234,9 +234,9 @@ pub fn execution_failed(
 pub fn projection_budget(
     kind: crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenialKind,
 ) -> Option<WorthQueryOutputDemandDenialKind> {
-    use crate::domain_computation::primary_graph::{
-        WorthQueryInvariantProjectionDenialKind as Invariant,
-        WorthQueryOperationProjectionDenialKind as Projection,
+    use {
+        crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenialKind as Projection,
+        worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind as Invariant,
     };
     match kind {
         Projection::InvariantAdmission(Invariant::ExecutionRequest(cause)) => {
@@ -260,7 +260,7 @@ pub fn projection_budget(
 /// Preserve an exact native output read through a producer suspension.
 pub fn handler_execution_failed(
     subject: &str,
-    error: crate::domain_computation::primary_graph::HandlerExecutionDenial,
+    error: worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
 ) -> WorthQueryOutputDemandDenial {
     if let Some(stop) = availability_stop(&error) {
         return stop;
@@ -348,9 +348,9 @@ pub fn denial(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain_computation::primary_graph::{
-        WorthQueryInvariantProjectionDenialKind as Invariant,
-        WorthQueryOperationProjectionDenialKind as Projection,
+    use {
+        crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenialKind as Projection,
+        worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind as Invariant,
     };
 
     #[test]

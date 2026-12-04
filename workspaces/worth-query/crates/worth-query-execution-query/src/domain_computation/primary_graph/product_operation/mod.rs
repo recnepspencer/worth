@@ -55,4 +55,4 @@ pub use security_basis::{
     SelectedPermissionSecurityStop, WorthQueryProductSecurityBasis,
     WorthQuerySelectedPermissionSecurityBasis,
 };
-pub use shared_query_basis::{SelectedQueryBasisRetentionStop, SharedSelectedProductOperation};
+pub use shared_query_basis::SharedSelectedProductOperation;

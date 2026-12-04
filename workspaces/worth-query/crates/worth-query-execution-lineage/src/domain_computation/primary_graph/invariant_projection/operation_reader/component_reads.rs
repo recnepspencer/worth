@@ -1,8 +1,4 @@
 //! Actual admitted operation scope is the only ordinary component issuance entrance.
-use super::super::{
-    WorthQueryInvariantProjectionComponent, WorthQueryInvariantProjectionTraversalDenial as Denial,
-    WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use super::*;
 use crate::domain_computation::primary_graph::{
     aggregate_observation::{AggregateObservation, AggregateSelection},
@@ -10,6 +6,7 @@ use crate::domain_computation::primary_graph::{
     schema_layout::ComponentSetBinding,
     source_facts::SourceFacts,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 use std::collections::BTreeSet;
 use worth_query_declaration::facade::application_schema::{
     ApplicationComponentSetRef, ApplicationOperationMarkerIdentity,
@@ -18,6 +15,10 @@ use worth_query_installation::facade::{
     WorthQueryOperationComponentReadScope, WorthQueryOperationGraphReadScope,
 };
 use worth_relational::facade::{identity::EntityId, runtime::RelationalPinnedRead};
+use {
+    super::super::WorthQueryInvariantProjectionComponent,
+    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
+};
 pub mod paths;
 pub mod public_reads;
 pub mod selection;

@@ -10,7 +10,7 @@ use worth_query_declaration::facade::application_operation::{
 
 pub fn prepare_body<Schema, Binding>(
     access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     runtime: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
     prepared: PreparedWorkflowAdvance<Schema, Binding::Operation, Binding::Input,
         <Binding::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope>,

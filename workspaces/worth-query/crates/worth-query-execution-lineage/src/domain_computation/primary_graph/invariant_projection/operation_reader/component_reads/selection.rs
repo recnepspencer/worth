@@ -2,8 +2,9 @@
 use super::*;
 use crate::domain_computation::primary_graph::{
     component_selection::acquisition::{self, CohortSourceCapture, ComponentAcquisitionReader},
-    root_path_selection::{RootPathOrientation, RootPathSelection},
+    root_path_selection::RootPathSelection,
 };
+use worth_query_execution_contracts::facade::RootPathOrientation;
 impl<
         Schema: ApplicationSchema,
         Operation: ApplicationOperationMarkerIdentity<Schema>,

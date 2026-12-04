@@ -10,9 +10,9 @@ use crate::domain_computation::primary_graph::application_contribution::producer
 use crate::domain_computation::primary_graph::application_output_demand::RetainedOutputReadmissionSource;
 use crate::domain_computation::primary_graph::application_output_demand::SelectedReadyReadmission;
 use crate::domain_computation::primary_graph::output_lineage::AcceptedCurrentCandidate;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 mod execution_plan;
 

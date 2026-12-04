@@ -5,8 +5,11 @@ use crate::domain_computation::primary_graph::{
     application_query::{
         managed_index::WorthQueryManagedIndexDenial, WorthQueryApplicationQueryAdmissionDenial,
     },
-    HandlerExecutionDenial, WorthQueryInvariantDecisionPlanDenial,
-    WorthQueryInvariantProjectionTraversalDenial,
+    WorthQueryInvariantDecisionPlanDenial,
+};
+use crate::{
+    domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial,
+    projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
 };
 use std::sync::Arc;
 use worth_query_installation::facade::WorthQueryApplicationQueryInstallationDenial;

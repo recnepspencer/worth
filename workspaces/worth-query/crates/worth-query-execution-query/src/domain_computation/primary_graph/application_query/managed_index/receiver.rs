@@ -6,17 +6,6 @@ use super::{
     },
     execution::ProviderExecutionDenial,
 };
-use crate::domain_computation::primary_graph::{
-    application_query::{
-        authorized_read::execute_authorized_read,
-        one_shot::{self},
-        read_execution::{self, read_plan::ReadPlan, ReadInterruption},
-        WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationOneShotResult,
-        WorthQueryApplicationProjection,
-    },
-    source_facts::SourceFactsAllocation,
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-};
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::{
@@ -25,6 +14,20 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::{
+            authorized_read::execute_authorized_read,
+            one_shot,
+            read_execution::{self, read_plan::ReadPlan, ReadInterruption},
+            WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationOneShotResult,
+            WorthQueryApplicationProjection,
+        },
+        source_facts::SourceFactsAllocation,
+        WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 mod context;
 mod eviction;

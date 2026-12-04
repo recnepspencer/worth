@@ -6,12 +6,13 @@ use super::installed_transport::{
 };
 use super::outcome::WorthQueryInboundPublicationDenial;
 use super::progression::{CompletionEvidence, CompletionProgress, PendingCompletion};
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-};
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_installation::facade::ApplicationSchema;
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub(super) fn publish_installed_transport_completion(
@@ -39,7 +40,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             request,
         ) {
             CompletionProgress::AlreadyCompleted => (Outcome::AlreadyCompleted, None),
-            CompletionProgress::AtomicPerformed(..) => unreachable!("transport completion has no domain mutation"),
+            CompletionProgress::AtomicPerformed(..) => {
+                unreachable!("transport completion has no domain mutation")
+            }
             CompletionProgress::Performed(publication, guard) => (
                 Outcome::Performed(PerformedInstalledTransportCompletion::new(
                     evidence,
@@ -59,8 +62,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             CompletionProgress::AtomicUnresolved(..) => {
                 unreachable!("installed transport does not execute a domain mutation")
             }
-            CompletionProgress::NoEffect | CompletionProgress::Rejected(_) =>
-                (Outcome::NoEffect(evidence), None),
+            CompletionProgress::NoEffect | CompletionProgress::Rejected(_) => {
+                (Outcome::NoEffect(evidence), None)
+            }
             CompletionProgress::Denied(denial) => {
                 (Outcome::Denied(evidence, transport_denial(denial)), None)
             }

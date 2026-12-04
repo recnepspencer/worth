@@ -22,7 +22,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
         }
         pub fn admit_output_demand<Family>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             source_result: crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource<
                 FamilySourceQuery<Schema, Family>,
                 FamilySourceValue<Schema, Family>,
@@ -64,7 +64,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_contribution_producer_demand_progression_selected_program {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_declaration::facade::application_program::ApplicationProgramIdentity;

@@ -11,7 +11,7 @@ use crate::basis::{WorthQueryProductBranch, WorthQueryProductBranchAdmissionDeni
 #[derive(Debug)]
 pub enum WorthQueryProductBranchCloseDenial {
     Selection(WorthQueryProductBranchAdmissionDenial),
-    Request(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    Request(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     OwnerUnavailable,
     AlreadyClosed,
     CapacityExhausted,

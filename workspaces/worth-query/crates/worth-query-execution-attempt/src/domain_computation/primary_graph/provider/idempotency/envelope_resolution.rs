@@ -3,7 +3,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use super::*;
 use crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
-use crate::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose;
+use crate::domain_computation::primary_graph::application_attempt::authored_resolution_purpose::AuthoredEnvelopeResolutionPurpose;
 use crate::domain_computation::primary_graph::application_attempt::idempotency::envelope_candidates::EnvelopeCandidates;
 impl WorthQueryPrimaryGraphProvider {
     pub fn resolve_envelope_idempotency_at_product(

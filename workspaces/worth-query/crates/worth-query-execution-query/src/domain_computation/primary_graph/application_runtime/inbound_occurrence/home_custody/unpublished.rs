@@ -1,8 +1,8 @@
 //! Actual recovered completion effects join their original journal acceptance or transport binding.
 use super::*;
 use crate::domain_computation::primary_graph::application_runtime::inbound_publication::recovered::RecordedCompletionContinuation;
-use crate::domain_computation::primary_graph::provider::inbound_completion::WorthQueryCompletionProvenance;
 use crate::domain_computation::primary_graph::provider::WorthQueryCanonicalCompletionRow;
+use worth_query_execution_attempt::facade::completion_provenance::WorthQueryCompletionProvenance;
 use worth_runtime_world::facade::WorldRecoveredUnpublishedEffects;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {

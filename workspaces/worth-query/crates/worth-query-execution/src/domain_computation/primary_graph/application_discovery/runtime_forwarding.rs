@@ -36,7 +36,7 @@ mod domain_computation_product_publication_discovery {
             self.inner
                 .release_product_publication_recovery(recovery, minimum_age_ticks)
         }
-        pub fn release_product_publication_recovery_in_advancement(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, recovery: WorthQueryProductUnpublishedRecovery, minimum_age_ticks: u64) -> Result<crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductUnpublishedRecoveryReleaseFailure>{
+        pub fn release_product_publication_recovery_in_advancement(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, recovery: WorthQueryProductUnpublishedRecovery, minimum_age_ticks: u64) -> Result<crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductUnpublishedRecoveryReleaseFailure>{
             self.inner
                 .release_product_publication_recovery_in_advancement(
                     phase,

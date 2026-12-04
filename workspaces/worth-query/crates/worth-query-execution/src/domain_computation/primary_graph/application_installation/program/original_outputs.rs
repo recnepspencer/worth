@@ -4,11 +4,6 @@ use crate::domain_computation::primary_graph::application_output_demand::{
     original_endpoint, WorthQueryCompletedOriginalReadOutputs, WorthQueryOriginalReadOutputDenial,
     WorthQueryOutputDemandSettlement,
 };
-use crate::domain_computation::primary_graph::{
-    application_query::WorthQueryRetainedQueryDependencies, WorthQueryAdvancementPhase,
-    WorthQueryApplicationReadObservation, WorthQueryOutputDemandDenial,
-    WorthQueryOutputDemandDenialKind,
-};
 use crate::publication_boundary::WorthQueryProgramPublicationAccess;
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -18,6 +13,14 @@ use worth_query_declaration::facade::application_program::{
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_query::facade::ports::CompletedOriginalReadOutputsInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::WorthQueryRetainedQueryDependencies,
+        WorthQueryApplicationReadObservation, WorthQueryOutputDemandDenial,
+        WorthQueryOutputDemandDenialKind,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S>>
     WorthQueryProgramApplicationRuntime<S, P>

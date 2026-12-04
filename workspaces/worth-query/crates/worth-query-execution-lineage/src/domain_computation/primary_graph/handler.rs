@@ -39,3 +39,5 @@ impl From<worth_query_admission::facade::authenticated_principal::WorthQueryRequ
         }
     }
 }
+
+pub(crate) mod outcome;

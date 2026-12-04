@@ -1,16 +1,21 @@
 //! Select once under the request owner; retain its reservation into the candidate.
-use super::super::{
-    application_contribution::{QueryMemoryReservation, QueryRequestExecution},
-    HandlerExecutionDenial, HandlerResult, WorthQueryAdvancementDenial,
-    WorthQueryManagedComputationResourceDenial,
-};
 use super::WorthQueryOperationBodyDenial;
+use crate::domain_computation::primary_graph::handler::outcome::{
+    HandlerExecutionDenial, HandlerResult,
+};
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::{
     application_operation::ApplicationCanonicalInput,
     application_schema::{ApplicationNativeInputAdmissionDenial, ApplicationOperationBodyProgram},
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBinding;
+use {
+    super::super::{
+        application_contribution::{QueryMemoryReservation, QueryRequestExecution},
+        WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 
 pub struct PreparedBodyInputs {
     pub values: Vec<Option<AspectValue>>,

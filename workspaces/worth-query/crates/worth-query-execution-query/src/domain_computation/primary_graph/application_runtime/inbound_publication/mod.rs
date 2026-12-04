@@ -5,14 +5,14 @@ pub mod atomic;
 pub mod custody;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_publication::installed_transport;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_publication::outcome;
-pub mod progression;
 mod pending;
+pub mod progression;
 pub mod recovered;
 pub mod transport_progression;
 
 pub use custody::InstalledTransportCloseCustody;
 pub use custody::InstalledTransportCompletionCustody;
-pub use custody::{InstalledTransportPendingReason, InstalledTransportResumeOutcome};
+pub use custody::InstalledTransportResumeOutcome;
 pub use installed_transport::InstalledTransportCompletion;
 pub use installed_transport::PerformedInstalledTransportCompletion;
 pub use outcome::WorthQueryPerformedInboundCompletion;

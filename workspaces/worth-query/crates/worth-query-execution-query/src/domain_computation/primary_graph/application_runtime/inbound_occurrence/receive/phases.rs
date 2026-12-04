@@ -11,8 +11,8 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::super::WorthQueryInstalledInboundVerifier;
 use super::super::super::inbound_publication::atomic::InboundApplication;
+use super::super::WorthQueryInstalledInboundVerifier;
 use super::{
     WorthQueryInboundAdmission, WorthQueryInboundAdmissionDenial as Denial,
     WorthQueryInboundReceipt,
@@ -40,7 +40,7 @@ pub struct WorthQueryAuthenticatedInboundOccurrence<'a, Schema> {
 pub enum CorrelationDecision {
     Original(WorthQueryCommittedDispatchOutboxObservation),
     ExistingCustody(WorthQueryInboundCustodyAdmission),
-    Completed(super::WorthQueryInboundReceiptPosture),
+    Completed(worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture),
 }
 
 /// Authenticated meaning tied to exact owner provenance or retained custody.
@@ -75,7 +75,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     /// The phase witnesses admission before verifier, provenance, or custody access.
     pub fn authenticate_inbound_in_advancement<'a>(
         &'a self,
-        _phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        _phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         handle: &WorthQueryInboundVerifierHandle,
         envelope: &'a [u8],
         outer: Option<&'a InboundApplication>,
@@ -151,7 +151,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryAuthenticatedInboundOccurrence<'a,
     /// The phase witnesses admission before verifier, provenance, or custody access.
     pub(crate) fn correlate_in_advancement(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryCorrelatedInboundOccurrence<'a, Schema>, Denial> {
         let execution = phase
             .execution_request_for(&self.runtime.runtime.product_runtime)
@@ -173,7 +173,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryCorrelatedInboundOccurrence<'a, Sc
     /// The phase witnesses admission before verifier, provenance, or custody access.
     pub(crate) fn accept_in_advancement(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryAdmittedInboundOccurrence<'a, Schema>, Denial> {
         let execution = phase
             .execution_request_for(&self.authenticated.runtime.runtime.product_runtime)
@@ -201,7 +201,7 @@ impl<Schema: ApplicationSchema> WorthQueryAdmittedInboundOccurrence<'_, Schema> 
     /// Consume accepted custody under the supplied actual runtime advancement.
     pub fn execute_in_advancement(
         mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceipt, Denial> {
         self.progress(phase, request)
@@ -209,7 +209,7 @@ impl<Schema: ApplicationSchema> WorthQueryAdmittedInboundOccurrence<'_, Schema> 
 
     fn progress(
         &mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceipt, Denial> {
         let execution = phase
@@ -218,8 +218,14 @@ impl<Schema: ApplicationSchema> WorthQueryAdmittedInboundOccurrence<'_, Schema> 
         // Progression owns settlement of this claim. Disarm Drop before it can
         // become retryable and another caller can claim the same custody slot.
         let admission = self.admission.take().expect("sealed admitted phase");
-        self.runtime
-            .execute_inbound_admission(&execution, phase, self.outer, admission, self.envelope, request)
+        self.runtime.execute_inbound_admission(
+            &execution,
+            phase,
+            self.outer,
+            admission,
+            self.envelope,
+            request,
+        )
     }
 
     pub fn progress_for_test(

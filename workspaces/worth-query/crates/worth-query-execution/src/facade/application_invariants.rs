@@ -64,6 +64,9 @@ pub use worth_foundational::facade::RelationDirection;
 pub use crate::domain_computation::primary_graph::{AdmittedContent, ContentReadDenial};
 
 pub use crate::domain_computation::primary_graph::invariant_projection::{
-    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
     WorthQueryInvariantProjectionWalk, WorthQueryRelationWalkLimit, WorthQueryRelationWalkLimits,
+};
+
+pub use worth_query_execution_lineage::facade::projection_traversal_denial::{
+    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
 };

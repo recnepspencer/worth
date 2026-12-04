@@ -1,5 +1,5 @@
 //! Retrospective custody of the root that fulfilled a performed source.
-use super::WorthQueryOutputSettlementPosture;
+use crate::domain_computation::primary_graph::application_attempt::output_settlement_posture::WorthQueryOutputSettlementPosture;
 use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;
 use std::sync::Arc;
 

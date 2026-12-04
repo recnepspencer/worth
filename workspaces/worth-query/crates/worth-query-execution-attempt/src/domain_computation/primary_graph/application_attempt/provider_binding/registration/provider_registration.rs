@@ -60,7 +60,9 @@ pub struct WorthQueryPrimaryGraphApplicationAttempt {
 }
 
 impl WorthQueryPrimaryGraphApplicationAttempt {
-    pub(crate) fn take_savepoint_transaction(&mut self) -> Option<Box<crate::ports::SavepointTransaction>> {
+    pub(crate) fn take_savepoint_transaction(
+        &mut self,
+    ) -> Option<Box<crate::ports::SavepointTransaction>> {
         self.effects.take_savepoint_transaction()
     }
 
@@ -214,7 +216,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         provider: &WorthQueryPrimaryGraphProvider,
     ) -> Result<
         (bool, bool, bool),
-        crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial,
+        worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial,
     > {
         assert!(self.live_delivery_reservation.is_none());
         assert!(self.publication_recovery_reservation.is_none());

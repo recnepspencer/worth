@@ -2,7 +2,7 @@
 // proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/transitive.rs:207-230 sha256:c4445df813a71c7a4f1ee5f1f37804cc216d88841543a463b302eda198dc97fa
 // proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/universal.rs:18-124 sha256:8efbd4aa8a3487d349cc23869dec1131a9d9a715a09d47c1b49bb3c908c4f902
 // proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:149-213 sha256:b8013b7dccb1d05fa5f24f9fcd22c741c4995441196e47a1e87d4d63923bb615
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:77-96 sha256:583399aa7b3299808eb83fa8aa3700ef9d65a4480e375cce4be2e07c6d736da4
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:80-99 sha256:583399aa7b3299808eb83fa8aa3700ef9d65a4480e375cce4be2e07c6d736da4
 // ReBAC reach and ordered paging over a finite committed graph.
 module Rebac {
   const HONOR_DENY: bool

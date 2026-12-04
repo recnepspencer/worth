@@ -1,7 +1,7 @@
 //! Typed caller disclosure, publication, and requested-output progression.
 use super::*;
 mod own_publication;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 /// What one pass of a caller over its own row answered.
 pub enum CallerPass<Query, Value> {

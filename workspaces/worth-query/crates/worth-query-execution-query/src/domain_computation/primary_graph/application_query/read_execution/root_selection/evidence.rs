@@ -6,14 +6,16 @@ use crate::domain_computation::primary_graph::application_query::{
     },
     read_execution::{relational_read_denial, WorthQueryApplicationReadExecutionDenialKind},
 };
-use crate::domain_computation::primary_graph::{
-    source_facts::{SourceFactReadDenial, SourceFactsBuilder},
-    structural_walk::StructuralWalkDependencies,
-    WorthQueryPrimaryGraphLayout,
-};
 use std::sync::Arc;
 use worth_foundational::facade::{AspectKey, FieldKey};
 use worth_relational::facade::{identity::EntityId, runtime::VisibilityProjectionView};
+use {
+    crate::domain_computation::primary_graph::{
+        source_facts::SourceFactsBuilder, structural_walk::StructuralWalkDependencies,
+        WorthQueryPrimaryGraphLayout,
+    },
+    worth_query_execution_contracts::facade::SourceFactReadDenial,
+};
 
 #[derive(Default)]
 pub struct RootPathSourceBuilder {

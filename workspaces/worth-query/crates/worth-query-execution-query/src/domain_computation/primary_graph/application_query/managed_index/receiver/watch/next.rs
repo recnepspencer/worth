@@ -88,8 +88,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 context.selected.product().observation(),
             ) {
                 match cause {
-                    crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Execution(cause) => return Err(ReceiverCause::Execution(cause)),
-                    crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Unavailable(_) => {
+                    worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Execution(cause) => return Err(ReceiverCause::Execution(cause)),
+                    worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Unavailable(_) => {
                         watch.terminate(Disposition::Cancelled).map_err(|_| ReceiverCause::Refused(Refusal::TerminalReleaseMismatch))?;
                         return Ok(WorthQueryManagedIndexWatchOutcome::Unavailable);
                     }

@@ -37,7 +37,7 @@ impl WorthQueryProviderSessionGrant {
     pub fn prepare<'run>(
         self,
         receiver: WorthQueryProviderSessionReceiver<'run>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
     ) -> Result<WorthQueryPreparedProviderSession<'run>, WorthQueryProviderSessionFailure> {
         let provider = receiver.plan.preparation_provider();
         self.prepare_with_receiver(phase, phase.world_owner(), &provider, || Ok(receiver))
@@ -45,7 +45,7 @@ impl WorthQueryProviderSessionGrant {
 
     pub(crate) fn prepare_with_receiver<'run>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
         owner: Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity>,
         provider: &std::sync::Arc<super::super::WorthQueryGraphProviderAnchor>,
         receiver: impl FnOnce() -> Result<
@@ -77,7 +77,7 @@ impl WorthQueryProviderSessionGrant {
 pub trait ProviderSessionGrantInternalPort: Sized {
     fn prepare_with_receiver<'run>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
         owner: Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity>,
         provider: &std::sync::Arc<super::super::WorthQueryGraphProviderAnchor>,
         receiver: impl FnOnce() -> Result<
@@ -90,7 +90,7 @@ pub trait ProviderSessionGrantInternalPort: Sized {
 impl ProviderSessionGrantInternalPort for WorthQueryProviderSessionGrant {
     fn prepare_with_receiver<'run>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
         owner: Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity>,
         provider: &std::sync::Arc<super::super::WorthQueryGraphProviderAnchor>,
         receiver: impl FnOnce() -> Result<

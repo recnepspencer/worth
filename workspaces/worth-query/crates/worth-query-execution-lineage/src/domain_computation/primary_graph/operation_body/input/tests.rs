@@ -1,4 +1,3 @@
-use super::{validate_admitted, QueryRequestExecution, WorthQueryAdvancementDenial};
 use crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial;
 use std::{cell::Cell, num::NonZeroUsize};
 use worth_foundational::{
@@ -9,6 +8,10 @@ use worth_query_admission::facade::authenticated_principal::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationNativeInputDecodeResources;
 use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
+use {
+    super::{validate_admitted, QueryRequestExecution},
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 
 #[test]
 fn decoder_is_not_called_when_its_declared_work_or_memory_is_refused() {

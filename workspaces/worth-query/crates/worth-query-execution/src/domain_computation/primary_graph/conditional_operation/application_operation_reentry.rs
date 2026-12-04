@@ -1,5 +1,5 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 mod admitted_projection;
 mod attempt_progression;
 mod denial;
@@ -92,7 +92,7 @@ pub enum WorthQueryTemporalAdmissionTerminalFailure {
     Entity(crate::domain_computation::primary_graph::WorthQueryEntityResolutionRefusalKind),
     Authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial),
     Projection(crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenialKind),
-    Invariant(crate::domain_computation::primary_graph::WorthQueryInvariantProjectionDenialKind),
+    Invariant(worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind),
 }
 
 pub(super) struct WorthQueryTemporalReentryAttempt<Input> {
@@ -217,8 +217,10 @@ where
         >,
     LifecycleValue: Clone,
     Authorization: super::WorthQueryTemporalOperationAuthorization<Schema, Operation, Input, Scope>,
-    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
-    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    RevisionField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    LifecycleField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
     DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
 {
     let selected = product.observation();

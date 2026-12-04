@@ -12,7 +12,9 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_local_action<S, O, I, Scope, Spec, B>(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     selected: &dyn crate::ports::SelectedProductOperationRef<'_, S>,
     installed: &WorthQueryInstalledApplicationWorkflowSpec<S, Spec>,
     instance: PublishedWorkflowInstanceRef,

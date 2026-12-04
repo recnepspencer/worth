@@ -1,9 +1,6 @@
 use worth_execution::ExecutionArray;
 
-pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_discovery::workflow::{
-    denial::WorthQueryWorkflowReadDenial, WorthQueryWorkflowReadBasis,
-    WorthQueryWorkflowRecordedActor,
-};
+pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_discovery::workflow::{WorthQueryWorkflowReadBasis, WorthQueryWorkflowRecordedActor};
 
 /// Recorded roles of one transition at the selected observation.
 pub struct WorthQueryWorkflowTransitionActors {
@@ -36,15 +33,4 @@ pub enum WorthQueryWorkflowAudit {
         end: Option<worth_foundational::facade::WorkflowEndingActorProvenance>,
         transitions: ExecutionArray<WorthQueryWorkflowTransitionActors>,
     },
-}
-
-/// Recorded instance state, independent of whether a command is currently legal.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryWorkflowObservedState {
-    Ready,
-    Completed,
-    Cancelled,
-    Migrated,
-    Terminated,
-    DeadlineElapsed,
 }

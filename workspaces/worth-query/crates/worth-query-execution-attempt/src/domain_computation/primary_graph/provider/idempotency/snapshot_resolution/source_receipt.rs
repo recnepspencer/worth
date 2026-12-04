@@ -116,7 +116,7 @@ pub(super) fn read_original(
         .provider
         .original_aftermath_causality(execution, context.runtime, &publication, owner, binding.outcome)
         .map_err(|cause| {
-            if let super::super::super::aftermath_causality::WorthQueryAftermathCausalityReadDenial::ExecutionDenied(cause) = cause {
+            if let crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::ExecutionDenied(cause) = cause {
                 Denial::ExecutionDenied(cause)
             } else { Denial::Unavailable }
         })?;

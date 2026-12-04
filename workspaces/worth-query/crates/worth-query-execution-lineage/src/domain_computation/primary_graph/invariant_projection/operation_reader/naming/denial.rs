@@ -8,7 +8,7 @@ use worth_relational::facade::runtime::CustomInvariantNameReadDenial;
 
 use super::super::current_output::WorthQueryCurrentOutputDenial;
 use super::super::decision_plan::WorthQueryInvariantDecisionPlanDenial;
-use crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenial;
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 
 /// Why a decision reader refused a persistent-name read before reading.
 ///

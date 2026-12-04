@@ -1,6 +1,6 @@
 //! Original native output-verification stops at demand admission boundaries.
-use super::super::invariant_projection::ConsumedOutputVerificationStop as Stop;
 use super::super::{WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind as Kind};
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
 pub fn verification_denial(
     stop: Stop,
     subject: impl Into<std::borrow::Cow<'static, str>>,

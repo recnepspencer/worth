@@ -50,6 +50,7 @@ pub mod signed_creation {
 }
 pub mod snapshot_lease;
 pub mod provider_execution {
+    pub(crate) mod transport_dispatch_outcome;
     pub mod external_dispatch {
         pub mod denial;
         pub mod durable_attempt;
@@ -97,11 +98,11 @@ pub use fact::{
     candidate_support_source_stop, consult_observation, observe_adjacency,
     observe_indexed_candidates, observe_indexed_entity_selection,
     reobserve_indexed_entity_selection, AppliedSourceAlignment, FactMovement,
-    IndexedSelectionReobserveDenial, ManagedSourceRead, ManagedSourceReadKey, Movement, ObservedRetained, SourcePublicationRead,
-    SourceReadAuthorization, SourceReadAuthorizationKey, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationFactKey, WorthQueryApplicationObservedFact,
-    WorthQueryApplicationObservedRelation, WorthQueryIndexedSelectionRefusal,
-    WorthQuerySourceCurrentnessFailure,
+    IndexedSelectionReobserveDenial, ManagedSourceRead, ManagedSourceReadKey, Movement,
+    ObservedRetained, SourcePublicationRead, SourceReadAuthorization, SourceReadAuthorizationKey,
+    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationFactKey,
+    WorthQueryApplicationObservedFact, WorthQueryApplicationObservedRelation,
+    WorthQueryIndexedSelectionRefusal, WorthQuerySourceCurrentnessFailure,
 };
 pub use idempotency::WorthQueryApplicationIdempotencyBinding;
 pub use idempotency_resolution::{
@@ -127,3 +128,7 @@ pub use read_set::{
 };
 pub use retained_decision_facts::endpoints::AdmittedAdjacencyEndpoints as WorthQueryApplicationSourceAdjacencyEndpoints;
 pub use retained_decision_facts::StorageControl;
+
+pub(crate) mod aftermath_causal_role;
+
+pub(crate) mod output_settlement_posture;

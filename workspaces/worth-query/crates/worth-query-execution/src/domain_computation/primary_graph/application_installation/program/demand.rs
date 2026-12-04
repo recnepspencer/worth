@@ -2,7 +2,6 @@ use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPo
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 mod advancement;
 mod source_recovery;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -14,6 +13,7 @@ use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationStructuredValueBinding,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use super::WorthQueryProgramApplicationRuntime;
 mod dependent;
@@ -104,7 +104,7 @@ where
 {
     pub fn admit_program_root_output<Root>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         source: WorthQueryApplicationOutputDemandSource<
             SourceQuery<Schema, WorthQueryProgramRootDemand<Schema, Root>>,
@@ -243,7 +243,7 @@ where
 
     pub fn recover_program_root_output<Root>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         source: WorthQueryApplicationOutputDemandSource<
             SourceQuery<Schema, WorthQueryProgramRootDemand<Schema, Root>>,
@@ -307,7 +307,7 @@ where
 
     pub fn admit_performed_program_root_output<Root>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         source: WorthQueryApplicationOutputDemandSource<
             SourceQuery<Schema, WorthQueryProgramRootDemand<Schema, Root>>,

@@ -11,12 +11,12 @@ use crate::domain_computation::primary_graph::conditional_operation::installatio
 use crate::domain_computation::primary_graph::conditional_operation::WorthQuerySelectedSignalProjections;
 use crate::domain_computation::primary_graph::managed_bridge::conditional_execution::ConditionalExecutionOwner;
 use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQueryObservedSource;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_runtime_bridge::facade::BridgeConditionalDenial;
 
 const OUTPUT_SCHEDULE_DOMAIN: &[u8] = b"worth-query:output-schedule:v1";
@@ -181,7 +181,7 @@ where
             u64,
             u64,
         ) -> Result<
-            crate::domain_computation::primary_graph::WorthQueryConditionalSignalDecision,
+            worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision,
             BridgeConditionalDenial,
         >,
     ) -> Result<WorthQueryOutputSchedulingResult, WorthQueryOutputDemandDenial> {
@@ -246,7 +246,7 @@ where
                 return scheduling_refusal(&selected.identity, error);
             }
         };
-        use crate::domain_computation::primary_graph::WorthQueryConditionalSignalDecision as Decision;
+        use worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision as Decision;
         match decision {
             Decision::Eligible => Ok(WorthQueryOutputSchedulingResult::Scheduled),
             Decision::Deferred => Ok(WorthQueryOutputSchedulingResult::Deferred),

@@ -107,7 +107,7 @@ where
                 let execution = active_phase
                     .execution_request_for(self.product_runtime())
                     .map_err(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from,
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
                     )?;
                 Ok(
                     match candidate
@@ -115,11 +115,10 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry
-                            .compare_and_commit_elevation_request_for_program(
-                                &execution,
-                                idempotency,
-                            ),
+                        Ok(entry) => entry.compare_and_commit_elevation_request_for_program(
+                            &execution,
+                            idempotency,
+                        ),
                         Err(outcome) => outcome,
                     },
                 )
@@ -158,7 +157,7 @@ where
                 let execution = active_phase
                     .execution_request_for(self.product_runtime())
                     .map_err(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from,
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
                     )?;
                 Ok(
                     match candidate
@@ -166,12 +165,11 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry
-                            .compare_and_commit_elevation_approval_for_program(
-                                &execution,
-                                idempotency,
-                                None,
-                            ),
+                        Ok(entry) => entry.compare_and_commit_elevation_approval_for_program(
+                            &execution,
+                            idempotency,
+                            None,
+                        ),
                         Err(outcome) => outcome,
                     },
                 )
@@ -210,7 +208,7 @@ where
                 let execution = active_phase
                     .execution_request_for(self.product_runtime())
                     .map_err(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from,
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
                     )?;
                 Ok(
                     match candidate
@@ -261,7 +259,7 @@ where
                 let execution = active_phase
                     .execution_request_for(self.product_runtime())
                     .map_err(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from,
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
                     )?;
                 Ok(
                     match candidate
@@ -324,7 +322,7 @@ where
                 let execution = active_phase
                     .execution_request_for(self.product_runtime())
                     .map_err(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from,
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
                     )?;
                 Ok(
                     match candidate
@@ -332,11 +330,10 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry
-                            .compare_and_commit_capability_delegation_for_program(
-                                &execution,
-                                idempotency,
-                            ),
+                        Ok(entry) => entry.compare_and_commit_capability_delegation_for_program(
+                            &execution,
+                            idempotency,
+                        ),
                         Err(outcome) => outcome,
                     },
                 )
@@ -372,7 +369,7 @@ where
                 let execution = active_phase
                     .execution_request_for(self.product_runtime())
                     .map_err(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from,
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
                     )?;
                 Ok(
                     match candidate
@@ -380,11 +377,10 @@ where
                         .expect("candidate admitted once")
                         .in_advancement(&active_phase)
                     {
-                        Ok(entry) => entry
-                            .compare_and_commit_capability_revocation_for_program(
-                                &execution,
-                                idempotency,
-                            ),
+                        Ok(entry) => entry.compare_and_commit_capability_revocation_for_program(
+                            &execution,
+                            idempotency,
+                        ),
                         Err(outcome) => outcome,
                     },
                 )

@@ -1,9 +1,5 @@
 //! Source-program dispatch into the existing typed capability admission owner.
 mod effect;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrincipalResolutionMode,
-    WorthQuerySelectedProductOperation,
-};
 pub(super) use effect::{AdoptionEffect, AdoptionEffectOutcome, AdoptionEffectRefusal};
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -13,6 +9,12 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationOperationRef,
 };
 use worth_query_installation::facade::ApplicationSchema;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryPrincipalResolutionMode, WorthQuerySelectedProductOperation,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 /// Why the selected source program refused inspection or adoption.
 /// Authorization refusals perform no adoption effects and preserve carried custody.
@@ -23,7 +25,7 @@ pub enum WorthQueryProgramAdoptionAuthorizationDenial {
         requested: crate::basis::WorthQueryProductBranch,
     },
     ProductSelection(crate::basis::WorthQueryProductBranchAdmissionDenial),
-    Inspection(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial),
+    Inspection(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial),
     CapabilityNotDeclared,
     DryRunRequired,
     InstalledMeaningChanged,

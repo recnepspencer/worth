@@ -1,4 +1,5 @@
 //! Canonical retained descriptors and membership on the exact selected branch.
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial;
 use super::*;
 use crate::domain_computation::primary_graph::workflow::definition::{
     read_recorded_definition, RecordedWorkflowDefinition,

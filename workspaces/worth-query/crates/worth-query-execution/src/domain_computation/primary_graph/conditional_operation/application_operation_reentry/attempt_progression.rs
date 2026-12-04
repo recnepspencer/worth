@@ -1,5 +1,5 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationOperation, WorthQueryTemporalIntentCandidate,
 };
@@ -133,8 +133,10 @@ where
     LifecycleValue: Clone,
     Authorization:
         super::super::WorthQueryTemporalOperationAuthorization<Schema, Operation, Input, Scope>,
-    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
-    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    RevisionField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    LifecycleField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
     DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
 {
     let selected = runtime

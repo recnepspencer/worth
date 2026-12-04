@@ -43,7 +43,7 @@ pub trait ResourceCausePort: worth_execution::report::Reportable + Send + Sync {
     ) -> Option<worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption>;
     fn advancement_denial(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial>;
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>;
     fn selection_denial(&self) -> Option<&crate::basis::WorthQueryProductBranchAdmissionDenial>;
     fn recovery_denial(
         &self,
@@ -153,8 +153,7 @@ impl WorthQueryResourceActionDenial {
 
     pub fn advancement_denial(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial>
-{
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         self.cause.advancement_denial()
     }
 

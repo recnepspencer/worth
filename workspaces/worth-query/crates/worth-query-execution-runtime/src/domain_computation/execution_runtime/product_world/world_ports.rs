@@ -149,9 +149,9 @@ impl super::WorthQueryProductRuntime {
     pub(crate) fn with_execution_placement<R>(
         &self,
         body: impl for<'owner> FnOnce(RuntimeWorldExecutionPlacement<'owner>) -> R,
-    ) -> Result<R, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial> {
+    ) -> Result<R, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         self.fields().owner.publication_port().with_execution_placement(body).map_err(|_| {
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
                 crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::NoActiveExecutionScope,
             )
         })

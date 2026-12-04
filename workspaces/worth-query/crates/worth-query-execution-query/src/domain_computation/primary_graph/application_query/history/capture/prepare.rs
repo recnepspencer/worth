@@ -10,9 +10,8 @@ use worth_relational::facade::history::{
 
 use super::super::super::projection::WorthQueryApplicationDisclosedProjectionTree;
 use super::super::{
-    admission::HistoryMetadataAdmission,
-    bounds::WorthQueryApplicationHistoryCaptureLimits as Limits,
-    denial::WorthQueryApplicationHistoryDenial as Denial, request_stage, SubjectPlan,
+    admission::HistoryMetadataAdmission, denial::WorthQueryApplicationHistoryDenial as Denial,
+    request_stage, SubjectPlan,
 };
 use super::{walk::CaptureWalk, PreparedHistoryCapture};
 use crate::domain_computation::primary_graph::{
@@ -22,6 +21,7 @@ use crate::domain_computation::primary_graph::{
     },
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrimaryGraphLayout,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryCaptureLimits as Limits;
 
 /// Called only from the genuine authorized-read callback at its admitted security snapshot.
 #[allow(clippy::too_many_arguments)]

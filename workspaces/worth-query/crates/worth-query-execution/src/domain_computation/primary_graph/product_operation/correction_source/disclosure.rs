@@ -1,9 +1,5 @@
 //! Disclose one original subject under the target's current query authority.
 use super::{WorthQuerySelectedCorrectionSource, WorthQuerySelectedProductOperation};
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationQueryAccessContext,
-    WorthQueryApplicationQueryControls, WorthQueryPrincipalResolutionMode,
-};
 use std::{any::TypeId, num::NonZeroUsize};
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -22,6 +18,13 @@ use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPo
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationQueryAccessContext, WorthQueryApplicationQueryControls,
+        WorthQueryPrincipalResolutionMode,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 #[derive(Debug)]
 /// A source-disclosure, semantic-comparison or inverse-derivation refusal.
@@ -37,7 +40,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
     SourceAlreadyReversed,
     Selection(Box<super::WorthQueryCorrectionSelectionDenial>),
     History(
-        crate::domain_computation::primary_graph::provider::WorthQueryAftermathCausalityReadDenial,
+        worth_query_execution_attempt::facade::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial,
     ),
     OriginalSubjectChanged,
     SubjectNotDisclosed,
@@ -63,7 +66,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
     RequiredOutputReconciliation,
     Workflow(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial),
     TargetProgram(
-        crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial,
+        worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
     ),
     Basis(worth_relational::facade::snapshots::RelationalSnapshotAdmissionDenial),
     DependencyComparison(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial),

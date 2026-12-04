@@ -4,15 +4,18 @@ use crate::discovery_boundary::discovery_currentness::WorthQueryRetainedQueryDep
 use crate::domain_computation::primary_graph::{
     structural_walk::memory, WorthQueryPrimaryGraphApplicationRuntime,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
-    WorthQueryOutputDemandSettlement,
-};
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
+        WorthQueryOutputDemandSettlement,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 type Settlement = WorthQueryOutputDemandSettlement;
 type Read = WorthQueryApplicationReadObservation;

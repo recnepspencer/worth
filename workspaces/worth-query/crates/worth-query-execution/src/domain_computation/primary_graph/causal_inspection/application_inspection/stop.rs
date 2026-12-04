@@ -1,11 +1,13 @@
 //! Original owner causes and their backing survive the complete fresh request.
 use super::{admission::InspectionAdmissionDenial, request::binding::InspectionBindingDenial};
-use crate::domain_computation::primary_graph::{
-    admitted_capture::CaptureStop, application_contribution::WorthQueryAdvancementDenial,
-    WorthQueryApplicationQueryAdmissionDenial, WorthQueryEntityResolutionDenial,
-    WorthQueryPrincipalResolutionDenial,
-};
 use worth_execution::{ExecutionMemoryReservation, WorkCeilingDenial};
+use {
+    crate::domain_computation::primary_graph::{
+        admitted_capture::CaptureStop, WorthQueryApplicationQueryAdmissionDenial,
+        WorthQueryEntityResolutionDenial, WorthQueryPrincipalResolutionDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 mod captured_domain;
 mod kind;
 mod resource;
@@ -70,7 +72,8 @@ pub struct WorthQueryApplicationInspectionDenial {
 impl WorthQueryApplicationInspectionDenial {
     /// A requested source/producer join refused after fresh diagnostic admission.
     pub fn producer_connection_refusal(&self) -> Option<super::WorthQueryProducerConnectionDenial> {
-        self.connection_refusal().and_then(super::connection::ConnectionRefusal::producer_denial)
+        self.connection_refusal()
+            .and_then(super::connection::ConnectionRefusal::producer_denial)
     }
 
     /// Evaluation refusal after both original source and query diagnostics were admitted.

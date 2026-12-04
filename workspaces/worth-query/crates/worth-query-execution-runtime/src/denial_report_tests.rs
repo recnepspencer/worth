@@ -67,14 +67,13 @@ const _: fn() = || {
     use crate::facade::{
         artifact_owner::*, basis::*, basis_identities::*, convergence_epoch::*,
         domain_evidence_binding::*, execution_runtime::product_world::*, managed_run::*,
-        operation_binding::*, ports::*, provider_session::*, request_execution::advancement::*,
+        operation_binding::*, ports::*, provider_session::*,
     };
     fn assert_contract<T: Reportable + std::fmt::Display + std::error::Error>() {}
     assert_contract::<GraphStartCause>();
     assert_contract::<GraphStartDenial<WorthQueryWorkflowGraphExecutionStartFailureKind>>();
     assert_contract::<OpaquePrerequisiteDenial>();
     assert_contract::<RuntimeHomeRetirementDenial>();
-    assert_contract::<WorthQueryAdvancementDenial>();
     assert_contract::<WorthQueryApplicationBasisRegistrationDenial>();
     assert_contract::<WorthQueryArtifactDenial>();
     assert_contract::<WorthQueryArtifactNativeAccessDenial>();
@@ -146,7 +145,10 @@ fn bridge_basis_refusal_retains_the_exact_relational_branch() {
     assert!(!error.to_string().contains("private-branch"));
     let report = error.to_operator_report(DiagnosticDetail::Redacted);
     assert_eq!(report.chain().len(), 2);
-    assert!(report.chain().iter().all(|frame| frame.detail() == &ReportDetail::Withheld));
+    assert!(report
+        .chain()
+        .iter()
+        .all(|frame| frame.detail() == &ReportDetail::Withheld));
 }
 
 #[test]

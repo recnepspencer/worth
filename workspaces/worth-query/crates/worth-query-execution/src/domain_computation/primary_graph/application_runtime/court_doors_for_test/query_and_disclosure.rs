@@ -15,7 +15,7 @@ mod domain_computation_primary_graph_application_query_observed_source_prepared_
         #[doc(hidden)]
         pub fn prepare_application_source_expectation_for_test<Binding, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             admission: &WorthQueryAdmittedApplicationOperation<
                 Schema,
                 Binding::Operation,

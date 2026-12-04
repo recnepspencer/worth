@@ -40,8 +40,8 @@ impl WorthQueryOutputDemandDenial {
     #[doc(hidden)]
     pub fn take_requested_output_for_test(
         &mut self,
-    ) -> Option<crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead>
-    {
+    ) -> Option<crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>
+{
         Self::take_requested_output(self)
     }
 }

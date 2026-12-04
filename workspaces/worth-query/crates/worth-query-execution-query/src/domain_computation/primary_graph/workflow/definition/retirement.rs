@@ -1,18 +1,20 @@
 //! Definition retirement preparation for one selected branch occurrence.
 
-use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec};
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+use worth_query_installation::facade::{
+    ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
+};
 
 use super::{WorkflowDefinitionBindingDenial, WorkflowDefinitionPreparationDenial};
 use crate::basis::WorthQueryProductBranchReadIdentity;
@@ -112,7 +114,7 @@ pub struct WorthQueryWorkflowDefinitionRetirementAdapter;
 impl WorthQueryWorkflowDefinitionRetirementAdapter {
     #[doc(hidden)]
     pub fn prepare<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &dyn crate::ports::SelectedProductOperationRef<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         definition: PublishedWorkflowDefinitionRef,
@@ -156,18 +158,19 @@ impl WorthQueryWorkflowDefinitionRetirementAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
-                Ok(request) => request,
-                Err(cause) => return WorkflowDefinitionRetirementOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
+        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            Ok(request) => request,
+            Err(cause) => {
+                return WorkflowDefinitionRetirementOutcome::Application(
+                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
                         cause,
                     )
                     .into_commit_outcome()
                     .landed()
                     .expect_err("a foreign phase cannot commit"),
-                ),
-            };
+                )
+            }
+        };
         let execution = &phase_request;
 
         runtime.compare_and_commit_workflow_definition_retirement(

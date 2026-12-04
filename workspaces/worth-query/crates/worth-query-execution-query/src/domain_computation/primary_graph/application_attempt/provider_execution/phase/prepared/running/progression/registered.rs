@@ -32,7 +32,7 @@ pub trait RegisteredProviderAttemptRuntimeExt<'run>: Sized {
     fn progress<Schema, Operation, Input, Scope>(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &'run crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &'run worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         authority: &super::WorthQueryApplicationCommitProgressionAuthority<
             '_,
             '_,
@@ -108,7 +108,7 @@ impl<'run> RegisteredProviderAttemptRuntimeExt<'run> for WorthQueryRegisteredPro
     fn progress<Schema, Operation, Input, Scope>(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &'run crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &'run worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         authority: &super::WorthQueryApplicationCommitProgressionAuthority<
             '_,
             '_,

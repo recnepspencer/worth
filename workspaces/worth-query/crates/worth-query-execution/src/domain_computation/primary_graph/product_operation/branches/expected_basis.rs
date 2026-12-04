@@ -3,15 +3,17 @@ use super::*;
 use crate::basis::{
     WorthQueryExpectedProductBasisDescription, WorthQueryProductBranchAdmissionDenial,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase, WorthQuerySelectedProductOperation,
-};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_relational::facade::branch::RelationalBranchBasisDenial;
+use {
+    crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation,
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 #[derive(Debug)]
 pub enum WorthQueryExpectedProductBasisSelectionDenial {

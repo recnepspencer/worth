@@ -43,38 +43,15 @@ pub(crate) mod causal_inspection;
 pub(crate) mod conditional_operation;
 mod facade;
 include!("facade_exports.rs");
+pub use worth_query_execution_contracts::facade::{
+    WorthQueryAdvancementDenial, WorthQueryApplicationHistoryCaptureLimits,
+    WorthQueryApplicationHistoryPageLimits, WorthQueryApplicationQueryBasisPosture,
+    WorthQueryApplicationQueryConsistency, WorthQueryApplicationQueryFreshness,
+    WorthQueryConditionalSignalDecision, WorthQueryInboundReceiptPosture,
+    WorthQueryManagedIndexTextReadDenial, WorthQuerySelectedProgramInspectionDenial,
+};
 pub(crate) mod invariant_projection {
-    pub use worth_query_execution_query::facade::domain_computation::primary_graph::invariant_projection::{
-        AppliedOperationProjection, BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation, BorrowedOperationProjection,
-        CallSequenceDenial, CallShape, CallShapeTransition, CallVisit, ComputationCallCharge, ComputationCallSequence,
-        ConsumedOutputEvidence, ConsumedOutputVerification, ConsumedOutputVerificationStop, DecisionReads, EvidenceView,
-        ExpectedFactKeys, NameOwnerOf, ObservedComputationInputs, ObservedOutputCandidate, ObservedOutputPosture,
-        PersistentNameReadVeto, PreparedCurrentInputs, PublicationRecoveryStop, RequestedOutputRead,
-        SelectedPendingConsumedOutput, VerificationCapacityStop, WorthQueryApplicationInvariantProjectionAuthority,
-        WorthQueryApplicationInvariantProjectionReader, WorthQueryApplicationInvariantProjectionSnapshot,
-        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryApplicationOperationInvariantProjectionSnapshot,
-        WorthQueryCompletedInvariantProjection, WorthQueryCompletedOperationInvariantProjection,
-        WorthQueryComputationManagedIndexDenial, WorthQueryComputationManagedIndexDenialKind, WorthQueryCurrentOutputDenial,
-        WorthQueryCurrentOutputDenialKind, WorthQueryCurrentOutputSelection, WorthQueryDecisionGroupResolution,
-        WorthQueryDecisionNameDenial, WorthQueryDecisionNameResolution, WorthQueryInspectedOperationInvariantProjection,
-        WorthQueryInvariantAggregate, WorthQueryInvariantAggregateDenial, WorthQueryInvariantAggregateDenialKind,
-        WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantDecisionPlanDenialKind,
-        WorthQueryInvariantDerivedMemberRelation, WorthQueryInvariantDerivedRelation, WorthQueryInvariantDerivedWalk,
-        WorthQueryInvariantDerivedWalkStep, WorthQueryInvariantEntityIdentity, WorthQueryInvariantGraphComponent,
-        WorthQueryInvariantGraphMember, WorthQueryInvariantMutationTarget, WorthQueryInvariantProjectionComponent,
-        WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionDenialKind, WorthQueryInvariantProjectionOrbit,
-        WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
-        WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter, WorthQueryInvariantProjectionWalkStep,
-        WorthQueryInvariantProjectionWork, WorthQueryInvariantRelation, WorthQueryObservedOutputAvailability,
-        WorthQueryOperationProjectionDenial, WorthQueryOperationProjectionDenialKind, WorthQueryOutputAvailabilityDenial,
-        WorthQueryOutputAvailabilityState, WorthQueryPreparedEntitySelection, WorthQueryPriorOutputFamilyMember,
-        WorthQueryPriorOutputRead, WorthQueryRealizedProjectionScope, WorthQueryRelationWalkLimit, WorthQueryRelationWalkLimits,
-        WorthQueryRetainedSnapshotRead, WorthQueryValueDecodeDenial, admission_denial, aggregate, aggregate_read, component,
-        consumed_output, entity_identity, entity_resident, field_projection, fragment_identity, graph_member, home_retirement,
-        identity_encoding, inventory, lineage, locked_reader, logical_projection, native_index_decision_cause, native_read,
-        operation_projection_denial, operation_reader, orbit, output_availability_candidate, pending_output_read, read_basis,
-        realized_scope, relation_field, relation_identity, retention, traversal, walk, work,
-    };
+    pub use worth_query_execution_query::facade::domain_computation::primary_graph::invariant_projection::{AppliedOperationProjection, BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation, BorrowedOperationProjection, CallSequenceDenial, CallShape, CallShapeTransition, CallVisit, ComputationCallCharge, ComputationCallSequence, ConsumedOutputEvidence, DecisionReads, EvidenceView, ExpectedFactKeys, NameOwnerOf, ObservedComputationInputs, ObservedOutputCandidate, PersistentNameReadVeto, PreparedCurrentInputs, PublicationRecoveryStop, SelectedPendingConsumedOutput, VerificationCapacityStop, WorthQueryApplicationInvariantProjectionAuthority, WorthQueryApplicationInvariantProjectionReader, WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryApplicationOperationInvariantProjectionSnapshot, WorthQueryCompletedInvariantProjection, WorthQueryCompletedOperationInvariantProjection, WorthQueryComputationManagedIndexDenial, WorthQueryComputationManagedIndexDenialKind, WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind, WorthQueryCurrentOutputSelection, WorthQueryDecisionGroupResolution, WorthQueryDecisionNameDenial, WorthQueryDecisionNameResolution, WorthQueryInspectedOperationInvariantProjection, WorthQueryInvariantAggregate, WorthQueryInvariantAggregateDenial, WorthQueryInvariantAggregateDenialKind, WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantDecisionPlanDenialKind, WorthQueryInvariantDerivedMemberRelation, WorthQueryInvariantDerivedRelation, WorthQueryInvariantDerivedWalk, WorthQueryInvariantDerivedWalkStep, WorthQueryInvariantEntityIdentity, WorthQueryInvariantGraphComponent, WorthQueryInvariantGraphMember, WorthQueryInvariantMutationTarget, WorthQueryInvariantProjectionComponent, WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionOrbit, WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter, WorthQueryInvariantProjectionWalkStep, WorthQueryInvariantProjectionWork, WorthQueryInvariantRelation, WorthQueryObservedOutputAvailability, WorthQueryOperationProjectionDenial, WorthQueryOperationProjectionDenialKind, WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState, WorthQueryPreparedEntitySelection, WorthQueryPriorOutputFamilyMember, WorthQueryPriorOutputRead, WorthQueryRealizedProjectionScope, WorthQueryRelationWalkLimit, WorthQueryRelationWalkLimits, WorthQueryRetainedSnapshotRead, WorthQueryValueDecodeDenial, admission_denial, aggregate, aggregate_read, component, consumed_output, entity_identity, entity_resident, field_projection, fragment_identity, graph_member, home_retirement, identity_encoding, inventory, lineage, locked_reader, logical_projection, native_index_decision_cause, native_read, operation_projection_denial, operation_reader, orbit, output_availability_candidate, read_basis, realized_scope, relation_field, relation_identity, retention, traversal, walk, work};
     mod retention_runtime;
 }
 pub(crate) mod home_branch_catalog;

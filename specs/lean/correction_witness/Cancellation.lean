@@ -22,8 +22,8 @@ restores it from durable custody. `require` sees only the witness map, so:
     `unavailable`;
   * `accepted_witnessed`: an accepted correction had every witness.
 -/
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/correction_source/restored_support/cancellation.rs:23-101 sha256:b75b1c4e28ac6cfb111a8912a4afb5def87561ac905c78393226aeec21c2c251
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/correction_source/restored_support/cancellation.rs:116-195 sha256:d94d09a4e3438cc215aa1ae3adcbeef9583d7e01b1691408e73d84971fc6fe31
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/correction_source/restored_support/cancellation.rs:23-105 sha256:db3892fbc1e8e0e8155a69ff9a438740a82ba9b04431a0908dab06864b41c201
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/correction_source/restored_support/cancellation.rs:120-199 sha256:d94d09a4e3438cc215aa1ae3adcbeef9583d7e01b1691408e73d84971fc6fe31
 
 namespace CorrectionWitness
 

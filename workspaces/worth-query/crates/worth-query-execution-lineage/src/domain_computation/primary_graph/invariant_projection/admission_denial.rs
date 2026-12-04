@@ -245,10 +245,9 @@ mod court_doors_for_test;
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        WorthQueryInvariantProjectionDenial as Denial, WorthQueryInvariantProjectionDenialKind,
-    };
+    use super::WorthQueryInvariantProjectionDenial as Denial;
     use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
+    use crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind;
     use worth_execution::{MapKernelStop as Stop, WorkCeilingDenial};
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption as Interruption;
     use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;

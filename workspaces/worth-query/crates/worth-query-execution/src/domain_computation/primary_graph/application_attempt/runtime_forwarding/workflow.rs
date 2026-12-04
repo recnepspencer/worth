@@ -9,7 +9,7 @@ mod domain_computation_primary_graph_workflow_captured_input {
     use worth_query_declaration::facade::application_operation::ApplicationMutationSourceExpectation;
     use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
     use worth_query_installation::facade::ApplicationSchema;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

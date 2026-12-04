@@ -6,7 +6,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     #[doc(hidden)]
     pub fn place_symbol_pages_cold_for_test(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         worth_relational::facade::runtime::RelationalColdSymbolPlacementForTest,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,

@@ -1,8 +1,9 @@
 //! Computation failures enter the handler topology without rendering their source.
 
 use super::*;
-use crate::domain_computation::primary_graph::application_entry::mutation::{
-    HandlerExecutionDenial, HandlerFailure, HandlerInterruption,
+use crate::domain_computation::primary_graph::application_entry::mutation::HandlerInterruption;
+use crate::domain_computation::primary_graph::handler::outcome::{
+    HandlerExecutionDenial, HandlerFailure,
 };
 
 impl<Domain> From<WorthQueryManagedComputationInterruption> for HandlerFailure<Domain> {
@@ -77,22 +78,22 @@ where
 }
 
 pub fn managed_advancement_denial<Stopped>(
-    cause: super::super::WorthQueryAdvancementDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 ) -> WorthQueryManagedComputationDenial<Stopped> {
     match cause {
-        super::super::WorthQueryAdvancementDenial::Resource(cause) => {
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause) => {
             WorthQueryManagedComputationDenial::Resource(cause)
         }
-        super::super::WorthQueryAdvancementDenial::Interrupted(cause) => {
-            WorthQueryManagedComputationDenial::Interrupted(cause)
-        }
-        super::super::WorthQueryAdvancementDenial::NestedStopped => {
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Interrupted(
+            cause,
+        ) => WorthQueryManagedComputationDenial::Interrupted(cause),
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::NestedStopped => {
             WorthQueryManagedComputationDenial::NestedPatternStopped
         }
-        super::super::WorthQueryAdvancementDenial::NestedOpening => {
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::NestedOpening => {
             WorthQueryManagedComputationDenial::Resource(Resource::NestedAdvancementOpening)
         }
-        super::super::WorthQueryAdvancementDenial::Panicked => {
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Panicked => {
             WorthQueryManagedComputationDenial::Panicked
         }
     }

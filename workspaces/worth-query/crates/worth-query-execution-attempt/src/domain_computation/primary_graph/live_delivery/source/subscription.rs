@@ -134,7 +134,10 @@ impl WorthQueryLiveDeliverySource {
         options: BridgeLiveSubscriptionOptions,
         wake: Option<Arc<BridgeLiveSubscriptionWake>>,
         bridge: &RuntimeBridge,
-    ) -> Result<WorthQueryLiveSubscription, super::WorthQueryLiveAdmissionDenial> {
+    ) -> Result<
+        WorthQueryLiveSubscription,
+        worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial,
+    > {
         let key = WorthQueryLiveProductKey::from_observation(observation);
         let mut candidate = self.funded_partition(execution, observation)?;
         let mut state = self

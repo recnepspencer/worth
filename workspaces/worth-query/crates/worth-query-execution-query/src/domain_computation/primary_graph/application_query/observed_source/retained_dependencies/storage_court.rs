@@ -69,7 +69,7 @@ impl WorthQueryRetainedQueryDependencies {
         assert!(
             matches!(refused, WorthQueryRequiredSetCurrentnessDenial::Output(ref cause)
             if cause.kind() == WorthQueryOutputDemandDenialKind::ExecutionRequest(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Interrupted(
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Interrupted(
                     crate::domain_computation::primary_graph::WorthQueryManagedComputationInterruption::Cancelled)))
         );
         assert_eq!(self.sources.len(), count);

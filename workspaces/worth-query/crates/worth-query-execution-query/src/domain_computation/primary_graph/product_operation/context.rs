@@ -24,7 +24,7 @@ pub struct WorthQuerySelectedProductOperation<'runtime, Schema> {
         super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease,
     selected_program: Result<
         super::super::WorthQuerySelectedProgramInspection,
-        super::super::WorthQuerySelectedProgramInspectionDenial,
+        worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
     >,
     producer: Option<
         std::sync::Arc<super::super::application_output_demand::OriginalSettledProducerObservation>,
@@ -232,7 +232,7 @@ where
 
     pub fn select(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         WorthQuerySelectedProductOperation<'runtime, Schema>,
         WorthQueryProductBranchAdmissionDenial,
@@ -273,7 +273,7 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         &self,
     ) -> Result<
         super::super::WorthQuerySelectedProgramInspection,
-        super::super::WorthQuerySelectedProgramInspectionDenial,
+        worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
     >
     where
         Schema: ApplicationSchema,
@@ -369,7 +369,7 @@ fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census
         owner.field::<super::super::application_query::resource_lifecycle::WorthQueryApplicationBasisLease>("application_basis");
         owner.field::<Result<
             super::super::WorthQuerySelectedProgramInspection,
-            super::super::WorthQuerySelectedProgramInspectionDenial,
+            worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
         >>("selected_program");
         owner.field::<Option<
             std::sync::Arc<

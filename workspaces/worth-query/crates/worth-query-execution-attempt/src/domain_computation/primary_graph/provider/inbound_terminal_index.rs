@@ -22,11 +22,11 @@ use worth_runtime_world::facade::{
 };
 
 use super::inbound_completion::WorthQueryCanonicalCompletionRow;
-use super::inbound_completion::WorthQueryCompletionProvenance;
 use crate::domain_computation::application_aftermath::{
     ExternalEffectCorrelationIdentity, WorthQueryInboundOccurrenceClaims,
     WorthQueryInboundTerminalOwnerResult,
 };
+use crate::domain_computation::primary_graph::provider::completion_provenance::WorthQueryCompletionProvenance;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryCanonicalInboundCompletion {

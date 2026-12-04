@@ -4,7 +4,6 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
 
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionMode;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
@@ -12,9 +11,10 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::application_program::ApplicationWorkflowReadBinding;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::WorthQueryInstalledWorkflowReadBinding;
 
-pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_discovery::workflow::denial::WorthQueryWorkflowReadDenial;
+use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial;
 
 pub(in crate::domain_computation::primary_graph) fn admit<Schema, Spec, B>(
     selected: &WorthQuerySelectedProductOperation<'_, Schema>,
@@ -32,7 +32,7 @@ where
     Spec: ApplicationWorkflowSpec<Schema = Schema>,
     B: ApplicationWorkflowReadBinding<Schema>,
 {
-    use WorthQueryWorkflowReadDenial as Denial;
+    use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
     // This inspects installed activation metadata only, never workflow instances or indexes.
     let program = selected
         .inspect_selected_program()

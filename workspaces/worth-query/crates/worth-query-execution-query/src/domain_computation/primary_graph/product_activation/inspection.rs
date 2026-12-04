@@ -15,7 +15,7 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationR
 pub use worth_query_execution_runtime::facade::execution_runtime::product_world::WorthQuerySelectedProgramInspection;
 
 /// Why the program carried by a selected product could not be inspected.
-pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::product_activation_types::WorthQuerySelectedProgramInspectionDenial;
+use worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial;
 
 pub fn inspect_selected_program<Schema: ApplicationSchema>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

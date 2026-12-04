@@ -121,7 +121,7 @@ mod domain_computation_primary_graph_application_query_observed_source_original_
     impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
         pub fn readmit_original_operation_source<B>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             __arg1: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
             external: &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<S>,
             request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
@@ -154,7 +154,7 @@ mod domain_computation_primary_graph_application_query_observed_source_prepared_
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
     {
-        pub fn bind_application_source_expectation<Binding, Scope>(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, admission: &mut WorthQueryAdmittedApplicationOperation<
+        pub fn bind_application_source_expectation<Binding, Scope>(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, admission: &mut WorthQueryAdmittedApplicationOperation<
                 Schema,
                 Binding::Operation,
                 Binding::Input,
@@ -171,7 +171,7 @@ mod domain_computation_primary_graph_application_query_observed_source_prepared_
                     phase, admission, source, input,
                 )
         }
-        pub fn bind_application_result_set_expectation<Binding, Scope>(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, admission: &mut WorthQueryAdmittedApplicationOperation<
+        pub fn bind_application_result_set_expectation<Binding, Scope>(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, admission: &mut WorthQueryAdmittedApplicationOperation<
                 Schema,
                 Binding::Operation,
                 Binding::Input,
@@ -193,7 +193,7 @@ mod domain_computation_primary_graph_application_query_observed_source_prepared_
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_query_observed_source_retained_dependencies {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::observed_source::retained_dependencies::WorthQueryRetainedQueryDependencies;
@@ -230,7 +230,7 @@ mod domain_computation_primary_graph_application_query_observed_source_retained_
 mod domain_computation_primary_graph_application_query_observed_source_retained_dependencies_comparison {
     use crate::domain_computation::primary_graph::WorthQueryOutputDemandSettlement;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::observed_source::retained_dependencies::WorthQueryRetainedQueryDependencies;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::observed_source::retained_dependencies::WorthQueryRequiredSetCurrentnessDenial;

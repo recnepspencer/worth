@@ -1,8 +1,11 @@
 //! Ordinary inspection and logical discharge after the live release handoff.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::{query_obligations::*, WorthQueryAdvancementPhase};
 use worth_foundational::facade::ManagedCleanupObligationIdentity;
 use worth_query_installation::facade::ApplicationSchema;
+use {
+    crate::domain_computation::primary_graph::query_obligations::*,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn managed_run_obligations(&self) -> Vec<QueryManagedRunObligation> {

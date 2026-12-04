@@ -11,12 +11,11 @@ impl WorthQueryRecoveryHandle {
     }
 }
 
-
 impl WorthQueryRecoveryHandle {
     #[doc(hidden)]
     pub fn consume_for_test(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         terminal: RecoveryClaimDisposition,
     ) -> Result<WorthQueryRecoveryHandleBinding, super::super::WorthQueryRecoveryTransitionDenial>
     {

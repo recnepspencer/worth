@@ -3,12 +3,15 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::{
     retained_decision_facts::StoreDenial, WorthQueryProducerIdentityDenial as Identity,
 };
-use crate::domain_computation::primary_graph::application_contribution::{
-    execution_denial::advancement_scope_stop, WorthQueryAdvancementDenial as Advance,
-    WorthQueryManagedComputationInterruption as Interrupted,
-};
 use worth_execution::ExecutionAllocationDenialClass;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
+use {
+    crate::domain_computation::primary_graph::application_contribution::{
+        execution_denial::advancement_scope_stop,
+        WorthQueryManagedComputationInterruption as Interrupted,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advance,
+};
 
 pub fn identity_failed(subject: &str, error: Identity) -> ProducerExecutionStop {
     let control = match &error {

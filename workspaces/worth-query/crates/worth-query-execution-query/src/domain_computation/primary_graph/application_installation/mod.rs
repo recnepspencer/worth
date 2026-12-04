@@ -5,7 +5,7 @@ pub enum WorthQuerySelectedProgramOwnerDenial {
     ProductSelection(
         crate::domain_computation::primary_graph::WorthQueryProductBranchAdmissionDenial,
     ),
-    Inspection(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial),
+    Inspection(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial),
     InstalledOwnerUnavailable,
     UndeclaredOutputRoot,
 }

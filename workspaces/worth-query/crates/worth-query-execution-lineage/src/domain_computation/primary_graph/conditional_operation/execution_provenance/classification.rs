@@ -1,22 +1,6 @@
 //! How a conditional operation's wake was decided and how its processing
 //! ended.
 
-/// How the signal graph decided a wake's condition.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryConditionalSignalDecision {
-    /// The condition changed; the operation may run.
-    Eligible,
-    /// No dependency changed, so the operation is suppressed.
-    DependencyUnchanged,
-    /// The condition was recomputed and reverted to its previous value, so the
-    /// operation is suppressed.
-    RevertedClean,
-    /// The condition was suppressed before computing.
-    Suppressed,
-    /// The decision was deferred until a later condition, time, or demand.
-    Deferred,
-}
-
 /// How processing one due wake ended during a clock observation.
 ///
 /// Retained states keep the wake for a later observation.
@@ -201,3 +185,5 @@ worth_query_admission::query_denial_report!(
         Self::Reentry(_) | Self::BridgeConditional(_) | Self::TerminalFailure => (Unavailable),
     }
 );
+
+use worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision;

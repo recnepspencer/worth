@@ -1,9 +1,9 @@
 //! Capability-only inspection; decision dependencies have a separate issuer.
 use super::super::WorthQueryApplicationOperationInvariantProjectionReader;
 use crate::domain_computation::primary_graph::invariant_projection::{
-    WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionTraversalDenial,
-    WorthQueryInvariantProjectionWalk,
+    WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionWalk,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema, OperationReads};
 

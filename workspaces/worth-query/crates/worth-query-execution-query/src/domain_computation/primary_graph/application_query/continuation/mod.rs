@@ -68,7 +68,7 @@ where
         Scope,
     >(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         mut plan: WorthQueryAdmittedApplicationQueryPlan<
             '_,
             Schema,

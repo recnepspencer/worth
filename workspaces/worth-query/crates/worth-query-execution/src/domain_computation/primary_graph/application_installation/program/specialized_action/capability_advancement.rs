@@ -1,8 +1,8 @@
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 impl<Schema, Program, Operation> WorthQueryAdmittedProgramOperation<'_, Schema, Program, Operation>
 where
@@ -92,7 +92,7 @@ where
         ) {
             Ok(execution) => execution,
             Err(cause) => {
-                return crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
+                return worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
                     cause,
                 )
                 .into_commit_outcome()
@@ -151,7 +151,7 @@ where
         ) {
             Ok(execution) => execution,
             Err(cause) => {
-                return crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
+                return worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
                     cause,
                 )
                 .into_commit_outcome()

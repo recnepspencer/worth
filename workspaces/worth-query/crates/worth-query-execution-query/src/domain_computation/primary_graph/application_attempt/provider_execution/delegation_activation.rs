@@ -1,6 +1,6 @@
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::{
@@ -32,7 +32,7 @@ where
             let execution = active_phase
                 .execution_request_for(&self.runtime.product_runtime)
                 .map_err(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from,
+                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from,
                 )?;
             if let Some(denial) = self.direct_operation_commit_denial::<Operation>() {
                 return Ok(WorthQueryApplicationCommitOutcome::Denied(denial));

@@ -5,9 +5,9 @@ pub mod validation;
 use crate::domain_computation::primary_graph::application_attempt::Movement;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop as VerificationStop;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourcePublicationReadFence;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphApplicationDecisionFact as DecisionFact;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as VerificationStop;
 
 pub(super) fn prepare(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

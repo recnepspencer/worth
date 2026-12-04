@@ -177,7 +177,7 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, const MUTAB
                 let capacity = aggregate.native().len().checked_add(1)
                     .ok_or_else(|| self.reader.walk_stop(Cause::ChargedBytesOverflow, set.name()))?;
                 let mut source_facts=crate::domain_computation::primary_graph::component_selection::storage::vector(&execution,&allocation,capacity).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-                use crate::domain_computation::primary_graph::root_path_selection::RootPathOrientation;
+                use worth_query_execution_contracts::facade::RootPathOrientation;
                 for key in aggregate.native().members() {
                     let mut visible = self.select_component_paths(
                         &component_scope,

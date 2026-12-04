@@ -19,7 +19,7 @@ mod domain_computation_authorization_operation_admission_capability_admission_pr
     {
         pub fn authorize_capability_operation<Capability, Operation, Input>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
                 Capability,
@@ -72,7 +72,7 @@ mod domain_computation_authorization_operation_admission_capability_admission_pr
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn authorize_borrowed_capability_operation<Capability, Operation, Input>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
                 Capability,

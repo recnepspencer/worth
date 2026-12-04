@@ -44,9 +44,11 @@ use crate::domain_computation::authorization::{
 };
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQuerySelectedProductOperation,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 pub(super) enum ResolvedAsker {

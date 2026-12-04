@@ -22,10 +22,11 @@ use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationEffectProgram, WorthQueryApplicationIdempotencyBinding,
 };
 use crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryProducerInvariantRequirement,
-};
 use crate::ports::{EffectProgramOriginalInputRuntimePort, ProducerIdentityRuntimePort};
+use {
+    crate::domain_computation::primary_graph::WorthQueryProducerInvariantRequirement,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 pub trait EffectProgramMethodsInternalPort<Schema, Operation, Input, Scope>: Sized {
     fn refuse_stale_home_authority(

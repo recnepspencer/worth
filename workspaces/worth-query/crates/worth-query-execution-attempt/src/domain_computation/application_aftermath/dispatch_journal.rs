@@ -41,18 +41,6 @@ pub const QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES: u64 = 157;
 
 pub use worth_foundational::facade::ExternalEffectNoEffectCause;
 
-/// The attempt contacted the external owner and its effect remains unknown.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum QueryDispatchUnresolvedCause {
-    Timeout,
-    Disconnect,
-    LostResponse,
-    DuplicatedAcknowledgement,
-    UnsupportedProtocolVersion,
-    UnknownProviderOutcome,
-    ObservationDerivationDenied,
-}
-
 /// The one durable observation of an attempt's external contact.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QueryDispatchRecordedObservation {
@@ -145,3 +133,5 @@ impl QueryDispatchFrame {
 }
 
 pub use worth_query_execution_contracts::facade::QueryDispatchJournalDenial;
+
+use worth_query_execution_contracts::facade::QueryDispatchUnresolvedCause;

@@ -11,7 +11,7 @@ pub enum WorthQueryInvariantProjectionTraversalDenialKind {
             crate::domain_computation::WorthQueryProviderSessionControlStopKind,
         >,
     ),
-    ExecutionRequest(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     /// The relation is not installed.
     RelationNotInstalled,
     /// The actual installed relation does not declare the orbit law.
@@ -63,7 +63,7 @@ pub enum WorthQueryInvariantProjectionTraversalDenialKind {
     /// The traversal exceeded the projection's work budget.
     WorkBudgetExceeded,
     /// The caller's depth or distinct-node bound prevented a complete walk.
-    WalkBoundExhausted(super::super::WorthQueryRelationWalkLimit),
+    WalkBoundExhausted(crate::domain_computation::primary_graph::WorthQueryRelationWalkLimit),
 }
 
 /// Refusal of a relation traversal or mutation-target request in an invariant

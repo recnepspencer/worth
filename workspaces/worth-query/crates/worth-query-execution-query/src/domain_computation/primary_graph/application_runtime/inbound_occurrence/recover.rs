@@ -12,8 +12,8 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::sync::{Arc, Mutex};
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -22,9 +22,6 @@ use worth_query_installation::facade::ApplicationSchema;
 use super::super::{
     WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntime,
 };
-use super::receive::{
-    WorthQueryInboundAdmissionDenial as Denial, WorthQueryInboundReceiptPosture as Posture,
-};
 use crate::domain_computation::application_aftermath::{
     ExternalEffectCorrelationIdentity, WorthQueryAcceptedInboundOccurrence,
     WorthQueryInboundCustody, WorthQueryInboundPublicationClaim,
@@ -32,6 +29,10 @@ use crate::domain_computation::application_aftermath::{
 };
 use crate::domain_computation::execution_runtime::product_world::WorthQueryReservedProductPublicationReceipt;
 use crate::domain_computation::WorthQueryProductUnpublishedApplication;
+use {
+    super::receive::WorthQueryInboundAdmissionDenial as Denial,
+    worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture as Posture,
+};
 
 mod atomic;
 mod custody_cleanup;
@@ -112,9 +113,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .unwrap_or_else(|p| p.into_inner())
             .claim_retryable_publication(&accepted);
         match claim {
-            WorthQueryInboundPublicationClaim::Claimed => {
-                self.progress_accepted_inbound_occurrence(execution, phase, accepted, request, outer)
-            }
+            WorthQueryInboundPublicationClaim::Claimed => self
+                .progress_accepted_inbound_occurrence(execution, phase, accepted, request, outer),
             WorthQueryInboundPublicationClaim::AtCapacity => Err(Denial::CapacityExhausted),
             WorthQueryInboundPublicationClaim::Publishing => Err(Denial::PublicationInProgress),
             WorthQueryInboundPublicationClaim::Gone => Err(Denial::RecoveryUnavailable),
@@ -268,7 +268,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Err(PublicationDenial::ClockMismatch) => {
                 return RecoveryStep::Retain(
                     State::Active(recovery),
-                    Err(Denial::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))),
+                    Err(Denial::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))),
                 )
             },
 Err(PublicationDenial::Stopped(stop)) => {
@@ -315,7 +315,7 @@ Err(PublicationDenial::Stopped(stop)) => {
             }
             Err(PublicationDenial::ClockMismatch) => RecoveryStep::Retain(
                 State::Active(recovery),
-                Err(Denial::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))),
+                Err(Denial::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))),
             ),
 Err(PublicationDenial::Stopped(stop)) => RecoveryStep::Retain(
                 State::Active(recovery),

@@ -27,7 +27,7 @@ pub struct WorthQueryProviderSessionRegistrationFailure {
 }
 
 pub fn admit_provider_session<'run>(
-    phase: &'run crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &'run worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     running: &'run mut crate::domain_computation::WorthQueryRunningDirectRun,
     graph: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,
     product: crate::basis::WorthQueryProductBranchLease,
@@ -43,7 +43,7 @@ pub fn admit_provider_session<'run>(
 
 /// Borrowed ordinary runs and owned coupled runs enter the same protocol owner.
 pub fn admit_provider_plan<'run>(
-    phase: &'run crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &'run worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     plan: Result<
         crate::domain_computation::provider_session::WorthQueryAdmittedProviderExecutionPlan<'run>,
         crate::domain_computation::WorthQueryProviderSessionFailure,
@@ -86,7 +86,7 @@ pub fn admit_provider_plan<'run>(
 
 pub fn admit_coupled_provider_session<'run>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    phase: &'run crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &'run worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     running: crate::domain_computation::WorthQueryRunningDirectRun,
     graph: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,
     product: crate::basis::WorthQueryProductBranchLease,
@@ -215,7 +215,7 @@ impl<'run> WorthQueryRegisteredProviderSession<'run> {
     pub fn progress<Schema, Operation, Input, Scope>(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &'run crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &'run worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         authority: &super::WorthQueryApplicationCommitProgressionAuthority<
             '_,
             '_,
@@ -306,7 +306,7 @@ mod court_doors_for_test {
         pub fn progress_for_test<Schema, Operation, Input, Scope>(
             self,
             execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &'run crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &'run worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             authority: &super::super::WorthQueryApplicationCommitProgressionAuthority<
                 '_,
                 '_,

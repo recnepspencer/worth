@@ -202,7 +202,7 @@ mod domain_computation_primary_graph_application_runtime_external_dispatch_attem
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
-    use worth_query_execution_lineage::facade::primary_graph::application_runtime::WorthQueryExternalDispatchAdmissionDenial;
+    use worth_query_execution_lineage::facade::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial;
     impl<Schema: worth_query_installation::facade::ApplicationSchema>
         WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
@@ -229,7 +229,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn run_actor_retention_pass_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         ) -> Result<
             (usize, usize),
             crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
@@ -248,7 +248,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn place_symbol_pages_cold_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         ) -> Result<
             worth_relational::facade::runtime::RelationalColdSymbolPlacementForTest,
             crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
@@ -269,8 +269,8 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn release_correction_history_indexes_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-        ) -> Result<usize, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial>
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
         {
             self.inner
                 .release_correction_history_indexes_for_test(phase)
@@ -278,7 +278,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn rebuild_correction_history_indexes_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             branch: crate::basis::WorthQueryProductBranch,
         ) -> Result<DerivedIndexMaintenanceOutcome, Box<DerivedIndexMaintenanceDenial>> {
             self.inner
@@ -364,7 +364,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
             field: Field,
             value: Value,
             request: &WorthQueryRequestScope,
-        ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryAdvancementDenial>
+        ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
         where
             Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
                 Entity = Entity,

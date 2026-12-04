@@ -20,7 +20,7 @@ mod domain_computation_primary_graph_application_query_one_shot_batch {
             Scope,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             plan: WorthQueryAdmittedApplicationQueryPlan<
                 '_,
                 Schema,
@@ -44,7 +44,6 @@ mod domain_computation_primary_graph_application_query_one_shot_batch {
     }
 }
 
-
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_query_one_shot_history_capture {
     use worth_query_declaration::facade::application_query::ApplicationHistoryQueryBinding;
@@ -54,7 +53,7 @@ mod domain_computation_primary_graph_application_query_one_shot_history_capture 
     use crate::domain_computation::primary_graph::application_query::history::WorthQueryAdmittedApplicationHistoryCapture;
     use crate::domain_computation::primary_graph::application_query::history::WorthQueryApplicationHistoryDenial as Denial;
     use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationProjection;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::one_shot::history_capture::WorthQueryApplicationHistoryCaptureResult;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

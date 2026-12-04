@@ -41,9 +41,8 @@ mod denial {
 mod home_acceptance;
 pub mod phases;
 pub mod receipt {
-    pub use worth_query_execution_attempt::facade::primary_graph::application_runtime::inbound_occurrence::receipt::{
-        WorthQueryInboundPendingReason, WorthQueryInboundReceipt, WorthQueryInboundReceiptPosture,
-    };
+    pub use worth_query_execution_attempt::facade::primary_graph::application_runtime::inbound_occurrence::receipt::{WorthQueryInboundPendingReason, WorthQueryInboundReceipt};
+    use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;
 }
 pub use denial::{
     WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundPermanentDenialKind,
@@ -52,9 +51,8 @@ pub use phases::{
     WorthQueryAdmittedInboundOccurrence, WorthQueryAuthenticatedInboundOccurrence,
     WorthQueryCorrelatedInboundOccurrence,
 };
-pub use receipt::{
-    WorthQueryInboundPendingReason, WorthQueryInboundReceipt, WorthQueryInboundReceiptPosture,
-};
+pub use receipt::{WorthQueryInboundPendingReason, WorthQueryInboundReceipt};
+use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -87,13 +85,13 @@ where
     fn execute_inbound_admission(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
         admitted: WorthQueryInboundAdmission,
         envelope: &[u8],
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceipt, WorthQueryInboundAdmissionDenial> {
-        use WorthQueryInboundReceiptPosture as Posture;
+        use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture as Posture;
         let accepted = match admitted {
             WorthQueryInboundAdmission::Completed(claims, posture) => {
                 return Ok(WorthQueryInboundReceipt::from_claims(

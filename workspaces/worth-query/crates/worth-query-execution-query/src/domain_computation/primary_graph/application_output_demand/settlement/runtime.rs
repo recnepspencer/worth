@@ -369,3 +369,5 @@ impl OutputDemandSettlementRuntimeExt for WorthQueryOutputDemandSettlement {
         Ok(original)
     }
 }
+
+use worth_query_execution_lineage::facade::output_settlement_posture::WorthQueryOutputSettlementPosture;

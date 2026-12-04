@@ -5,10 +5,8 @@ use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
-use crate::domain_computation::primary_graph::application_contribution::request_execution::{
-    QueryRequestExecution, TestHostRequest, WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
-    WorthQueryForeignAdvancementPhase,
-};
+use crate::domain_computation::primary_graph::application_contribution::request_execution::{QueryRequestExecution, TestHostRequest, WorthQueryForeignAdvancementPhase};
+use {worth_query_execution_contracts::facade::WorthQueryAdvancementDenial, crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase};
 
 pub trait AdvancementPhaseInternalPort<'scope> {
     fn world_owner(&self) -> Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity>;

@@ -6,9 +6,10 @@
 //! and the output witness of the settlement, and of everything that
 //! settlement consumed, at its own snapshot.
 
-use super::*;
 use super::work_budget::fact_is_current;
+use super::*;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 
 /// Whether a reader at `selected` reads at or after the position `observed`
 /// was read at, on the same branch of the same runtime.
@@ -74,7 +75,8 @@ impl ConsumedOutputEvidence {
             let witness = witness
                 .get()
                 .ok_or(ConsumedOutputVerificationStop::Unavailable)?;
-            if !witness.unchanged_in(runtime, snapshot, execution)
+            if !witness
+                .unchanged_in(runtime, snapshot, execution)
                 .map_err(map_admission_stop)?
             {
                 return Ok(Some(ConsumedOutputVerification::ChangedOutput));
@@ -116,7 +118,8 @@ impl ConsumedOutputEvidence {
                 return Ok(false);
             }
         }
-        witness.unchanged_in(runtime, snapshot, execution)
+        witness
+            .unchanged_in(runtime, snapshot, execution)
             .map_err(map_admission_stop)
     }
 

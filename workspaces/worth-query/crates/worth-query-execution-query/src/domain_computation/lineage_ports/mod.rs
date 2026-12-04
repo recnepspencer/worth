@@ -17,7 +17,7 @@ impl<Schema: ApplicationSchema> WorthQueryReadCleanupRuntime
 {
     fn close_product_publication_recovery_in_advancement(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         recovery: crate::domain_computation::WorthQueryProductUnpublishedRecovery,
     ) -> Result<
         crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt,

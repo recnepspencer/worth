@@ -8,13 +8,13 @@ use crate::domain_computation::application_aftermath::{
 use crate::domain_computation::managed_run::{
     WorthQueryRecoveryMintClaim, WorthQueryRecoveryRegistrySlot,
 };
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_foundational::facade::{
     DurableCompositeCommitIdentity, DurableCompositePublicationAttemptIdentity,
 };
 use worth_query_execution_attempt::facade::ports::RecoveryHandleBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 mod completion;
 mod readmission;

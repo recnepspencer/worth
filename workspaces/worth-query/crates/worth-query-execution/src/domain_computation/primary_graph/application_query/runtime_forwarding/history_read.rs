@@ -5,9 +5,9 @@ mod domain_computation_primary_graph_application_query_history_fresh_paging {
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::SubjectScope;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::WorthQueryApplicationHistoryCursor as Cursor;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::WorthQueryApplicationHistoryPage as Page;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::WorthQueryApplicationHistoryPageLimits as Limits;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryPageLimits as Limits;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess as CapabilityAccess;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;

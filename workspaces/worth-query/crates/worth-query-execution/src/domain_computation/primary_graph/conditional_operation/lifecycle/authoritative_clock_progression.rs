@@ -1,6 +1,6 @@
 use super::super::WorthQueryConditionalAuthoritativeDeliveryFailure;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_relational::facade::publication::CommitTouchInterest;
 use worth_runtime_bridge::facade::{
     BridgeConditionalExecutionView, BridgeConditionalSignalBasisBinding,
@@ -53,9 +53,11 @@ pub(super) fn reconsider_authoritative_clock_work<Schema>(
 ) -> Result<AuthoritativeClockProgress, AuthoritativeClockStop> {
     let execution = phase
         .request_for_owner(work.truth.owner_identity())
-        .map_err(|_| AuthoritativeClockStop::Failed(runtime_rejection(
-            "conditional progression requires its admitted runtime".to_owned(),
-        )))?;
+        .map_err(|_| {
+            AuthoritativeClockStop::Failed(runtime_rejection(
+                "conditional progression requires its admitted runtime".to_owned(),
+            ))
+        })?;
     let commits = super::super::authoritative_reconsideration::relevant_authoritative_commits(
         &execution,
         work.runtime,

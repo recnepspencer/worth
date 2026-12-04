@@ -10,9 +10,8 @@ use super::super::{
     WorthQueryManagedComputationInterruption, WorthQueryManagedComputationResourceDenial,
 };
 use super::routing::ComputationPartitionRoutingDenial;
-use crate::domain_computation::primary_graph::{
-    WorthQueryInvariantDecisionPlanDenial, WorthQueryInvariantProjectionTraversalDenial,
-};
+use crate::domain_computation::primary_graph::WorthQueryInvariantDecisionPlanDenial;
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 
 /// Why a read through the lent reader was refused.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -24,7 +24,7 @@ pub fn publish<Schema>(
     idempotency: &WorthQueryApplicationIdempotencyBinding,
 ) -> Result<(), Outcome> {
     let request = execution.execution_request().map_err(|cause| {
-        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause)
             .into_commit_outcome()
     })?;
     execution
@@ -32,7 +32,7 @@ pub fn publish<Schema>(
             publish_prepared(state, effects, &request, lease, idempotency, context)
         })
         .map_err(|cause| {
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                 .into_commit_outcome()
         })?
         .map_err(PublicationRefusal::into_outcome)
@@ -217,7 +217,7 @@ fn coordinates(
 
 enum PublicationRefusal {
     Denied(Denial),
-    Execution(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
 }
 impl From<Denial> for PublicationRefusal {
     fn from(value: Denial) -> Self {

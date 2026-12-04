@@ -89,7 +89,9 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
         Input,
         Scope,
     >,
-    _phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    _phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     selected: &WorthQuerySelectedProductOperation<'_, Schema>,
     target: &ApplicationProgramRevision,
     expected_requirements: &WorthQueryProgramAdoptionRequirements,
@@ -278,7 +280,7 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
         Err(PreparationFailure::Obligation(cause))=>return Err(WorthQueryBranchAdoptionPreparationDenial::ObligationPublication(cause)),
         Err(PreparationFailure::Opening(cause))=>return Err(WorthQueryBranchAdoptionPreparationDenial::DurableOpening(cause)),
         Err(PreparationFailure::Request(cause))=>return Err(match cause {
-            PublicationDenial::ClockMismatch=>WorthQueryBranchAdoptionPreparationDenial::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
+            PublicationDenial::ClockMismatch=>WorthQueryBranchAdoptionPreparationDenial::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
             PublicationDenial::Stopped(stop)=>WorthQueryBranchAdoptionPreparationDenial::ExecutionDenied(advancement_denial(stop)),
             PublicationDenial::Refused(no_effect)=>WorthQueryBranchAdoptionPreparationDenial::WorldPreparation(no_effect),
         }),
@@ -343,17 +345,17 @@ pub(super) fn requirements<Schema: ApplicationSchema>(
     let source = *selected
         .inspect_selected_program()
         .map_err(|denial| match denial {
-            crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ReadExecution(cause) => WorthQueryBranchAdoptionPreparationDenial::ReadExecution(cause),
-            crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramSupportUnavailable => {
+            worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ReadExecution(cause) => WorthQueryBranchAdoptionPreparationDenial::ReadExecution(cause),
+            worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramSupportUnavailable => {
                 WorthQueryBranchAdoptionPreparationDenial::ProgramSupportUnavailable
             }
-            crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnavailable => {
+            worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnavailable => {
                 WorthQueryBranchAdoptionPreparationDenial::ProgramActivationUnavailable
             }
-            crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable => {
+            worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable => {
                 WorthQueryBranchAdoptionPreparationDenial::ProgramActivationUnreadable
             }
-            crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnrostered => {
+            worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnrostered => {
                 WorthQueryBranchAdoptionPreparationDenial::ProgramActivationUnrostered
             }
         })?

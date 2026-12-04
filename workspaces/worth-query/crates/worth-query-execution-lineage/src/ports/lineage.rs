@@ -9,7 +9,7 @@ use std::sync::Arc;
 pub trait WorthQueryReadCleanupRuntime {
     fn close_product_publication_recovery_in_advancement(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         recovery: crate::domain_computation::WorthQueryProductUnpublishedRecovery,
     ) -> Result<
         crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt,
@@ -256,10 +256,7 @@ pub trait SourceReadClosurePort: Any + Send + Sync {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<
-        (),
-        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop,
-    >;
+    ) -> Result<(), worth_query_execution_contracts::facade::ConsumedOutputVerificationStop>;
 
     fn source_facts_current(
         &self,

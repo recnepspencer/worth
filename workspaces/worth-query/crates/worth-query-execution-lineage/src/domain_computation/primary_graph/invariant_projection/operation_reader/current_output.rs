@@ -66,7 +66,7 @@ pub struct WorthQueryCurrentOutputDenial {
         Option<crate::domain_computation::primary_graph::WorthQueryManagedIndexWorkDenial>,
     kind: WorthQueryCurrentOutputDenialKind,
     subject: String,
-    pub(crate) requested_output: Option<super::super::RequestedOutputRead>,
+    pub(crate) requested_output: Option<crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>,
 }
 
 impl WorthQueryCurrentOutputDenial {
@@ -91,16 +91,16 @@ impl WorthQueryCurrentOutputDenial {
 /// Crate-boundary internal port for `WorthQueryCurrentOutputDenial` metadata.
 /// Never exported on `worth-query-execution::facade` or Host.
 pub trait CurrentOutputDenialInternalPort {
-    fn requested_output_ref(&self) -> Option<&super::super::RequestedOutputRead>;
-    fn take_requested_output(&mut self) -> Option<super::super::RequestedOutputRead>;
+    fn requested_output_ref(&self) -> Option<&crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>;
+    fn take_requested_output(&mut self) -> Option<crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>;
 }
 
 impl CurrentOutputDenialInternalPort for WorthQueryCurrentOutputDenial {
-    fn requested_output_ref(&self) -> Option<&super::super::RequestedOutputRead> {
+    fn requested_output_ref(&self) -> Option<&crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>{
         self.requested_output.as_ref()
     }
 
-    fn take_requested_output(&mut self) -> Option<super::super::RequestedOutputRead> {
+    fn take_requested_output(&mut self) -> Option<crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>{
         self.requested_output.take()
     }
 }

@@ -41,7 +41,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_sc
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::WorthQueryOutputDemandDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::WorthQuerySelectedApplicationProducer;
     use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputSchedulingResult;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use crate::domain_computation::primary_graph::WorthQueryObservedSource;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

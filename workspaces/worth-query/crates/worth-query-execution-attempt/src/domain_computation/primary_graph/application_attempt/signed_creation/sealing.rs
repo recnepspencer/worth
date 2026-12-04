@@ -15,7 +15,7 @@ pub type BodyCandidate<Schema, Binding> = WorthQueryApplicationEffectProgram<Sch
 #[derive(Debug)]
 /// Why the native owner could not seal a signed creation at its retained occurrence.
 pub enum WorthQuerySignedCreationPreparationDenial {
-    Execution(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     Commit(WorthQueryApplicationCommitDenial),
     LifecycleObservation(Box<super::super::WorthQueryApplicationCommitOutcome>),
     Attempt(WorthQueryApplicationAttemptDenial),

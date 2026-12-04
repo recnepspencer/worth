@@ -114,7 +114,7 @@ impl AdoptionEffect<'_> {
         selected: &WorthQuerySelectedProductOperation<'_, Schema>,
     ) -> Result<
         ApplicationProgramRevision,
-        crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial,
+        worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
     > {
         match self {
             Self::Recover(recovery) => Ok(*recovery.source()),

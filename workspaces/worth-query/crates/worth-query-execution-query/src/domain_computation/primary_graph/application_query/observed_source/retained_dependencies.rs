@@ -1,6 +1,5 @@
 //! Original complete query consumption, retained without exposing native facts.
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind;
@@ -12,6 +11,7 @@ use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 mod comparison;
@@ -64,7 +64,7 @@ fn source_denial(
     .into()
 }
 fn execution_denial(
-    cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 ) -> WorthQueryRequiredSetCurrentnessDenial {
     WorthQueryOutputDemandDenial::new(
         WorthQueryOutputDemandDenialKind::ExecutionRequest(cause),

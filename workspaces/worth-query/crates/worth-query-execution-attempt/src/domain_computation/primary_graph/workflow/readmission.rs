@@ -5,10 +5,8 @@ pub mod population;
 pub mod proposals;
 pub mod transitions;
 use super::schema::WorthQueryWorkflowLayout;
-use crate::domain_computation::primary_graph::{
-    application_attempt::workflow_instance_observation::read_fields::ReadFields,
-    application_discovery::WorthQueryWorkflowReadDenial, WorthQueryPrimaryGraphInstallationDenial,
-};
+use crate::domain_computation::primary_graph::{application_attempt::workflow_instance_observation::read_fields::ReadFields, WorthQueryPrimaryGraphInstallationDenial};
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial;
 use population::WorkflowPopulation;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_execution::ExecutionRequest;
@@ -56,15 +54,19 @@ pub fn readmit(
     branch: &ProductBranchObservation,
     current: CanonicalDigestId,
     history: &BTreeSet<CanonicalDigestId>,
-    metadata_authority: Option<&worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
+    metadata_authority: Option<
+        &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
+    >,
 ) -> Result<(), Denial> {
     let basis = branch.basis().relational_basis();
-    let map_source = |cause| Denial::Source(
+    let map_source = |cause| {
+        Denial::Source(
         crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenial::new(
             crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind::CheckpointRecoveryRejected,
             format!("workflow source observation refused: {cause:?}"),
         ),
-    );
+    )
+    };
     let population = match metadata_authority {
         Some(authority) => {
             let view = native

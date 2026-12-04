@@ -279,7 +279,7 @@ pub mod product_operation {
         pub use crate::domain_computation::primary_graph::product_operation::query::selection_denial;
     }
     pub mod shared_query_basis {
-        pub use crate::domain_computation::primary_graph::product_operation::shared_query_basis::SelectedQueryBasisRetentionStop;
+        pub use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
     }
 }
 pub mod program_occurrence {

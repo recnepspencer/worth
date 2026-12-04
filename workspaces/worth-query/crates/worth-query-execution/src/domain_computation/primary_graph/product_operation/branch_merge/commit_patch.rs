@@ -19,8 +19,9 @@ use super::{
     WorthQueryMergeResolutions, WorthQuerySettledOutput, WorthQuerySettlementCouplingContext,
 };
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// Which parent a commit's change is taken against.

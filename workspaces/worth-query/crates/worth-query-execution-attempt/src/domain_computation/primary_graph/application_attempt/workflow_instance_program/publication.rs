@@ -231,7 +231,9 @@ impl<Schema, Operation, Input, Scope>
     #[doc(hidden)]
     pub fn into_commit_parts(
         self,
-        _: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        _: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+            '_,
+        >,
     ) -> PreparedWorkflowInstanceStartCommitParts<Schema, Operation, Input, Scope> {
         PreparedWorkflowInstanceStartCommitParts {
             program: self.program,
