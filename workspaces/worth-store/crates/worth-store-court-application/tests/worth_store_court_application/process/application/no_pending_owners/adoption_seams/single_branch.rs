@@ -2,7 +2,7 @@
 //! (armed after Home open) and the World-Released / Query-ReleaseBranch cut.
 use super::*;
 use worth_query_execution::facade::application_home_integration::QueryColdAdoptionReadmissionSummary;
-use worth_query_host::facade::application_entry::WorthQueryBranchAdoptionRecoveryOutcome;
+use worth_query_host::facade::application_entry::RecoveryOutcome;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum SingleBranchSeam {
@@ -127,7 +127,10 @@ fn resume_native_recovery_adoption(
     drop(page);
     let scope = request_scope();
     let principal = authenticate_operator(host.runtime().installed_schema(), &scope);
-    let WorthQueryBranchAdoptionRecoveryOutcome::Performed { adoption, cleanup } = host
+    let RecoveryOutcome::Performed {
+        output: adoption,
+        cleanup,
+    } = host
         .runtime()
         .request(&principal, &scope)
         .on_branch(host.current_world())
@@ -222,15 +225,18 @@ fn verify_durable_record_boundary(
         hit.detail
     );
     let label = format!("{expected_after:?} (stage:{after_stage})");
-    eprintln!("C3.4 durable boundary {expected_before:?} -> {expected_after:?}: {}", hit.detail);
+    eprintln!(
+        "C3.4 durable boundary {expected_before:?} -> {expected_after:?}: {}",
+        hit.detail
+    );
     let commit = match expected_after {
         SingleBranchSeam::BeforeAdoption => unreachable!(),
         SingleBranchSeam::PreOpenRetained | SingleBranchSeam::EmptyOpenReleased => {
             Some(adopt_branch_to_p1(&hit.home).product_commit().clone())
         }
-        SingleBranchSeam::NativeRecoveryRetained => {
-            Some(resume_native_recovery_adoption(&hit.home, &execution, &label))
-        }
+        SingleBranchSeam::NativeRecoveryRetained => Some(resume_native_recovery_adoption(
+            &hit.home, &execution, &label,
+        )),
         SingleBranchSeam::PublishedDischarged | SingleBranchSeam::AlreadyCompleted => None,
     };
     let expected_commit = commit
@@ -327,7 +333,11 @@ fn empty_open_world_released_cut_never_reports_adoption_success() {
             hi = mid - 1;
             continue;
         }
-        assert_eq!(end, crate::killed_child::ChildEnd::KilledAtPark, "reopen mid={mid}");
+        assert_eq!(
+            end,
+            crate::killed_child::ChildEnd::KilledAtPark,
+            "reopen mid={mid}"
+        );
         assert!(
             detail.contains("role=SynchronizeFileState")
                 && detail.contains("path=Some(ArtifactOwned)")
@@ -355,7 +365,11 @@ fn empty_open_world_released_cut_never_reports_adoption_success() {
                 .runtime()
                 .cold_adoption_readmission_summary_for_test();
             assert_eq!(
-                (s2.already_released, s2.already_completed, s2.published_discharged),
+                (
+                    s2.already_released,
+                    s2.already_completed,
+                    s2.published_discharged
+                ),
                 (1, 0, 0),
                 "discharged no-effect attempt must classify as already_released"
             );

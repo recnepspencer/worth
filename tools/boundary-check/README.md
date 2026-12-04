@@ -77,6 +77,13 @@ were likewise retired by that approved scope. Agent-context now lists declaratio
 from facade source instead of reading the deleted snapshot; glob routes remain
 explicit, and the compiler owns their resolution.
 
+The Query operation-recovery ratchet rejects new public `WorthQuery…Recovery`
+families and requires removal of resolved entries from
+`config/query-operation-recovery-types.txt`. Its scope covers bare-public
+declarations in Query production source. The `WorthQueryRecovery*` handle and
+registry vocabulary is outside the per-operation naming pattern. With
+`--ratchet-base`, existing entries can only be removed.
+
 Coordinator rulings: BC7012 ignores visibility and cfg, searching every token reference to a named control. BC8008 checks source bytes without compilation reachability or active-cfg analysis. BC2001 workflow isolation is retired: excluding a sibling descendant requires a module reparenting beyond a three-file visibility change.
 
 Commit `89e7ec8190` retires the former inline seal tests' visibility/cfg exemptions,

@@ -71,10 +71,7 @@ pub(super) fn run(
         Ok(_) => panic!("cancelled post-publication cleanup returns the real published settlement"),
     };
     assert!(adoption_scope.cancellation().is_cancelled());
-    assert_eq!(
-        pending.stage(),
-        WorthQueryGeneratedOutputRestorationRecoveryStage::RecoveryHandoff
-    );
+    assert_eq!(pending.stage(), &RecoveryStage::RecoveryHandoff);
     let published = observed
         .lock()
         .unwrap()
@@ -138,7 +135,7 @@ pub(super) fn run(
 fn pending(
     world: &host::Host,
     completed: WorthQueryCompletedGeneratedOutputReconstruction<Catalog, producer::Producer>,
-) -> WorthQueryGeneratedOutputRestorationRecovery {
+) -> Recovery<GeneratedOutputRestoration> {
     let pause = world
         .world_operation_control_for_test()
         .pause_before_product_compare_for_test(NonZeroUsize::MIN);

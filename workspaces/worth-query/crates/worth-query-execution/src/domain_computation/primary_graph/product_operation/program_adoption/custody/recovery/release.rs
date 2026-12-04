@@ -3,107 +3,36 @@ use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRet
 
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::WorthQueryBranchAdoptionRecovery;
+use super::{BranchAdoption, Recovery, RecoveryRelease, RecoveryReleaseFailure};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::WorthQueryProductUnpublishedRecoveryReleaseFailure;
 use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial;
-
-/// Why `release_branch_adoption_recovery` did not return a cleanup receipt.
-pub enum WorthQueryBranchAdoptionRecoveryReleaseFailure {
-    /// World release completed; Query discharge still awaits acknowledgement.
-    ObligationDischargePending {
-        cause: crate::domain_computation::primary_graph::query_obligations::QueryObligationDenial,
-        cleanup: Result<crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt,crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupFailure>,
-    },
-    /// The recovery record was not released; the recovery is handed back
-    /// unchanged to retry.
-    Recovery {
-        denial: WorthQueryProductUnpublishedRecoveryReleaseDenial,
-        recovery: WorthQueryBranchAdoptionRecovery,
-    },
-    /// The recovery record was released, but owner cleanup did not finish. The
-    /// cleanup is carried for retry.
-    OwnerCleanup(
-        crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupFailure,
-    ),
-}
-
-impl WorthQueryBranchAdoptionRecoveryReleaseFailure {
-    pub fn into_recovery(self) -> Option<WorthQueryBranchAdoptionRecovery> {
-        match self {
-            Self::Recovery { recovery, .. } => Some(recovery),
-            Self::OwnerCleanup(_) | Self::ObligationDischargePending { .. } => None,
-        }
-    }
-
-    pub fn into_owner_cleanup(
-        self,
-    ) -> Option<
-        crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanup,
-    >{
-        match self {
-            Self::Recovery { .. } | Self::ObligationDischargePending { cleanup: Ok(_), .. } => None,
-            Self::ObligationDischargePending {
-                cleanup: Err(failure),
-                ..
-            } => Some(failure.into_cleanup()),
-            Self::OwnerCleanup(failure) => Some(failure.into_cleanup()),
-        }
-    }
-}
-
-impl std::fmt::Debug for WorthQueryBranchAdoptionRecoveryReleaseFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ObligationDischargePending { cause, .. } => formatter
-                .debug_tuple("ObligationDischargePending")
-                .field(cause)
-                .finish(),
-            Self::Recovery { denial, .. } => formatter
-                .debug_struct("Recovery")
-                .field("denial", denial)
-                .finish_non_exhaustive(),
-            Self::OwnerCleanup(failure) => formatter
-                .debug_tuple("OwnerCleanup")
-                .field(failure)
-                .finish(),
-        }
-    }
-}
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub(in crate::domain_computation::primary_graph::product_operation::program_adoption) fn release_branch_adoption_custody(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         retirements: &mut OwnerCleanupRetirements,
-        recovery: WorthQueryBranchAdoptionRecovery,
+        recovery: Recovery<BranchAdoption>,
         minimum_age_ticks: u64,
-    ) -> Result<
-        crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt,
-        WorthQueryBranchAdoptionRecoveryReleaseFailure,
-    >{
-        let attempt = match recovery.product.inspect() {
+    ) -> Result<RecoveryRelease<BranchAdoption>, RecoveryReleaseFailure<BranchAdoption>> {
+        let attempt = match recovery.state.inspect() {
             Ok(effects) => {
                 let actual = effects.attempt_identity();
                 actual.owner_identity().durable().map(|owner| worth_foundational::facade::DurableCompositePublicationAttemptIdentity::from_recorded(owner,actual.ordinal()))
             }
             Err(cause) => {
-                return Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::Recovery {
+                return Err(RecoveryReleaseFailure::Recovery {
                     denial: WorthQueryProductUnpublishedRecoveryReleaseDenial::World(cause),
                     recovery,
                 })
             }
         };
-        let WorthQueryBranchAdoptionRecovery {
-            source,
-            target,
-            selected_entity_count,
-            migration,
-            custody,
-            product,
-            support_custody,
+        let Recovery {
+            operation,
+            state: product,
         } = recovery;
-        let result = match self.release_product_recovery_in_request(
+        let cleanup = match self.release_product_recovery_in_request(
             execution,
             product,
             minimum_age_ticks,
@@ -111,59 +40,41 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         ) {
             Ok(receipt) => Ok(receipt),
             Err(WorthQueryProductUnpublishedRecoveryReleaseFailure::Recovery(failure)) => {
-                let denial = failure.denial();
-                Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::Recovery {
-                    denial,
-                    recovery: WorthQueryBranchAdoptionRecovery {
-                        source,
-                        target,
-                        selected_entity_count,
-                        migration,
-                        custody,
-                        product: failure.into_recovery(),
-                        support_custody,
-                    },
-                })
+                return Err(RecoveryReleaseFailure::Recovery {
+                    denial: failure.denial(),
+                    recovery: Recovery::new(operation, failure.into_recovery()),
+                });
             }
             Err(WorthQueryProductUnpublishedRecoveryReleaseFailure::OwnerCleanup(failure)) => {
-                Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::OwnerCleanup(failure))
+                Err(failure)
             }
         };
-        if matches!(
-            &result,
-            Ok(_) | Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::OwnerCleanup(_))
-        ) && let Some(attempt) = attempt
+        if let Some(attempt) = attempt
             && let Err(cause) = self
                 .installed_program_support()
                 .expect("adoption support")
                 .lifecycle()
                 .release_branch_adoption(execution, attempt)
         {
-            let cleanup = match result {
-                Ok(receipt) => Ok(receipt),
-                Err(WorthQueryBranchAdoptionRecoveryReleaseFailure::OwnerCleanup(failure)) => {
-                    Err(failure)
-                }
-                _ => unreachable!("only released World custody is discharged"),
-            };
-            return Err(
-                WorthQueryBranchAdoptionRecoveryReleaseFailure::ObligationDischargePending {
-                    cause,
-                    cleanup,
-                },
-            );
+            return Err(RecoveryReleaseFailure::ObligationDischargePending {
+                context: (),
+                cause,
+                cleanup,
+            });
         }
-        result
+        cleanup
+            .map(RecoveryRelease::new)
+            .map_err(|failure| RecoveryReleaseFailure::OwnerCleanup {
+                context: (),
+                failure,
+            })
     }
 
     pub fn release_branch_adoption_recovery(
         &self,
-        recovery: WorthQueryBranchAdoptionRecovery,
+        recovery: Recovery<BranchAdoption>,
         minimum_age_ticks: u64,
-    ) -> Result<
-        crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt,
-        WorthQueryBranchAdoptionRecoveryReleaseFailure,
-    >{
+    ) -> Result<RecoveryRelease<BranchAdoption>, RecoveryReleaseFailure<BranchAdoption>> {
         let mut retirements = OwnerCleanupRetirements::default();
         let host = worth_execution::SerialRequest::from_memory(
             worth_execution::SerialMemoryBudget::new(None),
