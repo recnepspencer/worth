@@ -8,6 +8,7 @@ mod condition;
 mod expansion;
 mod portable_parts;
 mod rule;
+mod step_plan;
 
 pub use builder::{
     ApplicationAuthorizationActor, ApplicationAuthorizationPathBuilder, AuthoredPath, ExactPath,
@@ -23,6 +24,9 @@ pub use portable_parts::{
     WorthQueryPortableApplicationAuthorizationTraversalParts,
 };
 pub use rule::{ApplicationAuthorizationPathSet, ApplicationAuthorizationRule};
+pub use step_plan::{
+    ApplicationAuthorizationReadSide, ApplicationAuthorizationStepPlan, DECLARED_DEGREE_PLAN_BOUND,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ApplicationAuthorizationPathEffect {

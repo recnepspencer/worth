@@ -23,6 +23,7 @@ const KEYS: &[&str] = &[
     "same_partition_endpoints",
     "reaches_at_least",
     "owned",
+    "recursive",
 ];
 
 pub(super) struct RelationDeclaration {

@@ -13,10 +13,7 @@ use worth_query_installation::facade::ApplicationSchema;
 mod admission;
 mod recovery;
 mod resume;
-pub use recovery::{
-    WorthQueryBranchSetAdoptionRecovery, WorthQueryBranchSetAdoptionRecoveryFailure,
-    WorthQueryBranchSetAdoptionRecoveryOutcome, WorthQueryBranchSetAdoptionRecoveryReleaseFailure,
-};
+pub use recovery::{BranchSetAdoption, BranchSetAdoptionDenial};
 pub use resume::{
     WorthQueryBranchSetAdoptionResumeDenial, WorthQueryBranchSetAdoptionResumeFailure,
     WorthQueryStoppedBranchSetAdoption,

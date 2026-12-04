@@ -151,7 +151,11 @@ impl InstallableProgram for TransitiveProgram {
                 "F_ADMIN".to_owned(),
             )
         };
-        Some(BranchAuthorization::reading(admin()).creating(admin()))
+        Some(
+            BranchAuthorization::reading(admin())
+                .creating(admin())
+                .merging(admin()),
+        )
     }
 }
 

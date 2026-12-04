@@ -1,3 +1,5 @@
+use super::super::super::operation_recovery::Recovery;
+use super::super::custody::BranchAdoption;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 use worth_runtime_world::facade::{
@@ -108,8 +110,8 @@ impl WorthQueryUnpublishedBranchAdoption {
         self.product.relational_requires_settlement()
     }
 
-    pub fn into_recovery(self) -> super::super::custody::WorthQueryBranchAdoptionRecovery {
-        super::super::custody::WorthQueryBranchAdoptionRecovery::new(
+    pub fn into_recovery(self) -> Recovery<BranchAdoption> {
+        Recovery::<BranchAdoption>::from_unpublished_adoption(
             self.source,
             self.target,
             self.selected_entity_count,

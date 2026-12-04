@@ -223,7 +223,9 @@ impl WorthQueryPrimaryGraphLayout {
                 from: required_kind(&entity_kinds, from)?,
                 to: required_kind(&entity_kinds, to)?,
                 source_max: integrity.cardinality.source_max,
+                target_max: integrity.cardinality.target_max,
                 orbit: integrity.orbit,
+                recursive: integrity.recursive.clone(),
             };
             registry = register_application_relation(
                 registry,
@@ -371,6 +373,7 @@ impl WorthQueryPrimaryGraphLayout {
                 workflow_reads: None,
                 bootstrap_publication,
                 persistent_names,
+                reachability: Default::default(),
             },
             registry,
         ))

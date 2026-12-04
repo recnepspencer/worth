@@ -1,6 +1,7 @@
 //! The schema marker's role keys and the keys each role admits.
 use super::DERIVE;
 mod owned;
+mod recursive;
 use crate::grammar::{flag, type_list, unknown_key, value, visit_keys, Once};
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, Expr, LitBool, LitStr, Path, Token, Type};
@@ -30,6 +31,7 @@ const KEYS: &[&str] = &[
     "same_partition_endpoints",
     "reaches_at_least",
     "owned",
+    "recursive",
 ];
 
 pub(super) struct SchemaMarker {
@@ -73,6 +75,15 @@ pub(crate) struct RelationLaws {
     pub(crate) same_partition_endpoints: bool,
     pub(crate) reaches_at_least: Option<Expr>,
     pub(crate) owned: Option<Owned>,
+    pub(crate) recursive: Option<Recursive>,
+}
+
+/// `recursive(index = "name", max_depth = 64, max_pairs = 1_000_000)`: a
+/// maintained reachability closure of the relation.
+pub(crate) struct Recursive {
+    pub(crate) index: LitStr,
+    pub(crate) max_depth: Expr,
+    pub(crate) max_pairs: Expr,
 }
 
 /// `owned(key = Row::COL.key, cascade_delete = true)`: sources are children
@@ -108,6 +119,7 @@ pub(crate) struct RelationLawKeys {
     same_partition_endpoints: Once<()>,
     reaches_at_least: Once<Expr>,
     owned: Once<Owned>,
+    recursive: Once<Recursive>,
 }
 
 impl RelationLawKeys {
@@ -124,6 +136,7 @@ impl RelationLawKeys {
             same_partition_endpoints: Once::new("same_partition_endpoints"),
             reaches_at_least: Once::new("reaches_at_least"),
             owned: Once::new("owned"),
+            recursive: Once::new("recursive"),
         }
     }
 
@@ -152,6 +165,7 @@ impl RelationLawKeys {
             }
             "reaches_at_least" => self.reaches_at_least.set(meta, value(meta)?)?,
             "owned" => self.owned.set(meta, owned::parse(meta)?)?,
+            "recursive" => self.recursive.set(meta, recursive::parse(meta)?)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -170,6 +184,7 @@ impl RelationLawKeys {
             .refuse_unless(allowed, label)?;
         self.reaches_at_least.refuse_unless(allowed, label)?;
         self.owned.refuse_unless(allowed, label)?;
+        self.recursive.refuse_unless(allowed, label)?;
         Ok(())
     }
 
@@ -187,6 +202,7 @@ impl RelationLawKeys {
             same_partition_endpoints: self.same_partition_endpoints.is_set(),
             reaches_at_least: self.reaches_at_least.optional(),
             owned: self.owned.optional(),
+            recursive: self.recursive.optional(),
         })
     }
 }

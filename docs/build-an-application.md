@@ -8748,7 +8748,7 @@ The same chain in production code is
 | Optional | `.migration(prepared_migration)`, `.workflow(dispositions)` | The same request |
 | Prepare | `.prepare(maximum_selection_work)` | `WorthQueryPreparedBranchAdoption` (move-only, fields private) |
 | Publish | `programs.publish(prepared)` | `WorthQueryBranchAdoptionPublicationOutcome` |
-| Recover | `programs().recover(unpublished.into_recovery())` | `Result<WorthQueryBranchAdoptionRecoveryOutcome, WorthQueryApplicationProgramAdoptionRecoveryFailure>` |
+| Recover | `programs().recover(unpublished.into_recovery())` | `Result<RecoveryOutcome<BranchAdoption>, WorthQueryApplicationProgramAdoptionRecoveryFailure>` |
 | Readmit after Directory reopen | `runtime.readmit_branch_adoption(fresh_world_recovery_handle)` | Exact original adoption custody, including a recovered unpublished original after a kill; then ordinary `programs().recover` with fresh authentication |
 
 Directory close succeeds before preparation starts and after the World occurrence or

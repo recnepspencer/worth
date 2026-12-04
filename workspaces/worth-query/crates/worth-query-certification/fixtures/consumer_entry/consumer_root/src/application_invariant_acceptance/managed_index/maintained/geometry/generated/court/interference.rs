@@ -215,10 +215,7 @@ fn journey() {
             Err(refused) => refused,
             Ok(_) => panic!("an independent Signal successor grants no rebase authority"),
         };
-        assert_eq!(
-            refused.stage(),
-            WorthQueryGeneratedOutputSuspensionRecoveryStage::StaleOccurrence
-        );
+        assert_eq!(refused.stage(), &RecoveryStage::StaleOccurrence);
         recovery = refused.into_recovery();
         assert_eq!(recovery.product_branch(), world.current_world());
         assert_selected();

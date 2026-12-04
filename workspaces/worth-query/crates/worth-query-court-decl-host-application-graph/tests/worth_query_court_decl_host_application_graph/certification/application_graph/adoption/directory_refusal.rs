@@ -28,7 +28,7 @@ fn native_only_cancelled_adoption_refuses_close_and_continues_after_unclean_reop
         admission::authenticated_principal::{
             WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
         },
-        application_entry::WorthQueryBranchAdoptionRecoveryOutcome,
+        application_entry::RecoveryOutcome,
         ApplicationHomeCloseDenial, RuntimeWorldCloseDenial, RuntimeWorldServiceDenial,
     };
     let directory = worth_query_testkit_host::facade::host::application_home::location();
@@ -172,7 +172,11 @@ fn native_only_cancelled_adoption_refuses_close_and_continues_after_unclean_reop
         .programs()
         .recover(recovery)
         .unwrap_or_else(|_| panic!("the original adoption continues"));
-    let WorthQueryBranchAdoptionRecoveryOutcome::Performed { adoption, cleanup } = outcome else {
+    let RecoveryOutcome::Performed {
+        output: adoption,
+        cleanup,
+    } = outcome
+    else {
         panic!("one recovered adoption publishes");
     };
     assert_eq!(adoption.target(), &target);

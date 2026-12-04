@@ -134,6 +134,12 @@ pub enum GraphLawSummary {
         minimum_reachable_targets: u32,
         target_kinds: Vec<String>,
     },
+    /// A maintained reachability closure and its declared ceiling.
+    ReachabilityClosure {
+        index: String,
+        max_depth: u32,
+        max_pairs: u64,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -199,6 +205,9 @@ pub struct AbilityPolicyDescriptor {
     pub scope_entity: String,
     pub policy: String,
     pub path_count: usize,
+    /// The compiled plan of each path, one entry per step
+    /// (`closure:<index>`, `live:forward`, `live:backward` or `live:probe`).
+    pub step_plans: Vec<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

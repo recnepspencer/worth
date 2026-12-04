@@ -11,8 +11,9 @@ use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_installation::{WorthQueryProgramApplicationRuntime, WorthQueryProgramOwner as _},
     primary_graph::{
-        WorthQueryBranchAdoptionPublicationOutcome as Published, WorthQueryBranchAdoptionRecovery,
-        WorthQueryBranchAdoptionRecoveryOutcome as Recovered, WorthQueryPreparedProgramMigration,
+        BranchAdoption, Recovery, RecoveryOutcome,
+        WorthQueryBranchAdoptionPublicationOutcome as Published,
+        WorthQueryPreparedProgramMigration,
     },
 };
 use worth_query_publication::facade::application_entry::{
@@ -283,7 +284,7 @@ where
     fn recover(
         &self,
         auth: &AuthContext<P::Schema>,
-        recovery: WorthQueryBranchAdoptionRecovery,
+        recovery: Recovery<BranchAdoption>,
     ) -> Result<(), ForkDenial> {
         let mut recovered = self
             .programs(auth)
@@ -291,9 +292,9 @@ where
             .map_err(|_| ForkDenial::MigrationUnsettled)?;
         loop {
             recovered = match recovered {
-                Recovered::Performed { .. } => return Ok(()),
-                Recovered::ObligationDischargePending { outcome, .. } => *outcome,
-                Recovered::NoEffect { .. } | Recovered::ProductUnpublished { .. } => {
+                RecoveryOutcome::Performed { .. } => return Ok(()),
+                RecoveryOutcome::ObligationDischargePending { outcome, .. } => *outcome,
+                RecoveryOutcome::NoEffect { .. } | RecoveryOutcome::ProductUnpublished { .. } => {
                     return Err(ForkDenial::MigrationUnsettled)
                 }
             };

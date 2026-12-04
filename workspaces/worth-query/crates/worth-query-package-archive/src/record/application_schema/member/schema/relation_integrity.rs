@@ -10,6 +10,7 @@ use crate::{
     record::decode_budget::RecordDecodeAttempt,
 };
 mod ownership;
+mod recursion;
 use worth_query_declaration::facade::application_schema::{
     ApplicationRelationDeletionPolicy, ApplicationRelationIntegrityRecord,
     ApplicationRelationUniquenessScope,
@@ -17,6 +18,9 @@ use worth_query_declaration::facade::application_schema::{
 
 /// Set in the deletion word of a relation whose record ends in an owned key.
 const OWNED_KEY_FOLLOWS: u16 = 0x0100;
+/// Set in the deletion word of a relation whose record ends in a closure
+/// declaration (after any owned key).
+const CLOSURE_FOLLOWS: u16 = 0x0200;
 
 pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
@@ -31,10 +35,9 @@ pub(super) fn write(
         ApplicationRelationDeletionPolicy::RequireRelationRetirement => 5,
         ApplicationRelationDeletionPolicy::CascadeDeleteEntities => 6,
     };
-    output.u16(match record.owned {
-        Some(_) => deletion | OWNED_KEY_FOLLOWS,
-        None => deletion,
-    })?;
+    let owned = if record.owned.is_some() { OWNED_KEY_FOLLOWS } else { 0 };
+    let closure = if record.recursive.is_some() { CLOSURE_FOLLOWS } else { 0 };
+    output.u16(deletion | owned | closure)?;
     write_bool(output, record.acyclic)?;
     write_bool(output, record.symmetric)?;
     write_bool(output, record.orbit)?;
@@ -50,8 +53,11 @@ pub(super) fn write(
         record.reaches_at_least.as_ref(),
         super::super::relation_graph::write_minimum,
     )?;
-    match &record.owned {
-        Some(owned) => ownership::write(output, owned),
+    if let Some(owned) = &record.owned {
+        ownership::write(output, owned)?;
+    }
+    match &record.recursive {
+        Some(closure) => recursion::write(output, closure),
         None => Ok(()),
     }
 }
@@ -63,7 +69,8 @@ pub(super) fn decode(
     let (endpoints, cardinality) = super::super::relation_graph::decode_prefix(input)?;
     let deletion = input.u16()?;
     let owned_key_follows = deletion & OWNED_KEY_FOLLOWS != 0;
-    let deletion = match deletion & !OWNED_KEY_FOLLOWS {
+    let closure_follows = deletion & CLOSURE_FOLLOWS != 0;
+    let deletion = match deletion & !(OWNED_KEY_FOLLOWS | CLOSURE_FOLLOWS) {
         1 => ApplicationRelationDeletionPolicy::RetainDanglingForAudit,
         2 => ApplicationRelationDeletionPolicy::CascadeDeleteRelations,
         3 => ApplicationRelationDeletionPolicy::RejectDeleteWithLiveRelations,
@@ -84,6 +91,10 @@ pub(super) fn decode(
         true => Some(ownership::decode(input)?),
         false => None,
     };
+    let recursive = match closure_follows {
+        true => Some(recursion::decode(input)?),
+        false => None,
+    };
     Ok(ApplicationRelationIntegrityRecord {
         endpoints,
         cardinality,
@@ -95,6 +106,7 @@ pub(super) fn decode(
         same_partition_endpoints,
         reaches_at_least,
         owned,
+        recursive,
     })
 }
 
@@ -111,6 +123,58 @@ fn decode_unique_scope(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Bytes(Vec<u8>);
+    impl BinaryEncodingSink for Bytes {
+        fn raw_bytes(&mut self, bytes: &[u8]) -> Result<(), Denial> {
+            self.0.extend_from_slice(bytes);
+            Ok(())
+        }
+    }
+
+    fn round_trip(record: &ApplicationRelationIntegrityRecord) -> (Vec<u8>, ApplicationRelationIntegrityRecord) {
+        let mut bytes = Bytes(Vec::new());
+        write(&mut bytes, record).unwrap();
+        let mut budget = RecordDecodeAttempt::begin(
+            Default::default(),
+            bytes.0.len() as u64,
+            crate::limits::WorthQueryPackageArchiveLimits::DEFAULT,
+        )
+        .unwrap();
+        let decoded = decode(&mut BinaryInput::new(&bytes.0), &mut budget).unwrap();
+        (bytes.0, decoded)
+    }
+
+    /// A closure declaration survives the archive; a relation without one
+    /// writes exactly the bytes it wrote before closures existed.
+    #[test]
+    fn a_closure_declaration_round_trips_behind_its_flag() {
+        use worth_query_declaration::facade::application_schema::ApplicationRelationIntegrity;
+        let plain: ApplicationRelationIntegrityRecord =
+            ApplicationRelationIntegrity::same_context_unbounded_retain_dangling().into();
+        let closed: ApplicationRelationIntegrityRecord =
+            ApplicationRelationIntegrity::same_context_unbounded_retain_dangling()
+                .recursive("folder_closure", 16, 100_000)
+                .into();
+        let (plain_bytes, plain_decoded) = round_trip(&plain);
+        let (closed_bytes, closed_decoded) = round_trip(&closed);
+        assert_eq!(plain_decoded, plain);
+        assert_eq!(closed_decoded, closed);
+        // The encodings differ only in the deletion word's closure flag and
+        // the closure trailer after the plain record.
+        let flag = plain_bytes
+            .iter()
+            .zip(&closed_bytes)
+            .position(|(plain, closed)| plain != closed)
+            .expect("the closure flag differs");
+        assert_eq!(closed_bytes[flag], plain_bytes[flag] | 0x02);
+        assert_eq!(closed_bytes[..flag], plain_bytes[..flag]);
+        assert_eq!(
+            closed_bytes[flag + 1..plain_bytes.len()],
+            plain_bytes[flag + 1..]
+        );
+        assert!(closed_bytes.len() > plain_bytes.len());
+    }
     #[test]
     fn uniqueness_scope_has_only_its_two_current_discriminants() {
         for (tag, expected) in [

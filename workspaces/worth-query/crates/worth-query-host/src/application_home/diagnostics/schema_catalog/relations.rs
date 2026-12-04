@@ -144,6 +144,14 @@ fn graph_laws(integrity: &ApplicationRelationIntegrityRecord) -> Vec<GraphLawSum
                 minimum_reachable_targets: reach.minimum_reachable_targets,
                 target_kinds: canonical_kinds(&reach.target_kinds),
             }),
+        integrity
+            .recursive
+            .as_ref()
+            .map(|closure| GraphLawSummary::ReachabilityClosure {
+                index: closure.index.clone(),
+                max_depth: closure.max_depth,
+                max_pairs: closure.max_pairs,
+            }),
     ];
     laws.into_iter().flatten().collect()
 }

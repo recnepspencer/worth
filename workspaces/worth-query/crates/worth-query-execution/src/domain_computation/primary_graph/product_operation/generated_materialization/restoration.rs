@@ -18,22 +18,18 @@ mod no_effect;
 mod receipt;
 mod recovery;
 mod republication;
-mod settlement;
 
 pub use failure::WorthQueryGeneratedOutputRestorationFailureCause;
 use failure::{preparation_failure_cause, restoration_failure};
 pub use invariant_denial::WorthQueryGeneratedOutputInvariantAdmissionDenial;
 
+use super::super::operation_recovery::{MaterializationCustody, Recovery};
 pub(super) use no_effect::map_world_cause;
 pub use no_effect::{
     WorthQueryGeneratedOutputPublicationNoEffect, WorthQueryGeneratedOutputPublicationNoEffectCause,
 };
 pub use receipt::WorthQueryGeneratedOutputRestorationReceipt;
-pub use recovery::{
-    WorthQueryGeneratedOutputRestorationRecovery,
-    WorthQueryGeneratedOutputRestorationRecoveryFailure,
-    WorthQueryGeneratedOutputRestorationRecoveryStage,
-};
+pub use recovery::GeneratedOutputRestoration;
 
 use super::{WorthQueryCompletedGeneratedOutputReconstruction, WorthQuerySuspendedGeneratedOutput};
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding;
@@ -99,31 +95,19 @@ impl WorthQueryGeneratedOutputRestorationFailure {
 #[must_use = "unpublished restoration custody must remain with its World recovery authority"]
 pub struct WorthQueryUnpublishedGeneratedOutputRestoration {
     product: crate::domain_computation::WorthQueryProductUnpublishedApplication,
-    retry: recovery::RestorationRetry,
+    retry: GeneratedOutputRestoration,
 }
 
 impl WorthQueryUnpublishedGeneratedOutputRestoration {
-    fn into_parts(
-        self,
-    ) -> (
-        crate::domain_computation::WorthQueryProductUnpublishedApplication,
-        recovery::RestorationRetry,
-    ) {
-        (self.product, self.retry)
-    }
-
     pub fn next_actions(&self) -> &[worth_runtime_world::facade::ProductUnpublishedNextAction] {
         self.product.next_actions()
     }
 
-    pub fn into_world_recovery(
-        self,
-    ) -> crate::domain_computation::WorthQueryProductUnpublishedRecovery {
-        self.product.into_recovery()
-    }
-
-    pub fn into_recovery(self) -> WorthQueryGeneratedOutputRestorationRecovery {
-        WorthQueryGeneratedOutputRestorationRecovery::from_unpublished(self)
+    pub fn into_recovery(self) -> Recovery<GeneratedOutputRestoration> {
+        Recovery::new(
+            self.retry,
+            MaterializationCustody::Unpublished(self.product),
+        )
     }
 }
 
@@ -162,7 +146,7 @@ where
         }
     }
 
-    pub(super) fn materialization_publication_binding(
+    pub(in crate::domain_computation::primary_graph::product_operation) fn materialization_publication_binding(
         &self,
         observation: worth_runtime_world::facade::ProductBranchObservation,
     ) -> WorthQueryProductPublicationBinding {
@@ -180,7 +164,7 @@ where
         self.unpublished_materialization_from_binding(effects, &product.publication_binding())
     }
 
-    pub(super) fn unpublished_materialization_from_binding(
+    pub(in crate::domain_computation::primary_graph::product_operation) fn unpublished_materialization_from_binding(
         &self,
         effects: worth_runtime_world::facade::ProductUnpublishedOwnerEffects,
         publication: &WorthQueryProductPublicationBinding,

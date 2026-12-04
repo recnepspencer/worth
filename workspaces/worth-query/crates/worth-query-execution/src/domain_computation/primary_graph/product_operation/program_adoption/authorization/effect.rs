@@ -1,13 +1,11 @@
 //! Erases the native operation requested, while typed dispatch keeps authority.
+use super::super::super::operation_recovery::{Recovery, RecoveryFailure, RecoveryOutcome};
 use super::super::preparation::{
     WorthQueryBranchAdoptionPreparationDenial, WorthQueryPreparedBranchAdoption,
     WorthQueryPreparedProgramMigration,
 };
+use super::super::BranchAdoption;
 use super::super::{preparation, publication};
-use super::super::{
-    WorthQueryBranchAdoptionRecovery, WorthQueryBranchAdoptionRecoveryFailure,
-    WorthQueryBranchAdoptionRecoveryOutcome,
-};
 use super::*;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 use crate::domain_computation::primary_graph::WorthQueryWorkflowDispositions;
@@ -24,15 +22,13 @@ pub(in crate::domain_computation::primary_graph) enum AdoptionEffect<'a> {
         maximum_selection_work: usize,
     },
     Publish(WorthQueryPreparedBranchAdoption),
-    Recover(WorthQueryBranchAdoptionRecovery),
+    Recover(Recovery<BranchAdoption>),
 }
 pub(in crate::domain_computation::primary_graph) enum AdoptionEffectOutcome {
     Read(Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>),
     Prepared(Result<WorthQueryPreparedBranchAdoption, WorthQueryBranchAdoptionPreparationDenial>),
     Published(publication::WorthQueryBranchAdoptionPublicationOutcome),
-    Recovered(
-        Result<WorthQueryBranchAdoptionRecoveryOutcome, WorthQueryBranchAdoptionRecoveryFailure>,
-    ),
+    Recovered(Result<RecoveryOutcome<BranchAdoption>, RecoveryFailure<BranchAdoption>>),
 }
 pub(in crate::domain_computation::primary_graph) struct AdoptionEffectRefusal<'a> {
     pub cause: WorthQueryProgramAdoptionAuthorizationDenial,

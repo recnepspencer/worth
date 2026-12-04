@@ -8,37 +8,21 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     pub(super) fn continue_recovered_adoption(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        recovery: WorthQueryBranchAdoptionRecovery,
-    ) -> Result<WorthQueryBranchAdoptionRecoveryOutcome, WorthQueryBranchAdoptionRecoveryFailure>
-    {
-        let inspected = match recovery.product.inspect() {
+        recovery: Recovery<BranchAdoption>,
+    ) -> Result<RecoveryOutcome<BranchAdoption>, RecoveryFailure<BranchAdoption>> {
+        let inspected = match recovery.state.inspect() {
             Ok(inspected) => inspected,
-            Err(cause) => {
-                return Err(failure(
-                    WorthQueryBranchAdoptionRecoveryDenial::Inspection(cause),
-                    recovery,
-                ))
-            }
+            Err(cause) => return Err(failure(BranchAdoptionDenial::Inspection(cause), recovery)),
         };
         let expected = inspected.expected_product();
-        if expected.branch_identity()
-            != self
-                .product()
-                .publication_binding()
-                .observation()
-                .branch_identity()
-            || expected.lifecycle_incarnation()
-                != self
-                    .product()
-                    .publication_binding()
-                    .observation()
-                    .lifecycle_incarnation()
-        {
+        let binding = self.product().publication_binding();
+        let current = binding.observation();
+        if !retry_identity_matches(
+            &(expected.branch_identity(), expected.lifecycle_incarnation()),
+            &(current.branch_identity(), current.lifecycle_incarnation()),
+        ) {
             drop(inspected);
-            return Err(failure(
-                WorthQueryBranchAdoptionRecoveryDenial::ProductAffinityMismatch,
-                recovery,
-            ));
+            return Err(failure(RecoveryStage::StaleOccurrence, recovery));
         }
         let actual = inspected.attempt_identity();
         let attempt =
@@ -52,52 +36,47 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         let branch = expected.branch_identity().clone();
         drop(inspected);
         let result = match recovery
-            .product
+            .state
             .continue_original_in_request_with_cleanup(execution)
         {
             Ok(result) => result,
-            Err(cause) => {
-                return Err(failure(
-                    WorthQueryBranchAdoptionRecoveryDenial::Inspection(cause),
-                    recovery,
-                ))
-            }
+            Err(cause) => return Err(failure(BranchAdoptionDenial::Inspection(cause), recovery)),
         };
         let (commit, cleanup) = match result {
             Original::Published { commit, cleanup } => (commit, Ok(cleanup)),
             Original::Pending(_) => {
-                return Err(failure(
-                    WorthQueryBranchAdoptionRecoveryDenial::RecoveredPending,
-                    recovery,
-                ))
+                return Err(failure(BranchAdoptionDenial::RecoveredPending, recovery))
             }
             Original::EvidenceRequired(_) => {
                 return Err(failure(
-                    WorthQueryBranchAdoptionRecoveryDenial::RecoveredEvidenceRequired,
+                    BranchAdoptionDenial::RecoveredEvidenceRequired,
                     recovery,
                 ))
             }
             Original::Indeterminate(_) => {
                 return Err(failure(
-                    WorthQueryBranchAdoptionRecoveryDenial::RecoveredIndeterminate,
+                    BranchAdoptionDenial::RecoveredIndeterminate,
                     recovery,
                 ))
             }
             Original::Refused { cause, .. } => {
                 return Err(failure(
-                    WorthQueryBranchAdoptionRecoveryDenial::RecoveredRefused(cause),
+                    BranchAdoptionDenial::RecoveredRefused(cause),
                     recovery,
                 ))
             }
         };
-        let WorthQueryBranchAdoptionRecovery {
-            source,
-            target,
-            selected_entity_count,
-            migration,
-            custody,
-            product,
-            support_custody: _,
+        let Recovery {
+            operation:
+                BranchAdoption {
+                    source,
+                    target,
+                    selected_entity_count,
+                    migration,
+                    custody,
+                    support_custody: _,
+                },
+            state: product,
         } = recovery;
         let adoption = WorthQueryPerformedBranchAdoption::recovered(
             commit,
@@ -117,10 +96,13 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         // The published continuation removed the World record and released
         // its Native custody; releasing the record again would only miss.
         drop(product);
-        let outcome = WorthQueryBranchAdoptionRecoveryOutcome::Performed { adoption, cleanup };
+        let outcome = RecoveryOutcome::<BranchAdoption>::Performed {
+            output: adoption,
+            cleanup,
+        };
         Ok(match discharge {
             Ok(()) => outcome,
-            Err(cause) => WorthQueryBranchAdoptionRecoveryOutcome::ObligationDischargePending {
+            Err(cause) => RecoveryOutcome::<BranchAdoption>::ObligationDischargePending {
                 cause,
                 outcome: Box::new(outcome),
             },

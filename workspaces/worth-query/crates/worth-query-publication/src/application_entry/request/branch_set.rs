@@ -1,6 +1,10 @@
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
+use worth_query_execution::facade::primary_graph::{
+    BranchSetAdoption, Recovery, RecoveryFailure, RecoveryOutcome, RecoveryRelease,
+    RecoveryReleaseFailure,
+};
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryApplicationRequest;
@@ -49,11 +53,8 @@ where
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,
-        recovery: worth_query_execution::facade::primary_graph::WorthQueryBranchSetAdoptionRecovery,
-    ) -> Result<
-        worth_query_execution::facade::primary_graph::WorthQueryBranchSetAdoptionRecoveryOutcome,
-        worth_query_execution::facade::primary_graph::WorthQueryBranchSetAdoptionRecoveryFailure,
-    > {
+        recovery: Recovery<BranchSetAdoption>,
+    ) -> Result<RecoveryOutcome<BranchSetAdoption>, RecoveryFailure<BranchSetAdoption>> {
         self.application
             .recover_branch_set_adoption(phase, recovery, self.principal, self.scope)
     }
@@ -62,15 +63,9 @@ where
     /// suffix while retaining the performed prefix as terminal evidence.
     pub fn release_branch_set_adoption_recovery(
         self,
-        recovery: worth_query_execution::facade::primary_graph::WorthQueryBranchSetAdoptionRecovery,
+        recovery: Recovery<BranchSetAdoption>,
         minimum_age_ticks: u64,
-    ) -> Result<
-        (
-            worth_query_execution::facade::primary_graph::WorthQueryBranchSetAdoptionCancellation,
-            worth_query_execution::facade::product::WorthQueryProductBranchOwnerCleanupReceipt,
-        ),
-        worth_query_execution::facade::primary_graph::WorthQueryBranchSetAdoptionRecoveryReleaseFailure,
-    >{
+    ) -> Result<RecoveryRelease<BranchSetAdoption>, RecoveryReleaseFailure<BranchSetAdoption>> {
         self.application
             .release_branch_set_adoption_recovery(recovery, minimum_age_ticks)
     }

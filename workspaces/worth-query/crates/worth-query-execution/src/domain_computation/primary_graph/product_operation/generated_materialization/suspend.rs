@@ -23,8 +23,7 @@ use worth_relational::facade::branch::RelationalMaterializationSuspensionComplet
 use super::super::context::WorthQuerySelectedProductOperation;
 use super::{
     ProducerQualification, WorthQueryGeneratedOutputSuspensionDenial,
-    WorthQueryGeneratedOutputSuspensionFailure, WorthQueryGeneratedOutputSuspensionRecovery,
-    WorthQuerySuspendedGeneratedOutput,
+    WorthQueryGeneratedOutputSuspensionFailure, WorthQuerySuspendedGeneratedOutput,
 };
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding;
 use crate::domain_computation::primary_graph::{

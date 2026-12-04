@@ -97,6 +97,10 @@ pub(super) fn authorization(members: &[Member]) -> AuthorizationCatalog {
                     scope_entity: scope_entity.clone(),
                     policy: policy.clone(),
                     path_count: paths.len(),
+                    step_plans: paths
+                        .iter()
+                        .map(|path| super::step_plans::describe(members, path))
+                        .collect(),
                 });
             }
             Member::PrincipalBinding {

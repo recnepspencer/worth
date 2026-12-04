@@ -299,7 +299,7 @@ raised at the `ProposalBinding` stage, before any effect.
 | 6 | `.workflow(dispositions)` when workflow facts require explicit choices | same request |
 | 7 | `.prepare(max_selection_work)` | `WorthQueryPreparedBranchAdoption` |
 | 8 | `programs.publish(prepared)` | `WorthQueryBranchAdoptionPublicationOutcome` |
-| 9 | `programs().recover(recovery)` if step 8 was `ProductUnpublished` | `WorthQueryBranchAdoptionRecoveryOutcome` |
+| 9 | `programs().recover(recovery)` if step 8 was `ProductUnpublished` | `RecoveryOutcome<BranchAdoption>` |
 
 Nothing before publication changes the branch.
 
@@ -534,23 +534,27 @@ A work bound that is too small is refused with
 <!-- illustrative -->
 ```rust,ignore
 // Illustrative: not compiled.
-let recovery = unpublished.into_recovery();       // WorthQueryBranchAdoptionRecovery
+let recovery = unpublished.into_recovery();       // Recovery<BranchAdoption>
 let outcome = runtime
     .request(&principal, &scope)
     .on_branch(branch)
     .programs()
-    .recover(recovery)?;                          // WorthQueryBranchAdoptionRecoveryOutcome
+    .recover(recovery)?;                          // RecoveryOutcome<BranchAdoption>
 ```
 
-| `WorthQueryBranchAdoptionRecoveryOutcome` | Meaning |
+| `RecoveryOutcome<BranchAdoption>` | Meaning |
 |---|---|
-| `Performed { adoption, cleanup }` | Recovery completed the adoption. |
+| `Performed { output, cleanup }` | Recovery completed the adoption. |
 | `ObligationDischargePending { cause, outcome }` | The carried native disposition is exact; Query's durable custody discharge still needs acknowledgement. Preserve that disposition and never repeat its effects. |
 | `NoEffect { no_effect, recovery }` | This attempt published nothing. Custody is returned in `recovery`. |
 | `ProductUnpublished { next, prior_cleanup }` | Still unpublished. Continue with `next`. |
 
 - `recover` accepts only the exact custody an unpublished adoption returned. A
   raw runtime-world handle or receipt does not compile as its argument.
+- The Host application entry facade exports `Recovery<Op>`,
+  `RecoveryFailure<Op>`, and `RecoveryStage<Op>`. A stopped step exposes its
+  posture through `stage()` and returns the same custody through `into_recovery()`.
+  A stale-occurrence refusal preserves custody for inspection or explicit release.
 - Recovery re-admits the current source permission in its fresh request before
   settlement or publication. Revocation, expiry and request interruption refuse
   with the exact recovery custody retained.
@@ -665,9 +669,13 @@ the stopped record only after every remaining branch has prepared successfully.
 
 - `WorthQueryBranchSetAdoptionCancellation` offers `cancelled_branch_count()`,
   `progress()`, and `total_selection_work_units()`.
-- `WorthQueryBranchSetAdoptionRecoveryOutcome` is `Performed { adoption, cleanup }`
-  (continue advancing `adoption`), `NoEffect { no_effect, recovery }`, or
-  `ProductUnpublished { recovery, prior_cleanup }`.
+- `RecoveryOutcome<BranchSetAdoption>` is `Performed { output, cleanup }`
+  (continue advancing `output`), `NoEffect { no_effect, recovery }`, or
+  `ProductUnpublished { next, prior_cleanup }`.
+- `release_branch_set_adoption_recovery` returns
+  `RecoveryRelease<BranchSetAdoption>`. Its `into_custody()` yields the
+  cancellation of the unstarted suffix and the World cleanup receipt. A release
+  refusal can return the exact recovery or carry the remaining owner cleanup.
 
 ## Retire program support
 

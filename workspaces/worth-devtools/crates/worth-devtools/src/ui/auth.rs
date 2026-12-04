@@ -78,10 +78,14 @@ fn catalog_pane(ui: &mut Ui, auth: &AuthView) {
     let rows: Vec<Vec<String>> = catalog
         .ability_policies
         .iter()
-        .map(|p| vec![p.ability.clone(), p.scope_entity.clone(), p.policy.clone(), p.path_count.to_string()])
+        .map(|p| {
+            // Each path's compiled plan: one entry per step, paths separated.
+            let plan = p.step_plans.iter().map(|steps| steps.join(" → ")).collect::<Vec<_>>().join(" | ");
+            vec![p.ability.clone(), p.scope_entity.clone(), p.policy.clone(), p.path_count.to_string(), plan]
+        })
         .collect();
     card(ui, false, |ui| {
-        table(ui, "auth_abilities", &["ability", "scope", "policy", "paths"], &rows);
+        table(ui, "auth_abilities", &["ability", "scope", "policy", "paths", "plan"], &rows);
     });
     if !catalog.principal_bindings.is_empty() {
         let bindings: Vec<Vec<String>> = catalog

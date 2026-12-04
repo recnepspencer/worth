@@ -15,6 +15,7 @@ use worth_relational::facade::authorization::{
 use super::authorization_denial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use crate::domain_computation::primary_graph::schema_layout::WorthQueryCompiledStepPlan;
 
 pub fn lower_authorization_path(
     layout: &WorthQueryPrimaryGraphLayout,
@@ -144,30 +145,30 @@ pub fn lower_authorization_traversal(
             "authorization traversal endpoints changed",
         ));
     }
-    Ok(RelationalAuthorizationTraversal::with_mode(
-        relation.kind,
-        from,
-        to,
-        match traversal.direction() {
-            ApplicationAuthorizationTraversalDirection::Forward => {
-                RelationalAuthorizationTraversalDirection::Forward
-            }
-            ApplicationAuthorizationTraversalDirection::Reverse => {
-                RelationalAuthorizationTraversalDirection::Reverse
-            }
+    let direction = match traversal.direction() {
+        ApplicationAuthorizationTraversalDirection::Forward => {
+            RelationalAuthorizationTraversalDirection::Forward
+        }
+        ApplicationAuthorizationTraversalDirection::Reverse => {
+            RelationalAuthorizationTraversalDirection::Reverse
+        }
+    };
+    let mode = match traversal.mode() {
+        ApplicationAuthorizationTraversalMode::Single => RelationalAuthorizationTraversalMode::Single,
+        ApplicationAuthorizationTraversalMode::Transitive {
+            include_self,
+            max_depth,
+        } => RelationalAuthorizationTraversalMode::Transitive {
+            include_self,
+            max_depth: max_depth.maximum(),
         },
-        match traversal.mode() {
-            ApplicationAuthorizationTraversalMode::Single => {
-                RelationalAuthorizationTraversalMode::Single
-            }
-            ApplicationAuthorizationTraversalMode::Transitive {
-                include_self,
-                max_depth,
-            } => RelationalAuthorizationTraversalMode::Transitive {
-                include_self,
-                max_depth: max_depth.maximum(),
-            },
-            ApplicationAuthorizationTraversalMode::All => RelationalAuthorizationTraversalMode::All,
-        },
-    ))
+        ApplicationAuthorizationTraversalMode::All => RelationalAuthorizationTraversalMode::All,
+    };
+    let lowered = RelationalAuthorizationTraversal::with_mode(relation.kind, from, to, direction, mode);
+    // The compiled step: a declared closure, or the end a declared degree
+    // bound fixes. Either reaches the same set as the walk.
+    Ok(match layout.compile_step(relation, direction, mode) {
+        WorthQueryCompiledStepPlan::Indexed(index) => lowered.reading_reachability_index(index),
+        WorthQueryCompiledStepPlan::Live(side) => lowered.reading_from(side),
+    })
 }
