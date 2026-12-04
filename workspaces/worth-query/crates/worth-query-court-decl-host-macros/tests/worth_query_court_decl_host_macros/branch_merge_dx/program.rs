@@ -360,10 +360,11 @@ pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock, unrelated: us
         let recovery = phase
             .as_ref()
             .and_then(|phase| phase.checkpoint_recovery_denial());
+        let custody = phase.as_ref().and_then(|phase| phase.custody_readmission_denial());
         let native = recovery
             .as_ref()
             .and_then(|cause| cause.native_recovery_cause());
-        panic!("stock Home opens: {denial}, phase: {phase:?}, recovery: {native:?}")
+        panic!("stock Home opens: {denial}, phase: {phase:?}, recovery: {native:?}, custody: {custody:?}")
     })
 }
 
