@@ -29,10 +29,6 @@ for disclosed rows, `session.read` for a derived answer and `session.snapshot` t
 read several queries or derived answers at one pinned committed basis. On shutdown use `home.retire(policy)`. A refusal
 retains the owner and offers `retry(policy)`. See [Use an Application Home](application-home.md).
 
-Cargo consumers can select optional Query capabilities with `default-features = false`.
-See the [Query consumer feature table](../workspaces/worth-query/crates/worth-query-host/README.md#cargo-features)
-for the full default, the core services, and the feature names on each facade.
-
 ### Home handles
 
 | Handle | Tasks and entry points | Guide |

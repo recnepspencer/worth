@@ -78,7 +78,6 @@ where
     }
 
     /// Whether an owner already released the live subscription.
-    #[cfg(feature = "gestures-undo")]
     pub(super) fn is_released(&self) -> bool {
         self.subscription
             .as_ref()
@@ -130,7 +129,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
 
     /// Observe a typed preview query through Query's Bridge-backed live lane.
     /// Release the registration before discarding the preview; a gesture's
-    /// `OwnedWorkspaceGesture::subscribe_preview`
+    /// [`subscribe_preview`](crate::session::OwnedWorkspaceGesture::subscribe_preview)
     /// releases its own when it settles.
     pub fn subscribe_preview<Intent>(
         &self,

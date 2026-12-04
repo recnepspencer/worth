@@ -59,7 +59,6 @@ mod request;
 mod session;
 mod stops;
 mod summary;
-#[cfg(feature = "schedules")]
 mod temporal_occurrence;
 mod transition;
 mod undo;

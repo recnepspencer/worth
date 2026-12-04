@@ -312,5 +312,4 @@ pub use worth_query_execution::facade::application_naming::{
     WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial,
 };
 /// The derives of the two naming traits, beside the traits they implement.
-#[cfg(feature = "persistent-naming")]
 pub use worth_query_macros::{ApplicationNameDiscriminator, WorthQueryNameRole};

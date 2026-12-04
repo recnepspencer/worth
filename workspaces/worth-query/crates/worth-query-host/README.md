@@ -25,40 +25,6 @@ behavior, discard, checkpoints), read
 [Use an Application Home](../../../../docs/application-home.md). This README
 covers the host's deeper contracts.
 
-## Cargo features
-
-Both Query facades default to `full`, which includes every optional entry point.
-Disable default features on both dependencies to build only the capabilities you
-select. This example uses the code-graph profile from issue #735. Adjust the
-paths to your checkout.
-
-```toml
-[dependencies]
-worth-query-decl = { path = "worth/workspaces/worth-query/crates/worth-query-decl", default-features = false }
-worth-query-host = { path = "worth/workspaces/worth-query/crates/worth-query-host", default-features = false, features = ["directory-home", "signal", "semantic-git", "multikey-indexes", "rebac", "blobs"] }
-```
-
-The Host core provides Directory and Memory Homes, Signal and Bridge, Semantic
-Git, multi-key indexes, ReBAC, and blobs. The six names in the example select
-services already included in the Host core. An empty Host feature list builds
-the same core. Cargo unifies features across callers, so another dependency on
-either facade with defaults enabled can add its optional capabilities back.
-
-| Optional feature | Facade | What it compiles |
-| --- | --- | --- |
-| `archives` | Host | The `packages` codec crate and offline review/branch-delta archive import and export. Ordinary branch merges and review packets are core. |
-| `external-effects` | Host | `Home::inbound()` and transport configuration for the ordinary Home. Shared publication and effect recovery remain in Query execution. |
-| `gestures-undo` | Host | Workspace gesture authoring, gesture-driven feature refresh, and personal undo and redo controls. Existing history readmission and snapshot-at-head reads remain available. |
-| `persistent-naming` | Both | The naming role and discriminator derives. On Host, it also enables the specialized `session.naming()` read. The naming vocabulary, merge contracts, and runtime lineage owners remain available. |
-| `remote-sessions` | Host | Shared scope-grant authoring, the authenticated client and server, and their transport codecs. |
-| `schedules` | Host | Civil calendars, the recurring rule derive, temporal producers, and Session clock and catch-up APIs. |
-| `workflows` | Host | Typed Home workflow attachment and ordinary Session workflow operations. Declaration and execution contracts shared with installation and history remain available. |
-
-Spatial indexes, Signal resource/temporal/presentation support, and Store tiering
-and retention are still part of shared dependencies. Query execution domain
-extraction ([#773](https://github.com/recnepspencer/worth/issues/773)) is a
-prerequisite for trimming more of the workflow, aftermath, and naming runtime.
-
 ## Open, initialize and reopen a Home
 
 Construct `WorthQueryApplicationHomeRequest` with a `MemoryOnly` or

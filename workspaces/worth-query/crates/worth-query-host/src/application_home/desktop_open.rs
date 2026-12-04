@@ -179,7 +179,7 @@ where
             request = request.with_fork_authorization(authorization);
         }
         if let Some(transport) = config.external_effect_transport {
-            request.external_effect_transport = Some(transport);
+            request = request.with_external_effect_transport(transport);
         }
         let source = config
             .authorization_time_source

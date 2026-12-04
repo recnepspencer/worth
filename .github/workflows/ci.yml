@@ -128,13 +128,6 @@ jobs:
         run: >-
           env -u CARGO_INCREMENTAL python scripts/application_build.py cargo run --manifest-path workspaces/worth-query/Cargo.toml
           -p worth-query-certification --example observable_workflow
-      - uses: taiki-e/install-action@v2.87.32
-        with:
-          tool: cargo-nextest
-      - name: Verify Query consumer feature profiles
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: bash scripts/ci/check_query_consumer_profiles.sh
       - name: Preserve failed gate logs and results
         if: failure()
         uses: actions/upload-artifact@v4

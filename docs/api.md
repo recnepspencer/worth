@@ -41,11 +41,6 @@ facades expose on its behalf. See [§7](#7-internal-crates-do-not-import).
 > still cannot find it, follow the index's missing-capability procedure: report
 > the gap, and do not build a substitute.
 
-Both application crates enable `full` by default. Cargo consumers can disable
-those defaults to select optional Host entry points and declaration derives. The
-[Query consumer feature table](../workspaces/worth-query/crates/worth-query-host/README.md#cargo-features)
-lists the flags, their build scope, and a code-graph consumer example.
-
 ---
 
 ## 2. Stability

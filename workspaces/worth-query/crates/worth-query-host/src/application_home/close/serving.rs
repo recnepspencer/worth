@@ -8,7 +8,6 @@ pub(super) struct ServingHomeState<Schema, Program> {
     directory_path: OnceLock<std::path::PathBuf>,
     checkpoint_limits: ApplicationHomeCheckpointLimits,
     open_disposition: WorthQueryHomeOpenDisposition,
-    #[cfg(feature = "remote-sessions")]
     scope_access_sequence: Mutex<crate::shared_access::ScopeAccessSequence>,
     root_change: Mutex<()>,
     owned: Arc<super::super::owned_holds::OwnedRuntimeHolds>,
@@ -36,7 +35,6 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             directory_path,
             checkpoint_limits,
             open_disposition,
-            #[cfg(feature = "remote-sessions")]
             scope_access_sequence,
             root_change,
             owned,
@@ -58,7 +56,6 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
                 directory_path,
                 checkpoint_limits,
                 open_disposition,
-                #[cfg(feature = "remote-sessions")]
                 scope_access_sequence,
                 root_change,
                 owned,
@@ -83,7 +80,6 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             directory_path,
             checkpoint_limits,
             open_disposition,
-            #[cfg(feature = "remote-sessions")]
             scope_access_sequence,
             root_change,
             owned,
@@ -101,7 +97,6 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             directory_path,
             checkpoint_limits,
             open_disposition,
-            #[cfg(feature = "remote-sessions")]
             scope_access_sequence,
             root_change,
             owned,

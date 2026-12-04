@@ -1,26 +1,19 @@
 //! Session actions, live views, managed-index watches, catch-up and sharing.
-#[cfg(feature = "schedules")]
-use crate::session::SessionScheduleDenial;
 use crate::session::{
-    snapshot::WorthQuerySnapshotAtHeadDenial, WorthQueryLocalSessionDenial,
+    snapshot::WorthQuerySnapshotAtHeadDenial, SessionScheduleDenial, WorthQueryLocalSessionDenial,
     WorthQueryOwnedSessionDenial, WorthQuerySessionRunDenial, WorthQuerySessionSnapshotDenial,
     WorthQueryTypedLiveCloseDenial, WorthQueryTypedLiveRefreshDenial,
     WorthQueryTypedManagedIndexRefreshDenial,
 };
-#[cfg(feature = "remote-sessions")]
 use crate::shared_access::{
     AuthenticationRefusalReason, AuthorizationRefusalReason, ProtocolRefusalReason,
     SharedAccessDenial, WorthQueryScopeGrantRefusal,
 };
-#[cfg(feature = "schedules")]
 use crate::temporal_contribution::WorthQueryTemporalCatchUpDenial;
 
-#[cfg(feature = "remote-sessions")]
-use super::request::CAPACITY;
-#[cfg(any(feature = "remote-sessions", feature = "schedules"))]
-use super::request::INTERNAL;
 use super::request::{
-    ALREADY_DONE, BUSY, CANCELLED, MISSING_ITEM, PERMISSION, SESSION_EXPIRED, STALE, TIMED_OUT,
+    ALREADY_DONE, BUSY, CANCELLED, CAPACITY, INTERNAL, MISSING_ITEM, PERMISSION, SESSION_EXPIRED,
+    STALE, TIMED_OUT,
 };
 use super::stops::{authorization, projection, session};
 use super::summary::{
@@ -36,12 +29,10 @@ const LIVE_CLOSED: Summary = Summary::with_message(
     Category::Unavailable,
     "This view was closed. Reopen it to keep watching for changes.",
 );
-#[cfg(feature = "remote-sessions")]
 const SIGN_IN_AGAIN: Summary = Summary::with_message(
     Category::PermissionDenied,
     "Your access could not be confirmed. Sign in again and retry.",
 );
-#[cfg(feature = "remote-sessions")]
 const SHARE_UNREACHABLE: Summary = Summary::with_message(
     Category::Unavailable,
     "The shared workspace can't be reached right now. Try again shortly.",
@@ -167,7 +158,6 @@ impl WorthQueryUserFacingRefusal for WorthQuerySnapshotAtHeadDenial {
     }
 }
 
-#[cfg(feature = "schedules")]
 impl WorthQueryUserFacingRefusal for SessionScheduleDenial {
     fn user_summary(&self) -> Summary {
         match self {
@@ -182,7 +172,6 @@ impl WorthQueryUserFacingRefusal for SessionScheduleDenial {
     }
 }
 
-#[cfg(feature = "schedules")]
 impl WorthQueryUserFacingRefusal for WorthQueryTemporalCatchUpDenial {
     fn user_summary(&self) -> Summary {
         match self {
@@ -200,7 +189,6 @@ impl WorthQueryUserFacingRefusal for WorthQueryTemporalCatchUpDenial {
     }
 }
 
-#[cfg(feature = "remote-sessions")]
 impl WorthQueryUserFacingRefusal for SharedAccessDenial {
     fn user_summary(&self) -> Summary {
         match self {
@@ -242,7 +230,6 @@ impl WorthQueryUserFacingRefusal for SharedAccessDenial {
     }
 }
 
-#[cfg(feature = "remote-sessions")]
 impl WorthQueryUserFacingRefusal for WorthQueryScopeGrantRefusal {
     fn user_summary(&self) -> Summary {
         match self {
