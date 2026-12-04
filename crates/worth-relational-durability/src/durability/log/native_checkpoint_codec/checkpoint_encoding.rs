@@ -72,7 +72,7 @@ pub(crate) fn populate_expanded_canonical_members(
     let mut payloads = crate::durability::checkpoint_history::payload::CanonicalPayloads::default();
     for commit in &checkpoint.envelopes {
         let prepared =
-            crate::durability::canonical_commit_artifact::PreparedOriginalCanonicalPayload::capture(
+            crate::durability::canonical_commit_artifact::PreparedOriginalCanonicalPayload::capture_checkpoint_member(
                 commit.canonical_arc().clone(),
                 execution,
             )

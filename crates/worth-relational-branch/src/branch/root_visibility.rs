@@ -26,7 +26,7 @@ impl RelationalBranchVisibilityCommitment {
         correctness_index: RelationalRootCorrectnessIndex,
     ) -> Self {
         compute(storage_root, schema_root, correctness_index, None, |writer| {
-            envelope.write_authoritative_payload(writer)
+            envelope.write_authoritative_payload(writer).map(drop)
         })
             .expect(/* Proof: The ordinary digest sink has no request refusal or I/O failure; the closed native tuple serialization is unchanged. */ "ordinary root visibility encoding")
     }
@@ -45,7 +45,7 @@ impl RelationalBranchVisibilityCommitment {
                     schema_root,
                     correctness_index,
                     Some(context),
-                    |writer| envelope.write_authoritative_payload(writer),
+                    |writer| envelope.write_authoritative_payload(writer).map(drop),
                 )
             })
             .map_err(|cause| RelationalBranchRootCaptureDenial::Request(cause.into()))?;

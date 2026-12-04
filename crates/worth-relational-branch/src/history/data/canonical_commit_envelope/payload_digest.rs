@@ -48,7 +48,7 @@ impl CanonicalCommitEnvelope {
                     "canonical tuple observation refused",
                 )
                 .into()),
-                (Ok(()), None) => Ok((bytes, hash.finalize().into())),
+                (Ok(_), None) => Ok((bytes, hash.finalize().into())),
             });
         });
         match (scope, answer) {

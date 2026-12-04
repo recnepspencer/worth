@@ -178,8 +178,14 @@ fn an_attachment_the_medium_moved_out_of_publishes_nothing() {
     let runtime = durable_runtime_for_medium(&medium);
     let binding = runtime.durability.medium().unwrap();
     assert!(binding.detach().is_some() && binding.detach().is_none());
+    let original = crate::branch::RelationalOriginalRootCommitEvidence::prepare(
+        execution,
+        std::sync::Arc::clone(positioned.canonical_arc()),
+    )
+    .unwrap();
     let prepared =
         crate::durability::canonical_commit_artifact::PreparedOriginalCanonicalPayload::capture(
+            &original,
             std::sync::Arc::clone(positioned.canonical_arc()),
             execution,
         )
