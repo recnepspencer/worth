@@ -127,6 +127,16 @@ impl WorthQueryApplicationBasisLease {
         self.core().selected_program_inspected
     }
 
+    pub(crate) fn retained_program_revision(
+        &self,
+    ) -> Option<&worth_query_declaration::facade::application_program::ApplicationProgramRevision>
+    {
+        self.core()
+            .program_interpretation
+            .as_ref()
+            .map(|retained| retained.revision())
+    }
+
     pub fn carries_selected_program_interpretation(
         &self,
         selected: Option<&crate::domain_computation::primary_graph::program_occurrence::WorthQueryProgramSupportInterpretation>,

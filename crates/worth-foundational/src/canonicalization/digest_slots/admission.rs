@@ -240,3 +240,52 @@ pub(super) fn admitted_algorithm_clone(
     }
     Ok(algorithm.clone())
 }
+
+/// Hash the retained canonical sequence directly using the ordinary single
+/// sequence grammar and budget. There is no second owner of its entries.
+pub(in crate::canonicalization) fn sequence_sha256_with_budget(
+    sequence: &CanonicalBasisReadyArtifact,
+    budget: CanonicalDigestWorkBudget,
+) -> Result<
+    (
+        crate::identities::CanonicalDigestId,
+        CanonicalDigestWorkEvidence,
+    ),
+    CanonicalDigestDerivationDenial,
+> {
+    let sequence = sequence.payload();
+    let entry_count = sequence.cost().entry_count();
+    let maximum = budget.maximum_entry_count();
+    if entry_count > maximum {
+        return Err(CanonicalDigestDerivationDenial::EntryLimitExceeded {
+            maximum,
+            actual: entry_count,
+        });
+    }
+    let algorithm = CanonicalSingleSequenceDigestAlgorithmSlot::single_sequence(
+        super::algorithm::CanonicalDigestAlgorithmId::sha256(),
+        sequence.domain(),
+        sequence.version().clone(),
+    );
+    let material = super::material::stream_canonical_sequence_digest(
+        algorithm.metadata(),
+        sequence,
+        budget.maximum_encoded_bytes(),
+    )
+    .map_err(|stop| match stop {
+        CanonicalDigestPreparationStop::Derivation(denial) => denial,
+        CanonicalDigestPreparationStop::AccountingOverflow => {
+            CanonicalDigestDerivationDenial::LengthOverflow
+        }
+        CanonicalDigestPreparationStop::AllocationUnavailable => {
+            CanonicalDigestDerivationDenial::AllocationUnavailable
+        }
+        CanonicalDigestPreparationStop::ResourceRefused => {
+            unreachable!("ordinary codec has no resource-refusal port")
+        }
+    })?;
+    Ok((
+        crate::identities::CanonicalDigestId::new(material.digest()),
+        CanonicalDigestWorkEvidence::new(entry_count, material.encoded_bytes(), 0),
+    ))
+}

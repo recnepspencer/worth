@@ -239,12 +239,12 @@ where
             .install(self.application)
             .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityInstallation)?;
         let principal = selected
-            .resolve_authenticated_principal(
+            .resolve_application_query_principal(
                 phase,
                 binding.principal_binding(),
                 self.principal,
                 self.scope,
-                WorthQueryPrincipalResolutionMode::Ordinary,
+                retained.is_none().then(|| binding.query().identity()),
             )
             .map_err(WorthQueryApplicationRequestQueryDenial::PrincipalResolution)?;
         let authority = admit_capability(governance, &selected, &principal)

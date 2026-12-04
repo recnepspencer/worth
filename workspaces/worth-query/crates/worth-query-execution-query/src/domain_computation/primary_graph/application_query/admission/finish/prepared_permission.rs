@@ -174,6 +174,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             authorization,
             authorization_work,
             selected_access: Some(selected_access),
+            exact_access_snapshot: None,
             governance: WorthQueryApplicationQueryGovernance::Public,
         })
     }

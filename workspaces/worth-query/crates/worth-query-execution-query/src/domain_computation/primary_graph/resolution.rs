@@ -23,8 +23,10 @@ use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIden
 use super::authenticated_principal::validate_freshness_at_snapshot;
 use super::authenticated_principal::WorthQueryResolvedPrincipalEvidence;
 use super::freshness::WorthQueryPrincipalFreshnessEvidence;
-use super::observations::observe_mapping;
 use super::observations::principal_target_read_observation;
+use super::observations::{
+    observe_mapping, WorthQueryPrincipalMappingObservation, WorthQueryPrincipalTargetObservation,
+};
 
 use super::resolution_denial::entity_lookup_resolution_denial;
 use super::resolution_denial::principal_binding_resolution_denial;
@@ -58,6 +60,8 @@ pub mod fork_ceiling;
 pub mod selected_product;
 pub use selected_product::WorthQueryCandidatePrincipalRefusal;
 pub use selected_product::WorthQueryIssuedSelectedPrincipal;
+#[path = "resolution/principal_read_reuse.rs"]
+pub(crate) mod principal_read_reuse;
 
 fn principal_graph_binding<'a>(
     runtime: &'a WorthQueryExecutionRuntime,
@@ -107,34 +111,19 @@ fn principal_admission_denial(
     resolution_denial(kind, binding)
 }
 
-fn resolve_at_snapshot<
-    Schema,
-    Binding,
-    Mapping,
-    Principal,
-    PrincipalIdentity,
-    PrincipalIdentityBinding,
->(
+#[derive(Clone)]
+struct ResolvedPrincipalMapping {
+    mapping: WorthQueryPrincipalMappingObservation,
+    target: WorthQueryPrincipalTargetObservation,
+    examined_candidate_count: usize,
+}
+
+fn resolve_at_snapshot(
     runtime: &RelationalRuntime,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     snapshot: &SnapshotHandle,
     resolution: &WorthQueryPrincipalSnapshotResolution<'_>,
-    installed_binding: &WorthQueryInstalledPrincipalBinding<
-        Schema,
-        Binding,
-        Mapping,
-        Principal,
-        PrincipalIdentity,
-        PrincipalIdentityBinding,
-    >,
-) -> Result<
-    WorthQueryResolvedPrincipalEvidence<PrincipalIdentity>,
-    WorthQueryPrincipalResolutionDenial,
->
-where
-    PrincipalIdentityBinding: ApplicationIdentityScalarValueBinding<Value = PrincipalIdentity>,
-    PrincipalIdentity: 'static,
-{
+) -> Result<ResolvedPrincipalMapping, WorthQueryPrincipalResolutionDenial> {
     let (mapping_id, examined_candidate_count) =
         resolve_unique_mapping_candidate(runtime, execution, snapshot, resolution)?;
     let mapping = observe_mapping(
@@ -168,30 +157,51 @@ where
                     resolution_denial(kind, resolution.binding)
                 },
             )?;
-    let principal_identity = installed_binding
-        .decode_principal_identity(&target.principal_identity)
-        .map_err(|_| {
+    Ok(ResolvedPrincipalMapping {
+        mapping,
+        target,
+        examined_candidate_count,
+    })
+}
+
+impl ResolvedPrincipalMapping {
+    fn into_evidence<PrincipalIdentity>(
+        self,
+        resolution_snapshot: Option<SnapshotHandle>,
+        binding: &str,
+        runtime_authority: WorthQueryRuntimeAuthorityIdentity,
+        binding_identity: &ApplicationSchemaBindingIdentity,
+        decode: impl FnOnce(&AspectValue) -> Option<PrincipalIdentity>,
+    ) -> Result<
+        WorthQueryResolvedPrincipalEvidence<PrincipalIdentity>,
+        WorthQueryPrincipalResolutionDenial,
+    > {
+        let Self {
+            mapping,
+            target,
+            examined_candidate_count,
+        } = self;
+        let principal_identity = decode(&target.principal_identity).ok_or_else(|| {
             resolution_denial(
                 WorthQueryPrincipalResolutionDenialKind::Refused(
                     PrincipalRefusal::StalePrincipalProof,
                 ),
-                resolution.binding,
+                binding,
             )
         })?;
-    let principal_entity_id = target.target;
-    let mapping_entity_id = mapping.entity_id;
-    let target_relation_id = target.relation_id;
-    Ok(WorthQueryResolvedPrincipalEvidence {
-        principal_entity_id,
-        principal_identity,
-        runtime_authority: resolution.runtime_authority,
-        binding_identity: resolution.binding_identity.clone(),
-        binding: resolution.binding.to_string(),
-        mapping_entity_id,
-        target_relation_id,
-        freshness: WorthQueryPrincipalFreshnessEvidence::new(mapping, target),
-        examined_candidate_count,
-    })
+        Ok(WorthQueryResolvedPrincipalEvidence {
+            principal_entity_id: target.target,
+            principal_identity,
+            runtime_authority,
+            binding_identity: binding_identity.clone(),
+            binding: binding.to_owned(),
+            mapping_entity_id: mapping.entity_id,
+            target_relation_id: target.relation_id,
+            freshness: WorthQueryPrincipalFreshnessEvidence::new(mapping, target),
+            examined_candidate_count,
+            resolution_snapshot,
+        })
+    }
 }
 
 fn resolve_unique_mapping_candidate(

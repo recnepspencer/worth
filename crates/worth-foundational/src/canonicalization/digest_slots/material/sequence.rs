@@ -42,7 +42,7 @@ pub(crate) fn basis_sequence_material(sequence: &CanonicalBasisSequence) -> Stri
         .expect("canonical material grammar writes UTF-8")
 }
 
-fn append_sequence_parts(
+pub(super) fn append_sequence_parts(
     material: &mut CanonicalMaterialWriter,
     version: &CanonicalizationRuleVersion,
     domain: crate::canonicalization::CanonicalBasisDomain,

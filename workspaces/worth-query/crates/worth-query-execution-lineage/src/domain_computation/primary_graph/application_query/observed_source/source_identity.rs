@@ -8,6 +8,7 @@ use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIden
 
 pub mod applied;
 pub mod checkpoint_commitment;
+mod coordinate_storage;
 #[path = "source_identity/tests/epoch_construction.rs"]
 pub mod epoch_construction;
 pub mod identity_kind;
@@ -87,15 +88,15 @@ impl Drop for WorthQueryObservedSourceMeaning {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let remove_coordinate = state
-            .meanings
-            .get_mut(&self.coordinate)
+            .coordinate_mut(&self.coordinate)
             .is_some_and(|meanings| {
                 meanings
                     .entries
                     .retain(|meaning| meaning.strong_count() > 0);
                 meanings.entries.is_empty()
             });
-        let retired_coordinate = remove_coordinate.then(|| state.meanings.remove(&self.coordinate));
+        let retired_coordinate =
+            remove_coordinate.then(|| state.remove_coordinate(&self.coordinate));
         let released = state.take_empty_material_storage();
         drop(state);
         drop(released);
@@ -105,8 +106,11 @@ impl Drop for WorthQueryObservedSourceMeaning {
 
 pub struct WorthQueryObservedSourceMeaningRegistryState {
     next_ordinal: u64,
-    pub meanings:
-        BTreeMap<WorthQueryObservedSourceCoordinate, material_storage::CoordinateMeanings>,
+    inline: Option<(
+        WorthQueryObservedSourceCoordinate,
+        material_storage::CoordinateMeanings,
+    )>,
+    meanings: BTreeMap<WorthQueryObservedSourceCoordinate, material_storage::CoordinateMeanings>,
 }
 
 #[derive(Clone)]
@@ -121,6 +125,7 @@ impl WorthQueryObservedSourceMeaningRegistry {
             runtime_authority,
             state: Arc::new(Mutex::new(WorthQueryObservedSourceMeaningRegistryState {
                 next_ordinal: 1,
+                inline: None,
                 meanings: BTreeMap::new(),
             })),
         }

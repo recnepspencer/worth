@@ -34,10 +34,12 @@ impl WorthQueryProductBranchReadIdentity {
     }
 
     pub fn matches_observation(&self, observation: &ProductBranchObservation) -> bool {
-        self.same_branch_occurrence_observation(observation)
-            && self.position.generation() == observation.reference_generation()
-            && self.position.commit() == observation.selected_commit()
-            && &self.basis == observation.basis().identity()
+        let Self {
+            position,
+            basis,
+            output_history_cutoff: _,
+        } = self;
+        position.matches_observation(observation) && basis == observation.basis().identity()
     }
 
     pub fn same_branch_occurrence_observation(

@@ -136,6 +136,21 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if let Some(query_basis) =
             query_basis.filter(|basis| basis.can_reuse_security_snapshot_at(execution, observation))
         {
+            // The activation record identity is published once. On this
+            // exact root its program value is immutable. The selected
+            // lease already retains that interpretation, so only support
+            // lifecycle currentness remains for a successful inspection.
+            let current_program = match (
+                self.installed_program_support(),
+                query_basis.retained_program_revision(),
+            ) {
+                (Some(support), Some(revision)) => support.lifecycle().is_active(revision),
+                (None, None) => true,
+                (Some(_), None) | (None, Some(_)) => false,
+            };
+            if current_program && let Some(snapshot) = query_basis.reusable_permission_snapshot() {
+                return Ok((SecurityApplicationBasis::Reused(snapshot), None));
+            }
             let (_, interpretation) = self
                 .retain_selected_program_interpretation(execution, relational)?
                 .into_parts();
@@ -230,33 +245,39 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let selected = product.product_observation();
         let Some(guard) = product.current_security_guard() else {
             return self.admit_with_observation_room(|| {
-                self.runtime.product_runtime.with_product_observation(
-                    selected.branch_identity(),
-                    |observation| {
-                        if observation.lifecycle_incarnation() != selected.lifecycle_incarnation() {
-                            return Err(WorthQueryProductBranchAdmissionDenial::Refused(
-                                AdmissionRefusal::IncarnationChanged,
-                            ));
-                        }
-                        let (application_basis, selected_program) = self.retain_security_basis(
-                            execution,
-                            &observation,
-                            query_basis,
-                            index_currency,
-                        )?;
-                        Ok(WorthQueryProductSecurityBasis {
-                            _observation: observation,
-                            application_basis,
-                            _selected_program: selected_program,
-                        })
-                    },
-                )
+                self.runtime
+                    .product_runtime
+                    .with_current_product_observation(
+                        selected.branch_identity(),
+                        selected,
+                        |observation| {
+                            if observation.lifecycle_incarnation()
+                                != selected.lifecycle_incarnation()
+                            {
+                                return Err(WorthQueryProductBranchAdmissionDenial::Refused(
+                                    AdmissionRefusal::IncarnationChanged,
+                                ));
+                            }
+                            let (application_basis, selected_program) = self
+                                .retain_security_basis(
+                                    execution,
+                                    &observation,
+                                    query_basis,
+                                    index_currency,
+                                )?;
+                            Ok(WorthQueryProductSecurityBasis {
+                                _observation: observation,
+                                application_basis,
+                                _selected_program: selected_program,
+                            })
+                        },
+                    )
             });
         };
         self.admit_with_observation_room(|| {
-            self.runtime.product_runtime.with_product_observation(
-                guard.branch_identity(),
-                |current| {
+            self.runtime
+                .product_runtime
+                .with_current_product_observation(guard.branch_identity(), guard, |current| {
                     if current.lifecycle_incarnation() != guard.lifecycle_incarnation()
                         || current.selected_commit() != guard.selected_commit()
                         || current
@@ -284,8 +305,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         application_basis,
                         _selected_program: selected_program,
                     })
-                },
-            )
+                })
         })
     }
 }

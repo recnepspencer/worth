@@ -1,4 +1,5 @@
 mod admission;
+pub(super) use admission::sequence_sha256_with_budget;
 mod admitted_sequence;
 mod algorithm;
 mod derived;

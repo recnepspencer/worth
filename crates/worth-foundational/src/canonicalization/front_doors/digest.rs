@@ -125,6 +125,20 @@ impl CanonicalDigestFrontDoor {
         admit_canonical_export_digest_derivation_with_budget(export, slot, budget)
     }
 
+    pub fn sequence_sha256_with_budget(
+        self,
+        sequence: &CanonicalBasisReadyArtifact,
+        budget: CanonicalDigestWorkBudget,
+    ) -> Result<
+        (
+            crate::identities::CanonicalDigestId,
+            crate::canonicalization::CanonicalDigestWorkEvidence,
+        ),
+        CanonicalDigestDerivationDenial,
+    > {
+        super::super::digest_slots::sequence_sha256_with_budget(sequence, budget)
+    }
+
     /// Project the digest and work from admitted material when the caller
     /// already retains the canonical basis and needs no input description.
     pub fn value_with_work(

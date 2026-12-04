@@ -27,6 +27,7 @@ pub struct WorthQueryApplicationRuntimeCore {
 
     pub(crate) source_meanings:
         Option<super::super::application_query::observed_source::source_identity::WorthQueryObservedSourceMeaningRegistry>,
+    pub(crate) principal_read_reuse: super::super::resolution::principal_read_reuse::PrincipalReadReuse,
     pub(crate) next_external_dispatch_attempt: AtomicU64,
     pub(crate) external_effect_transport:
         std::sync::OnceLock<std::sync::Arc<dyn WorthQueryExternalEffectTransport>>,

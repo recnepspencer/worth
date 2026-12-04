@@ -73,6 +73,7 @@ impl ApplicationRuntimeCoreInternalPort for WorthQueryApplicationRuntimeCore {
             primary_provider,
             primary_graph_authority,
             source_meanings,
+            principal_read_reuse: Default::default(),
             next_external_dispatch_attempt,
             external_effect_transport,
             inbound_verifiers,
