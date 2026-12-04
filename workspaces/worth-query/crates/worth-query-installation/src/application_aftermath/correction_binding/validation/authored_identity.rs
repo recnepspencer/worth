@@ -1,7 +1,10 @@
 //! Resolve authored lifecycle correspondence against real operation and field meaning.
+use crate::application_aftermath::WorthQueryAftermathInstallationDenialKind as AftermathKind;
 use worth_foundational::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::{
-    application_aftermath::{DeclaredCorrectionBinding, PortableCorrectionMechanism},
+    application_aftermath::{
+        DeclaredAuthoredCorrection, DeclaredCorrectionBinding, PortableCorrectionMechanism,
+    },
     application_operation::{
         ApplicationMutationBindingDescriptor, ApplicationMutationOutputPosture as Posture,
         ApplicationMutationOutputRoleCardinality as Cardinality,
@@ -18,7 +21,7 @@ pub(super) fn validate(
     inverse: &ApplicationMutationBindingDescriptor,
     binding: &DeclaredCorrectionBinding,
     mechanism: Option<&PortableCorrectionMechanism>,
-) -> Result<(), ()> {
+) -> Result<(), AftermathKind> {
     let lifecycle = members.iter().any(|member| matches!(member,
         Member::OperationProgram { operation, target: Target::Create { .. } | Target::Delete { .. } }
         if operation == source.operation_name()));
@@ -28,11 +31,22 @@ pub(super) fn validate(
                 mechanism,
                 Some(PortableCorrectionMechanism::RecordedInverse(_))
             ) {
-            Err(())
+            Err(AftermathKind::AuthoredIdentityRequiredForLifecycleRecordedInverse)
         } else {
             Ok(())
         };
     };
+    validate_declared_identity(members, source, inverse, identity, mechanism)
+        .map_err(|()| AftermathKind::InvalidCorrectionAuthoredIdentity)
+}
+
+fn validate_declared_identity(
+    members: &[Member],
+    source: &ApplicationMutationBindingDescriptor,
+    inverse: &ApplicationMutationBindingDescriptor,
+    identity: &DeclaredAuthoredCorrection,
+    mechanism: Option<&PortableCorrectionMechanism>,
+) -> Result<(), ()> {
     let Some(PortableCorrectionMechanism::RecordedInverse(recorded)) = mechanism else {
         return Err(());
     };

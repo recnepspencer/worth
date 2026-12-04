@@ -109,7 +109,6 @@ fn locus(entity: &str, aspect: &str, field: &str) -> PortablePreImageLocus {
 /// captured sparsely. Each refusal axis breaks exactly one rule.
 #[test]
 fn a_sparse_root_installs_only_beside_live_owner_member_families() {
-    use crate::application_operation::WorthQueryApplicationOperationInstallationDenialKind as Kind;
     let queries = [disclosure::HistoryBinding::descriptor()];
     let field = worth_query_declaration::facade::application_schema::fragment::FieldSelection::<
         InstallationFields,
@@ -134,21 +133,30 @@ fn a_sparse_root_installs_only_beside_live_owner_member_families() {
     let same = SameBinding::descriptor();
     for (axis, denial) in [
         ("valid", None),
-        ("anchored", Some(Kind::AftermathInstallationDenied)),
+        (
+            "anchored",
+            Some(AftermathKind::CorrectionChangedFieldsMismatch),
+        ),
         // An owner on a third entity leaves the root locus uncovered by anchors.
         (
             "foreign-owner-locus",
-            Some(Kind::PreImageDemandNotCoveredByAuthoredAnchors),
+            Some(AftermathKind::PreImageDemandNotCoveredByAuthoredAnchors),
         ),
         (
             "unrelated-locus",
-            Some(Kind::PreImageDemandNotCoveredByAuthoredAnchors),
+            Some(AftermathKind::PreImageDemandNotCoveredByAuthoredAnchors),
         ),
-        ("family-is-root", Some(Kind::AftermathInstallationDenied)),
-        ("no-root-locus", Some(Kind::AftermathInstallationDenied)),
+        (
+            "family-is-root",
+            Some(AftermathKind::CorrectionChangedFieldsMismatch),
+        ),
+        (
+            "no-root-locus",
+            Some(AftermathKind::CorrectionChangedFieldsMismatch),
+        ),
         (
             "missing-owner-demand",
-            Some(Kind::PreImageDemandNotCoveredByAuthoredAnchors),
+            Some(AftermathKind::PreImageDemandNotCoveredByAuthoredAnchors),
         ),
     ] {
         let binding = if axis == "family-is-root" {
@@ -270,7 +278,11 @@ fn a_sparse_root_installs_only_beside_live_owner_member_families() {
         let result = resolve_correction_binding(&actual, binding, &inventory, &queries);
         match denial {
             None => assert!(result.unwrap().is_some(), "{axis}"),
-            Some(kind) => assert_eq!(result.unwrap_err().kind(), kind, "{axis}"),
+            Some(kind) => assert_eq!(
+                result.unwrap_err().aftermath_denial().unwrap().kind(),
+                kind,
+                "{axis}"
+            ),
         }
     }
 }

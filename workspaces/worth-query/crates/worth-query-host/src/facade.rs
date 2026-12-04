@@ -116,6 +116,14 @@ pub use worth_query_installation::facade::{
     WorthQueryGraphObligationAdoptionDenialKind, WorthQueryGraphObligationAdoptionProof,
     WorthQueryGraphObligationAdoptionRow,
 };
+/// Typed refusals from binding an installed schema and compiling its members.
+pub use worth_query_installation::facade::{
+    WorthQueryAftermathInstallationDenial, WorthQueryAftermathInstallationDenialKind,
+    WorthQueryApplicationOperationInstallationDenial,
+    WorthQueryApplicationOperationInstallationDenialKind,
+    WorthQueryApplicationQueryInstallationDenial, WorthQueryApplicationQueryInstallationDenialKind,
+    WorthQueryInstalledApplicationSchemaDenial, WorthQueryInstalledApplicationSchemaDenialKind,
+};
 pub use worth_query_installation::worth_query_conditional_node;
 pub use worth_query_macros::*;
 /// Store-neutral release archive codecs and untrusted package descriptors.

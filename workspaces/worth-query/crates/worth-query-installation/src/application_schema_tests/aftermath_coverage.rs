@@ -99,7 +99,7 @@ fn index_for<Schema: ApplicationSchema>() -> WorthQueryInstalledPackageIndex {
 }
 
 #[test]
-fn covered_recorded_inverse_is_refused_at_operation_installation() {
+fn covered_recorded_inverse_refusal_preserves_the_aftermath_cause() {
     let index = index_for::<CoveredAftermathSchema>();
     let schema = index
         .bind_application_schema(CoveredAftermathSchema::declaration().unwrap())
@@ -116,4 +116,14 @@ fn covered_recorded_inverse_is_refused_at_operation_installation() {
         denial.kind(),
         crate::facade::WorthQueryApplicationOperationInstallationDenialKind::AftermathInstallationDenied
     );
+    let cause = denial
+        .aftermath_denial()
+        .expect("the original aftermath refusal");
+    assert_eq!(
+        cause.kind(),
+        crate::facade::WorthQueryAftermathInstallationDenialKind::InverseUndoUnsupported
+    );
+    assert_eq!(cause.subject(), denial.operation());
+    let source = std::error::Error::source(&denial).unwrap();
+    assert_eq!(source.downcast_ref(), Some(cause));
 }

@@ -1,4 +1,8 @@
 use super::InstalledCorrectionBinding;
+use crate::application_aftermath::{
+    WorthQueryAftermathInstallationDenial,
+    WorthQueryAftermathInstallationDenialKind as AftermathKind,
+};
 use crate::application_operation::{
     WorthQueryApplicationOperationInstallationDenial,
     WorthQueryApplicationOperationInstallationDenialKind as DenialKind,
@@ -31,22 +35,25 @@ pub(crate) fn resolve_correction_binding(
     let Some(declaration) = contract.correction_binding() else {
         return Ok(None);
     };
-    let denied = || {
-        WorthQueryApplicationOperationInstallationDenial::new(
+    let aftermath_refusal = |kind| {
+        WorthQueryApplicationOperationInstallationDenial::from_aftermath_denial(
             DenialKind::AftermathInstallationDenied,
             source.operation_name(),
+            WorthQueryAftermathInstallationDenial::new(kind, source.operation_name()),
         )
     };
     let inverse = bindings
         .get(declaration.inverse().binding_identity().as_str())
-        .ok_or_else(denied)?;
+        .ok_or_else(|| aftermath_refusal(AftermathKind::CorrectionInverseBindingNotInstalled))?;
     let disclosure = crate::application_operation::source_disclosure::resolve_query(
         declaration.disclosure(),
         queries,
     )
-    .ok_or_else(denied)?;
+    .ok_or_else(|| aftermath_refusal(AftermathKind::CorrectionDisclosureQueryNotInstalled))?;
     if disclosure.scope().field() != source.scope().field() {
-        return Err(denied());
+        return Err(aftermath_refusal(
+            AftermathKind::CorrectionDisclosureScopeMismatch,
+        ));
     }
     if declaration.source() != source.description()
         || declaration.inverse() != inverse.description()
@@ -56,7 +63,9 @@ pub(crate) fn resolve_correction_binding(
         || declaration.inverse_query() != inverse.source_query_identifier()
         || !is_valid_identifier_text(declaration.identity().as_str())
     {
-        return Err(denied());
+        return Err(aftermath_refusal(
+            AftermathKind::CorrectionDescriptorMismatch,
+        ));
     }
     match contract.authority() {
         DeclaredCorrectionAuthority::RuntimeAlone
@@ -69,27 +78,38 @@ pub(crate) fn resolve_correction_binding(
                     contract.mechanism(),
                     Some(PortableCorrectionMechanism::Compensation(_))
                 ) => {}
-        _ => return Err(denied()),
+        _ => {
+            return Err(aftermath_refusal(
+                AftermathKind::CorrectionAuthorityMismatch,
+            ))
+        }
     }
     match contract.mechanism() {
         Some(PortableCorrectionMechanism::RecordedInverse(recorded))
             if recorded.inverse_operation_slot() == inverse.operation_name() => {}
         Some(PortableCorrectionMechanism::Compensation(compensation))
             if compensation.compensating_operation_slot() == inverse.operation_name() => {}
-        _ => return Err(denied()),
+        _ => {
+            return Err(aftermath_refusal(
+                AftermathKind::CorrectionMechanismMismatch,
+            ))
+        }
     }
     super::super::preimage_anchor_roles::validate(contract).map_err(|denial| {
-        WorthQueryApplicationOperationInstallationDenial::new(
+        WorthQueryApplicationOperationInstallationDenial::from_aftermath_denial(
             DenialKind::PreImageDemandNotCoveredByAuthoredAnchors,
-            denial.subject(),
+            denial.subject().to_owned(),
+            denial,
         )
     })?;
     source_outputs::validate(members, source, declaration.source_output_fields())
-        .map_err(|()| denied())?;
-    changed_fields::validate(source, declaration, contract.mechanism()).map_err(|()| denied())?;
-    retired_fields::validate(source, declaration, contract.mechanism()).map_err(|()| denied())?;
+        .map_err(|()| aftermath_refusal(AftermathKind::CorrectionSourceOutputFieldsMismatch))?;
+    changed_fields::validate(source, declaration, contract.mechanism())
+        .map_err(|()| aftermath_refusal(AftermathKind::CorrectionChangedFieldsMismatch))?;
+    retired_fields::validate(source, declaration, contract.mechanism())
+        .map_err(|()| aftermath_refusal(AftermathKind::CorrectionRetiredFieldsMismatch))?;
     authored_identity::validate(members, source, inverse, declaration, contract.mechanism())
-        .map_err(|()| denied())?;
+        .map_err(aftermath_refusal)?;
     Ok(Some(InstalledCorrectionBinding {
         declaration: declaration.clone(),
         source_type: source.binding_type(),

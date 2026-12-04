@@ -15,6 +15,7 @@ mod collapsed_program;
 mod ergonomics_edge_cases;
 mod host_negative_ergonomics;
 mod hygiene_and_typed_input_courts;
+mod installed_schema_denials;
 mod projection;
 mod query;
 mod query_binding_conflict;

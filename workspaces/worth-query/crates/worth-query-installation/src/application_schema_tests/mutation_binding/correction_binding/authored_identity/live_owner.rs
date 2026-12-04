@@ -191,8 +191,19 @@ fn a_live_member_owner_requires_its_exact_relation_demand_and_cardinality() {
                     "Owner"
                 }
             );
+            let cause = denial.aftermath_denial().unwrap();
+            assert_eq!(
+                cause.kind(),
+                AftermathKind::PreImageDemandNotCoveredByAuthoredAnchors
+            );
+            assert_eq!(cause.subject(), denial.operation());
         } else {
-            assert_eq!(result.unwrap_err().kind(), crate::application_operation::WorthQueryApplicationOperationInstallationDenialKind::AftermathInstallationDenied, "{axis}");
+            let expected = AftermathKind::InvalidCorrectionAuthoredIdentity;
+            assert_eq!(
+                result.unwrap_err().aftermath_denial().unwrap().kind(),
+                expected,
+                "{axis}"
+            );
         }
     }
 }

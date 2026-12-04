@@ -217,10 +217,11 @@ impl<'a> WorthQueryApplicationOperationCompilation<'a> {
             &self.binding, native_contracts, self.members, &touches, self.portable_contract.body(),
         ).map_err(|()| operation_denial(WorthQueryApplicationOperationInstallationDenialKind::InvalidGraphObligationContract, &self.operation))?;
         let graph_mutation_count = signing_lifecycle.publication_touches.scopes().len();
-        let aftermath = install_application_aftermath(&self).map_err(|_| {
-            operation_denial(
+        let aftermath = install_application_aftermath(&self).map_err(|cause| {
+            WorthQueryApplicationOperationInstallationDenial::from_aftermath_denial(
                 WorthQueryApplicationOperationInstallationDenialKind::AftermathInstallationDenied,
                 &self.operation,
+                cause,
             )
         })?;
         let invariant_invocations = self
