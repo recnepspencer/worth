@@ -1,13 +1,18 @@
 //! Which declared queries and derived outputs a merge can change, and the
 //! disclosed changes that do, under the same disclosure as a scoped preview.
 
-use worth_query_declaration::facade::application_query::ApplicationQueryIntent;
+use worth_query_declaration::facade::{
+    application_query::{ApplicationQueryBinding, ApplicationQueryIntent},
+    application_schema::ApplicationStructuredValueBinding,
+};
 use worth_query_execution::facade::application_home_integration::merge_impact;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryBranchMergeDenial, WorthQueryDisclosureScope, WorthQueryImpactReads,
     WorthQueryMergeImpact, WorthQueryPreviewOutcome,
 };
-use worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationProjection, WorthQueryPrimaryGraphApplicationRuntime,
+};
 
 use super::decision::operate;
 use super::{BranchDenial, RefSpec};
@@ -27,7 +32,12 @@ pub struct MergeImpactQuery<Schema> {
 impl<Schema: worth_query_declaration::facade::application_schema::ApplicationSchema>
     MergeImpactQuery<Schema>
 {
-    pub fn of<Intent: ApplicationQueryIntent<Schema>>() -> Self {
+    pub fn of<Intent: ApplicationQueryIntent<Schema>>() -> Self
+    where
+        <<Intent::Binding as ApplicationQueryBinding<Schema>>::ResultBinding as
+            ApplicationStructuredValueBinding>::Value:
+            WorthQueryApplicationProjection<Schema, <Intent::Binding as ApplicationQueryBinding<Schema>>::Query>,
+{
         Self {
             reads: WorthQueryImpactReads::query::<Schema, Intent::Binding>,
         }
@@ -40,16 +50,20 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// `scope` it reads. It is decided from what [`Self::preview_merge_within`]
     /// shows and from the installed declarations alone, so records outside the
     /// scope, or beyond the principal's reach, change nothing of it.
-    pub fn preview_merge_impact(
+    /// Pass `None` to request full-product disclosure, including naming and workflows.
+    pub fn preview_merge_impact<'scope>(
         &self,
-        scope: &WorthQueryDisclosureScope<P::Schema>,
+        scope: impl Into<Option<&'scope WorthQueryDisclosureScope<P::Schema>>>,
         into: &RefSpec,
         from: &RefSpec,
         queries: &[MergeImpactQuery<P::Schema>],
     ) -> Result<WorthQueryMergeImpact, BranchDenial> {
         let outputs = P::merge_recomputation().impact_reads();
         operate(self.session, |operation| {
-            let disclosed = operation.admit_scope(scope)?;
+            let disclosed = match scope.into() {
+                Some(scope) => operation.admit_scope(scope)?,
+                None => operation.admit_reading()?,
+            };
             let read = |asked: &ImpactReads<P::Schema>| asked(operation.graph);
             let outputs = (outputs.iter().map(read).collect::<Result<Vec<_>, _>>())
                 .map_err(BranchDenial::Merge)?;

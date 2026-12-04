@@ -8,12 +8,13 @@ use super::{
 
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// Open a checkpoint at `branch`'s current head or read the exact bounded
-    /// mainline since `after`. ReadBranches must be granted afresh. Use the
+    /// mainline since `after`. Advance with the returned checkpoint until
+    /// the page is caught up. ReadBranches must be granted afresh. Use the
     /// newly serving branch after a fast-forward to follow the serving root.
     pub fn open_change_stream(
         &self,
         branch: WorthQueryProductBranch,
-        after: Option<WorthQueryChangeCheckpoint>,
+        after: Option<&WorthQueryChangeCheckpoint>,
     ) -> Result<WorthQueryChangeStreamPage, BranchDenial> {
         operate(self.session, |operation| {
             let disclosure = operation.admit_reading()?;

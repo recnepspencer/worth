@@ -279,13 +279,7 @@ impl AdmittedPhysicalRedoMembers {
         for member in self.members {
             let records = member.records;
             let materialization = member.projection;
-            projections.push(PhysicalRedoProjection {
-                operation: member.operation,
-                group: member.group,
-                fate: member.fate,
-                materialization,
-                canonical_redo_sha256: Some(member.canonical_redo_sha256),
-            });
+            let start = decisions.len();
             for record in records {
                 counters.records = checked(counters.records)?;
                 let record_index = planned_records.len() as u64;
@@ -305,6 +299,14 @@ impl AdmittedPhysicalRedoMembers {
                 }
                 planned_records.push(record);
             }
+            projections.push(PhysicalRedoProjection {
+                decision_range: start..decisions.len(),
+                operation: member.operation,
+                group: member.group,
+                fate: member.fate,
+                materialization,
+                canonical_redo_sha256: Some(member.canonical_redo_sha256),
+            });
         }
         let recovery_root_allocation_bytes = applied_group_allocation(
             &group_allocations,

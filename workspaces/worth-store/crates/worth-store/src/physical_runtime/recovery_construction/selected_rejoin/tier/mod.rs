@@ -77,7 +77,7 @@ pub(in crate::physical_runtime::recovery_construction) fn observe_claim(
         crate::physical_runtime::StoreRecoverySamplingBasis::Checkpoint(claim.checkpoint()),
         IntegrityAdmittedRecoveryWalFrameView::from_frames(selected_wal.frames()),
         MAX_DISCOVERY_ENTRIES,
-        wal_inventory::MAX_WAL_BYTES,
+        coordination.wal_byte_limit(),
         super::MAX_CLEANUP_SAMPLE_BYTES,
     )
     .map_err(Denial::binding_sampling)?;

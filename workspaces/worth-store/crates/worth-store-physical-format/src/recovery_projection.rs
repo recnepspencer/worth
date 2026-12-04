@@ -7,7 +7,11 @@ use crate::{
 };
 
 mod codec;
-pub use codec::RedoMemberRecords;
+pub use codec::{
+    decode_source_copy_publication, decode_source_copy_publication_with_storage,
+    encode_source_copy_publication, is_source_copy_publication, RedoMemberRecords,
+    SourceCopyPublicationWireDenial,
+};
 pub(crate) mod decode_storage;
 mod frame;
 mod head_effect;

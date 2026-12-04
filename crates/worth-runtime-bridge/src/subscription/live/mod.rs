@@ -9,7 +9,7 @@ mod touches;
 mod wake;
 mod window;
 
-pub use checkpointed::BridgeChangeStreamPage;
+pub use checkpointed::{BridgeChangeCheckpoint, BridgeChangeStreamPage};
 pub use delivery::{
     BackpressurePosture, BridgeLiveAcknowledgementDenial, BridgeLiveDelivery,
     BridgeLiveDeliveryBatch, BridgeLiveDeliveryCause, BridgeLiveMissedDeliveries,

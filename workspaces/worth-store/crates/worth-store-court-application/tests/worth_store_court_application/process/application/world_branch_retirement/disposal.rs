@@ -110,16 +110,14 @@ fn durable_history_disposal_releases_retired_and_inherited_occurrences_once_with
 
     // Reopen must NOT resurrect disposed commits.
     let reopened = open_home(directory.path(), &execution);
-    assert_eq!(
-        reopened
-            .home
-            .world()
-            .inspection_port()
-            .history_snapshot()
-            .unwrap()
-            .installed_commits(),
-        1
-    );
+    let history = reopened
+        .home
+        .world()
+        .inspection_port()
+        .history_snapshot()
+        .unwrap();
+    assert_eq!(history.installed_commits(), 1);
+    assert_eq!(history.costs().checkpoint_index_reuses(), 1);
     assert_eq!(
         reopened
             .home

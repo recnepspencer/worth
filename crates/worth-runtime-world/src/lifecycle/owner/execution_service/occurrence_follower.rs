@@ -15,7 +15,7 @@ use crate::branch::{
 use crate::durability::{
     FollowerFlightClaim, WorldDurableArtifact, WorldDurableMediumBinding, WorldDurableMediumDenial,
     WorldOccurrenceCustody, WorldOccurrenceFollower, WorldOccurrenceFollowerFate,
-    WorldRelationalCommitEvidence, WorldRelationalEvidence,
+    WorldOccurrenceFollowerScope, WorldRelationalCommitEvidence, WorldRelationalEvidence,
 };
 use crate::publication::ActiveAttemptCustody;
 use std::sync::{Arc, Mutex};
@@ -38,25 +38,15 @@ struct FollowerState {
     flight: Option<FollowerFlightClaim>,
 }
 
-/// Detaches the thread-bound follower if the Relational leg unwinds before
-/// [`Self::reclaim`] runs.
 pub(super) struct BundledOccurrenceFollowerGuard {
-    follower: Option<Arc<BundledOccurrenceFollower>>,
+    scope: WorldOccurrenceFollowerScope,
+    follower: Arc<BundledOccurrenceFollower>,
 }
 
 impl BundledOccurrenceFollowerGuard {
-    pub(super) fn reclaim(mut self, custody: &mut ActiveAttemptCustody) {
-        if let Some(follower) = self.follower.take() {
-            follower.reclaim(custody);
-        }
-    }
-}
-
-impl Drop for BundledOccurrenceFollowerGuard {
-    fn drop(&mut self) {
-        if let Some(follower) = self.follower.take() {
-            follower.binding.detach_occurrence_follower();
-        }
+    pub(super) fn reclaim(self, custody: &mut ActiveAttemptCustody) {
+        drop(self.scope);
+        self.follower.reclaim(custody);
     }
 }
 
@@ -79,13 +69,8 @@ impl BundledOccurrenceFollower {
                 ..FollowerState::default()
             }),
         });
-        if follower
-            .binding
-            .attach_occurrence_follower(follower.clone())
-        {
-            return Some(BundledOccurrenceFollowerGuard {
-                follower: Some(follower),
-            });
+        if let Some(scope) = follower.binding.scope_occurrence_follower(follower.clone()) {
+            return Some(BundledOccurrenceFollowerGuard { scope, follower });
         }
         let occurrence = follower.state().occurrence.take();
         custody.return_occurrence(occurrence, None, None);
@@ -95,7 +80,6 @@ impl BundledOccurrenceFollower {
     /// Withdraws the offer and returns what the attempt lent, with the
     /// movement and evidence a committed member established.
     pub(super) fn reclaim(&self, custody: &mut ActiveAttemptCustody) {
-        self.binding.detach_occurrence_follower();
         let mut state = self.state();
         let occurrence = state.occurrence.take();
         let (permit, bundled) = match state.fate {

@@ -54,7 +54,6 @@ pub(crate) enum ProcessRecoveryRefusalCause {
     PersistedStoreAdmission,
     CoordinationUnavailable,
     CoordinationAdmission,
-    RootStepContinuation,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

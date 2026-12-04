@@ -122,7 +122,7 @@ fn a_refusing_follower_writes_nothing_and_an_admitting_one_commits_with_its_lead
         refuse: true,
         ..Follower::default()
     });
-    assert!(serving.attach_journal_follower(commits(), refusing.clone()));
+    let _scope = serving.scope_journal_follower(commits(), refusing.clone());
     let refused = serving.publish_led(commits(), lead(1, 0, placement), (7, [7; 32]), None);
     assert!(matches!(
         refused,
@@ -139,7 +139,7 @@ fn a_refusing_follower_writes_nothing_and_an_admitting_one_commits_with_its_lead
     );
     assert_holds(serving, commits(), 0);
     let admitting = Arc::new(Follower::default());
-    assert!(serving.attach_journal_follower(commits(), admitting.clone()));
+    let _scope = serving.scope_journal_follower(commits(), admitting.clone());
     let before = mutations(serving);
     serving
         .publish_led(commits(), lead(1, 0, placement), (7, [7; 32]), None)
@@ -227,7 +227,7 @@ fn a_split_led_publication_declines_a_follower_beyond_one_batch_and_keeps_its_co
         bytes: 64 << 10,
         ..Follower::default()
     });
-    assert!(serving.attach_journal_follower(commits(), follower.clone()));
+    let _scope = serving.scope_journal_follower(commits(), follower.clone());
     let before = mutations(serving);
     // The lead names a position past the journal's head: the prefix is the
     // first member and commits; the lead, the second, refuses with no effect.
@@ -260,4 +260,30 @@ fn a_split_led_publication_declines_a_follower_beyond_one_batch_and_keeps_its_co
         .publish_led(commits(), lead(1, 0, placement), (1, [1; 32]), None)
         .expect("the Home is not poisoned");
     assert_holds(serving, commits(), 1);
+}
+
+#[test]
+fn unused_nested_follower_withdraws_without_consuming_the_outer_offer() {
+    let world = PhysicalResidencyStoreWorld::initialize_for_recovery("scoped-led-follower")
+        .expect("journal store");
+    let serving = world.serving();
+    let placement = world.placement();
+    let outer = Arc::new(Follower::default());
+    let inner = Arc::new(Follower {
+        refuse: true,
+        ..Follower::default()
+    });
+    let _outer_scope = serving.scope_journal_follower(commits(), outer.clone());
+    {
+        let _inner_scope = serving.scope_journal_follower(commits(), inner.clone());
+    }
+    serving
+        .publish_led(commits(), lead(1, 0, placement), (1, [1; 32]), None)
+        .expect("the remaining offer follows the lead");
+    assert!(inner.seen.lock().unwrap().is_none());
+    assert!(matches!(
+        *outer.fate.lock().unwrap(),
+        Some(OrderedJournalFollowerFate::Committed(_))
+    ));
+    assert_holds(serving, transitions(), 1);
 }

@@ -5,7 +5,7 @@ use worth_store_physical_backend::RecoveryStagingExistingArtifact::{DiscardUnpub
 /// name a published root may reach, or that carries no generation, verifies.
 #[test]
 fn only_names_above_the_selected_root_are_discarded_unpublished_candidates() {
-    let successor = RecoveryCandidateGeneration::successor(7).unwrap();
+    let successor = RecoveryCandidateGeneration::successor(7, 8).unwrap();
     assert_eq!(successor.generation(), 8);
     let republication = RecoveryCandidateGeneration::republication(7);
     assert_eq!(republication.generation(), 7);
@@ -55,5 +55,8 @@ fn only_names_above_the_selected_root_are_discarded_unpublished_candidates() {
             "{artifact:?}"
         );
     }
-    assert_eq!(RecoveryCandidateGeneration::successor(u64::MAX), None);
+    assert_eq!(
+        RecoveryCandidateGeneration::successor(u64::MAX, u64::MAX),
+        None
+    );
 }

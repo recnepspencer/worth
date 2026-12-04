@@ -37,20 +37,42 @@ impl ReservedHistorySlots {
     ) {
         let root = matches!(entry.commit().parent(), CompositeCommitParent::Root);
         let parent = entry.commit().parent().mainline().cloned();
-        self.install_with_parent(state, entry, parent.as_ref(), root);
+        self.install_with_parent(
+            state,
+            entry,
+            parent.as_ref().map(|parent| (parent, 1)),
+            root,
+        );
     }
 
     pub(super) fn install_with_parent(
         &self,
         state: &mut CompositeHistoryCatalogState,
-        entry: CompositeHistoryCatalogEntry,
-        installed_parent: Option<&CompositeCommitIdentity>,
+        mut entry: CompositeHistoryCatalogEntry,
+        installed_parent: Option<(&CompositeCommitIdentity, usize)>,
         marks_root: bool,
     ) {
         let identity = entry.identity().clone();
+        let parent = installed_parent.map(|(parent, distance)| (parent.ordinal(), distance as u64));
+        let checkpoint = state
+            .checkpoint_index
+            .as_ref()
+            .and_then(|index| index.get(&identity.ordinal()))
+            .filter(|row| {
+                row.parent == parent
+                    && row.records_provenance == entry.commit().ancestry().takes_no_fold()
+            })
+            .map(|row| row.index);
+        entry.mainline = match checkpoint {
+            Some(index) => {
+                super::counters::lock_counters(&state.counters).record_checkpoint_index_reuse();
+                index
+            }
+            None => super::mainline::MainlineIndex::install(state, &entry, installed_parent),
+        };
         let mut reachability = lock_index(&state.reachability);
         reachability.install_reserved_slot(&self.reachability);
-        if let Some(parent) = installed_parent {
+        if let Some((parent, _)) = installed_parent {
             reachability.install_forming_child(parent, &identity);
         }
         for kept in entry.commit().ancestry().kept() {

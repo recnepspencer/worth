@@ -46,9 +46,12 @@ stored checksum were edited.
 
 The observer imports only `worth-store-physical-format::integrity_declarations`
 and foundational descriptive protocol vocabulary. SHA-256, CRC32C, framing,
-field decoding, traversal, physical-alias/duplicate detection, classification,
-and report projection are implemented here. Runtime codecs, runtime validators, Store, recovery,
-repair, maintenance, operations, and the legacy verifier are forbidden sources.
+traversal, physical-alias/duplicate detection, classification, and report
+projection are implemented here. For independently validated WAL members,
+`integrity_declarations::wal_payloads` supplies the shared extent-copy and
+extent-rewrite body grammar. Runtime frame codecs, runtime validators, Store,
+recovery, repair, maintenance, operations, and the legacy verifier are
+forbidden sources.
 
 ## Command
 

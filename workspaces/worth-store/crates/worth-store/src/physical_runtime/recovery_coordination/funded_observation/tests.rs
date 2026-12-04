@@ -273,7 +273,7 @@ fn world_with_schedule(
             .admit()
             .unwrap(),
     );
-    let capacity = PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096)
+    let capacity = PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096, 1 << 20)
         .unwrap()
         .with_recovery_allocation_bytes(SERVING_BACKING_BYTES + (16 << 10))
         .unwrap();

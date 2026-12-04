@@ -18,12 +18,15 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/do
 
 proof-mirror: crates/worth-merge-algebra/src/conditional_node_merge.rs:6-74 sha256:3495bb7b3c7dd33f86036c3ab4eda85135759a95581ef48bb7aeff9e197cf549
 
-proof-mirror: crates/worth-merge-algebra/src/causal_recompute.rs:46-162 sha256:c2cab0a148d660ca3f4a538e1b989130f1aefe5bce6913dd3f728cd2c5911d6f
+proof-mirror: crates/worth-merge-algebra/src/causal_recompute.rs:48-239 sha256:34896ddce60829227ca8873f885f7474f3d47222ead90d4b1f99156dc8160c19
 
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:181-244 sha256:5db3b7864737d33dee152d2a6185eff608598fb04eafde60611b3b7f23b91a1d
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:221-276 sha256:c30268d1fe5ad9c77a551d8d3c3d67e6bec819e9cc378f3fb63488877f1f6047
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:65-96 sha256:66a309bd741513706e239010406b4935f44bcb8b711e493040538fd135680fa4
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:124-162 sha256:7144cdf8c0e4da40ff78c7bac0f10583743681b0a44e4426f6b7a15700c93153
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:227-293 sha256:ce0bccf6e41824e5ea3174103dea05a6e71fdab020b3f37f94b114dfb8f8ca5a
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:225-243 sha256:7f644f4c92197d91a7c66ed78d63797128fcc6b0c06cedd13667f71ebe9860d5
+proof-mirror: crates/worth-merge-algebra/src/causal_recompute/components.rs:10-135 sha256:05c0a53b5858780fc79306bddaec56964dd2bf752e0147a8e87c78a0d6668a97
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/derived_touches.rs:132-142 sha256:6383bcc68a5f35c819419e1099dea8178032593d25e912f31bdf3ae4d1f6c508
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:206-212 sha256:afb6ce90d15b3a917911db041ca4222fd7fe45583db2a6454aae8c8e18bbd168
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:198-200 sha256:c852324d161078981a03609aeed7fc584ab49441e9fde0cccb6157470f677f2e
 
 Read identity, alignment and access to the original observation are premises of
 the value comparison. Revision coordinates identify the original observation.
@@ -37,9 +40,9 @@ A settlement-only producer can provide that evaluation when the ordinary
 producer reconciles prior identities. The settling commit
 marks it when the lineage cannot call its reads clean (`moved`), and the demand
 that derives it again evaluates the merged inputs. `selectFrom` is `select_affected_outputs`.
-`selectedInOrder` is `selected_in_order` once its positions are ranked
-consumed-first: the ranking reads installed declarations only, so the model
-takes `changed` and `parents` already ranked. `affected` (the outputs a merge
+`selectedInOrder` takes the condensed graph in Tarjan's dependency-first order.
+Each condensed node represents one mutually reachable component, with a direct
+change if any constituent has one. The Verus selector checks the ordered rows. `affected` (the outputs a merge
 derives again) and `affected_in_order` (the families `merge_impact` names)
 both select through it. `impactOf` is `merge_impact` over the preview's shown
 changes. `Currentness`, `moved`, `setsAside`, `settleRetained` and
@@ -118,11 +121,10 @@ theorem selectAffectedFollowsEarlierDependencies
       selectFrom (selected ++ [changed || parents.any (fun parent => selected[parent]? == some true)]) rest := by
   simp [selectFrom, ordered]
 
-/-- Rust `selected_in_order` over ranked positions. Positions that consume each
-other have no order, so then every one is selected once any changed. -/
-def selectedInOrder (changed : List Bool) (parents : List (List Nat)) : List Bool :=
-  (selectAffectedOutputs changed parents).getD
-    (List.replicate changed.length (changed.any id))
+/-- Rust `selected_in_order` over ordered, condensed components. The production
+call supplies only a valid condensation. -/
+def selectedInOrder (changed : List Bool) (parents : List (List Nat)) : Option (List Bool) :=
+  selectAffectedOutputs changed parents
 
 theorem selectFromSelectsNothingUnchanged :
     ∀ (rest : List (Bool × List Nat)) (selected : List Bool) (result : List Bool),
@@ -162,37 +164,85 @@ theorem selectFromSelectsNothingUnchanged :
 
 /-- A merge that moved no read derives nothing again and names no family. -/
 theorem SelectedInOrderSelectsNothingUnchanged (changed : List Bool)
-    (parents : List (List Nat)) (unchanged : ∀ b ∈ changed, b = false) :
-    ∀ b ∈ selectedInOrder changed parents, b = false := by
-  unfold selectedInOrder selectAffectedOutputs
-  split
-  · rename_i lengths
-    cases h : selectFrom [] (changed.zip parents) with
-    | none =>
-      have hany : changed.any id = false := by
-        rw [List.any_eq_false]
-        intro b hb
-        simp [unchanged b hb]
-      simp [hany]
-    | some result =>
-      simp only [Option.getD_some]
-      refine selectFromSelectsNothingUnchanged (changed.zip parents) [] result
-        (by simp) ?_ h
-      intro entry he
-      exact unchanged entry.1 (List.of_mem_zip he).1
-  · have hany : changed.any id = false := by
-      rw [List.any_eq_false]
-      intro b hb
-      simp [unchanged b hb]
-    simp [hany]
+    (parents : List (List Nat)) (selected : List Bool)
+    (unchanged : ∀ b ∈ changed, b = false)
+    (ordered : selectedInOrder changed parents = some selected) :
+    ∀ b ∈ selected, b = false := by
+  unfold selectedInOrder selectAffectedOutputs at ordered
+  split at ordered
+  · refine selectFromSelectsNothingUnchanged (changed.zip parents) [] selected
+      (by simp) ?_ ordered
+    intro entry he
+    exact unchanged entry.1 (List.of_mem_zip he).1
+  · cases ordered
 
 /-- Rust `merge_impact`: which declared reads a merge can change. Each read sees
 some of the shown changes and consumes reads; it is affected when it sees one,
 or consumes an affected read. -/
 def impactOf {Shown : Type} (sees : Nat → Shown → Bool) (parents : List (List Nat))
-    (shown : List Shown) : List Bool :=
+    (shown : List Shown) : Option (List Bool) :=
   selectedInOrder ((List.range parents.length).map fun read => shown.any (sees read))
     parents
+
+/-- The two whole-product state changes have independent authored versions.
+Version equality means there is no change of that kind in the disclosed draft. -/
+inductive ImpactKind where
+  | naming
+  | workflow
+deriving DecidableEq, Repr
+
+structure ImpactVersions where
+  naming : Nat
+  workflow : Nat
+
+def ImpactVersions.version (state : ImpactVersions) : ImpactKind → Nat
+  | .naming => state.naming
+  | .workflow => state.workflow
+
+structure ImpactContract where
+  extended : Bool
+  projectsNames : Bool
+  readsWorkflowSubject : Bool
+  producer : Bool
+
+def seesImpact (reads : ImpactContract) (kind : ImpactKind) : Bool :=
+  if reads.extended then true else
+    match kind with
+    | .naming => reads.projectsNames || reads.producer
+    | .workflow => reads.producer || reads.readsWorkflowSubject
+
+def disclosedImpact (sees : ImpactContract → ImpactKind → Bool)
+    (reads : ImpactContract) (target result : ImpactVersions) : List ImpactKind :=
+  [ImpactKind.naming, ImpactKind.workflow].filter
+    (fun kind => target.version kind != result.version kind && sees reads kind)
+
+def declaresImpactRead (reads : ImpactContract) : ImpactKind → Prop
+  | .naming => reads.projectsNames = true
+  | .workflow => reads.readsWorkflowSubject = true
+
+theorem impact_preview_sound_for_naming_and_extended_reads
+    (reads : ImpactContract) (target result : ImpactVersions) (kind : ImpactKind)
+    (changed : target.version kind ≠ result.version kind)
+    (readsChange : reads.extended = true ∨ reads.producer = true ∨ declaresImpactRead reads kind) :
+    kind ∈ disclosedImpact seesImpact reads target result := by
+  have sees : seesImpact reads kind = true := by
+    rcases readsChange with extended | producer | declared
+    · simp [seesImpact, extended]
+    · cases kind <;> simp [seesImpact, producer]
+    · cases kind <;> simp_all [seesImpact, declaresImpactRead]
+  cases kind <;> simp_all [disclosedImpact]
+
+def dropsNaming (reads : ImpactContract) : ImpactKind → Bool
+  | .naming => false
+  | .workflow => seesImpact reads .workflow
+
+theorem impact_preview_dropping_naming_loses_a_declared_read :
+    let reads : ImpactContract := ⟨false, true, false, false⟩
+    let target : ImpactVersions := ⟨0, 0⟩
+    let result : ImpactVersions := ⟨1, 0⟩
+    disclosedImpact seesImpact reads target result = [.naming] ∧
+      disclosedImpact dropsNaming reads target result = [] := by
+  decide
 
 /-! ## Derived output settlement, as it ships
 

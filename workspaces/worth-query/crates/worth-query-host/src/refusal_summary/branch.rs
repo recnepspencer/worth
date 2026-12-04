@@ -109,6 +109,7 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
         use Category::*;
         match self {
             Self::NamingHistoryUnavailable => say(Unsupported, "The persistent naming history for this change is unavailable."),
+            Self::SettlementInFlight { .. } => say(Unavailable, "The persistent names are still settling. Try again shortly."),
             Self::DerivedOutputDependsOnHistory { .. } => say(
                 Unsupported,
                 "This change includes computed results that depend on their own earlier results.",

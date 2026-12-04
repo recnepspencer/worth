@@ -20,6 +20,7 @@ pub(in crate::physical_runtime::record_serving) fn lower_extents(
     frontier: &mut RecordAllocationFrontier,
     arena_owner: &SharedArenaAllocationOwner,
     extents: Vec<ExtentInput>,
+    anchored_member_budget: bool,
     released_control_placement: Option<&ReleasedControlArenaPlacement>,
     data: &mut Vec<CandidateDataArtifact>,
     manifests: &mut Vec<(RecordFrameCoordinate, Vec<u8>)>,
@@ -30,93 +31,115 @@ pub(in crate::physical_runtime::record_serving) fn lower_extents(
             RecordAppendDenial::ReclaimFenceUnavailable,
         ));
     }
-    let mut reservations = Vec::new();
-    for (index, extent) in extents.into_iter().enumerate() {
-        let claim = released_control_placement.map(|claims| {
-            claims
+    if extents.is_empty() {
+        return Ok(Vec::new());
+    }
+    let alignment = arena_owner
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .alignment();
+    let geometry = ExtentGeometry::new(format, alignment)?;
+    let layouts = extents
+        .iter()
+        .map(|entry| geometry.measure(entry.length))
+        .collect::<Result<Vec<_>, _>>()?;
+    let reservations = if released_control_placement.is_none() {
+        let lengths: Vec<_> = layouts.iter().map(|(_, bytes)| *bytes).collect();
+        ArenaReservation::reserve_batch(arena_owner, &lengths, anchored_member_budget).map_err(
+            |cause| {
+                RecordAppendError::Denied(RecordAppendDenial::ArenaAllocationUnavailable(cause))
+            },
+        )?
+    } else {
+        Vec::new()
+    };
+    for (index, (extent, (chunks, bytes))) in extents.into_iter().zip(layouts).enumerate() {
+        let range = if let Some(claims) = released_control_placement {
+            let (encoded, claim) = claims
                 .claim(index)
-                .expect("the claim count was matched to the extent count")
-        });
-        if let Some(reservation) = lower_extent(
-            format,
-            frontier,
-            arena_owner,
-            extent,
-            claim,
-            data,
-            manifests,
-            placements,
-        )? {
-            reservations.push(reservation);
-        }
+                .expect("claim count matched extent count");
+            if !claim.belongs_to(arena_owner)
+                || !claim.is_live()
+                || encoded != extent.length
+                || claim.range().length() != bytes
+            {
+                return Err(RecordAppendError::Denied(
+                    RecordAppendDenial::ReclaimFenceUnavailable,
+                ));
+            }
+            claim.range()
+        } else {
+            reservations[index].range()
+        };
+        lower_extent(
+            format, frontier, extent, range, &geometry, chunks, data, manifests, placements,
+        )?;
     }
     Ok(reservations)
+}
+
+struct ExtentGeometry {
+    layout: ExtentArenaFrameLayout,
+    alignment: u64,
+    maximum_frame_bytes: u32,
+    chunk_payload_capacity: u32,
+}
+
+impl ExtentGeometry {
+    fn new(
+        format: AdmittedPhysicalRecordFormat,
+        alignment: u64,
+    ) -> Result<Self, RecordAppendError> {
+        let oversize = RecordAppendError::Denied(RecordAppendDenial::RecordTooLarge);
+        let maximum_frame_bytes = format.declaration().page_size().bytes();
+        let chunk_payload_capacity = maximum_frame_bytes
+            .checked_sub((DURABLE_EXTENT_FRAME_HEADER_BYTES + EXTENT_CHUNK_METADATA_BYTES) as u32)
+            .ok_or_else(|| oversize.clone())?;
+        let layout =
+            ExtentArenaFrameLayout::new(format.declaration(), alignment).ok_or(oversize)?;
+        Ok(Self {
+            layout,
+            alignment,
+            maximum_frame_bytes,
+            chunk_payload_capacity,
+        })
+    }
+
+    fn measure(&self, length: u64) -> Result<(u32, u64), RecordAppendError> {
+        let oversize = RecordAppendError::Denied(RecordAppendDenial::RecordTooLarge);
+        let chunks = u32::try_from(length.div_ceil(u64::from(self.chunk_payload_capacity)))
+            .map_err(|_| oversize.clone())?;
+        Ok((chunks, self.layout.allocated_bytes(chunks).ok_or(oversize)?))
+    }
 }
 
 fn lower_extent(
     format: AdmittedPhysicalRecordFormat,
     frontier: &mut RecordAllocationFrontier,
-    arena_owner: &SharedArenaAllocationOwner,
     extent: ExtentInput,
-    released_control_claim: Option<(u64, &ArenaReservation)>,
+    range: worth_store_physical_format::ExtentArenaRange,
+    geometry: &ExtentGeometry,
+    chunk_count: u32,
     data: &mut Vec<CandidateDataArtifact>,
     manifests: &mut Vec<(RecordFrameCoordinate, Vec<u8>)>,
     placements: &mut BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
-) -> Result<Option<ArenaReservation>, RecordAppendError> {
+) -> Result<(), RecordAppendError> {
     let extent_id = frontier.allocate_extent().ok_or(RecordAppendError::Denied(
         RecordAppendDenial::PhysicalIdentityExhausted,
     ))?;
-    let maximum_frame_bytes = format.declaration().page_size().bytes();
-    let chunk_payload_capacity = maximum_frame_bytes
-        .checked_sub((DURABLE_EXTENT_FRAME_HEADER_BYTES + EXTENT_CHUNK_METADATA_BYTES) as u32)
-        .ok_or(RecordAppendError::Denied(
-            RecordAppendDenial::RecordTooLarge,
-        ))?;
-    let chunk_count = u32::try_from(extent.length.div_ceil(u64::from(chunk_payload_capacity)))
-        .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::RecordTooLarge))?;
     let extent_generation = PhysicalGenerationAuthority::for_canonical_physical_format()
         .record_extent_cell(extent_id)
         .with_extent_generation(
             PhysicalGeneration::from_raw(1).expect("initial extent generation is nonzero"),
         );
-    let alignment = arena_owner
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .alignment();
-    let layout = ExtentArenaFrameLayout::new(format.declaration(), alignment).ok_or(
-        RecordAppendError::Denied(RecordAppendDenial::RecordTooLarge),
-    )?;
-    let bytes = layout
-        .allocated_bytes(chunk_count)
-        .ok_or(RecordAppendError::Denied(
-            RecordAppendDenial::RecordTooLarge,
-        ))?;
-    let (reservation, range) = if let Some((encoded_bytes, claim)) = released_control_claim {
-        if !claim.belongs_to(arena_owner)
-            || !claim.is_live()
-            || encoded_bytes != extent.length
-            || claim.range().length() != bytes
-        {
-            return Err(RecordAppendError::Denied(
-                RecordAppendDenial::ReclaimFenceUnavailable,
-            ));
-        }
-        (None, claim.range())
-    } else {
-        let claim = ArenaReservation::reserve(arena_owner, bytes).map_err(|cause| {
-            RecordAppendError::Denied(RecordAppendDenial::ArenaAllocationUnavailable(cause))
-        })?;
-        let range = claim.range();
-        (Some(claim), range)
-    };
     let manifest = DurableExtentManifest::new(
         format.declaration(),
         extent.record,
         extent_generation,
         extent.length,
-        maximum_frame_bytes,
+        geometry.maximum_frame_bytes,
         chunk_count,
-        alignment,
+        geometry.alignment,
     )
     .ok_or(RecordAppendError::Denied(
         RecordAppendDenial::RecordTooLarge,
@@ -152,5 +175,5 @@ fn lower_extent(
             ))?,
         ),
     );
-    Ok(reservation)
+    Ok(())
 }

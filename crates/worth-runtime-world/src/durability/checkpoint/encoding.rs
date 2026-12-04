@@ -11,17 +11,23 @@ impl WorldCheckpointImage {
         &self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<ExecutionImmutableBytes, crate::durability::WorldDurableMediumDenial> {
-        super::framing::encode(request, &mut |out| self.write_image(out, request))
+        let mainline = super::mainline::capture(self, request)?;
+        super::framing::encode(request, &mut |out| {
+            self.write_image(out, request, &mainline)
+        })
     }
     fn write_image(
         &self,
         out: &mut Emit<'_>,
         request: &ExecutionRequest<'_, '_>,
+        mainline: &super::mainline::CheckpointMainline,
     ) -> Result<(), crate::durability::WorldDurableMediumDenial> {
         let mut stop = None;
-        self.write_fields(out, request, &mut stop).map_err(|cause| {
-            stop.unwrap_or(crate::durability::WorldDurableMediumDenial::Frame(cause))
-        })
+        self.write_fields(out, request, &mut stop)
+            .map_err(|cause| {
+                stop.unwrap_or(crate::durability::WorldDurableMediumDenial::Frame(cause))
+            })?;
+        super::mainline::write(out, mainline).map_err(Into::into)
     }
     fn write_fields(
         &self,

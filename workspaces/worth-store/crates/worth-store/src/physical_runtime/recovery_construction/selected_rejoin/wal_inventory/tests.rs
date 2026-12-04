@@ -11,7 +11,6 @@ mod resident_ceiling;
 mod serving_growth;
 #[cfg(windows)]
 mod torn_tail;
-#[cfg(windows)]
 mod wal_bytes;
 
 fn identity(segment: u64, generation: u64) -> WalSegmentArtifactIdentity {
@@ -64,6 +63,7 @@ fn resident_fingerprint_handoff_moves_precharged_backing_without_clone() {
         artifacts.push_reserved(entry(2, 1));
         artifacts.push_reserved(entry(10, 1));
         AdmittedWalInventory {
+            wal_bytes: 1 << 20,
             frames: WalRoster::empty(),
             artifacts,
         }

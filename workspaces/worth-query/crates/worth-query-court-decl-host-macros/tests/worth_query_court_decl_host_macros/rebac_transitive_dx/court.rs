@@ -246,3 +246,38 @@ fn through_all_mid_chain_cache_invalidation_pin_after_head_and_branch_isolation(
         &docs(&["D0", "D1"])
     );
 }
+
+#[test]
+fn installed_transitive_and_universal_denies_override_all_grants() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open_memory(&clock);
+    let alice = home.session(principal(&home, &clock, "alice"));
+    let question = WorthQueryScopeEligibilityQuestion::new(
+        Desktop, ReadUnlessBlocked::reference(), DocumentFacts::doc_id(),
+    );
+    let page = alice.accessible_scopes(&question, NonZeroUsize::new(10).unwrap(), None).unwrap();
+    assert_eq!(page.scopes(), &docs(&["D0", "D3", "D4", "D_SELF"]));
+    let candidates = docs(&["D0", "D1", "D2"]);
+    let batch = alice.eligible_scopes(&question, &candidates).unwrap();
+    assert_eq!(
+        batch.into_entries(),
+        [(candidates[0].clone(), Verdict::Eligible),
+         (candidates[1].clone(), Verdict::Denied),
+         (candidates[2].clone(), Verdict::Denied)]
+    );
+    for doc in ["D1", "D2"] {
+        let point = WorthQueryEligibilityQuestion::new(
+            Desktop, ReadUnlessBlocked::reference(), DocumentFacts::doc_id(), doc.to_owned(),
+        );
+        assert_eq!(alice.eligibility(&point).unwrap(), Verdict::Denied);
+    }
+
+    let uncertain = WorthQueryScopeEligibilityQuestion::new(
+        Desktop, ReadUnlessUncertain::reference(), DocumentFacts::doc_id(),
+    );
+    assert!(alice.accessible_scopes(&uncertain, NonZeroUsize::new(10).unwrap(), None).is_err());
+    let point = WorthQueryEligibilityQuestion::new(
+        Desktop, ReadUnlessUncertain::reference(), DocumentFacts::doc_id(), "D2".to_owned(),
+    );
+    assert!(alice.eligibility(&point).is_err());
+}

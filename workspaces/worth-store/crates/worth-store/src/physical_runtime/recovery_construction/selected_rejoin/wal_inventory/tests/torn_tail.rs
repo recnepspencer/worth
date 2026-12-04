@@ -38,7 +38,9 @@ fn truncated_frame_is_residue_only_on_the_newest_segment() {
     let (root, media, coordination) = fixture::coordination();
     segment(root.path(), 1, 2, true);
     segment(root.path(), 2, 10, false);
-    let mut discovery = media.bounded_discovery(64, MAX_WAL_BYTES).unwrap();
+    let mut discovery = media
+        .bounded_discovery(64, coordination.wal_byte_limit())
+        .unwrap();
     assert!(matches!(
         admit_complete_inventory(&mut discovery, &coordination),
         Err(Denial::WalFate)
@@ -51,7 +53,9 @@ fn truncated_frame_is_residue_only_on_the_newest_segment() {
     let (root, media, coordination) = fixture::coordination();
     let older = segment(root.path(), 1, 2, false);
     let newest = segment(root.path(), 2, 10, true);
-    let mut discovery = media.bounded_discovery(64, MAX_WAL_BYTES).unwrap();
+    let mut discovery = media
+        .bounded_discovery(64, coordination.wal_byte_limit())
+        .unwrap();
     let inventory = admit_complete_inventory(&mut discovery, &coordination).unwrap();
     assert_eq!(
         inventory

@@ -22,6 +22,7 @@ pub use worth_relational_mutation::internal_port::authorization::{
 mod recorded_actor;
 pub use recorded_actor::RelationalAuthorizationRecordedActorObservation;
 
+mod request_admission;
 mod runtime_dependencies;
 mod runtime_freshness;
 mod runtime_observation;

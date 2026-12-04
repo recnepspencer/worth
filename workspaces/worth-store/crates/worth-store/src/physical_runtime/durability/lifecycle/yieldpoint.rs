@@ -51,6 +51,8 @@ struct PhysicalMutationPauseState {
 struct PhysicalMutationPauseProgress {
     arrived: bool,
     released: bool,
+    #[cfg(feature = "certification-test-authority")]
+    panic_on_release: bool,
 }
 
 pub(super) struct PhysicalMutationYieldpointOwner {
@@ -97,6 +99,8 @@ impl PhysicalMutationPauseGate {
                 progress: Mutex::new(PhysicalMutationPauseProgress {
                     arrived: false,
                     released: false,
+                    #[cfg(feature = "certification-test-authority")]
+                    panic_on_release: false,
                 }),
                 changed: Condvar::new(),
             }),
@@ -143,6 +147,19 @@ impl PhysicalMutationPauseGate {
         self.shared.changed.notify_all();
     }
 
+    /// Unwinds workers paused at this gate through the real settlement path.
+    #[cfg(feature = "certification-test-authority")]
+    pub fn certification_release_with_worker_panic(&self) {
+        let mut progress = self
+            .shared
+            .progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        progress.panic_on_release = true;
+        progress.released = true;
+        self.shared.changed.notify_all();
+    }
+
     fn arrive_and_wait(&self) {
         let mut progress = self
             .shared
@@ -157,6 +174,11 @@ impl PhysicalMutationPauseGate {
                 .changed
                 .wait(progress)
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        #[cfg(feature = "certification-test-authority")]
+        if progress.panic_on_release {
+            drop(progress);
+            panic!("certification mutation worker unwind");
         }
     }
 }

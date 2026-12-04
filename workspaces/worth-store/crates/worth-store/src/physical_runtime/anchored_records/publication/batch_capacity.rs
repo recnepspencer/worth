@@ -33,13 +33,13 @@ impl BatchCapacity {
             .get();
         let ranges = arena_range_budget(u64::from(placement.arena_index_bytes().get()));
         let share = batch_range_share(ranges);
-        let available = runtime
+        // Each extent can reserve a range and leave a new arena tail.
+        // The allocator claims the actual ranges and tails before writing.
+        let extents = runtime
             .arena_range_occupancy()
             .map_or(share, |(used, maximum)| {
-                share.min(maximum.saturating_sub(used))
+                share.min(maximum.saturating_sub(used) / 2)
             });
-        // Every reservation can open a distinct arena with its own free tail.
-        let extents = (available / 2).max(1);
         Self {
             records: access.append_record_limit().get() as usize,
             bytes: u64::from(access.append_byte_limit().get()).min(u64::from(u32::MAX)),

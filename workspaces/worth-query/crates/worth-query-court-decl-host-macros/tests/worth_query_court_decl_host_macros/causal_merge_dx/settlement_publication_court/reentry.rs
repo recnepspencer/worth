@@ -216,7 +216,7 @@ fn interrupted_merge_replays_once_and_wakes_after_releasing_the_branch() {
         );
         assert_eq!(
             branches
-                .open_change_stream(main, Some(at))
+                .open_change_stream(main, Some(&at))
                 .unwrap()
                 .commits()
                 .len(),
@@ -232,7 +232,7 @@ fn interrupted_merge_replays_once_and_wakes_after_releasing_the_branch() {
         let branches = session.branches();
         assert_eq!(
             branches
-                .open_change_stream(session.branch(), Some(at))
+                .open_change_stream(session.branch(), Some(&at))
                 .unwrap()
                 .commits()
                 .len(),

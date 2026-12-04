@@ -29,7 +29,7 @@ RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+er
 
 # name -> (kernel root file, exact verified count)
 KERNELS: dict[str, tuple[str, int]] = {
-    "merge_algebra": ("crates/worth-merge-algebra/src/lib.rs", 158),
+    "merge_algebra": ("crates/worth-merge-algebra/src/lib.rs", 161),
     "receipt_parents": ("crates/worth-relational-contracts/src/history/data/receipt_parents/kernel/mod.rs", 18),
     "history_dag": ("crates/worth-runtime-world/src/history/dag/mod.rs", 60),
     "frontier_index": ("crates/worth-runtime-world/src/retention/frontier_index/kernel/mod.rs", 21),

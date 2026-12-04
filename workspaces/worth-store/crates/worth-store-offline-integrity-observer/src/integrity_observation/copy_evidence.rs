@@ -2,14 +2,15 @@
 //! complete fields at verified WAL boundaries and never scans user payloads.
 use super::{
     families::durable_frame::{read_u32, read_u64},
-    families::physical_fields::route_metadata_valid,
     sha256::sha256,
 };
 
-const INTENT_DOMAIN: &[u8] = b"store.physical.extent-copy.v1";
-const CLASSIFIED_INTENT_DOMAIN: &[u8] = b"store.physical.extent-copy.v2";
-const FINAL_DOMAIN: &[u8] = b"store.physical.extent-copy-publication.v1";
-const CURRENT_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v18";
+use worth_store_physical_format::integrity_declarations::wal_payloads::{
+    project_source_copy_publication, ExtentArenaRange, PersistedRecordIdentity,
+    PhysicalExtentCopyIntent, PhysicalExtentCopyRecord, PhysicalExtentCopyResolutionKind,
+    PhysicalRecordFormatDeclaration, SelectedRecordRouteMetadata,
+};
+
 const BINDING_DOMAIN: &[u8] = b"store.physical.mutation-attempt-binding.v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +28,8 @@ pub(crate) struct CopyIntentFact {
     pub(crate) payload_bytes: u64,
     pub(crate) alignment: u64,
     pub(crate) chunk_count: u32,
-    pub(crate) source_route_metadata: [u8; 7],
-    pub(crate) destination_route_metadata: [u8; 7],
+    pub(crate) source_route_metadata: SelectedRecordRouteMetadata,
+    pub(crate) destination_route_metadata: SelectedRecordRouteMetadata,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,127 +56,93 @@ pub(crate) struct CopyFinalFact {
     pub(crate) publication_lsn: u64,
 }
 
-impl CopyIntentFact {
-    pub(crate) fn decode(payload: &[u8], lsn: (u64, u64)) -> Option<Self> {
-        let (body, classified) = if let Some(body) = payload.strip_prefix(CLASSIFIED_INTENT_DOMAIN)
-        {
-            (body, true)
-        } else {
-            (payload.strip_prefix(INTENT_DOMAIN)?, false)
-        };
-        let body = body.strip_prefix(&[1])?;
-        if body.len() != (if classified { 214 } else { 200 })
-            || lsn.0 == 0
-            || lsn.0.checked_add(1) != Some(lsn.1)
-            || read_u64(body, 64) != 0
-        {
+/// Project the two typed forms admitted by the current extent-copy codec.
+pub(crate) enum CopyEvidence {
+    Intent(CopyIntentFact),
+    Resolution(CopyResolutionFact),
+}
+
+impl CopyEvidence {
+    pub(crate) fn decode(
+        payload: &[u8],
+        lsn: (u64, u64),
+        format: PhysicalRecordFormatDeclaration,
+    ) -> Option<Self> {
+        if lsn.0 == 0 || lsn.0.checked_add(1) != Some(lsn.1) {
             return None;
         }
-        let operation: [u8; 32] = body[..32].try_into().ok()?;
-        let record: [u8; 24] = body[40..64].try_into().ok()?;
-        let source_root = read_u64(body, 32);
-        let extent = read_u64(body, 72);
-        let source_generation = read_u64(body, 80);
-        let destination_generation = read_u64(body, 88);
-        let source = (read_u64(body, 96), read_u64(body, 104), read_u64(body, 112));
-        let destination = (
-            read_u64(body, 120),
-            read_u64(body, 128),
-            read_u64(body, 136),
-        );
-        let payload_bytes = read_u64(body, 144);
-        let alignment = read_u64(body, 152);
-        let maximum_frame_bytes = read_u32(body, 160);
-        let chunk_count = read_u32(body, 164);
-        let (source_route_metadata, destination_route_metadata) = if classified {
-            let source: [u8; 7] = body[200..207].try_into().ok()?;
-            let destination: [u8; 7] = body[207..214].try_into().ok()?;
-            if !route_metadata_valid(&source)
-                || source[0] == 0
-                || !route_metadata_valid(&destination)
-                || source[..4] != destination[..4]
-            {
-                return None;
+        match PhysicalExtentCopyRecord::decode(payload, format).ok()? {
+            PhysicalExtentCopyRecord::Intent(intent) => Some(Self::Intent(CopyIntentFact::new(
+                intent,
+                lsn.0,
+                sha256(payload),
+            ))),
+            PhysicalExtentCopyRecord::Resolved(resolution) => {
+                let operation = resolution.operation();
+                let intent_lsn = resolution.intent_lsn();
+                let intent_digest = resolution.intent_digest();
+                if intent_lsn >= lsn.0 {
+                    return None;
+                }
+                let fact = match resolution.kind() {
+                    PhysicalExtentCopyResolutionKind::Cancelled => CopyResolutionFact::Cancelled {
+                        operation,
+                        intent_lsn,
+                        intent_digest,
+                    },
+                    PhysicalExtentCopyResolutionKind::Published {
+                        root_generation,
+                        publication_lsn,
+                    } => CopyResolutionFact::Published {
+                        operation,
+                        intent_lsn,
+                        intent_digest,
+                        root: root_generation,
+                        publication_lsn,
+                    },
+                };
+                Some(Self::Resolution(fact))
             }
-            (source, destination)
-        } else {
-            ([0; 7], [0; 7])
-        };
-        if operation == [0; 32]
-            || record[..16] == [0; 16]
-            || read_u64(&record, 16) == 0
-            || source_root == 0
-            || extent == 0
-            || source_generation == 0
-            || destination_generation != source_generation.checked_add(1)?
-            || source.0 == 0
-            || destination.0 == 0
-            || source.0 == destination.0
-            || source.2 == 0
-            || source.2 != destination.2
-            || payload_bytes == 0
-            || alignment == 0
-            || !alignment.is_power_of_two()
-            || !source.1.is_multiple_of(alignment)
-            || !destination.1.is_multiple_of(alignment)
-            || !source.2.is_multiple_of(alignment)
-            || source.1.checked_add(source.2).is_none()
-            || destination.1.checked_add(destination.2).is_none()
-            || maximum_frame_bytes == 0
-            || chunk_count == 0
-        {
-            return None;
         }
-        Some(Self {
-            operation,
-            lsn: lsn.0,
-            digest: sha256(payload),
-            source_root,
-            extent,
-            source_generation,
-            destination_generation,
-            source,
-            destination,
-            record,
-            payload_bytes,
-            alignment,
-            chunk_count,
-            source_route_metadata,
-            destination_route_metadata,
-        })
     }
 }
 
-impl CopyResolutionFact {
-    pub(crate) fn decode(payload: &[u8], lsn: (u64, u64)) -> Option<Self> {
-        let body = payload.strip_prefix(INTENT_DOMAIN)?.strip_prefix(&[2])?;
-        if body.len() != 89 || lsn.0 == 0 || lsn.0.checked_add(1) != Some(lsn.1) {
-            return None;
-        }
-        let operation = body[..32].try_into().ok()?;
-        let intent_digest = body[32..64].try_into().ok()?;
-        let intent_lsn = read_u64(body, 64);
-        if operation == [0; 32] || intent_lsn == 0 || intent_lsn >= lsn.0 {
-            return None;
-        }
-        match body[72] {
-            0 if read_u64(body, 73) == 0 && read_u64(body, 81) == 0 => Some(Self::Cancelled {
-                operation,
-                intent_lsn,
-                intent_digest,
-            }),
-            1 if read_u64(body, 73) != 0 && read_u64(body, 81) > intent_lsn => {
-                Some(Self::Published {
-                    operation,
-                    intent_lsn,
-                    intent_digest,
-                    root: read_u64(body, 73),
-                    publication_lsn: read_u64(body, 81),
-                })
-            }
-            _ => None,
+impl CopyIntentFact {
+    fn new(intent: PhysicalExtentCopyIntent, lsn: u64, digest: [u8; 32]) -> Self {
+        let source = intent.source();
+        let destination = intent.destination();
+        Self {
+            operation: intent.operation(),
+            lsn,
+            digest,
+            source_root: intent.source_root(),
+            extent: source.extent().get(),
+            source_generation: source.extent_generation(),
+            destination_generation: destination.extent_generation(),
+            source: observed_range(source.arena_range()),
+            destination: observed_range(destination.arena_range()),
+            record: observed_record(source.record()),
+            payload_bytes: source.payload_bytes(),
+            alignment: intent.alignment(),
+            chunk_count: intent.chunk_count(),
+            source_route_metadata: source.route_metadata(),
+            destination_route_metadata: destination.route_metadata(),
         }
     }
+}
+
+pub(super) const fn observed_range(range: ExtentArenaRange) -> (u64, u64, u64) {
+    (range.arena().get(), range.offset(), range.length())
+}
+
+fn observed_record(record: PersistedRecordIdentity) -> [u8; 24] {
+    let mut bytes = [0; 24];
+    bytes[..16].copy_from_slice(&record.allocation_epoch());
+    bytes[16..].copy_from_slice(&record.ordinal().to_le_bytes());
+    bytes
+}
+
+impl CopyResolutionFact {
     pub(crate) fn identity(self) -> ([u8; 32], u64, [u8; 32]) {
         match self {
             Self::Cancelled {
@@ -194,117 +161,74 @@ impl CopyResolutionFact {
 }
 
 impl CopyFinalFact {
-    pub(crate) fn decode(payload: &[u8], store: [u8; 16], lsn: (u64, u64)) -> Option<Self> {
-        let mut outer = Cursor(payload);
-        let binding = outer.field()?;
-        let redo = outer.field()?;
-        outer.end()?;
-        let mut binding = Cursor(binding);
-        if binding.field()? != BINDING_DOMAIN {
-            return None;
-        }
-        let operation: [u8; 32] = binding.fixed_field(32)?.try_into().ok()?;
-        if binding.fixed_field(16)? != store {
-            return None;
-        }
-        binding.fixed_field(32)?;
-        binding.take(16)?;
-        binding.fixed_field(32)?;
-        binding.fixed_field(32)?;
-        if binding.fixed_field(16)? != store {
-            return None;
-        }
-        binding.take(24)?;
-        binding.fixed_field(32)?;
-        let member = binding.take(8)?;
-        if read_u32(member, 0) == 0 || read_u32(member, 0) > read_u32(member, 4) {
-            return None;
-        }
-        binding.fixed_field(32)?;
-        binding.fixed_field(32)?;
-        let interval = binding.take(16)?;
-        if (read_u64(interval, 0), read_u64(interval, 8)) != lsn
-            || binding.fixed_field(32)? != sha256(redo)
-        {
-            return None;
-        }
-        binding.end()?;
-        let mut redo = Cursor(redo);
-        if redo.field()? != FINAL_DOMAIN {
-            return None;
-        }
-        let publication_lsn = redo.u64()?;
-        if publication_lsn != lsn.0 || publication_lsn.checked_add(1) != Some(lsn.1) {
-            return None;
-        }
-        let projection = redo.field()?;
-        redo.end()?;
-        let mut projection = Cursor(projection);
-        if projection.field()? != CURRENT_PROJECTION_DOMAIN {
-            return None;
-        }
-        let source_root = projection.u64()?;
-        if projection.field()?.is_empty() || projection.u64()? != 1 {
-            return None;
-        }
-        let record = projection.fixed_field(24)?;
-        if projection.take(1)? != [1] {
-            return None;
-        }
-        let intent_bytes = projection.field()?;
-        let intent = parse_embedded_intent(intent_bytes)?;
-        let intent_lsn = projection.u64()?;
-        let digest = projection.take(32)?;
-        if intent_lsn == 0
-            || intent_lsn >= publication_lsn
-            || intent.digest != digest
-            || intent.operation != operation
-            || record != intent.record
-            || source_root < intent.source_root
-            || projection.u64()? != 1
-        {
-            return None;
-        }
-        let destination = projection.fixed_field(80)?;
-        if destination[0] != 2
-            || destination[1..25] != intent.record
-            || read_u64(destination, 25) != intent.extent
-            || read_u64(destination, 33) != intent.destination_generation
-            || read_u64(destination, 41) != intent.payload_bytes
-            || (
-                read_u64(destination, 49),
-                read_u64(destination, 57),
-                read_u64(destination, 65),
-            ) != intent.destination
-            || destination[73..] != intent.destination_route_metadata
-            // No segment updates, segment removals or manifests (v18), then
-            // the literal `None` operation.
-            || projection.u64()? != 0
-            || projection.u64()? != 0
-            || projection.u64()? != 0
-            || projection.field()? != [0]
-        {
-            return None;
-        }
-        projection.end()?;
+    pub(crate) fn decode(
+        payload: &[u8],
+        store: [u8; 16],
+        lsn: (u64, u64),
+        format: PhysicalRecordFormatDeclaration,
+    ) -> Option<Self> {
+        let member = ObservedRedoMember::decode(payload, store, lsn)?;
+        let (source_root, recipe) =
+            project_source_copy_publication(member.redo, lsn, member.operation, format)?;
         Some(Self {
-            intent: CopyIntentFact {
-                lsn: intent_lsn,
-                ..intent
-            },
+            intent: CopyIntentFact::new(
+                recipe.intent(),
+                recipe.intent_lsn(),
+                recipe.intent_digest(),
+            ),
             source_root,
             result_root: source_root.checked_add(1)?,
-            publication_lsn,
+            publication_lsn: lsn.0,
         })
     }
 }
 
-fn parse_embedded_intent(bytes: &[u8]) -> Option<CopyIntentFact> {
-    // Embedded recipe has no WAL interval. Supply one only for structural decode;
-    // the separately observed intent frame establishes its actual LSN.
-    let mut fact = CopyIntentFact::decode(bytes, (1, 2))?;
-    fact.lsn = 0;
-    Some(fact)
+/// The observer checks the enclosing WAL member before passing its body to
+/// the format owner. This binding is evidence of scope, not mutation custody.
+pub(super) struct ObservedRedoMember<'a> {
+    pub(super) operation: [u8; 32],
+    pub(super) group: [u8; 32],
+    pub(super) redo: &'a [u8],
+}
+
+impl<'a> ObservedRedoMember<'a> {
+    pub(super) fn decode(payload: &'a [u8], store: [u8; 16], lsn: (u64, u64)) -> Option<Self> {
+        let mut outer = Cursor(payload);
+        let mut binding = Cursor(outer.field()?);
+        let redo = outer.field()?;
+        outer.end()?;
+        if binding.field()? != BINDING_DOMAIN {
+            return None;
+        }
+        let operation = binding.fixed_field(32)?.try_into().ok()?;
+        if binding.fixed_field(16)? != store {
+            return None;
+        }
+        binding.fixed_field(32)?; // durability policy
+        binding.take(16)?; // lease generations
+        binding.fixed_field(32)?; // caller material
+        binding.fixed_field(32)?; // request fingerprint
+        if binding.fixed_field(16)? != store {
+            return None;
+        }
+        binding.take(24)?; // runtime, lifecycle and operation ordinals
+        let group = binding.fixed_field(32)?.try_into().ok()?;
+        let member = binding.take(8)?;
+        if read_u32(member, 0) == 0 || read_u32(member, 0) > read_u32(member, 4) {
+            return None;
+        }
+        binding.fixed_field(32)?; // membership digest
+        binding.fixed_field(32)?; // member identity
+        if (binding.u64()?, binding.u64()?) != lsn || binding.fixed_field(32)? != sha256(redo) {
+            return None;
+        }
+        binding.end()?;
+        Some(Self {
+            operation,
+            group,
+            redo,
+        })
+    }
 }
 
 struct Cursor<'a>(&'a [u8]);

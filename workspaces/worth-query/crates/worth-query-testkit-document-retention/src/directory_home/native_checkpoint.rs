@@ -17,7 +17,7 @@ pub(super) fn read_native_checkpoint_frame_for_generation(
     const HEADER_BYTES: usize = 8 + ANCHOR_NAME_BYTES + 8 + 32 + 8 + 8;
     const MEMBER_LOCATOR_BYTES: usize = 64;
     const MANIFEST_MAGIC: &[u8; 8] = b"WAPHCKP1";
-    const MANIFEST_HEADER_BYTES: usize = 44;
+    const MANIFEST_HEADER_BYTES: usize = 54;
 
     let mut expected_anchor = [0u8; ANCHOR_NAME_BYTES];
     let anchor_name = b"home.checkpoint";
@@ -66,7 +66,7 @@ pub(super) fn read_native_checkpoint_frame_for_generation(
             }
             let version = u32::from_le_bytes(payload[8..12].try_into().expect("fixed"));
             let section_count = u16::from_le_bytes(payload[12..14].try_into().expect("fixed"));
-            if version != 3 || section_count != 3 {
+            if version != 4 || section_count != 4 {
                 continue;
             }
             let relational_tag = u16::from_le_bytes(payload[14..16].try_into().expect("fixed"));

@@ -85,15 +85,11 @@ impl WorldDurableMediumBinding {
         })
     }
 
-    /// Offers World's occurrence to this thread's next canonical commit.
-    pub(crate) fn attach_occurrence_follower(
+    pub(crate) fn scope_occurrence_follower(
         &self,
         follower: Arc<dyn crate::durability::WorldOccurrenceFollower>,
-    ) -> bool {
-        self.medium.attach_occurrence_follower(follower)
-    }
-    pub(crate) fn detach_occurrence_follower(&self) {
-        self.medium.detach_occurrence_follower();
+    ) -> Option<crate::durability::WorldOccurrenceFollowerScope> {
+        self.medium.scope_occurrence_follower(follower)
     }
 
     pub(super) fn submit(

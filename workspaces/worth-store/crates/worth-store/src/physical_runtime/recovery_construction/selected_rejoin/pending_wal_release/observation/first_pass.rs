@@ -88,7 +88,7 @@ pub(super) fn observe<'claim>(
         crate::physical_runtime::StoreRecoverySamplingBasis::Checkpoint(claim.checkpoint()),
         IntegrityAdmittedRecoveryWalFrameView::from_frames(inventory.frames()),
         MAX_DISCOVERY_ENTRIES,
-        wal_inventory::MAX_WAL_BYTES,
+        coordination.wal_byte_limit(),
         MAX_CLEANUP_SAMPLE_BYTES,
     )
     .map_err(Denial::binding_sampling)?;

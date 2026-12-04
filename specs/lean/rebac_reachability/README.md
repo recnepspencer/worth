@@ -4,8 +4,11 @@
 transitive ReBAC traversal, non-vacuous fail-closed universal steps
 (`throughAll`), deny precedence, and dead-branch outsider short-circuiting.
 
-What it does not claim:
-
+- Transitive and universal paths may deny. A transitive deny observation
+  refuses if its bounded search has not established saturation. Strict
+  traversal seeds the closure from the one-hop neighborhood.
+- The ordered scope index seeks strictly after the cursor and takes the
+  bounded prefix. The remainder supplies the next page.
 - Point-vs-batch agreement. Subject reach and point checks walk each path with
   the same Rust evaluator (`path_evaluation::admitted::reach`), so agreement is
   structural; the randomized differential oracle
@@ -14,9 +17,6 @@ What it does not claim:
 - The fork ceiling. Its roster is Verus-proved in
   `fork_ceiling/roster/mod.rs` and modeled in
   `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
-- Deny paths with transitive or `all` steps. They are refused at declaration
-  and plan validation (they could stop matching and let an allow grant), so
-  `unless_dominance` only has to cover single-hop deny paths.
 
 ## Run
 
@@ -42,6 +42,9 @@ ranges matching.
 | `throughAll_revoked_by_new_unsatisfied_predecessor` | Adding a new unsatisfied predecessor revokes `throughAll` |
 | `evalStep_monotone` / `evalStepsFrom_empty` | Every lowered traversal step is monotone and preserves empty frontiers |
 | `unless_dominance` | Matching deny paths always dominate allow paths |
+| `transitive_deny_dominates_allow` | A reachable transitive prohibition precludes grants even when the configured depth is shorter than a witness |
+| `keyset_seek_complete` / `keyset_page_ordered` / `keyset_page_complete` / `keyset_pages_disjoint` | The seek excludes exactly the prefix through the cursor, and the bounded ordered page partitions the suffix without overlaps |
+| `keyset_resume_at_last` | Seeking after the previous page’s last key returns precisely the unserved tail |
 | `revocation_no_escalation` | Removing allow edges or adding deny paths never escalates access |
 | `transRefl_reverse_iff` / `forward_reverse_equiv` | Bounded transitive closure and multi-hop chains are equivalent under forward and reverse traversal |
 | `outsider_short_circuit_sound` | Empty allow reachability soundly prunes all deny paths and key reads |

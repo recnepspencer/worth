@@ -33,6 +33,7 @@ pub enum HomeForkDenial {
     PublicationUnresolved,
     Retention(RetentionPortDenial),
     Execution(worth_execution::WorkCeilingDenial),
+    Checkpoint(Box<crate::ApplicationHomeCheckpointDenial>),
     Storage(String),
 }
 
@@ -82,7 +83,8 @@ impl Reportable for HomeForkDenial {
             Self::PublicationUnresolved => DenialClass::Indeterminate,
             Self::Retention(cause) => cause.denial_class(),
             Self::Execution(cause) => cause.denial_class(),
-            Self::EntropyUnavailable
+            Self::Checkpoint(_)
+            | Self::EntropyUnavailable
             | Self::OwnerUnavailable
             | Self::RecordNotWritten
             | Self::Storage(_) => DenialClass::Unavailable,
@@ -101,7 +103,9 @@ impl Reportable for HomeForkDenial {
             Self::EntropyUnavailable | Self::RecordNotWritten | Self::Storage(_) => {
                 Disposition::Retry(RetryHint::AfterBackoff)
             }
-            Self::Malformed | Self::PublicationUnresolved => Disposition::Escalate,
+            Self::Malformed | Self::Checkpoint(_) | Self::PublicationUnresolved => {
+                Disposition::Escalate
+            }
             Self::ForkUnknown
             | Self::ForkExpired
             | Self::ParentUnavailable

@@ -1,27 +1,35 @@
-//! Pure three-owner framing, not selected membership or owner authority.
+//! Pure Home-owner framing, not selected membership or owner authority.
 use super::*;
 
 fn literal() -> Vec<u8> {
     vec![
-        87, 65, 80, 72, 67, 75, 80, 49, 3, 0, 0, 0, 3, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0,
-        0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0xaa, 0xbb, 0xcc, 0xdd,
+        87, 65, 80, 72, 67, 75, 80, 49, 4, 0, 0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0,
+        0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0xaa, 0xbb,
+        0xcc, 0xdd, 0xee,
     ]
 }
 #[test]
-fn literal_three_owner_directory_preserves_all_opaque_sections() {
+fn literal_owner_directory_preserves_all_opaque_sections() {
     let bytes = literal();
     let sections = decode(&bytes).unwrap();
     assert_eq!(sections.relational, &[0xaau8, 0xbb]);
     assert_eq!(sections.world, &[0xccu8]);
     assert_eq!(sections.signal, &[0xddu8]);
+    assert_eq!(sections.forks, &[0xeeu8]);
     let mut written = Vec::new();
-    emit(&[&[0xaa, 0xbb]], &[0xcc], &[0xdd], &mut written);
+    emit(&[&[0xaa, 0xbb]], &[0xcc], &[0xdd], &[0xee], &mut written);
     assert_eq!(written, bytes);
     // A Relational section kept in parts frames byte-identically.
     let mut parted = Vec::new();
-    emit(&[&[0xaa], &[], &[0xbb]], &[0xcc], &[0xdd], &mut parted);
+    emit(
+        &[&[0xaa], &[], &[0xbb]],
+        &[0xcc],
+        &[0xdd],
+        &[0xee],
+        &mut parted,
+    );
     assert_eq!(parted, bytes);
-    assert_eq!(HEADER_BYTES, 44);
+    assert_eq!(HEADER_BYTES, 54);
 }
 #[test]
 fn old_missing_empty_duplicate_and_unrecognized_owners_refuse() {

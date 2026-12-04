@@ -10,7 +10,9 @@ use worth_proof::TransitionOutcome;
 fn a_selected_member_one_byte_longer_is_stale_for_serving() {
     let (root, media, coordination) = fixture::coordination();
     let (path, mut encoded) = fixture::wal(root.path());
-    let mut discovery = media.bounded_discovery(64, MAX_WAL_BYTES).unwrap();
+    let mut discovery = media
+        .bounded_discovery(64, coordination.wal_byte_limit())
+        .unwrap();
     let fingerprint = admit_complete_inventory(&mut discovery, &coordination)
         .unwrap()
         .into_fingerprint();

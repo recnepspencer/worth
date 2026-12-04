@@ -19,6 +19,16 @@ pub(super) fn coordination() -> (
     AdmittedRecoveryFilesystemMedia,
     PhysicalRecoveryCoordination,
 ) {
+    coordination_with_wal_bytes(1 << 20)
+}
+
+pub(super) fn coordination_with_wal_bytes(
+    wal_bytes: u64,
+) -> (
+    tempfile::TempDir,
+    AdmittedRecoveryFilesystemMedia,
+    PhysicalRecoveryCoordination,
+) {
     let root = tempfile::tempdir().unwrap();
     let runtime =
         PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
@@ -44,7 +54,7 @@ pub(super) fn coordination() -> (
         .unwrap()
         .admit_coordination(
             &media,
-            PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096)
+            PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096, wal_bytes)
                 .unwrap()
                 .with_recovery_allocation_bytes(ORIGINAL)
                 .unwrap(),
@@ -68,7 +78,6 @@ pub(super) fn assert_balanced(
     assert_eq!(recovery.admitted_units(), recovery.released_units());
 }
 
-#[cfg(windows)]
 pub(super) fn wal(root: &std::path::Path) -> (std::path::PathBuf, Vec<u8>) {
     use worth_store_physical_format::wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest};
     let identity = worth_store_physical_format::WalSegmentIdentity::new(1, 1).unwrap();

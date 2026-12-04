@@ -17,7 +17,6 @@ use super::{
 
 pub struct RecoveredPhysicalRuntimeHandoff {
     core: RecoveredPhysicalRuntimeCore,
-    prior_recovery_effects: u64,
     // Boxed so a recovery outcome stays small while it is matched and moved.
     evidence: Box<RecoveredPhysicalRuntimeHandoffEvidence>,
 }
@@ -29,20 +28,12 @@ impl RecoveredPhysicalRuntimeHandoff {
     ) -> Self {
         Self {
             core,
-            prior_recovery_effects: 0,
             evidence: Box::new(evidence),
         }
     }
 
-    pub(crate) fn add_prior_recovery_effects(&mut self, prior: u64) {
-        self.prior_recovery_effects = self.prior_recovery_effects.saturating_add(prior);
-    }
-
-    /// Total physical recovery effects across every pass that converged to this handoff.
     pub fn recovery_effect_count(&self) -> u64 {
-        self.core
-            .recovery_effect_count()
-            .saturating_add(self.prior_recovery_effects)
+        self.core.recovery_effect_count()
     }
 
     pub const fn core(&self) -> &RecoveredPhysicalRuntimeCore {

@@ -1959,6 +1959,7 @@ dependencies = [
 name = "worth-store"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "getrandom",
  "serde_json",
  "sha2",

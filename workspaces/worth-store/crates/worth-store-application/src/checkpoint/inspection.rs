@@ -10,7 +10,7 @@ use worth_store::physical_runtime::ServingPhysicalRuntime;
 
 #[derive(Debug)]
 pub struct ApplicationHomeCheckpointInspection {
-    pub journals: [ApplicationHomeCheckpointJournalObservation; 5],
+    pub journals: [ApplicationHomeCheckpointJournalObservation; super::cadence::JOURNAL_COUNT],
     /// Actual canonical bodies from journal transport and selected checkpoint members.
     pub native_canonical_body_reads: u64,
     pub due: bool,
@@ -28,7 +28,7 @@ pub(crate) fn inspect(
     request.consult().map_err(Denial::Execution)?;
     let native = owner.acknowledged_native();
     let world = world.acknowledged_positions().map_err(Denial::World)?;
-    let covered = [native[0], native[1], world[0], world[1], world[2]];
+    let covered = super::cadence::coverage(native, world);
     let cadence = super::cadence::inspect(
         serving,
         covered,

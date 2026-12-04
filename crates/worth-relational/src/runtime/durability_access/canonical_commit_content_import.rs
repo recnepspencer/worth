@@ -1,11 +1,11 @@
 //! Admit the exact set of Native frames named by transported commit bodies.
 
-use std::collections::BTreeSet;
-
-use worth_execution::ExecutionRequest;
+use worth_execution::{
+    ExecutionArray, ExecutionOrderedMap, ExecutionRequest, ExecutionRequestArrayBuilder,
+};
 use worth_foundational::facade::ContentRefId;
 
-use super::canonical_commit_content_export::canonical_commit_content_references;
+use super::canonical_commit_content_export::{array_denial, extend_content_references, map_denial};
 use crate::facade::content::{
     RelationalContentDenial as Denial, RelationalContentRecord, MAXIMUM_STAGED_CONTENT_BYTES,
 };
@@ -18,15 +18,19 @@ pub fn admit_canonical_commit_content<'commits, 'frames>(
     execution: &ExecutionRequest<'_, '_>,
     commits: impl IntoIterator<Item = &'commits ReadmittedCanonicalCommit>,
     frames: impl IntoIterator<Item = (ContentRefId, &'frames [u8])>,
-) -> Result<Vec<RelationalContentRecord>, Denial> {
-    let mut references = BTreeSet::new();
+) -> Result<ExecutionArray<RelationalContentRecord>, Denial> {
+    let mut references = ExecutionOrderedMap::default();
     for commit in commits {
-        references.extend(canonical_commit_content_references(execution, commit)?);
+        extend_content_references(execution, commit, &mut references)?;
     }
-    let mut content = Vec::new();
+    let mut content = ExecutionRequestArrayBuilder::allocate(*execution, references.len())
+        .map_err(array_denial)?;
     let mut bytes = 0_usize;
     for (identity, frame) in frames {
-        if !references.remove(&identity) {
+        if !references
+            .remove_for_request(&identity, *execution)
+            .map_err(map_denial)?
+        {
             return Err(Denial::UnreferencedAttachment { identity });
         }
         bytes = bytes
@@ -38,12 +42,14 @@ pub fn admit_canonical_commit_content<'commits, 'frames>(
                 maximum: MAXIMUM_STAGED_CONTENT_BYTES,
             });
         }
-        content.push(RelationalContentRecord::readmit_transport(
-            execution, identity, frame,
-        )?);
+        content
+            .push(RelationalContentRecord::readmit_transport(
+                execution, identity, frame,
+            )?)
+            .map_err(array_denial)?;
     }
     if !references.is_empty() {
         return Err(Denial::MissingContent);
     }
-    Ok(content)
+    content.seal().map_err(array_denial)
 }

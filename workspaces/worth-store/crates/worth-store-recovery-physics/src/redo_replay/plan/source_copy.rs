@@ -1,11 +1,12 @@
 //! A copy is a bounded regeneration recipe, never an empty frame-target record.
 use super::*;
 use worth_store_physical_format::{
-    PersistedExtentCopyRecipe, PersistedPhysicalRecoveryPayload, PhysicalRecoveryDecodeFailure,
-    PhysicalRecoveryDecodeStorage, PhysicalRecoveryProjectionDenial,
+    decode_source_copy_publication_with_storage, PersistedExtentCopyRecipe,
+    PhysicalRecoveryDecodeFailure, PhysicalRecoveryDecodeStorage, PhysicalRecoveryProjectionDenial,
+    SourceCopyPublicationWireDenial,
 };
 
-const DOMAIN: &[u8] = b"store.physical.extent-copy-publication.v1";
+pub(super) use worth_store_physical_format::is_source_copy_publication as is_copy;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhysicalExtentCopyAdmission {
@@ -44,17 +45,15 @@ impl ImmutablePhysicalRedoPlan {
     }
 }
 
-pub(super) fn is_copy(bytes: &[u8]) -> bool {
-    field(&mut &*bytes).is_ok_and(|domain| domain == DOMAIN)
-}
-
-pub(super) fn admit_with_storage<S: PhysicalRecoveryDecodeStorage<Denial = PhysicalRedoPlanningDenial>>(
+pub(super) fn admit_with_storage<
+    S: PhysicalRecoveryDecodeStorage<Denial = PhysicalRedoPlanningDenial>,
+>(
     member: &PhysicalRedoMemberInput,
     format: PhysicalRecordFormatDeclaration,
     limits: PhysicalRecoveryProjectionDecodeLimits,
     storage: &mut S,
 ) -> Result<Option<PhysicalExtentCopyAdmission>, PhysicalRedoPlanningDenial> {
-    let Some(projection) = admit_current_source_copy_with_storage(
+    let Some((projection, recipe)) = admit_current_source_copy_with_storage(
         member.operation(),
         member.lsn_range(),
         member.canonical_redo(),
@@ -68,15 +67,12 @@ pub(super) fn admit_with_storage<S: PhysicalRecoveryDecodeStorage<Denial = Physi
     if member.fate() == RecoveryOperationFate::ProvenNoEffect {
         return Err(PhysicalRedoPlanningDenial::ProvenNoEffectHasWalAttempt);
     }
-    let PersistedPhysicalRecoveryPayload::SourceCopy(recipe) = projection.payload() else {
-        unreachable!("borrowed copy admission proved the source-copy payload")
-    };
     Ok(Some(PhysicalExtentCopyAdmission {
         operation: member.operation(),
         group: member.group(),
         fate: member.fate(),
         publication_lsn: member.lsn_range().start().get(),
-        recipe: *recipe,
+        recipe,
         projection,
     }))
 }
@@ -99,6 +95,7 @@ pub fn admit_current_source_copy_publication(
         limits,
         &mut unrestricted,
     )
+    .map(|decoded| decoded.map(|(projection, _)| projection))
 }
 
 fn admit_current_source_copy_with_storage<
@@ -110,61 +107,39 @@ fn admit_current_source_copy_with_storage<
     format: PhysicalRecordFormatDeclaration,
     limits: PhysicalRecoveryProjectionDecodeLimits,
     storage: &mut S,
-) -> Result<Option<PersistedPhysicalRecoveryProjection>, PhysicalRedoPlanningDenial> {
-    if !is_copy(canonical_redo) {
-        return Ok(None);
-    }
-    let mut bytes = canonical_redo;
-    field(&mut bytes)?;
-    let publication_lsn = number(&mut bytes)?;
-    if publication_lsn != range.start().get()
-        || publication_lsn.checked_add(1) != Some(range.end_exclusive().get())
-    {
-        return Err(PhysicalRedoPlanningDenial::LsnRangeMismatch);
-    }
-    let encoded = field(&mut bytes)?;
-    if !bytes.is_empty() {
-        return Err(PhysicalRedoPlanningDenial::MalformedMember);
-    }
-    let copy_limits = PhysicalRecoveryProjectionDecodeLimits {
-        frames: 0,
-        record_identities: limits.record_identities.min(1),
-        placements: limits.placements.min(1),
-        segment_updates: 0,
-        manifests: 0,
-        total_entries: limits.total_entries.min(1),
-        inline_allocations: 0,
-    };
-    let projection = PersistedPhysicalRecoveryProjection::decode_with_storage(
-        encoded,
-        copy_limits,
+) -> Result<
+    Option<(
+        PersistedPhysicalRecoveryProjection,
+        PersistedExtentCopyRecipe,
+    )>,
+    PhysicalRedoPlanningDenial,
+> {
+    decode_source_copy_publication_with_storage(
+        canonical_redo,
+        (range.start().get(), range.end_exclusive().get()),
+        operation,
         format,
+        limits,
         storage,
     )
-    .map_err(|failure| match failure {
-        PhysicalRecoveryDecodeFailure::Projection(
-            PhysicalRecoveryProjectionDenial::UnsupportedVersion(version),
-        ) => PhysicalRedoPlanningDenial::UnsupportedRecoveryProjectionVersion(version),
-        PhysicalRecoveryDecodeFailure::Allocation(denial) => denial,
-        PhysicalRecoveryDecodeFailure::AllocationFailed { .. }
-        | PhysicalRecoveryDecodeFailure::AllocatorExceededReservation { .. }
-        | PhysicalRecoveryDecodeFailure::SizeOverflow => {
-            PhysicalRedoPlanningDenial::CounterOverflow
+    .map_err(|failure| {
+        use SourceCopyPublicationWireDenial as Wire;
+        match failure {
+            Wire::MalformedMember => PhysicalRedoPlanningDenial::MalformedMember,
+            Wire::LsnRangeMismatch => PhysicalRedoPlanningDenial::LsnRangeMismatch,
+            Wire::InvalidRecipe => PhysicalRedoPlanningDenial::InvalidRecoveryProjection,
+            Wire::Projection(PhysicalRecoveryDecodeFailure::Projection(
+                PhysicalRecoveryProjectionDenial::UnsupportedVersion(version),
+            )) => PhysicalRedoPlanningDenial::UnsupportedRecoveryProjectionVersion(version),
+            Wire::Projection(PhysicalRecoveryDecodeFailure::Allocation(denial)) => denial,
+            Wire::Projection(
+                PhysicalRecoveryDecodeFailure::AllocationFailed { .. }
+                | PhysicalRecoveryDecodeFailure::AllocatorExceededReservation { .. }
+                | PhysicalRecoveryDecodeFailure::SizeOverflow,
+            ) => PhysicalRedoPlanningDenial::CounterOverflow,
+            Wire::Projection(_) => PhysicalRedoPlanningDenial::InvalidRecoveryProjection,
         }
-        _ => PhysicalRedoPlanningDenial::InvalidRecoveryProjection,
-    })?;
-    let PersistedPhysicalRecoveryPayload::SourceCopy(recipe) = projection.payload() else {
-        return Err(PhysicalRedoPlanningDenial::InvalidRecoveryProjection);
-    };
-    if recipe.intent().operation() != operation
-        || recipe.intent_lsn() >= publication_lsn
-        || !projection.root_state().inline_allocations().is_empty()
-        || projection.root_state().last_inline_record().is_some()
-        || projection.root_state().last_inline_segment().is_some()
-    {
-        return Err(PhysicalRedoPlanningDenial::InvalidRecoveryProjection);
-    }
-    Ok(Some(projection))
+    })
 }
 
 pub(super) fn charge(
@@ -186,25 +161,6 @@ pub(super) fn charge(
         });
     }
     Ok(observed)
-}
-
-fn number(bytes: &mut &[u8]) -> Result<u64, PhysicalRedoPlanningDenial> {
-    let (value, rest) = bytes
-        .split_at_checked(8)
-        .ok_or(PhysicalRedoPlanningDenial::MalformedMember)?;
-    *bytes = rest;
-    Ok(u64::from_le_bytes(value.try_into().map_err(|_| {
-        PhysicalRedoPlanningDenial::MalformedMember
-    })?))
-}
-fn field<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8], PhysicalRedoPlanningDenial> {
-    let length =
-        usize::try_from(number(bytes)?).map_err(|_| PhysicalRedoPlanningDenial::MalformedMember)?;
-    let (value, rest) = bytes
-        .split_at_checked(length)
-        .ok_or(PhysicalRedoPlanningDenial::MalformedMember)?;
-    *bytes = rest;
-    Ok(value)
 }
 
 #[cfg(test)]

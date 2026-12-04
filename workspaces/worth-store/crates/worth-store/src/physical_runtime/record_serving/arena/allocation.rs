@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use worth_store_physical_format::{
     arena_tier_at_epoch, ExtentArenaId, ExtentArenaRange, PhysicalTierClass,
 };
+mod batch_reservation;
 mod recovered_claim;
 
 /// Reconstructed published free space and separately owned in-flight claims.

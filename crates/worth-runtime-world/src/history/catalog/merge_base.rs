@@ -151,15 +151,38 @@ impl CompositeHistoryCatalog {
         execution: &ExecutionRequest<'_, '_>,
         target: &CompositeCommitIdentity,
         source: &CompositeCommitIdentity,
-        budget: NonZeroUsize,
     ) -> Result<RetainedMergeBases, CompositeMergeBaseDenial> {
         let state = self.admit_walk(execution, target, source)?;
-        let bases = dag::maximal_common_ancestors(
-            &CatalogView(&state),
-            target.ordinal(),
-            source.ordinal(),
-            budget.get(),
-        )?;
+        let bases = match super::mainline::merge_base(&state, target.ordinal(), source.ordinal()) {
+            Some((base, visited)) => {
+                super::graph_walk::charge(execution, visited)?;
+                dag::MergeBases {
+                    commits: vec![base],
+                    visited,
+                }
+            }
+            None => {
+                let (older, newer) = if target.ordinal() < source.ordinal() {
+                    (target.ordinal(), source.ordinal())
+                } else {
+                    (source.ordinal(), target.ordinal())
+                };
+                match super::merge_reach::contains(execution, &state, older, newer, usize::MAX)? {
+                    Some((true, visited)) => dag::MergeBases {
+                        commits: vec![older],
+                        visited,
+                    },
+                    _ => super::graph_walk::read(execution, &state, |view| {
+                        dag::maximal_common_ancestors(
+                            view,
+                            target.ordinal(),
+                            source.ordinal(),
+                            usize::MAX,
+                        )
+                    })?,
+                }
+            }
+        };
         let mut commits = Vec::with_capacity(bases.commits.len());
         let mut protections = Vec::with_capacity(bases.commits.len());
         for ordinal in &bases.commits {
@@ -188,12 +211,30 @@ impl CompositeHistoryCatalog {
         budget: Option<NonZeroUsize>,
     ) -> Result<RetainedFastForward, CompositeMergeBaseDenial> {
         let state = self.admit_walk(execution, target, source)?;
-        let checked = dag::FirstParentFastForward::check(
-            &CatalogView(&state),
-            target.ordinal(),
-            source.ordinal(),
-            budget.map_or(usize::MAX, NonZeroUsize::get),
-        )?;
+        if let Some((on_line, visited)) =
+            super::mainline::position(&state, target.ordinal(), source.ordinal())
+        {
+            if budget.is_some_and(|budget| visited > budget.get()) {
+                return Err(CompositeMergeBaseDenial::WalkBudgetExhausted);
+            }
+            super::graph_walk::charge(execution, visited)?;
+            let relation = if target == source {
+                FastForwardRelation::AlreadyCurrent
+            } else if on_line {
+                FastForwardRelation::FastForward
+            } else {
+                FastForwardRelation::NotFirstParent
+            };
+            return Ok(RetainedFastForward { relation, visited });
+        }
+        let checked = super::graph_walk::read(execution, &state, |view| {
+            dag::FirstParentFastForward::check(
+                view,
+                target.ordinal(),
+                source.ordinal(),
+                budget.map_or(usize::MAX, NonZeroUsize::get),
+            )
+        })?;
         Ok(RetainedFastForward {
             relation: match checked.relation {
                 FirstParentRelation::Same => FastForwardRelation::AlreadyCurrent,

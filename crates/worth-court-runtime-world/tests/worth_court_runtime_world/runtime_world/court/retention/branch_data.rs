@@ -5,15 +5,17 @@ use std::sync::{
 };
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest, ExecutionRequestArrayBuilder};
 use worth_foundational::facade::*;
-use worth_relational::facade::{
-    branch::RecordedRelationalComponentReference, durability::RelationalWorldSourceDescription,
-};
+use worth_relational::facade::durability::RelationalWorldSourceDescription;
+
+use super::artifact_source::Fixture;
+use super::durable_siblings::{create, root};
 use worth_runtime_world::facade::*;
 
 #[derive(Debug)]
 struct ObservedDataCut {
     source: Box<dyn WorldCheckpointReadSource>,
     reads: Arc<AtomicUsize>,
+    covered: [u64; 3],
 }
 impl WorldCheckpointReadSource for ObservedDataCut {
     fn read(
@@ -28,8 +30,12 @@ impl WorldCheckpointReadSource for ObservedDataCut {
         journal: WorldDurableJournal,
         position: u64,
     ) -> Result<WorldCheckpointJournalRecord, WorldDurableMediumDenial> {
-        assert_eq!(journal, WorldDurableJournal::Branches);
-        assert_eq!(position, 4);
+        let which = match journal {
+            WorldDurableJournal::Branches => 0,
+            WorldDurableJournal::Custody => 1,
+            WorldDurableJournal::Occurrences => 2,
+        };
+        assert!(position > self.covered[which]);
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.source.read_journal_record(request, journal, position)
     }
@@ -50,33 +56,48 @@ fn bytes(request: &ExecutionRequest<'_, '_>, input: &[u8]) -> ExecutionImmutable
 fn protected_home_data_prepares_every_branch_from_selected_image_and_original_tail() {
     let funding = crate::test_execution_policy::serial_request();
     let request = ExecutionRequest::serial(&funding);
+    let mut f = Fixture::journal(&request);
+    let primary = root(&mut f, &request);
+    let create_from_primary = |name| match create(&f, &request, &primary, name, true, false) {
+        RuntimeWorldBranchCreationOutcome::Performed(branch) => branch,
+        other => panic!("the original branch creation: {other:?}"),
+    };
+    let sibling = create_from_primary("sibling");
+    let selected = f
+        .world
+        .checkpoint_port()
+        .unwrap()
+        .prepare_home_checkpoint(&request)
+        .unwrap();
+    let covered = f.recorder.heads();
+    let image = bytes(&request, selected.bytes());
+    drop(selected);
+    let other = create_from_primary("other");
+    let tail_count = f
+        .recorder
+        .heads()
+        .into_iter()
+        .zip(covered)
+        .map(|(head, cut)| head - cut)
+        .sum::<u64>();
+    assert!(tail_count > 0);
     let reads = Arc::new(AtomicUsize::new(0));
     let source = Box::new(ObservedDataCut {
-        source: super::artifact_source::Recorder::recorded_data_cut(
-            bytes(&request, include_bytes!("branch_data/selected.world")),
-            bytes(&request, include_bytes!("branch_data/tail.world")),
-        ),
+        source: f.recorder.data_snapshot(Some(image), |_| {}),
+        covered,
         reads: reads.clone(),
     });
-    let binding = WorldDurableHomeBinding::from_admitted_adapter(
-        DurableWorldOwnerIdentity::from_recorded(
-            HomeIdentity::from_observed_bytes([7; 16]).unwrap(),
-            WorldOwnerSlotIdentity::from_recorded(0),
-        ),
-        HomeIncarnation::initial(),
-        [3; 32],
-    );
-    let expected = [
-        include_bytes!("branch_data/primary-native.json").as_slice(),
-        include_bytes!("branch_data/sibling-native.json").as_slice(),
-        include_bytes!("branch_data/other-native.json").as_slice(),
-    ]
-    .map(|json| {
+    let native = f.native.owner_component_services().basis_port();
+    let expected = [&primary, &sibling, &other].map(|branch| {
         RelationalWorldSourceDescription::Recorded(
-            RecordedRelationalComponentReference::from_json_in(&request, json).unwrap(),
+            native
+                .export_recorded_retained_component(&request, branch.basis().relational_basis())
+                .unwrap(),
         )
     });
-    let prepared = PreparedWorldHomeData::from_home_source(binding, source, &request).unwrap();
+    let prepared =
+        PreparedWorldHomeData::from_home_source(f.recorder.binding().clone(), source, &request)
+            .unwrap();
     let catalog = prepared.native_selection().unwrap();
     assert_eq!(catalog.heads().len(), 3);
     for source in &expected {
@@ -87,5 +108,7 @@ fn protected_home_data_prepares_every_branch_from_selected_image_and_original_ta
     assert!(selected.heads().contains(&expected[0]));
     assert!(selected.heads().contains(&expected[1]));
     assert!(!selected.heads().contains(&expected[2]));
-    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    assert_eq!(reads.load(Ordering::Relaxed) as u64, tail_count);
+    drop((primary, sibling, other));
+    f.finish(&request);
 }

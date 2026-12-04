@@ -10,10 +10,10 @@ pub use crate::durability::{
     WorldCheckpointReadView, WorldCheckpointSelection, WorldCheckpointSubject,
     WorldDurableArtifact, WorldDurableFrameDenial, WorldDurableHomeBinding,
     WorldDurableMediumDenial, WorldHomeProgramLineage, WorldOccurrenceFollower,
-    WorldOccurrenceFollowerFate, WorldOriginalObservation, WorldOriginalObservationDenial,
-    WorldOriginalStateObservation, WorldProgramActivationHistory, WorldPublicationCompletion,
-    WorldPublicationObservation, WorldPublicationTaskPosture, WorldReadmissionDenial,
-    WorldRelationalCommitEvidence,
+    WorldOccurrenceFollowerFate, WorldOccurrenceFollowerScope, WorldOriginalObservation,
+    WorldOriginalObservationDenial, WorldOriginalStateObservation, WorldProgramActivationHistory,
+    WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
+    WorldReadmissionDenial, WorldRelationalCommitEvidence,
 };
 
 // Public signatures below name the already-issued component owner bundles and
@@ -87,8 +87,8 @@ pub mod commit_dag {
 pub use crate::history::{
     CommitParentEdge, CompositeMergeBaseDenial, DirectedPatchDenial, DirectedPatchId, EventId,
     FastForwardRelation, MergeParents, PatchDirection, PatchStanding, PatchStandingReport,
-    RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward, RetainedMergeBases,
-    RetainedRangeCommit,
+    RetainedCommitProvenance, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
+    RetainedMergeBases, RetainedProvenanceKind, RetainedRangeCommit,
 };
 
 pub use crate::history::{

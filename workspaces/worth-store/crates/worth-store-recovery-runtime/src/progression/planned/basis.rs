@@ -35,7 +35,7 @@ mod staging_cost;
 
 use super::{PlanningMemoryDenial, PlanningResidentAllowance};
 pub(crate) use derivation::{
-    derive_execution_basis, requires_successor_candidate, ExecutionBasis, ExecutionBasisState,
+    derive_execution_basis, pending_candidate_generation, ExecutionBasis, ExecutionBasisState,
 };
 pub(crate) use publication_candidate::verified_historical_release_transition;
 pub(crate) use publication_candidate::CandidateMaterializationCost;
@@ -201,7 +201,6 @@ pub(crate) struct RecoveryPublicationPlanBody {
     checkpoint: Option<PhysicalCheckpointIdentity>,
     source_generation: u64,
     staging_generation: u64,
-    deferred_root_steps: u64,
     actions: Box<[RecoveryPublicationAction]>,
     plan_identity: [u8; 32],
     root_protocol: worth_store::physical_runtime::RecoveryRootProtocolPublicationPlan,

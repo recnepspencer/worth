@@ -147,14 +147,11 @@ impl worth_runtime_world::facade::RuntimeWorldDurableMedium for ApplicationWorld
     ) -> bool {
         staging::withdraw(self, subject)
     }
-    fn attach_occurrence_follower(
+    fn scope_occurrence_follower(
         &self,
         follower: Arc<dyn worth_runtime_world::facade::WorldOccurrenceFollower>,
-    ) -> bool {
-        staging::attach_follower(self, follower)
-    }
-    fn detach_occurrence_follower(&self) {
-        staging::detach_follower(self);
+    ) -> Option<worth_runtime_world::facade::WorldOccurrenceFollowerScope> {
+        staging::scope_follower(self, follower)
     }
 }
 

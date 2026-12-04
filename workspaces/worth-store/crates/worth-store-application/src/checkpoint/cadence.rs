@@ -15,12 +15,12 @@ pub struct ApplicationHomeCheckpointJournalObservation {
     pub uncovered_payload_bytes: Option<u64>,
 }
 pub(crate) struct CheckpointCadence {
-    pub(crate) journals: [ApplicationHomeCheckpointJournalObservation; 5],
+    pub(crate) journals: [ApplicationHomeCheckpointJournalObservation; JOURNAL_COUNT],
     pub(crate) due: bool,
 }
 pub(crate) fn inspect(
     serving: &ServingPhysicalRuntime,
-    covered: [u64; 5],
+    covered: [u64; JOURNAL_COUNT],
     uncovered_wal_bytes: u64,
     limits: Limits,
     request: &ExecutionRequest<'_, '_>,
@@ -102,15 +102,26 @@ pub(crate) fn inspect(
         due: total >= limits.payload_bytes().get(),
     })
 }
-/// The five journals one Home checkpoint covers, in coverage order.
-fn names() -> [&'static str; 5] {
-    [
-        RELATIONAL_CANONICAL_COMMITS,
-        RELATIONAL_BRANCH_TRANSITIONS,
-        WorldDurableJournal::Branches.name(),
-        WorldDurableJournal::Custody.name(),
-        WorldDurableJournal::Occurrences.name(),
-    ]
+/// Journals covered by a Home checkpoint, in coverage order.
+const JOURNAL_NAMES: &[&str] = &[
+    RELATIONAL_CANONICAL_COMMITS,
+    RELATIONAL_BRANCH_TRANSITIONS,
+    WorldDurableJournal::Branches.name(),
+    WorldDurableJournal::Custody.name(),
+    WorldDurableJournal::Occurrences.name(),
+];
+pub(super) const JOURNAL_COUNT: usize = JOURNAL_NAMES.len();
+
+fn names() -> [&'static str; JOURNAL_COUNT] {
+    std::array::from_fn(|slot| JOURNAL_NAMES[slot])
+}
+pub(super) fn coverage(native: [u64; 2], world: [u64; 3]) -> [u64; JOURNAL_COUNT] {
+    let mut positions = native.into_iter().chain(world);
+    std::array::from_fn(|_| {
+        positions
+            .next()
+            .expect("every checkpoint journal has coverage")
+    })
 }
 /// The request-free triggers that need no journal position at all.
 fn home_trigger_due(

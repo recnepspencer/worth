@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, Weak};
-use std::thread::JoinHandle;
 
 mod start_port;
 mod worker;
@@ -38,7 +38,7 @@ struct PhysicalMutationLifecycleState {
         crate::physical_runtime::PhysicalMutationIdentity,
         Arc<crate::physical_runtime::durability::mutation::PhysicalMutationAttempt>,
     >,
-    workers: Vec<JoinHandle<()>>,
+    workers: Vec<worker_pool::MutationWorker>,
     counters: PhysicalMutationObservationCounters,
     completed_unobserved: Vec<crate::physical_runtime::CompletedUnobservedPhysicalMutation>,
     completed_groups: HashSet<crate::physical_runtime::PhysicalDurabilityGroupIdentity>,
@@ -153,18 +153,21 @@ impl PhysicalMutationRuntimeOwner {
                 .expect("one worker consumes one exact prepared mutation");
             run_worker(weak_owner, worker_attempt, prepared);
         });
-        let job = match self.worker_pool.dispatch(job) {
+        let job = match self.worker_pool.dispatch(&mut state.workers, job) {
             worker_pool::MutationDispatch::Parked => return handle,
             worker_pool::MutationDispatch::NeedsWorker(job) => job,
         };
         let pool = Arc::clone(&self.worker_pool);
+        let exited = Arc::new(AtomicBool::new(false));
+        let worker_exit = Arc::clone(&exited);
         let worker = std::thread::Builder::new()
             .name("worth-mutation-worker".to_owned())
-            .spawn(move || pool.work(job));
+            .spawn(move || pool.work(job, worker_exit));
         match worker {
             Ok(worker) => {
-                worker_pool::join_finished(&mut state.workers);
-                state.workers.push(worker);
+                state
+                    .workers
+                    .push(worker_pool::MutationWorker::new(worker, exited));
             }
             Err(_) => {
                 let prepared = prepared_slot
@@ -200,7 +203,7 @@ impl PhysicalMutationRuntimeOwner {
         self.yieldpoint
             .pause(super::PhysicalMutationCheckpoint::RuntimeClosingMarked);
         for worker in workers {
-            let _ = worker.join();
+            worker.join();
         }
         let mut state = self.state();
         let shutdown = PhysicalMutationShutdown::from_observation(state.counters.snapshot());
@@ -301,8 +304,10 @@ impl PhysicalMutationRuntimeOwner {
         }
         drop(state);
         attempt.finish_anchored_step(&terminal, settlement_failure);
-        self.yieldpoint
-            .pause(super::PhysicalMutationCheckpoint::BeforeJournalTerminalVisibility);
+        if !panicked {
+            self.yieldpoint
+                .pause(super::PhysicalMutationCheckpoint::BeforeJournalTerminalVisibility);
+        }
         attempt.publish_terminal();
     }
 

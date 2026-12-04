@@ -32,7 +32,7 @@ impl HomeCheckpointOwner {
         };
         memo.proves_not_due(
             serving,
-            [native[0], native[1], world[0], world[1], world[2]],
+            crate::checkpoint::cadence::coverage(native, world),
             self.uncovered_wal_bytes(serving),
             limits,
         )

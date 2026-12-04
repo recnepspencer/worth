@@ -127,21 +127,6 @@ impl Recorder {
     pub(in super::super) fn heads(&self) -> [u64; 3] {
         heads(&self.rows.lock().unwrap())
     }
-    /// Read-only protocol fixture, not a writer or a Native admission.
-    pub(in super::super) fn recorded_data_cut(
-        selected: worth_execution::ExecutionImmutableBytes,
-        tail: worth_execution::ExecutionImmutableBytes,
-    ) -> Box<dyn WorldCheckpointReadSource> {
-        Box::new(JournalSource {
-            selected: Some(selected),
-            rows: vec![Stored {
-                journal: WorldDurableJournal::Branches,
-                position: 4,
-                digest: Sha256::digest(tail.as_ref()).into(),
-                bytes: tail.as_ref().to_vec(),
-            }],
-        })
-    }
     pub(in super::super) fn data_snapshot(
         &self,
         selected: Option<worth_execution::ExecutionImmutableBytes>,

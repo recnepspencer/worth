@@ -121,16 +121,17 @@ impl HomeBranchCustody {
         self.read(|ledger| Ok(ledger.requested(key).cloned()))
     }
 
-    /// Every review this Home imported, after settling the record this catalog
-    /// itself left unresolved.
-    pub fn imported_reviews(
+    /// Borrow recorded imports while holding the custody lock. The visitor
+    /// must finish before consulting any other service on this Home.
+    pub fn with_imported_reviews<T>(
         &self,
         request: &ExecutionRequest<'_, '_>,
-    ) -> Result<Vec<HomeImportedReview>, Denial> {
+        visit: impl FnOnce(&[HomeImportedReview]) -> T,
+    ) -> Result<T, Denial> {
         let mut slot = self.state();
         let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
         self.settle_unresolved(request, state)?;
-        Ok(state.ledger.imports().to_vec())
+        Ok(visit(state.ledger.imports()))
     }
 
     pub fn promotion(&self, key: HomePromotionKey) -> Result<HomePromotionEntry, Denial> {

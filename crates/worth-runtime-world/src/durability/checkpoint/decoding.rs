@@ -67,6 +67,7 @@ impl WorldCheckpointImage {
             return Err(Denial::DuplicateIdentity);
         }
         super::graph::validate(&mut read, &image, request)?;
+        image.selected_mainline = super::mainline::read(&mut read, &image, request)?;
         read.finished().map_err(frame)?;
         image.coverage = coverage;
         Ok(image)

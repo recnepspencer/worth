@@ -139,7 +139,7 @@ impl NamingHistory<'_> {
         match read {
             Ok(state) => Ok(state),
             Err(RelationalPersistentNameReadDenial::EmptyBranch) => Ok(Names::default()),
-            Err(_) => Err(Denial::NamingHistoryUnavailable),
+            Err(denial) => Err(Denial::from(denial)),
         }
     }
 
@@ -230,13 +230,25 @@ impl NamingHistory<'_> {
                         }
                         Ok(())
                     })
-                    .map_err(|_| Denial::NamingHistoryUnavailable)?
+                    .map_err(Denial::from)?
             })
-            .map_err(|denial| match denial {
-                RelationalPersistentNameReadDenial::Observation(
-                    RelationalObservationReadDenial::Execution(cause),
-                ) => cause.into(),
-                _ => Denial::NamingHistoryUnavailable,
-            })?
+            .map_err(Denial::from)?
+    }
+}
+
+impl From<RelationalPersistentNameReadDenial> for Denial {
+    /// Empty branches are handled by reads for which absence is a valid answer.
+    fn from(denial: RelationalPersistentNameReadDenial) -> Self {
+        use RelationalObservationReadDenial as Observation;
+        use RelationalPersistentNameReadDenial as Read;
+        match denial {
+            Read::Observation(Observation::Execution(cause)) => cause.into(),
+            Read::SettlementInFlight { basis } => Self::SettlementInFlight { basis },
+            Read::Observation(Observation::ForeignObservation)
+            | Read::EmptyBranch
+            | Read::IndexUnavailable(_)
+            | Read::GroupStateUnavailable
+            | Read::NamingHistoryUnavailable => Self::NamingHistoryUnavailable,
+        }
     }
 }

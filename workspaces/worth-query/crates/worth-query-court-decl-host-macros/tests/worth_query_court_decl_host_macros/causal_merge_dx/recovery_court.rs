@@ -47,7 +47,7 @@ fn producer_refusal_preserves_the_head_and_allows_a_retry() {
         );
         assert_eq!(
             branches
-                .open_change_stream(main, Some(at))
+                .open_change_stream(main, Some(&at))
                 .unwrap()
                 .commits()
                 .len(),

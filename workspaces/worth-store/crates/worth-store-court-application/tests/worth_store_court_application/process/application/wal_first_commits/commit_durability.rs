@@ -160,6 +160,7 @@ fn checkpoint_sync_fully_flushes_the_previous_wal_segment_before_a_commit_in_the
             let observer = home.home.storage().media_counter_observer();
             let mut segment = active_segment(&location);
             let mut rollovers = 0;
+            let mut unflushed = false;
             let mut acknowledged = Vec::new();
             with_world_serving(&home, |serving| {
                 for step in 0..120u8 {
@@ -172,13 +173,15 @@ fn checkpoint_sync_fully_flushes_the_previous_wal_segment_before_a_commit_in_the
                     let (full_syncs, barrier_syncs) = flushes(before, observer.snapshot());
                     let current = active_segment(&location);
                     let rolled = current != segment;
-                    rollovers += usize::from(rolled);
+                    let flushed_previous = rolled && unflushed;
+                    rollovers += usize::from(flushed_previous);
+                    unflushed = true;
                     segment = current;
                     // The rollover flush covers the previous segment's unflushed
                     // tail; the commit itself is acknowledged at its WAL write.
                     assert_eq!(
                         (full_syncs, barrier_syncs),
-                        (u64::from(rolled), 0),
+                        (u64::from(flushed_previous), 0),
                         "commit {step} (rollover: {rolled})"
                     );
                     acknowledged.push((step, completed.persisted_records()[0]));

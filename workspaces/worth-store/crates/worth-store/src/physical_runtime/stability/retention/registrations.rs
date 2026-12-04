@@ -12,6 +12,8 @@ use crate::physical_runtime::{
 };
 
 mod capture;
+mod counted_map;
+use counted_map::CountedMap;
 mod reach_projection;
 mod reclaim_guard;
 mod retained_snapshot;
@@ -37,8 +39,6 @@ struct Registrations {
     live: u32,
     acquisitions: u64,
     releases: u64,
-    index_probes: u64,
-    examined_entries: u64,
 }
 
 struct RegistrationSlot {
@@ -75,9 +75,6 @@ impl RootProtectionRegistry {
                 next_free: (index + 1 < capacity).then_some(index + 1),
             });
         }
-        let root_bound = policy.roots().get().min(policy.acquisitions().get()) as usize;
-        let roots = CountedMap::with_capacity(root_bound)?;
-        let inline_tails = CountedMap::with_capacity(root_bound)?;
         Ok(Self {
             runtime,
             lifecycle,
@@ -86,13 +83,11 @@ impl RootProtectionRegistry {
                 revoked: false,
                 slots,
                 free: Some(0),
-                roots,
-                inline_tails,
+                roots: CountedMap::default(),
+                inline_tails: CountedMap::default(),
                 live: 0,
                 acquisitions: 0,
                 releases: 0,
-                index_probes: 0,
-                examined_entries: 0,
             }),
             pins: super::root_pins::RootPinTable::default(),
         })
@@ -138,7 +133,6 @@ impl RootProtectionRegistry {
         if entry.owners != 0 {
             return;
         }
-        state.index_probes = state.index_probes.saturating_add(1);
         let generation = root.generation().get();
         let exhausted = {
             let protected = state
@@ -149,17 +143,12 @@ impl RootProtectionRegistry {
             (protected.acquisitions == 0).then(|| inline_tail(&protected.manifest))
         };
         if let Some(tail) = exhausted {
-            state.index_probes = state.index_probes.saturating_add(1);
             if let Some(tail) = tail {
-                let (visited, count) = state.inline_tails.consult(&tail);
-                let count = count.copied();
-                state.examined_entries = state.examined_entries.saturating_add(visited);
-                let remaining =
-                    count.expect("protected tail stays indexed while its root is live") - 1;
-                if remaining == 0 {
+                let count = state.inline_tails.get_mut(&tail);
+                let remaining = count.expect("protected tail stays indexed while its root is live");
+                *remaining -= 1;
+                if *remaining == 0 {
                     state.inline_tails.remove(&tail);
-                } else {
-                    state.inline_tails.insert(tail, remaining);
                 }
             }
             state.roots.remove(&generation);
@@ -230,8 +219,14 @@ impl RootProtectionRegistry {
             state.roots.len() as u32,
             state.acquisitions,
             state.releases,
-            state.index_probes,
-            state.examined_entries,
+            state
+                .roots
+                .probes()
+                .saturating_add(state.inline_tails.probes()),
+            state
+                .roots
+                .examined()
+                .saturating_add(state.inline_tails.examined()),
             state.revoked
                 || self.lifecycle.snapshot().phase != ObservedLifecyclePhase::RecordServing,
         )
@@ -241,16 +236,12 @@ impl RootProtectionRegistry {
         if binding.runtime() != self.runtime {
             return 0;
         }
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let (visited, root) = state.roots.consult(&binding.root().generation().get());
-        let acquisitions = root
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state
+            .roots
+            .get(&binding.root().generation().get())
             .filter(|root| root.manifest.root_cell() == binding.root())
-            .map_or(0, |root| root.acquisitions);
-        state.examined_entries = state.examined_entries.saturating_add(visited);
-        acquisitions
+            .map_or(0, |root| root.acquisitions)
     }
 }
 
@@ -258,100 +249,3 @@ fn inline_tail(root: &DurablePhysicalRootManifest) -> Option<(u64, u64)> {
     root.last_inline_segment()
         .map(|cell| (cell.segment_id().get(), cell.generation().get()))
 }
-
-mod counted {
-    use std::collections::HashMap;
-
-    use super::PhysicalReadProtectionDenial;
-
-    /// Map whose reads count each consulted key. The stored entries are private,
-    /// so a caller cannot walk every key without a counting scan. Keys are also
-    /// kept in order, so a range query is one probe of that ordered index.
-    pub(super) struct CountedMap<K, V> {
-        entries: HashMap<K, V>,
-        ordered: Vec<K>,
-    }
-
-    impl<K: Eq + Ord + Copy + std::hash::Hash, V> CountedMap<K, V> {
-        pub(super) fn with_capacity(capacity: usize) -> Result<Self, PhysicalReadProtectionDenial> {
-            let mut entries = HashMap::new();
-            entries
-                .try_reserve(capacity)
-                .map_err(|_| PhysicalReadProtectionDenial::MetadataUnavailable)?;
-            let mut ordered = Vec::new();
-            ordered
-                .try_reserve_exact(capacity)
-                .map_err(|_| PhysicalReadProtectionDenial::MetadataUnavailable)?;
-            Ok(Self { entries, ordered })
-        }
-
-        pub(super) fn consult<'a>(&'a self, key: &K) -> (u64, Option<&'a V>) {
-            (1, self.entries.get(key))
-        }
-
-        pub(super) fn contains(&self, key: &K) -> (u64, bool) {
-            let (visited, value) = self.consult(key);
-            (visited, value.is_some())
-        }
-
-        /// The least stored key in `range`: one probe of the ordered index,
-        /// however many keys are stored.
-        pub(super) fn first_in(&self, range: impl std::ops::RangeBounds<K>) -> (u64, Option<K>) {
-            use std::ops::Bound;
-            let start = match range.start_bound() {
-                Bound::Included(start) => self.ordered.partition_point(|key| key < start),
-                Bound::Excluded(start) => self.ordered.partition_point(|key| key <= start),
-                Bound::Unbounded => 0,
-            };
-            (
-                1,
-                self.ordered
-                    .get(start)
-                    .copied()
-                    .filter(|key| range.contains(key)),
-            )
-        }
-
-        pub(super) fn any_entry(&self, mut matches: impl FnMut(&K, &V) -> bool) -> (u64, bool) {
-            let visited = self.entries.len() as u64;
-            (
-                visited,
-                self.entries.iter().any(|(key, value)| matches(key, value)),
-            )
-        }
-
-        pub(super) fn len(&self) -> usize {
-            self.entries.len()
-        }
-
-        pub(super) fn get_mut(&mut self, key: &K) -> Option<&mut V> {
-            self.entries.get_mut(key)
-        }
-
-        /// The stored value for `key`, inserting `insert()` first if absent.
-        pub(super) fn get_or_insert_with(&mut self, key: K, insert: impl FnOnce() -> V) -> &mut V {
-            if !self.entries.contains_key(&key) {
-                self.insert(key, insert());
-            }
-            self.entries.get_mut(&key).expect("key was just stored")
-        }
-
-        pub(super) fn insert(&mut self, key: K, value: V) -> Option<V> {
-            let previous = self.entries.insert(key, value);
-            if previous.is_none() {
-                let at = self.ordered.partition_point(|stored| *stored < key);
-                self.ordered.insert(at, key);
-            }
-            previous
-        }
-
-        pub(super) fn remove(&mut self, key: &K) -> Option<V> {
-            let removed = self.entries.remove(key)?;
-            let at = self.ordered.partition_point(|stored| stored < key);
-            self.ordered.remove(at);
-            Some(removed)
-        }
-    }
-}
-
-use counted::CountedMap;

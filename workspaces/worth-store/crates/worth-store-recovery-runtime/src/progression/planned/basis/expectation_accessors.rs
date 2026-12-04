@@ -21,11 +21,7 @@ impl RecoveryPublicationExpectation {
     pub const fn staging_generation(&self) -> u64 {
         self.payload().staging_generation
     }
-    /// Later WAL-first root steps this pass left for the next pass; the
-    /// facade hands off only a pass that left none.
-    pub const fn deferred_root_steps(&self) -> u64 {
-        self.payload().deferred_root_steps
-    }
+
     pub const fn plan_identity(&self) -> [u8; 32] {
         self.payload().plan_identity
     }

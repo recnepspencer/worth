@@ -27,6 +27,7 @@ volatile-sync-for-tests = ["worth-store-physical-backend/volatile-sync-for-tests
 test-support = ["worth-store-physical-backend/test-support"]
 
 [dependencies]
+arc-swap = "1"
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-store-aspect-native.workspace = true
 worth-store-authority.workspace = true

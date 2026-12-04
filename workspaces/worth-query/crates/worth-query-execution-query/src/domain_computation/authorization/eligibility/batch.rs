@@ -7,6 +7,7 @@
 //! scope keys only from reachable entities. An outsider reaches nothing and
 //! reads no keys.
 
+mod index;
 mod reach;
 
 use std::marker::PhantomData;
@@ -20,12 +21,10 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationAbilityRef, ApplicationBindingContext, ApplicationSchema,
 };
 
-use self::reach::ResolvedAsker;
 use super::{
     WorthQueryAbilityEligibility as Verdict, WorthQueryAbilityEligibilityDenial as Denial,
     WorthQueryAbilityKey, WorthQueryEligibilityBasis,
 };
-use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
 };
@@ -197,13 +196,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let entries = candidates
             .iter()
             .map(|candidate| {
-                let eligible = reachable.keys.binary_search(candidate).is_ok();
+                let eligible = reachable.contains::<Field>(candidate);
                 (candidate.clone(), Verdict::of_policy(eligible))
             })
             .collect();
         Ok(WorthQueryScopeEligibilityBatch {
             entries,
-            short_circuited_empty: reachable.keys.is_empty(),
+            short_circuited_empty: reachable.is_empty(),
             reused_cache: reachable.reused_cache,
         })
     }
@@ -229,12 +228,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let reachable = self
             .reachable_keys(phase, basis, asker, request, question)?
             .unwrap_or_default();
-        let keys = reachable.keys;
-        // Keys are distinct, so a cursor never hides an unseen key.
-        let start = after.map_or(0, |cursor| keys.partition_point(|key| key <= cursor));
-        let remaining = &keys[start..];
-        let has_more = remaining.len() > width.get();
-        let scopes: Vec<Field::Value> = remaining.iter().take(width.get()).cloned().collect();
+        let (scopes, has_more) = reachable.page::<Field>(width, after);
         let next_cursor = if has_more {
             scopes.last().cloned()
         } else {
@@ -244,71 +238,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             scopes,
             has_more,
             next_cursor,
-            total_reachable: keys.len(),
-            short_circuited_empty: keys.is_empty(),
+            total_reachable: reachable.len(),
+            short_circuited_empty: reachable.is_empty(),
             reused_cache: reachable.reused_cache,
         })
-    }
-
-    /// The distinct keys of every scope the asker reaches at the selected
-    /// basis, or why the asker was refused.
-    fn reachable_keys<Context, Ability, Field>(
-        &self,
-        phase: &WorthQueryAdvancementPhase<'_>,
-        basis: WorthQueryEligibilityBasis<'_>,
-        asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        request: &WorthQueryRequestScope,
-        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
-    ) -> Result<Result<ReachableKeys<Field::Value>, WorthQueryCandidatePrincipalRefusal>, Denial>
-    where
-        Context: ApplicationBindingContext<Schema>,
-        Field: RecordSelection,
-        Field::Value: Ord,
-    {
-        let (execution, head, pinned, requirement, asker_state, mut native) =
-            self.prepare_scope_reach(phase, basis, asker, request, question)?;
-        let principal = match asker_state {
-            ResolvedAsker::Admitted(id) => id,
-            ResolvedAsker::Refused(refusal) => return Ok(Err(refusal)),
-        };
-        let subject = pinned.as_ref().unwrap_or(&head);
-        let reach = self.resolve_governed_subject_reach(
-            &execution,
-            subject,
-            pinned.is_some(),
-            principal,
-            requirement,
-            &mut native,
-        )?;
-        let keys = if reach.scopes.is_empty() {
-            Vec::new()
-        } else {
-            self.reachable_scope_keys(
-                &execution,
-                subject,
-                question.field(),
-                request,
-                &reach.scopes,
-                &mut native,
-            )?
-        };
-        Ok(Ok(ReachableKeys {
-            keys,
-            reused_cache: reach.reused_cache,
-        }))
-    }
-}
-
-struct ReachableKeys<Value> {
-    keys: Vec<Value>,
-    reused_cache: bool,
-}
-
-impl<Value> Default for ReachableKeys<Value> {
-    fn default() -> Self {
-        Self {
-            keys: Vec::new(),
-            reused_cache: false,
-        }
     }
 }

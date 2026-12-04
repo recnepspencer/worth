@@ -27,6 +27,7 @@ impl WorldCheckpointImage {
             None => Self::empty(binding),
         };
         let selected_coverage = image.coverage.clone();
+        let selected_retirements = image.retired_history.len();
         if let Some(output) = selected_native {
             *output = if has_selected {
                 Some(
@@ -69,6 +70,10 @@ impl WorldCheckpointImage {
             }
         }
         image.resolve_collected_history(request)?;
+        if selected_retirements != image.retired_history.len() {
+            // The later retirement changed the horizon covered by these rows.
+            image.selected_mainline = Default::default();
+        }
         image.resolve_root_adoptions(image.binding.incarnation(), request)?;
         image.resolve_reference_policies(image.binding.incarnation())?;
         image.validate_open_identities(request)?;

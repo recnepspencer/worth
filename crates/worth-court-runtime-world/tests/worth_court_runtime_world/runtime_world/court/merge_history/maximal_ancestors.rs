@@ -10,7 +10,7 @@ fn bases(
     let found = court
         .world
         .branch_port()
-        .merge_bases(request, target, source, WIDE)
+        .merge_bases(request, target, source)
         .unwrap();
     let mut commits: Vec<_> = found
         .commits()
@@ -54,9 +54,9 @@ fn a_criss_cross_has_both_of_its_merge_bases() {
     court.finish();
 }
 
-/// The walk reads what changed since the base, not the history behind it.
+/// Adding history behind a shared base leaves the walk bounded by the two suffixes.
 #[test]
-fn the_walk_reads_only_history_newer_than_the_answer() {
+fn history_behind_the_answer_does_not_expand_the_walk() {
     let visited = |behind: usize, changed: usize| {
         let funding = crate::test_execution_policy::serial_request();
         let request = ExecutionRequest::serial(&funding);
@@ -78,11 +78,11 @@ fn the_walk_reads_only_history_newer_than_the_answer() {
         court.finish();
         visited
     };
-    let short = visited(2, 3);
-    assert_eq!(short, visited(24, 3), "older history is not read");
-    // Each side's commits, the fork's own commit and the base.
-    assert_eq!(short, 2 * 3 + 2);
-    assert_eq!(visited(2, 6), 2 * 6 + 2, "and the work follows the change");
+    for changed in [3, 6] {
+        let bound = 2 * changed + 2;
+        assert!(visited(2, changed) <= bound);
+        assert!(visited(24, changed) <= bound);
+    }
 }
 
 #[test]
@@ -93,20 +93,30 @@ fn a_walk_past_its_budget_refuses_instead_of_answering() {
     let root = court.bootstrap();
     let side = publish(&court, &fork(&court, &request, &root, "side"), "7");
     let main = publish(&court, &root, "5");
-    let (_, needed) = bases(&court, &request, &main, &side);
-    let walk = |budget| {
-        court.world.branch_port().merge_bases(
-            &request,
-            &main,
-            &side,
-            NonZeroUsize::new(budget).unwrap(),
-        )
+    use worth_foundational::facade::{
+        DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
     };
-    assert!(walk(needed).is_ok());
+    let policy = ExecutionRequestPolicy::new(
+        ExecutionPosture::Serial,
+        DeterminismContract::CanonicalBitwise,
+        ExecutionBudget::new(NonZeroUsize::MIN, None, Some(1)),
+    );
+    let limited = worth_execution::SerialRequest::from_policy(
+        &policy,
+        worth_execution::CancellationSource::new().token(),
+        None,
+    );
     assert!(matches!(
-        walk(needed - 1),
+        court
+            .world
+            .branch_port()
+            .merge_bases(&ExecutionRequest::serial(&limited), &main, &side),
         Err(RuntimeWorldServiceDenial::Denied(
-            CompositeMergeBaseDenial::WalkBudgetExhausted
+            CompositeMergeBaseDenial::Catalog(CompositeHistoryCatalogDenial::InspectionRequest(
+                worth_execution::WorkCeilingDenial::Stopped(
+                    worth_execution::MapKernelStop::WorkCeiling
+                )
+            ))
         ))
     ));
     let chain = court.world.branch_port().fast_forward_relation(

@@ -131,23 +131,7 @@ fn a_merge_reopens_with_both_parents_and_keeps_the_second_through_compaction() {
         merged,
         "the journal keeps both parents"
     );
-    let named = |f: &Fixture, name: &str| {
-        let installed = f
-            .world
-            .observation_port()
-            .installed_product_branches(&request)
-            .unwrap();
-        let branch = installed
-            .branches()
-            .iter()
-            .find(|branch| branch.branch_identity().name().as_str() == name)
-            .unwrap();
-        f.world
-            .observation_port()
-            .observe_product_branch(branch.branch_identity())
-            .unwrap()
-    };
-    let side = named(&f, "side");
+    let side = named(&f, &request, "side");
     let source = side.selected_commit().clone();
     let report = f
         .world
@@ -173,12 +157,18 @@ fn a_merge_reopens_with_both_parents_and_keeps_the_second_through_compaction() {
         .unwrap();
     assert_eq!(before, [source], "compaction keeps the second parent");
 
-    let f = f.reopen(&request);
-    let (nested, newest) = (named(&f, "nested"), head(&f));
+    let f = reopen_selected(f, &request);
+    let history = f.world.inspection_port().history_snapshot().unwrap();
+    assert!(history.installed_commits() >= 3);
+    assert_eq!(
+        history.costs().checkpoint_index_reuses() as usize,
+        history.installed_commits()
+    );
+    let (nested, newest) = (named(&f, &request, "nested"), head(&f));
     let bases = f
         .world
         .branch_port()
-        .merge_bases(&request, &newest, &nested, WIDE)
+        .merge_bases(&request, &newest, &nested)
         .unwrap();
     assert_eq!(
         bases
@@ -190,6 +180,41 @@ fn a_merge_reopens_with_both_parents_and_keeps_the_second_through_compaction() {
     );
     drop((bases, nested, newest));
     f.finish(&request);
+}
+
+fn named(f: &Fixture, request: &ExecutionRequest<'_, '_>, name: &str) -> ProductBranchObservation {
+    let installed = f
+        .world
+        .observation_port()
+        .installed_product_branches(request)
+        .unwrap();
+    let branch = installed
+        .branches()
+        .iter()
+        .find(|branch| branch.branch_identity().name().as_str() == name)
+        .unwrap();
+    f.world
+        .observation_port()
+        .observe_product_branch(branch.branch_identity())
+        .unwrap()
+}
+
+fn reopen_selected(f: Fixture, request: &ExecutionRequest<'_, '_>) -> Fixture {
+    let checkpoint = f.file_relational_checkpoint(request);
+    let selected = f
+        .world
+        .checkpoint_port()
+        .unwrap()
+        .prepare_home_checkpoint(request)
+        .unwrap();
+    let mut bytes =
+        worth_execution::ExecutionRequestArrayBuilder::allocate(*request, selected.bytes().len())
+            .unwrap();
+    bytes.extend_from_slice(selected.bytes()).unwrap();
+    let image = bytes.seal_immutable_bytes().unwrap();
+    drop(selected);
+    f.reopen_checkpointed(request, Some(&checkpoint), Some(image))
+        .unwrap()
 }
 
 /// A merge killed after its data became durable completes as the same merge.

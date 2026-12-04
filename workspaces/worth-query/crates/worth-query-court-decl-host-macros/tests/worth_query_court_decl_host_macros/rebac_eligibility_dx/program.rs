@@ -119,6 +119,7 @@ fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<QmsSchema, Entity>
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<QmsSchema>,
     installed: &WorthQueryInstalledApplicationSchema<QmsSchema>,
+    additional_documents: usize,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     for site in [SITE, OTHER_SITE] {
         graph.bind_entity(
@@ -142,7 +143,10 @@ fn seed(
             status,
         )?;
     }
-    for document in DOCUMENTS {
+    for document in DOCUMENTS.into_iter().map(str::to_owned)
+        .chain((0..additional_documents).map(|i| format!("key-{i:04}")))
+    {
+        let document = document.as_str();
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Document::reference(), key(document))
                 .field(DocumentFacts::document_id(), document.to_owned())
@@ -256,7 +260,7 @@ pub fn open_request_for_site(
         (runtime(),),
         build(),
         limits,
-        |_, graph, installed| seed(graph, installed),
+        |_, graph, installed| seed(graph, installed, 0),
     )
     .with_branch_authorization(branches_of(site));
     with_bootstrap_advancement(DEFAULT_HOST_EXECUTION_POLICY, |phase| {
@@ -282,12 +286,26 @@ pub fn open_at(
     .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
 }
 
+pub fn open_with_reachable_documents(
+    clock: &WorthQueryAdmissionClock,
+    total_documents: usize,
+) -> QmsHome {
+    WorthQueryApplicationHome::open_memory(
+        WorthQueryHomeConfig::new(build(), (runtime(),))
+            .with_clock(clock.clone())
+            .with_initial_state(move |_, graph, installed| {
+                seed(graph, installed, total_documents - DOCUMENTS.len())
+            }),
+    )
+    .expect("seed the reachable documents")
+}
+
 fn config(
     clock: &WorthQueryAdmissionClock,
 ) -> WorthQueryHomeConfig<'static, QmsSchema, QmsProgram> {
     WorthQueryHomeConfig::new(build(), (runtime(),))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed))
+        .with_initial_state(|_, graph, installed| seed(graph, installed, 0))
 }
 
 /// The site's administrators fork it, may impersonate inside their forks, and

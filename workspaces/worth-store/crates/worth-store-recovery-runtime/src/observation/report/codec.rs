@@ -155,7 +155,6 @@ fn denial_cause_byte(cause: RecoveryReportDenialCause) -> u8 {
                 RecoveryReportRefusalCause::EntryBindingDrift => 3,
                 RecoveryReportRefusalCause::PersistedStoreAdmission => 4,
                 RecoveryReportRefusalCause::CoordinationUnavailable => 5,
-                RecoveryReportRefusalCause::RootStepContinuation => 6,
             }
         }
         RecoveryReportDenialCause::Blocked(cause) => {
@@ -189,7 +188,6 @@ fn decode_denial_cause(value: u8) -> Result<RecoveryReportDenialCause, RecoveryR
             3 => RecoveryReportRefusalCause::EntryBindingDrift,
             4 => RecoveryReportRefusalCause::PersistedStoreAdmission,
             5 => RecoveryReportRefusalCause::CoordinationUnavailable,
-            6 => RecoveryReportRefusalCause::RootStepContinuation,
             _ => unreachable!(),
         })),
         16..=29 => Ok(RecoveryReportDenialCause::Blocked(match value - 16 {

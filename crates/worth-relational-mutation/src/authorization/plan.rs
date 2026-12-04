@@ -130,6 +130,7 @@ pub struct RelationalAuthorizationPathPlan {
     field_constraints: Vec<RelationalAuthorizationFieldConstraint>,
     entity_anchors: Vec<RelationalAuthorizationEntityAnchor>,
     resource_path: Option<(usize, EntityId)>,
+    complete_transitive_required: bool,
     related_entities: Vec<RelationalAuthorizationRelatedEntityConstraint>,
     exact_adjacencies: Vec<RelationalAuthorizationExactAdjacencyConstraint>,
 }
@@ -145,9 +146,21 @@ impl RelationalAuthorizationPathPlan {
             field_constraints: Vec::new(),
             entity_anchors: Vec::new(),
             resource_path: None,
+            complete_transitive_required: false,
             related_entities: Vec::new(),
             exact_adjacencies: Vec::new(),
         }
+    }
+
+    /// Treat a transitive depth limit as an execution ceiling. A prohibition
+    /// must reach a fixed point or refuse the observation.
+    pub fn requiring_complete_transitive(mut self) -> Self {
+        self.complete_transitive_required = true;
+        self
+    }
+
+    pub(crate) const fn complete_transitive_required(&self) -> bool {
+        self.complete_transitive_required
     }
 
     pub fn with_field_constraints(

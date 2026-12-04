@@ -1,5 +1,6 @@
 //! A merge carries what authors wrote and derives again only the outputs whose
 //! reads it moved, on Memory and Directory Homes.
+mod archive_court;
 mod atomic_merge_court;
 mod creation;
 pub(crate) mod custody_journey;

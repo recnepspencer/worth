@@ -32,12 +32,11 @@ pub use recovery::{
 };
 pub use staging::{
     OrderedJournalFollower, OrderedJournalFollowerFate, OrderedJournalFollowerRefusal,
-    OrderedJournalLead, OrderedJournalStageDenial, OrderedJournalStagedFate,
-    OrderedJournalStagedTicket, MAXIMUM_STAGED_ENTRIES, MAXIMUM_STAGED_PAYLOAD_BYTES,
+    OrderedJournalFollowerScope, OrderedJournalLead, OrderedJournalStageDenial,
+    OrderedJournalStagedFate, OrderedJournalStagedTicket, MAXIMUM_STAGED_ENTRIES,
+    MAXIMUM_STAGED_PAYLOAD_BYTES,
 };
-pub(in crate::physical_runtime) use staging::{
-    RegisteredFollower, StagedInFlight, StagedJournalEntry,
-};
+pub(in crate::physical_runtime) use staging::{StagedInFlight, StagedJournalEntry};
 type Failure = OrderedJournalPublicationFailure;
 impl OrderedJournal<'_> {
     pub fn publish(

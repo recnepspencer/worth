@@ -98,7 +98,7 @@ impl WorthQueryPrimaryGraph {
             runtime_authority: self.runtime_authority(),
             relational_runtime_instance_id: self.relational_runtime_instance_id(),
             binding_identity: self.binding_identity().clone(),
-            layout: Arc::clone(&self.layout),
+            layout: self.retain_layout(),
         }
     }
 }

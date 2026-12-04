@@ -253,6 +253,16 @@ impl CompositeHistoryCatalog {
                 ));
             }
         }
+        if let Some((ancestor, generations)) = &spliced_parent {
+            let installed = state.entries[ancestor]
+                .get()
+                .expect("checked retained parent");
+            installed
+                .mainline
+                .depth
+                .checked_add(*generations as u64)
+                .ok_or(CompositeHistoryCatalogDenial::ArithmeticOverflow)?;
+        }
         validate_kept_commits(&state, commit.ancestry())?;
         let maximum_commits = state.limits.maximum_commits().get();
         if let Some(maximum_commits) =
@@ -315,13 +325,16 @@ impl CompositeHistoryCatalog {
             pins,
             commit: Some(commit),
             publication,
+            mainline: Default::default(),
             metadata_charge: commit_charge,
         };
         let marks_root = spliced_parent.is_none();
         slots.install_with_parent(
             &mut state,
             entry,
-            spliced_parent.as_ref().map(|(ancestor, _)| ancestor),
+            spliced_parent
+                .as_ref()
+                .map(|(ancestor, distance)| (ancestor, *distance)),
             marks_root,
         );
         if let Some((parent, generations)) = spliced_parent {

@@ -1,4 +1,6 @@
 //! The merge algebra's own laws, and a trace of it for the Lean model.
+#[path = "worth_court_merge_algebra/causal_components.rs"]
+mod causal_components;
 #[path = "worth_court_merge_algebra/conformance_trace.rs"]
 mod conformance_trace;
 #[path = "worth_court_merge_algebra/counter_sums.rs"]

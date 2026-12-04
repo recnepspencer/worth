@@ -112,6 +112,8 @@ pub(in crate::physical_runtime) struct CommittedRootDelta {
     pub(in crate::physical_runtime) source_root: DurablePhysicalRootManifest,
     pub(in crate::physical_runtime) root: DurablePhysicalRootManifest,
     pub(in crate::physical_runtime) metadata_bytes: Option<u64>,
+    pub(in crate::physical_runtime) allocations:
+        Vec<crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation>,
     pub(in crate::physical_runtime) frames: Vec<StagedCandidateFrame>,
 }
 
