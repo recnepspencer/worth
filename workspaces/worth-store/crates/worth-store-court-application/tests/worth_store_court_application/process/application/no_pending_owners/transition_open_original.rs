@@ -74,7 +74,9 @@ pub(super) fn original_open_steps(
             execution,
             source.clone(),
             fixture.admit_initial_program_source(&source),
-            worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+            worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+            ),
             grant.plan(),
             grant.original(),
             reservation,
@@ -109,6 +111,20 @@ fn commit_intent_steps(
     execution: &ExecutionRequest<'_, '_>,
     steps: u32,
 ) -> worth_runtime_world::facade::ProductBranchObservation {
+    commit_intent_with_body_roster(
+        fixture,
+        contracts,
+        execution,
+        &crate::batches::transition_body_roster(execution, steps),
+    )
+}
+
+pub(super) fn commit_intent_with_body_roster(
+    fixture: &mut WorldHomeFixture,
+    contracts: &PreparedRelationalHomeProgramContracts,
+    execution: &ExecutionRequest<'_, '_>,
+    bodies: &[worth_foundational::facade::HomeProgramTransitionBodyDigest],
+) -> worth_runtime_world::facade::ProductBranchObservation {
     let source = fixture
         .home
         .world()
@@ -120,9 +136,9 @@ fn commit_intent_steps(
         .reserve_home_program_transition_plan(
             source.clone(),
             HomeProgramTransitionPlanDigest::from_recorded([7; 32]),
-            steps,
+            u32::try_from(bodies.len()).unwrap(),
             contracts.target_meaning(execution, 0).unwrap(),
-            &crate::batches::transition_body_roster(execution, steps),
+            bodies,
             execution,
         )
         .unwrap();

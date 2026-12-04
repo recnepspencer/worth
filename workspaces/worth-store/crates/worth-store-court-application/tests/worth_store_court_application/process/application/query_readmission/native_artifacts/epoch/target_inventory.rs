@@ -61,7 +61,7 @@ fn real_home_target_refuses_old_receiver_epoch_and_executes_fresh_inventory() {
             source.clone(), home.branch_program_source_owner().admit_source(
                 *home.binding().selected().revision().bytes(),
                 worth_runtime_world::facade::world_branch_program_source_commitment(
-                    &source, *home.binding().selected().revision().bytes()).unwrap()), change, grant.plan(), grant.original(), reservation,
+                    &source, *home.binding().selected().revision().bytes()).unwrap()), worth_runtime_world::facade::CompositeComponentIntent::relational_only(change), grant.plan(), grant.original(), reservation,
             grant.admission(), &cancellation.token(), None).unwrap();
         let mut outcome = pending.advance(&execution);
         let opened = loop {

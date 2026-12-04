@@ -71,11 +71,13 @@ where
         {
             return Err(Denial::OccurrenceEvidenceMismatch);
         }
+        let native_durable = custody.publications[index].is_some();
+        let signal_durable = signal.is_some();
         let planned_signal = outstanding_signal_leg(
             image,
             open,
-            custody.publications[index].is_some(),
-            signal.is_some(),
+            native_durable,
+            signal_durable,
             disposition.map(|row| row.disposition()),
         )?;
         let attempt =
@@ -129,6 +131,9 @@ where
                 native: custody.publications[index].take(),
                 signal,
                 planned_signal,
+                recorded_signal_plan: (!native_durable && !signal_durable)
+                    .then(|| image.planned_legs.get(&open.association.attempt()).cloned())
+                    .flatten(),
             });
     }
     Ok(())

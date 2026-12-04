@@ -106,7 +106,7 @@ fn trial(ceiling: u64, wrapped: bool) -> (bool, Option<u64>) {
             execution,
             source.clone(),
             fixture.admit_initial_program_source(&source),
-            intent,
+            worth_runtime_world::facade::CompositeComponentIntent::relational_only(intent),
             grant.plan(),
             grant.original(),
             reservation,

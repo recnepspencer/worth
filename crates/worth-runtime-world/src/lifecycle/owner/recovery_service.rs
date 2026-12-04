@@ -15,6 +15,7 @@ mod memory_release;
 mod recovered_continuation;
 mod recovered_publication;
 mod recovered_signal_leg;
+pub(super) use recovered_signal_leg::SignalLegProgress;
 
 #[cfg(test)]
 #[path = "recovery_service/concurrency_tests.rs"]

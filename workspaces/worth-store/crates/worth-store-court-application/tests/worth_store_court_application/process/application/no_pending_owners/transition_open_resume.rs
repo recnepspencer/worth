@@ -132,7 +132,9 @@ fn a_readmitted_transition_open_keeps_its_original_attempt_commit_and_custody() 
                 admitted.original(),
                 admitted.admission(),
                 claim,
-                worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+                worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                    worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+                ),
                 &cancellation.token(),
                 None,
             )

@@ -59,7 +59,7 @@ pub(in super::super) fn target_registry() -> RelationalSchemaRegistry {
         .unwrap()
 }
 
-fn proposed() -> ProposedSchemaTransition {
+pub(in super::super) fn proposed() -> ProposedSchemaTransition {
     let oracle = || SchemaId("oracle".into());
     ProposedSchemaTransition {
         source_schema_id: oracle(),
@@ -208,7 +208,7 @@ pub(in super::super) fn home(
             execution,
             source.clone(),
             fixture.admit_initial_program_source(&source),
-            intent,
+            worth_runtime_world::facade::CompositeComponentIntent::relational_only(intent),
             grant.plan(),
             grant.original(),
             reservation,

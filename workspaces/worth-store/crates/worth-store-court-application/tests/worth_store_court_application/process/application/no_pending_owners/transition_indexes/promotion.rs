@@ -137,7 +137,7 @@ fn home_binding_promotes_the_original_receiver_only_after_all_actual_steps() {
             &execution,
             source.clone(),
             fixture.admit_initial_program_source(&source),
-            intent,
+            worth_runtime_world::facade::CompositeComponentIntent::relational_only(intent),
             grant.plan(),
             grant.original(),
             reservation,

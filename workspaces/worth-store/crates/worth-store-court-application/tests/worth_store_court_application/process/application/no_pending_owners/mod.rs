@@ -22,6 +22,7 @@ mod transition_opening;
 mod transition_planning;
 mod transition_request;
 mod transition_seams;
+mod transition_signal_effect;
 mod transition_source;
 mod transition_step_affinity;
 mod transition_steps;

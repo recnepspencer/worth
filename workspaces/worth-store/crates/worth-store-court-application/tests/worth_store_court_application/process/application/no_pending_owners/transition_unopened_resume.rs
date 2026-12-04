@@ -91,7 +91,9 @@ fn an_intent_only_restart_starts_its_original_assignment_once_and_keeps_refused_
                 &empty_execution,
                 source.clone(),
                 fixture.admit_initial_program_source(&source),
-                RelationalTransactionIntent::ordinary(),
+                worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                    RelationalTransactionIntent::ordinary(),
+                ),
                 grant.plan(),
                 0,
                 grant.original(),
@@ -117,7 +119,9 @@ fn an_intent_only_restart_starts_its_original_assignment_once_and_keeps_refused_
                 &empty_execution,
                 source.clone(),
                 fixture.admit_initial_program_source(&source),
-                RelationalTransactionIntent::ordinary(),
+                worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                    RelationalTransactionIntent::ordinary(),
+                ),
                 grant.plan(),
                 0,
                 grant.original(),
@@ -146,7 +150,9 @@ fn an_intent_only_restart_starts_its_original_assignment_once_and_keeps_refused_
                 &execution,
                 source.clone(),
                 fixture.admit_initial_program_source(&source),
-                RelationalTransactionIntent::ordinary(),
+                worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                    RelationalTransactionIntent::ordinary(),
+                ),
                 grant.plan(),
                 0,
                 grant.original(),
@@ -289,7 +295,9 @@ fn an_unopened_execution_witness_cannot_restart_a_durable_original_open() {
             &execution,
             source.clone(),
             fixture.admit_initial_program_source(&source),
-            RelationalTransactionIntent::ordinary(),
+            worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                RelationalTransactionIntent::ordinary(),
+            ),
             grant.plan(),
             0,
             grant.original(),

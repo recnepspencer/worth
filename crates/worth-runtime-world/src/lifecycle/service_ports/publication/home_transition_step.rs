@@ -20,7 +20,7 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         expected: ProductBranchObservation,
         program_source: worth_proof::AdmittedBranchProgramSource,
-        change: worth_relational::facade::mvcc::RelationalTransactionIntent,
+        change: crate::publication::CompositeComponentIntent,
         plan: &HomeProgramTransitionPlanDescription,
         original: &worth_foundational::facade::CompositeAttemptAssociation,
         reservation: WorldHomeTransitionStepReservation,
@@ -71,7 +71,12 @@ where
             {
                 return Err(WorldOpenAttemptRefusal::IdentityScope);
             }
-            owner.prepare_durable_open_with_assignment(
+            crate::publication::HomeTransitionOpenAssignment::admit_component_intent(
+                plan,
+                step.step(),
+                &change,
+            )?;
+            owner.prepare_component_durable_open(
                 execution,
                 expected,
                 program_source,

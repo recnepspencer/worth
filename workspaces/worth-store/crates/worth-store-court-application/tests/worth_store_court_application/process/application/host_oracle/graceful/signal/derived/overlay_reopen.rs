@@ -74,15 +74,30 @@ fn check_readmission(damage: impl FnOnce(&mut [u8])) {
     std::fs::write(path, bytes).unwrap();
 
     let fixture = open();
-    assert_eq!(
-        fixture.read_derived_signal_overlay(&execution, &calls),
-        expected
-    );
+    fixture
+        .home
+        .storage()
+        .reclaim_within_budget(
+            &execution,
+            worth_store_application::facade::PhysicalReclaimBudget::new(64, 16 << 20),
+        )
+        .unwrap();
+    let recomputed = fixture.read_derived_signal_overlay(&execution, &calls);
+    assert_eq!(recomputed, expected);
     assert_eq!(
         calls.load(Ordering::SeqCst),
         2,
         "cache refusal forced the evaluator"
     );
+    fixture.persist_derived_signal_overlay(&execution, recomputed);
+    close(fixture, &execution);
+
+    let fixture = open();
+    assert_eq!(
+        fixture.read_derived_signal_overlay(&execution, &calls),
+        expected
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "replacement page was used");
     close(fixture, &execution);
 }
 

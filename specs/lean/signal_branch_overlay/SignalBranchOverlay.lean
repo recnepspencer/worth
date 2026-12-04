@@ -181,6 +181,15 @@ theorem corrupted_or_mismatched_sidecar_fails_closed (expected : SidecarBasis)
     simp [readmitSidecar, SidecarBasis.mk.injEq]
     omega
 
+-- A retained old page is a miss after a schema change even if the other
+-- coordinates, including the branch head, and the checksum still match.
+theorem retained_predecessor_page_is_a_miss
+    (page : Sidecar α) (digest : SidecarBasis → α → Nat)
+    (successor : Nat) (changed : page.basis.schema ≠ successor) :
+    readmitSidecar { page.basis with schema := successor } digest page = none := by
+  apply (corrupted_or_mismatched_sidecar_fails_closed _ _ _).2
+  exact Or.inr (Or.inr (Or.inr (Or.inl changed)))
+
 structure OverlayGraph (size : Nat) where
   isVolatile : Fin size → Bool
   upstream : Fin size → List (Fin size)

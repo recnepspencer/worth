@@ -27,7 +27,7 @@ where
             worth_relational::facade::branch::RelationalBranchBasisAdmissionIdentity,
         >,
         claim: WorldRecoveredUnpublishedEffects,
-        change: worth_relational::facade::mvcc::RelationalTransactionIntent,
+        change: crate::publication::CompositeComponentIntent,
         cancellation: &RuntimeWorldCancellationToken,
         deadline: Option<RuntimeWorldInstant>,
     ) -> Result<WorldOpenedPublicationAttempt, Refused> {
@@ -122,12 +122,20 @@ where
                     crate::durability::WorldDurableMediumDenial::PublicationUnresolved,
                 ));
             }
-            let resolved = ResolvedExpectedProductHead::from_current(
-                crate::publication::CompositeComponentIntent::relational_only(change),
-                expected.clone(),
-                &current,
+            crate::publication::HomeTransitionOpenAssignment::admit_component_intent(
+                plan,
+                step.step(),
+                &change,
             )
             .map_err(|_| Denial::IdentityScope)?;
+            if crate::durability::WorldOpenComponentIntent::from_publication(&change)
+                != claim.record.open.component_intent
+            {
+                return Err(Denial::IdentityScope);
+            }
+            let resolved =
+                ResolvedExpectedProductHead::from_current(change, expected.clone(), &current)
+                    .map_err(|_| Denial::IdentityScope)?;
             let association_bytes = crate::durability::encode_home_transition_association(
                 execution, plan, step, original,
             )
@@ -135,6 +143,7 @@ where
             let durable_custody = crate::durability::WorldDurableOpenCustody::readmitted(
                 binding.clone(),
                 claim.record.open.clone(),
+                claim.record.recorded_signal_plan.clone(),
                 execution,
             )
             .map_err(Denial::Durable)?;

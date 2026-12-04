@@ -72,7 +72,9 @@ fn a_transition_open_resource_refusal_restores_the_same_recovered_custody_for_re
                 admitted.original(),
                 admitted.admission(),
                 claim,
-                worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+                worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                    worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+                ),
                 &cancellation.token(),
                 None,
             )
@@ -142,7 +144,9 @@ fn a_transition_open_resource_refusal_restores_the_same_recovered_custody_for_re
             admitted.original(),
             admitted.admission(),
             claim,
-            worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+            worth_runtime_world::facade::CompositeComponentIntent::relational_only(
+                worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+            ),
             &cancellation.token(),
             None,
         )

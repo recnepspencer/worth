@@ -170,7 +170,7 @@ fn reference() -> [Vec<operations::State>; 2] {
     let first = operations::observe(&home, &branches);
     operations::mixed(&home, branches[0], 2);
     let second = operations::observe(&home, &branches);
-    drop(home.close(&execution).err().unwrap().resume().unwrap());
+    assert!(close(home, &execution));
     [first, second]
 }
 

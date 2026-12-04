@@ -120,6 +120,24 @@ where
                     authority
                         .admit_step(admission, &commitment, &actual)
                         .map_err(Denial::Admission)?;
+                    let current = self
+                        .admit_publication_source(&record.expected)
+                        .map_err(|cause| Denial::Source(cause.cause()))?;
+                    if record
+                        .expected
+                        .mismatch_against_snapshot(&current)
+                        .is_some()
+                    {
+                        return Err(Denial::Source(NoEffectCause::StaleExpectedProductHead));
+                    }
+                    use super::super::recovery_service::SignalLegProgress;
+                    match self.complete_recovered_signal_leg(request, record, cancellation) {
+                        Ok(SignalLegProgress::Durable) => {}
+                        Ok(SignalLegProgress::Pending) => {
+                            return Ok(OriginalContinuationAdvance::Pending);
+                        }
+                        Err(cause) => return Err(Denial::SignalContinuation(cause)),
+                    }
                     let prepared = self.prepare_original_home_continuation(
                         request,
                         plan,
