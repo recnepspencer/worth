@@ -44,6 +44,9 @@ struct Case {
     /// backward (`into`) or forward read of that node overruns the first
     /// edge budget and the other side grows instead: the meet moves off 0.
     crowd: Option<(usize, usize, bool)>,
+    /// A pinned resource segment `(hops, node)`: the last `hops` traversals
+    /// must end at `node`.
+    pin: Option<(usize, usize)>,
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -78,12 +81,14 @@ fn case() -> impl Strategy<Value = Case> {
             0..entities,
             prop::option::of((0_usize..=3, 0..entities)),
             prop::option::of((0..entities, 9_usize..=20, any::<bool>())),
+            prop::option::of((1_usize..=3, 0..entities)),
         )
             .prop_map(
-                |(entities, edges, steps, principal, scope, predicate, crowd)| Case {
+                |(entities, edges, steps, principal, scope, predicate, crowd, pin)| Case {
                     entities,
                     edges,
                     predicate: predicate.filter(|(ordinal, _)| *ordinal <= steps.len()),
+                    pin: pin.map(|(hops, node)| (hops.min(steps.len()), node)),
                     steps,
                     principal,
                     scope,
@@ -117,6 +122,7 @@ fn forward_transitive_case(include_self: bool, max_depth: u32, edges: &[(usize, 
         scope: 3,
         predicate: None,
         crowd: Some((3, 30, true)),
+        pin: None,
     }
 }
 
@@ -258,7 +264,11 @@ fn path_for(
         .predicate
         .iter()
         .map(|(ordinal, entity)| named(*ordinal, &names[&entities[*entity]]));
-    RelationalAuthorizationPathPlan::new(traversals, predicates)
+    let path = RelationalAuthorizationPathPlan::new(traversals, predicates);
+    match case.pin {
+        Some((hops, node)) => path.pin_resource_path(hops, entities[node]),
+        None => path,
+    }
 }
 
 /// The forward witness walk, written over the generated graph alone.
@@ -356,6 +366,9 @@ fn model_witness(
         }
         frontier = next;
         keep(index + 1, &mut frontier);
+    }
+    if let Some((_, node)) = case.pin {
+        frontier.retain(|witness| *witness.last().unwrap() == entities[node]);
     }
     frontier
         .into_iter()

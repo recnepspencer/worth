@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 2c2b96b4b38c6765a875864f508c3511944541ec9622a70fcc786fd805245a64 # shrinks to case = Case { entities: 2, edges: [], steps: [Step { direction: Forward, mode: Single }], principal: 1, scope: 0, predicate: Some((1, 0)), crowd: Some((1, 9, false)) }
+cc db529b123ac68d53a8030747c0162ca8ada1340b0f16d74d181e2cb267534be5 # shrinks to case = Case { entities: 2, edges: [(0, 0, false)], steps: [Step { direction: Reverse, mode: Single }], principal: 0, scope: 0, predicate: None, crowd: None, pin: Some((1, 1)) }
