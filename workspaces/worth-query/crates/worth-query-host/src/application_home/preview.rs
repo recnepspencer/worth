@@ -117,24 +117,24 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         home: &'home WorthQueryApplicationHome<Schema, Program>,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardFailure<'home, Schema>>
     {
-        if !self.expected.belongs_to(home.graph_runtime()) {
-            return Err(WorthQueryPreviewDiscardFailure {
-                preview: self,
-                denial: WorthQueryPreviewDiscardDenial::ForeignHome,
-            });
+        let graph = home.graph_runtime();
+        if !self.expected.belongs_to(graph) {
+            return Err(self.foreign_discard());
         }
         let mut preview = self;
-        let scope = fresh_preview_scope(home.graph_runtime().runtime_clock().admission_clock());
-        let result = home
-            .graph_runtime()
-            .with_application_completion(&scope, |phase| {
-                preview
-                    .expected
-                    .close_with_preview(&phase, preview.handle.get_mut())
-            });
+        let scope = fresh_preview_scope(graph.runtime_clock().admission_clock());
+        let result = graph.with_application_completion(&scope, |phase| {
+            preview
+                .expected
+                .close_with_preview(&phase, preview.handle.get_mut())
+        });
         result
             .map_err(WorthQueryPreviewDiscardDenial::Advancement)
-            .and_then(|closed| closed.map_err(WorthQueryPreviewDiscardDenial::Close))
+            .and_then(|closed| {
+                home.owned
+                    .finish_branch_close(preview.selected_branch(), closed)
+                    .map_err(WorthQueryPreviewDiscardDenial::Close)
+            })
             .map_err(|denial| WorthQueryPreviewDiscardFailure { preview, denial })
     }
 }
@@ -386,9 +386,10 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 if self.active_branch() == branch {
                     return Err(WorthQueryPreviewDiscardDenial::ActiveBranchProtected);
                 }
-                self.graph_runtime()
-                    .on_branch(branch)
-                    .close(&phase)
+                let outcome = self.graph_runtime().on_branch(branch).close(&phase);
+                drop(_root_change);
+                self.owned
+                    .finish_branch_close(branch, outcome)
                     .map_err(WorthQueryPreviewDiscardDenial::Close)
             })
             .map_err(WorthQueryPreviewDiscardDenial::Advancement)?

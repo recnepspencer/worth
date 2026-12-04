@@ -20,6 +20,7 @@ impl InstallableProgram for Program {
         Some(
             BranchAuthorization::reading(operates())
                 .creating(operates())
+                .deleting(operates())
                 .merging(operates()),
         )
     }

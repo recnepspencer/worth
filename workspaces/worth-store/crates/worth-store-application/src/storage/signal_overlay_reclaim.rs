@@ -18,6 +18,9 @@ impl ApplicationHomeStorage<'_> {
             return Ok(pass);
         };
         let available = budget.max_artifacts() - pass.retired_artifacts;
+        if available == 0 && pass.end != End::Drained {
+            return Ok(pass);
+        }
         if !self.context.serving.has_signal_overlay_roots() {
             return Ok(pass);
         }

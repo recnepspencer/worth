@@ -1,5 +1,7 @@
 //! A live view merged with its conditional clock's Signal timer, committed
 //! rows first.
+use std::sync::{Arc, Mutex, PoisonError};
+
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::{
     application_query::ApplicationQueryIntent, application_schema::ApplicationSchema,
@@ -17,6 +19,8 @@ use worth_query_execution::facade::{
 };
 use worth_runtime_bridge::facade::{BridgeConditionalCausalObservation, BridgeLiveDeliveryBatch};
 
+use crate::application_home::owned_holds::{BranchRuntimeHold, OwnedRuntimeHold};
+
 use super::{LiveSessionAffinity, SessionLiveObservation};
 use crate::session::{
     QueryMarker, QueryRow, SessionScheduleDenial, WorthQueryHostSession,
@@ -29,7 +33,29 @@ use crate::temporal_contribution::WorthQueryDesktopTemporalHomeBinding;
 /// view through [`WorthQueryTypedLiveSubscription::refresh_with_clock`].
 pub struct SessionLiveClock {
     affinity: LiveSessionAffinity,
-    signal: BridgeManagedSignalSubscription,
+    _registration: BranchRuntimeHold,
+    signal: Arc<ClockSignalHold>,
+}
+
+struct ClockSignalHold(Mutex<ClockSignalState>);
+
+enum ClockSignalState {
+    Opening,
+    Open(BridgeManagedSignalSubscription),
+    Closed,
+}
+
+impl ClockSignalHold {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ClockSignalState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl OwnedRuntimeHold for ClockSignalHold {
+    fn release(&self) {
+        let released = std::mem::replace(&mut *self.lock(), ClockSignalState::Closed);
+        drop(released);
+    }
 }
 
 /// What one merged refresh delivered.
@@ -47,6 +73,8 @@ pub enum SessionLiveClockDenial {
     ForeignClock,
     /// The live view was opened on another Home or branch.
     ForeignView,
+    /// The observed branch retired or its Home closed.
+    BranchClosed,
     Schedule(SessionScheduleDenial),
     Subscription(WorthQueryConditionalSignalSubscriptionDenial),
     Execution(WorthQueryAdvancementDenial),
@@ -58,6 +86,7 @@ worth_query_admission::query_denial_report!(
     SessionLiveClockDenial, "query.host.live.clock", "The live view could not follow its clock.",
     match {
         Self::ForeignClock | Self::ForeignView => (Authorization),
+        Self::BranchClosed => (NotFound),
         Self::Schedule(cause) => (from cause),
         Self::Subscription(_) => (Unavailable),
         Self::Execution(cause) => (from cause),
@@ -92,17 +121,34 @@ impl<Schema: ApplicationSchema, Program> SessionLiveObservation<'_, '_, Schema, 
                     backpressure: BackpressurePosture::DropOldest,
                 }),
         };
-        self.session
+        let signal = Arc::new(ClockSignalHold(Mutex::new(ClockSignalState::Opening)));
+        let hold: Arc<dyn OwnedRuntimeHold + Send + Sync> = signal.clone();
+        let registration = self
+            .session
+            .home
+            .holds()
+            .register_branch(self.session.branch(), Arc::downgrade(&hold));
+        // Registration precedes selection, so a concurrent close either denies
+        // selection or marks this hold closed before we can install its cursor.
+        let watch = self
+            .session
             .schedule()
             .with_conditional_clock(installed.clock_handle(), |execution, clock| {
                 clock.subscribe_signal(execution, options)
             })
             .map_err(SessionLiveClockDenial::Schedule)?
-            .map(|signal| SessionLiveClock {
-                affinity: LiveSessionAffinity::of(self.session),
-                signal,
-            })
-            .map_err(SessionLiveClockDenial::Subscription)
+            .map_err(SessionLiveClockDenial::Subscription)?;
+        let mut state = signal.lock();
+        if matches!(*state, ClockSignalState::Closed) {
+            return Err(SessionLiveClockDenial::BranchClosed);
+        }
+        *state = ClockSignalState::Open(watch);
+        drop(state);
+        Ok(SessionLiveClock {
+            affinity: LiveSessionAffinity::of(self.session),
+            _registration: registration,
+            signal,
+        })
     }
 }
 
@@ -127,7 +173,7 @@ where
             return Err(Denial::ForeignView);
         }
         // Peek first so the refresh can see commits that landed before this timer.
-        let timer = clock.funded(session, |request| clock.signal.read_one(request))?;
+        let timer = clock.funded(session, |watch, request| watch.read_one(request))?;
         let committed = self.refresh(session).map_err(Denial::Refresh)?.is_some();
         if committed {
             return Ok(self.current().map(SessionLiveCause::Commit));
@@ -135,16 +181,25 @@ where
         let Some(timer) = timer else {
             return Ok(None);
         };
-        clock.funded(session, |request| clock.signal.acknowledge(request, &timer))?;
+        clock.funded(session, |watch, request| watch.acknowledge(request, &timer))?;
         Ok(Some(SessionLiveCause::Timer(timer)))
     }
 }
 
 impl SessionLiveClock {
+    /// Reports whether this watch has received its terminal branch-close outcome.
+    pub fn check_open(&self) -> Result<(), SessionLiveClockDenial> {
+        match &*self.signal.lock() {
+            ClockSignalState::Open(_) => Ok(()),
+            _ => Err(SessionLiveClockDenial::BranchClosed),
+        }
+    }
+
     fn funded<Schema: ApplicationSchema, Program, Output>(
         &self,
         session: &WorthQueryHostSession<'_, Schema, Program>,
         operation: impl FnOnce(
+            &BridgeManagedSignalSubscription,
             &ExecutionRequest<'_, '_>,
         ) -> Result<Output, BridgeManagedSignalSubscriptionDenial>,
     ) -> Result<Output, SessionLiveClockDenial> {
@@ -154,6 +209,11 @@ impl SessionLiveClock {
         let lease = session
             .open_lease(&session.fresh_scope())
             .map_err(SessionLiveClockDenial::Execution)?;
-        operation(&ExecutionRequest::leased(&lease)).map_err(SessionLiveClockDenial::Delivery)
+        let state = self.signal.lock();
+        let ClockSignalState::Open(watch) = &*state else {
+            return Err(SessionLiveClockDenial::BranchClosed);
+        };
+        operation(watch, &ExecutionRequest::leased(&lease))
+            .map_err(SessionLiveClockDenial::Delivery)
     }
 }
