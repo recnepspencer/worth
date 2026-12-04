@@ -183,7 +183,9 @@ pub struct WorthQueryCurrentOutputFamilyResolution {
     pub family_installed: bool,
     pub ambiguous_publication: bool,
     pub candidates: Vec<WorthQueryCurrentOutputCandidate>,
-    pub(crate) sources: Vec<SemanticSource>,
+    /// Each family source, with the partitions whose published heads the
+    /// reader's own wave replaced by its applied output.
+    pub(crate) sources: Vec<(SemanticSource, Vec<[u8; 32]>)>,
 }
 
 impl WorthQueryApplicationOutputLineage {

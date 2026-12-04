@@ -113,6 +113,7 @@ pub fn insert(
 
     super::selection_publication::mark_late_observations(
         state,
+        identity.coordinate(),
         facts.postconditions(),
         &projection,
         verified_selections,

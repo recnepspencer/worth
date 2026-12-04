@@ -127,7 +127,12 @@ impl WorthQueryApplicationOutputLineage {
                     .binding_identity(*output_binding)
                     .expect("output family binding is installed"),
             };
-            sources.push(source.clone());
+            let overlaid = replaced
+                .iter()
+                .filter(|(binding, _)| binding.is_none_or(|binding| binding == *output_binding))
+                .map(|(_, partition)| *partition)
+                .collect();
+            sources.push((source.clone(), overlaid));
             if !self.by_source.contains_key(&source) {
                 continue;
             }
