@@ -71,7 +71,10 @@ fn authored_retirement_anchor_selection_refuses_a_foreign_runtime_basis() {
             .runtime
             .select_authored_retirement_anchors(execution, &foreign.installed, &basis, &roles)
             .unwrap(),
-        Some((foreign.source, vec![]))
+        Some(crate::facade::mvcc::AuthoredRetirementAnchors::declared(
+            foreign.source,
+            vec![]
+        ))
     );
     let refusal = local
         .runtime
@@ -95,10 +98,22 @@ fn authored_retirement_anchor_selection_refuses_a_retained_basis_after_head_adva
             &roles,
         )
     };
-    assert_eq!(select(&basis).unwrap(), Some((fixture.source, vec![])));
+    assert_eq!(
+        select(&basis).unwrap(),
+        Some(crate::facade::mvcc::AuthoredRetirementAnchors::declared(
+            fixture.source,
+            vec![]
+        ))
+    );
     create_entity(execution, &fixture.runtime, "unrelated-head-advance");
     let refusal = select(&basis).expect_err("advancing the branch invalidates retained selection");
     assert!(refusal.detail().contains("foreign or stale branch basis"));
     let current = test_owner_main_basis(&fixture.runtime).unwrap();
-    assert_eq!(select(&current).unwrap(), Some((fixture.source, vec![])));
+    assert_eq!(
+        select(&current).unwrap(),
+        Some(crate::facade::mvcc::AuthoredRetirementAnchors::declared(
+            fixture.source,
+            vec![]
+        ))
+    );
 }

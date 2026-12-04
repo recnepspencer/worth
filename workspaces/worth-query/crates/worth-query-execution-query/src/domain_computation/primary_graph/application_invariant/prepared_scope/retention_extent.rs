@@ -41,7 +41,7 @@ pub fn relation_entry_bytes() -> u64 {
     conservative_entry_bytes::<RelationId>()
 }
 
-fn conservative_entry_bytes<Key>() -> u64 {
+pub(super) fn conservative_entry_bytes<Key>() -> u64 {
     // Supported Rust 1.94: eleven keys, twelve child pointers, a parent pointer
     // and one word for length/index/padding. An insertion-only set has at most
     // one node per key. Quote before insertion and again before frozen copies

@@ -18,6 +18,7 @@ pub mod source_scope_closure;
 pub use scope_dependents::select_owned_scope_dependent;
 pub use scope_dependents::OwnedScopeDependentSelection;
 pub mod codec_disposition;
+pub mod replay_lineage;
 pub mod restoration_payload;
 pub use authored_retirement::select_authored_retirement;
 pub mod materialization;

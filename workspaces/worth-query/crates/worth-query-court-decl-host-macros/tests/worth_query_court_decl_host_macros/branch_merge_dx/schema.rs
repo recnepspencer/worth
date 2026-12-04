@@ -324,6 +324,7 @@ pub enum Edit {
     Unpin(String),
     /// Record a movement of the item, keyed by the edit's `by`.
     Move(i64),
+    SeedMovements(usize),
     UpdateMovement(String, i64),
     DeleteMovement(String),
     UnlinkMovement(String),

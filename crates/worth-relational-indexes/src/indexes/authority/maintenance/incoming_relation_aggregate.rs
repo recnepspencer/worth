@@ -16,6 +16,8 @@ use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::query_locus_projection::authoritative_state_query_locus_value;
 
 mod deltas;
+mod invariant_read;
+mod preview_delta;
 pub(in super::super) mod reconstruction;
 pub(super) use deltas::{rebuild, refresh};
 
@@ -93,14 +95,21 @@ fn source_value(
     let value = record.as_ref().and_then(|record| {
         authoritative_state_query_locus_value(record.extra().authoritative_aspect_state(), field)
     });
-    Ok(match value {
+    Ok(signed_contribution(value))
+}
+
+fn signed_contribution(value: Option<&AspectValue>) -> State {
+    match value {
         Some(AspectValue::Int64(value)) => State {
             sum: i128::from(*value),
             sources: 1,
             ..State::default()
         },
-        _ => invalid,
-    })
+        _ => State {
+            invalid: 1,
+            ..State::default()
+        },
+    }
 }
 
 fn edit(

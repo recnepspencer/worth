@@ -85,10 +85,15 @@ pub struct StructuralRelationView<'runtime> {
         worth_relational_branch::internal_port::schema::registry_custody::SchemaRegistryCustody,
         crate::validation::engine::InvariantSourceAffinity,
     )>,
+    pub(crate) incoming_aggregate: Option<(
+        &'runtime dyn super::incoming_aggregate::IncomingAggregateIndexes,
+        super::incoming_aggregate::IncomingAggregateCandidate<'runtime>,
+        bool,
+    )>,
     state_view: InvariantStateView<'runtime>,
     execution: worth_execution::ExecutionRequest<'runtime, 'runtime>,
     work: super::CustomInvariantWorkMeter,
-    access: std::sync::Arc<
+    pub(crate) access: std::sync::Arc<
         crate::contracts::validation::data::descriptor::CustomInvariantAccessContract,
     >,
     aggregate: Option<(
@@ -156,6 +161,7 @@ impl<'runtime> StructuralRelationView<'runtime> {
             structural_source: None,
             derived_admissions: Default::default(),
             aggregate: None,
+            incoming_aggregate: None,
             #[cfg(test)]
             walk_observer: None,
         }

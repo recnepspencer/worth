@@ -191,7 +191,16 @@ pub(super) fn run(
             .observe_branch(&runtime.main_branch_identity())
             .unwrap();
         let predecessor = runtime
-            .readmit_authored_source_retirement(execution, &installed, &basis, source_id, &roles)
+            .readmit_authored_source_retirement(
+                execution,
+                &installed,
+                &basis,
+                &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                    source_id,
+                    Vec::new(),
+                ),
+                &roles,
+            )
             .unwrap()
             .unwrap();
         let admission = owner

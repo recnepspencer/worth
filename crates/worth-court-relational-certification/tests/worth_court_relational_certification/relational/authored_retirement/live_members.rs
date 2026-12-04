@@ -182,7 +182,10 @@ fn cascade_retires_and_restores_only_the_complete_live_membership() {
             execution,
             &installed,
             &basis(&runtime),
-            anchor,
+            &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                anchor,
+                Vec::new(),
+            ),
             &with_old,
         )
         .unwrap_err();
@@ -195,7 +198,16 @@ fn cascade_retires_and_restores_only_the_complete_live_membership() {
     );
     assert_eq!(error.context.affected_records, [RecordRef::Entity(ids[1])]);
     let closure = runtime
-        .readmit_authored_source_retirement(execution, &installed, &basis(&runtime), anchor, &roles)
+        .readmit_authored_source_retirement(
+            execution,
+            &installed,
+            &basis(&runtime),
+            &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                anchor,
+                Vec::new(),
+            ),
+            &roles,
+        )
         .unwrap()
         .unwrap();
     let admission = owner

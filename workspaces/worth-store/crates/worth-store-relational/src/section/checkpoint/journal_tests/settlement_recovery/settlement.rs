@@ -127,7 +127,7 @@ pub(super) fn publish(
     let mut sources = [carried[0], carried[1], edited];
     sources.sort_unstable();
     let owners = runtime
-        .readmit_settlement_coupled_owners(execution, installed, &basis, &sources)
+        .readmit_settlement_coupled_owners(execution, installed, &basis, (&sources, &[]))
         .unwrap();
     let tx = tx
         .bind_settlement_coupled_producers(installed, owners, coupling(owner))

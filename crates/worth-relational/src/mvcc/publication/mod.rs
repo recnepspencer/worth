@@ -3,12 +3,13 @@ pub(crate) use application_publication::CoupledSource;
 pub use application_publication::RelationalInstalledApplicationPublicationAuthority;
 pub(crate) use application_publication::{origin_denial, RequiredOutputPublicationAdmission};
 pub use application_publication::{
-    AuthoredOwnedMemberKind, RecordedRequiredOutputRole, RelationalAuthoredCoupledOwners,
-    RelationalAuthoredRestoration, RelationalAuthoredRetirement, RelationalCoupledAssemblyFailure,
-    RelationalCoupledAuthoredPublication, RelationalCoupledAuthoredSourceEffects,
-    RelationalCoupledContribution, RelationalCoupledProducerPosture,
-    RelationalDeclaredCoupledOwner, RelationalPerformedOutputPublications,
-    RelationalPredecessorBasisDenial, RelationalPredecessorBasisOrigin, RelationalPredecessorInput,
+    AuthoredOwnedMemberKind, AuthoredRetirementAnchors, RecordedRequiredOutputRole,
+    RelationalAuthoredCoupledOwners, RelationalAuthoredRestoration, RelationalAuthoredRetirement,
+    RelationalCoupledAssemblyFailure, RelationalCoupledAuthoredPublication,
+    RelationalCoupledAuthoredSourceEffects, RelationalCoupledContribution,
+    RelationalCoupledProducerPosture, RelationalDeclaredCoupledOwner,
+    RelationalPerformedOutputPublications, RelationalPredecessorBasisDenial,
+    RelationalPredecessorBasisOrigin, RelationalPredecessorInput,
     RelationalPreparedOutputPublications, RelationalPublicationAdoptionRequest,
     RelationalPublicationAppendix, RelationalPublicationBodySelection,
     RelationalRequiredOutputInput, RelationalRequiredOutputPublication,

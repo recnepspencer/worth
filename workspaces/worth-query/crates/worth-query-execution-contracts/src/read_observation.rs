@@ -30,6 +30,7 @@ pub struct WorthQueryInvariantProjectionWork {
     endpoint_records_read: usize,
     field_reads: usize,
     aggregate_lookups: usize,
+    aggregate_work_units: u64,
     aggregate_cache_hits: usize,
     aggregate_rebuild_input_rows: usize,
     output_lineage_source_selections: usize,
@@ -63,6 +64,11 @@ impl WorthQueryInvariantProjectionWork {
 
     pub const fn aggregate_lookups(self) -> usize {
         self.aggregate_lookups
+    }
+
+    /// Native steps debited for indexed commit-invariant aggregate reads.
+    pub const fn aggregate_work_units(self) -> u64 {
+        self.aggregate_work_units
     }
 
     pub const fn aggregate_cache_hits(self) -> usize {
@@ -112,6 +118,9 @@ impl WorthQueryInvariantProjectionWork {
             aggregate_lookups: self
                 .aggregate_lookups
                 .checked_add(other.aggregate_lookups)?,
+            aggregate_work_units: self
+                .aggregate_work_units
+                .checked_add(other.aggregate_work_units)?,
             aggregate_cache_hits: self
                 .aggregate_cache_hits
                 .checked_add(other.aggregate_cache_hits)?,
@@ -147,6 +156,9 @@ impl WorthQueryInvariantProjectionWork {
             aggregate_lookups: self
                 .aggregate_lookups
                 .saturating_add(other.aggregate_lookups),
+            aggregate_work_units: self
+                .aggregate_work_units
+                .saturating_add(other.aggregate_work_units),
             aggregate_cache_hits: self
                 .aggregate_cache_hits
                 .saturating_add(other.aggregate_cache_hits),
@@ -199,6 +211,11 @@ impl WorthQueryInvariantProjectionWork {
         self.aggregate_rebuild_input_rows = self
             .aggregate_rebuild_input_rows
             .saturating_add(rebuild_rows);
+    }
+
+    pub fn record_aggregate_work(&mut self, units: u64) {
+        self.record_aggregate_lookup(false, 0);
+        self.aggregate_work_units = self.aggregate_work_units.saturating_add(units);
     }
 
     pub fn record_output_lineage_role_lookup(&mut self) {

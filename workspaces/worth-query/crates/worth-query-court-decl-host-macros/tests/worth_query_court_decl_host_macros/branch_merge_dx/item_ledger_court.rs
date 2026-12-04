@@ -12,7 +12,7 @@ use super::item_ledger::evaluations;
 use super::*;
 
 /// Record a movement of `sku` on `branch`, and say whether it was admitted.
-fn moved(room: &Stockroom, branch: Branch, sku: &str, quantity: i64) -> bool {
+pub(crate) fn moved(room: &Stockroom, branch: Branch, sku: &str, quantity: i64) -> bool {
     static NEXT_KEY: AtomicU64 = AtomicU64::new(1 << 32);
     let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
     let edit = EditStock {
@@ -94,7 +94,7 @@ fn two_branches_that_together_overdraw_an_item_refuse_the_merge_by_the_ledger() 
 }
 
 /// What the rule read when `sku` received one more.
-fn reads_of_a_receipt(room: &Stockroom, sku: &str) -> Reads {
+pub(crate) fn reads_of_a_receipt(room: &Stockroom, sku: &str) -> Reads {
     evaluations();
     assert!(moved(room, room.main(), sku, 1));
     *evaluations()
@@ -116,17 +116,13 @@ fn the_ledger_reads_the_touched_items_movements_and_no_others() {
         reads_of_a_receipt(&room, "bolt")
     };
     let few = read(2, 1);
-    assert_eq!(
-        read(20, 1),
-        few,
-        "unrelated items and movements are not read"
-    );
-    let more = read(2, 4);
-    // Preparation and evaluation each read every movement of the item once:
-    // its edge to the item and its quantity.
-    assert_eq!(
-        more.adjacency_edges_inspected(),
-        few.adjacency_edges_inspected() + 3 * 2,
-    );
-    assert_eq!(more.field_reads(), few.field_reads() + 3 * 2);
+    for other in [read(20, 1), read(2, 4)] {
+        assert_eq!(other.aggregate_lookups(), few.aggregate_lookups());
+        assert_eq!(
+            other.adjacency_edges_inspected(),
+            few.adjacency_edges_inspected()
+        );
+        assert_eq!(other.field_reads(), few.field_reads());
+        assert!(other.aggregate_work_units() > 0);
+    }
 }

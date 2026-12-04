@@ -328,19 +328,21 @@ pub(crate) fn retire_owned_output(
         })
         .collect::<Vec<_>>();
     let basis = test_owner_main_basis(runtime).unwrap();
-    let (anchor, co_anchors) = runtime
+    let anchors = runtime
         .select_authored_retirement_anchors(execution, installed, &basis, &roles)
         .unwrap()
         .unwrap();
-    assert_eq!(anchor, ids[0]);
-    assert_eq!(co_anchors, ids[2..]);
+    assert_eq!(anchors.iter().collect::<Vec<_>>(), ids[..1]);
+    let co_anchors = &ids[2..];
     let predecessor = runtime
-        .readmit_authored_source_retirement_with_co_anchors(
+        .readmit_authored_source_retirement(
             execution,
             installed,
             &basis,
-            anchor,
-            &co_anchors,
+            &crate::facade::mvcc::AuthoredRetirementAnchors::declared(
+                ids[0],
+                (co_anchors).to_vec(),
+            ),
             &roles,
         )
         .unwrap()

@@ -27,8 +27,9 @@ pub use observation::RelationalBranchObservation;
 pub use publication::RelationalInstalledApplicationPublicationAuthority;
 pub(crate) use publication::RequiredOutputPublicationAdmission;
 pub use publication::{
-    AuthoredOwnedMemberKind, CompanionBranchCell, CompanionBranchCellSlot, CompanionBranchImage,
-    CompanionCellEditStop, CompanionDerivedRootCleanup, CompanionDerivedRootInstalled,
+    AuthoredOwnedMemberKind, AuthoredRetirementAnchors, CompanionBranchCell,
+    CompanionBranchCellSlot, CompanionBranchImage, CompanionCellEditStop,
+    CompanionDerivedRootCleanup, CompanionDerivedRootInstalled,
     CompanionDerivedRootPreparationStop, CompanionDerivedRootStopped, CompanionPreflightStop,
     CompanionPublicationCompletion, CompanionPublicationCompletionObserver,
     DiscardedRelationalCommitCandidate, ManagedIndexPublicCache, ManagedIndexPublicCacheRetirement,

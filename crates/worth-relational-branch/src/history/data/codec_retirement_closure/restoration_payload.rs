@@ -118,11 +118,12 @@ pub(super) fn validate_member(
 /// any single member can be treated as a restored producer birth.
 pub(super) fn validate_groups(
     runtime: &crate::history::data::codec_retirement_closure::history_request::RuntimeHistoryRequest<'_, '_, '_>,
-    current: &OwnedValidatedOutputOrigins,
+    current: crate::history::data::canonical_commit_envelope::ValidatedOutputOrigins<'_>,
     validated_history: &mut OutputOriginHistory,
     context: &mut MapKernelContext<'_, '_>,
     schema: &crate::branch::root::schema::RelationalBranchRootSchemaAuthority,
 ) -> Result<(), Stop> {
+    let current = current.envelope();
     let Some(event) = current.authored_source_restoration() else {
         return Ok(());
     };
@@ -275,7 +276,13 @@ pub(super) fn validate_relation(
     schema: &crate::branch::root::schema::RelationalBranchRootSchemaAuthority,
 ) -> Result<(), Stop> {
     use worth_foundational::facade::*;
-    validate_groups(runtime, current, validated_history, context, schema)?;
+    validate_groups(
+        runtime,
+        current.as_view(),
+        validated_history,
+        context,
+        schema,
+    )?;
     let event = current
         .authored_source_restoration()
         .ok_or("restored edge lost inverse")?;

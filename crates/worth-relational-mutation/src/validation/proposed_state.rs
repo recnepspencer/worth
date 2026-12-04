@@ -25,6 +25,12 @@ pub fn begin_proposed_state(
     control: &crate::validation::engine::InvariantPreparationControl<'_, '_>,
     prepare_sources: &mut dyn FnMut() -> Result<(), TransactionCommitError>,
 ) -> Result<crate::validation::engine::StartedProposedPass, TransactionCommitError> {
+    let view = &view.with_incoming_candidate(
+        crate::validation::custom_rule::incoming_aggregate::IncomingAggregateCandidate {
+            basis: selected,
+            working,
+        },
+    );
     let aggregate = aggregate.map(|source| source.invocation(plan.commands()));
     let observation = InvariantObservation::committed_branch_with_proposed(
         selected,
@@ -77,6 +83,12 @@ pub fn complete_proposed_state(
     .with_applied_created_entities(created_entities);
     // Aggregate logical changes were captured from the actual applied
     // effect. Its command constituent is used only for native consequences.
+    let view = &view.with_incoming_candidate(
+        crate::validation::custom_rule::incoming_aggregate::IncomingAggregateCandidate {
+            basis: selected,
+            working,
+        },
+    );
     let aggregate = aggregate.map(|source| source.invocation(plan.commands()));
     let observation = observation.with_aggregate(aggregate);
     let observation_kind = observation.kind();

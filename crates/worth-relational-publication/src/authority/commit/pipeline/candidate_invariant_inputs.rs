@@ -20,6 +20,8 @@ pub struct CandidateInvariantInputs<'a> {
     pub commit_work_budget: Option<&'a RequestWorkBudget>,
     pub instrumentation: &'a RuntimeInstrumentation,
     pub history: &'a RelationalPreparationHistory,
+    pub incoming_indexes:
+        &'a dyn mutation::validation::custom_rule::incoming_aggregate::IncomingAggregateIndexes,
     pub snapshot_capacity: &'a PublishedSnapshotCapacityOwner,
 }
 
@@ -45,6 +47,6 @@ impl<'a> CandidateInvariantInputs<'a> {
             relation_count: state.relation_slot_count(),
             version_depth: self.history.current_version_id().0 as usize,
             snapshot_pressure: self.snapshot_capacity.occupied_handles() > 10,
-        })
+        }).with_incoming_indexes(self.incoming_indexes)
     }
 }

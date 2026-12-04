@@ -48,6 +48,14 @@ impl InvariantReadObservation {
         });
     }
 
+    pub(super) fn reused_aggregate(&self) {
+        self.record(|reads| reads.record_aggregate_lookup(true, 0));
+    }
+
+    pub(super) fn aggregate_work(&self, units: u64) {
+        self.record(|reads| reads.record_aggregate_work(units));
+    }
+
     pub fn adjacency(&self) {
         self.record(|reads| reads.record_adjacencies(1, 0));
     }

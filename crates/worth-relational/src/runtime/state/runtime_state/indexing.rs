@@ -66,12 +66,17 @@ impl RuntimeIndexingSubsystem {
         let indexes = self.catalog.checkpoint_inputs_for_request(request)?;
         Ok(FrozenIndexCheckpoint::new(
             indexes,
-            cold.as_ref().filter(|original| !original.native_installed).map(|original| original.image.clone()),
+            cold.as_ref()
+                .filter(|original| !original.native_installed)
+                .map(|original| original.image.clone()),
         ))
     }
 
     pub(crate) fn original_checkpoint_image(&self) -> Option<Arc<DeferredIndexImage>> {
-        self.cold.read().as_ref().map(|original| Arc::clone(&original.image))
+        self.cold
+            .read()
+            .as_ref()
+            .map(|original| Arc::clone(&original.image))
     }
 
     pub(crate) fn snapshot_with_original(
@@ -80,7 +85,9 @@ impl RuntimeIndexingSubsystem {
         let cold = self.cold.read();
         (
             self.catalog.snapshot(),
-            cold.as_ref().filter(|original| !original.native_installed).map(|original| original.image.clone()),
+            cold.as_ref()
+                .filter(|original| !original.native_installed)
+                .map(|original| original.image.clone()),
         )
     }
 }
@@ -141,5 +148,22 @@ impl RuntimeIndexDefinitionReadBinding {
             }
         }
         Ok(())
+    }
+}
+
+impl worth_relational_mutation::internal_port::validation::custom_rule::incoming_aggregate::IncomingAggregateIndexes
+    for RuntimeIndexDefinitionReadBinding
+{
+    fn read(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        basis: &worth_relational_branch::internal_port::branch::selected_read::SelectedRelationalBranchRead<'_>,
+        candidate: Option<&worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState>,
+        image: &worth_relational_branch::internal_port::branch::structural_state::StructuralStateView<'_>,
+        contract: (crate::identity::data::KindId, crate::identity::data::KindId, &worth_foundational::facade::AspectFieldLocator),
+        target: crate::identity::data::EntityId,
+        debit: &dyn Fn(u64) -> Result<(), worth_relational_contracts::internal_port::execution::denial_cause::RelationalExecutionDenialCause>,
+    ) -> Result<crate::facade::indexes::IncomingRelationAggregate, crate::facade::indexes::IncomingRelationAggregateDenial> {
+        self.catalog.preview_incoming_aggregate(execution, (basis, candidate, image), contract, target, debit)
     }
 }

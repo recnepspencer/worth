@@ -2,9 +2,7 @@
 use super::super::application_attempt_state::coupled_publication::{
     authored_retirement_input, authored_source,
 };
-use super::super::authored_retirement_selection::{
-    coupling_posture, AuthoredCouplingPosture, AuthoredRetirementSelection,
-};
+use super::super::authored_retirement_selection::{coupling_posture, AuthoredCouplingPosture};
 use super::*;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -68,18 +66,32 @@ impl WorthQueryPrimaryGraphProvider {
         let later = assembly
             .map(|value| value.authored_stage_sources())
             .unwrap_or_default();
-        let member_edit_source = source.as_ref().and_then(|(retirement, source, posture)| {
-            (matches!(posture, AuthoredCouplingPosture::LiveOwnerMembers)
-                && (matches!(
-                    retirement.selection,
-                    AuthoredRetirementSelection::Declared(Some(_))
-                ) || material.restoration_plan.is_some()))
-            .then_some(*source)
-        });
         let owners = self
             .graph
             .with_runtime(execution, |runtime| {
                 let basis = material.product.observation().basis().relational_basis();
+                let source =
+                    source
+                        .map(|(retirement, source, posture)| {
+                            let anchors = retirement.selection.resolve(|| {
+                                runtime.select_authored_retirement_anchors(
+                                    execution,
+                                    &publisher.native,
+                                    basis,
+                                    &retirement.roles,
+                                )
+                            })?;
+                            Ok::<_, worth_relational::facade::transactions::TransactionCommitError>(
+                                (anchors, retirement.roles, source, posture),
+                            )
+                        })
+                        .transpose()?;
+                let member_edit_source =
+                    source.as_ref().and_then(|(anchors, _, source, posture)| {
+                        (matches!(posture, AuthoredCouplingPosture::LiveOwnerMembers)
+                            && (anchors.is_some() || material.restoration_plan.is_some()))
+                        .then_some(*source)
+                    });
                 let owners = match (&material.restoration_plan, source) {
                     (Some(restoration), _) => runtime.readmit_authored_restoration_stage_owners(
                         execution,
@@ -87,31 +99,23 @@ impl WorthQueryPrimaryGraphProvider {
                         restoration.clone(),
                         !later.is_empty(),
                     )?,
-                    (None, Some((retirement, source, _))) => Some(
-                        match retirement.selection.resolve(|| {
-                            runtime.select_authored_retirement_anchors(
-                                execution,
-                                &publisher.native,
-                                basis,
-                                &retirement.roles,
-                            )
-                        })? {
-                            Some((anchor, co_anchors)) => runtime.readmit_authored_coupled_owners(
-                                execution,
-                                &publisher.native,
-                                basis,
-                                anchor,
-                                &co_anchors,
-                                &retirement.roles,
-                            )?,
-                            None => runtime.readmit_edit_coupled_owners(
-                                execution,
-                                &publisher.native,
-                                basis,
-                                source,
-                            )?,
-                        },
-                    ),
+                    (None, Some((Some(anchors), roles, _, _))) => {
+                        Some(runtime.readmit_authored_coupled_owners(
+                            execution,
+                            &publisher.native,
+                            basis,
+                            &anchors,
+                            &roles,
+                        )?)
+                    }
+                    (None, Some((None, _, source, _))) => {
+                        Some(runtime.readmit_edit_coupled_owners(
+                            execution,
+                            &publisher.native,
+                            basis,
+                            source,
+                        )?)
+                    }
                     (None, None) => unreachable!("an ordinary assembly retains its source"),
                 };
                 let Some(mut owners) = owners else {

@@ -45,6 +45,8 @@ mod owned_medium;
 mod owned_medium_attachment;
 #[path = "durability/owned_medium_tamper.rs"]
 mod owned_medium_tamper;
+#[path = "durability/owned_shapes.rs"]
+mod owned_shapes;
 pub(crate) use canonical_commit_frame::{
     logical_canonical_frame, logical_canonical_payload, reseal_canonical_commit_frame,
 };
@@ -52,13 +54,15 @@ pub(crate) use captured_members::{
     captured_members_source, captured_members_source_with_fallback, empty_cold_source,
 };
 pub(crate) use external_capture::{
-    capture_checkpoint_with_source, owned_output_runtime, replay_resealed_owned_output_retirement,
-    OwnedOutputFixture,
+    capture_checkpoint_with_source, owned_output_runtime, replay_resealed_owned_output_birth,
+    replay_resealed_owned_output_retirement, OwnedOutputFixture,
 };
+use external_capture::{publish_owned_birth, readmitted_output, recover_output};
 use owned_medium::{bounded_bytes, downcast_snapshot, map_owned_denial, OwnedMediumAttachment};
 pub(crate) use owned_medium::{
     OwnedTestDurableMedium, ScriptedPublication, TestRecoverySourceRefusal,
 };
+pub(crate) use owned_shapes::SealedOwnedShape;
 
 pub(crate) fn expect_durability_failure(
     stop: crate::durability::data::RelationalRecoveryStop,

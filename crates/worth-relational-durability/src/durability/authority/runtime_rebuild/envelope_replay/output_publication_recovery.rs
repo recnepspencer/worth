@@ -12,6 +12,8 @@
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis;
+use worth_relational_branch::internal_port::branch::basis_descriptor_owner::RelationalBranchBasisDescriptorOwnerPort as _;
+use worth_relational_branch::internal_port::history::data::codec_retirement_closure::authored_cascade::stopped;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::{
     CanonicalAuthoredRestoration, CanonicalAuthoredRetirement, CanonicalCoupledAuthoredPublication,
     CanonicalCoupledAuthoredSources, CanonicalProducerRetirement, CanonicalRequiredOutputOrigin,
@@ -29,7 +31,7 @@ use worth_relational_contracts::internal_port::durability::data::{
     recovery_errors::{DurabilityError, RecoveryFailureClass},
     recovery_stop::RelationalRecoveryStop,
 };
-use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
+use worth_relational_contracts::internal_port::identity::data::record_ids::{EntityId, RelationId};
 use worth_relational_contracts::internal_port::transactions::data::primitives::RecordRef;
 
 /// The output publication one durable commit recorded, for its replay only.
@@ -49,50 +51,67 @@ impl RecordedOutputPublication {
         durable: &CanonicalCommitEnvelopeBody,
         predecessor: &AdmittedRelationalBranchBasis,
         history: RetirementHistoryInputs<'_>,
+        prior_endpoints: impl FnMut(RelationId) -> Result<Option<[EntityId; 2]>, RelationalRecoveryStop>,
     ) -> Result<Option<Self>, RelationalRecoveryStop> {
+        let has_publication = durable.owner_required_output_origin().is_some()
+            || durable.owner_coupled_authored_publication().is_some()
+            || durable.owner_authored_cascade_retirement().is_some()
+            || durable.owner_authored_cascade_restoration().is_some()
+            || durable.owner_producer_cascade_retirement().is_some();
+        if !has_publication {
+            return Ok(None);
+        }
+        authenticate_origins(execution, durable, predecessor, history)?;
         if let Some(retirement) = durable.authored_source_retirement() {
             validate_authored_births(execution, predecessor, history, retirement)?;
         }
-        let recorded = Self {
+        if let Some(event) = durable.owner_coupled_authored_publication() {
+            use CanonicalCoupledAuthoredSources::*;
+            match &event.sources {
+                Settlement {
+                    sources,
+                    body_commands,
+                    ..
+                } => {
+                    Self::validate_settlement_sources(
+                        durable,
+                        execution,
+                        event,
+                        sources,
+                        body_commands,
+                        prior_endpoints,
+                    )?;
+                }
+                Edit { sources }
+                | MemberEditRetirement { sources, .. }
+                | MemberEditRestoration { sources, .. }
+                | Retirement { later: sources, .. }
+                | Restoration { later: sources, .. } => {
+                    authenticate_live_sources(execution, predecessor, sources)?;
+                }
+            }
+        }
+        Ok(Some(Self {
             origin: durable.owner_required_output_origin().clone(),
             coupled: durable.owner_coupled_authored_publication().clone(),
             authored_retirement: durable.owner_authored_cascade_retirement().clone(),
             authored_restoration: durable.owner_authored_cascade_restoration().clone(),
             producer_retirement: durable.owner_producer_cascade_retirement().clone(),
-        };
-        Ok((recorded.origin.is_some()
-            || recorded.coupled.is_some()
-            || recorded.authored_retirement.is_some()
-            || recorded.authored_restoration.is_some())
-        .then_some(recorded))
+        }))
     }
 
-    /// Recompute settlement sources from the attributed canonical commands and
-    /// the predecessor's exact relation endpoints before admitting ownership.
-    pub fn validate_settlement_sources(
-        &self,
+    fn validate_settlement_sources(
         body: &CanonicalCommitEnvelopeBody,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
+        request: &ExecutionRequest<'_, '_>,
+        event: &CanonicalCoupledAuthoredPublication,
+        sources: &[EntityId],
+        body_commands: &[u64],
         mut prior_endpoints: impl FnMut(
-            worth_relational_contracts::internal_port::identity::data::record_ids::RelationId,
-        ) -> Result<
-            Option<[EntityId; 2]>,
-            crate::durability::data::RelationalRecoveryStop,
-        >,
-    ) -> Result<(), crate::durability::data::RelationalRecoveryStop> {
-        use crate::durability::data::{DurabilityError, RecoveryFailureClass, RelationalRecoveryStop};
+            RelationId,
+        )
+            -> Result<Option<[EntityId; 2]>, RelationalRecoveryStop>,
+    ) -> Result<(), RelationalRecoveryStop> {
         use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body;
-        let Some(event) = &self.coupled else {
-            return Ok(());
-        };
-        let CanonicalCoupledAuthoredSources::Settlement {
-            sources,
-            body_commands,
-            ..
-        } = &event.sources
-        else {
-            return Ok(());
-        };
         let touched = request
             .run_native_with_checkpoint(|context| {
                 // Live admission checked these read commands against their
@@ -107,7 +126,7 @@ impl RecordedOutputPublication {
                     },
                     context,
                 )?;
-                if &positions != body_commands {
+                if positions != body_commands {
                     return Err(worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::origin_denial(
                         "canonical settlement command partition omits or misattributes a body command",
                     ));
@@ -192,6 +211,99 @@ impl RecordedOutputPublication {
         *candidate.owner_producer_cascade_retirement_mut() = self.producer_retirement.clone();
         RequiredOutputPublicationPositions::unresolved_at(candidate.commit.commit_id)
     }
+}
+
+fn authenticate_origins(
+    execution: &ExecutionRequest<'_, '_>,
+    durable: &CanonicalCommitEnvelopeBody,
+    predecessor: &AdmittedRelationalBranchBasis,
+    history: RetirementHistoryInputs<'_>,
+) -> Result<(), RelationalRecoveryStop> {
+    let expected = predecessor
+        .descriptor()
+        .in_canonical_frame()
+        .map_err(|_| replay_failure("output publication predecessor cannot be canonicalized"))?;
+    execution
+        .run_native_with_checkpoint(|context| {
+            for origin in durable.output_origins() {
+                context.checkpoint(1).map_err(request_stop)?;
+                if origin.basis != expected {
+                    return Err(replay_failure("output publication basis differs from the recovered predecessor"));
+                }
+                use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalOutputPublication;
+                if origin.source_scope_owned && matches!(
+                    origin.publication,
+                    CanonicalOutputPublication::Birth
+                        | CanonicalOutputPublication::BirthAfterCodecRetirement { .. }
+                        | CanonicalOutputPublication::Preserve { .. }
+                ) {
+                    use worth_relational_contracts::internal_port::publication::patch::data::record_structural_change::RecordStructuralChange;
+                    let source = origin.meaning.source_scope;
+                    context.checkpoint(durable.patch.authoritative_record_patches.len() as u64).map_err(request_stop)?;
+                    let created = durable.patch.authoritative_record_patches.iter().any(|patch| {
+                        patch.target == RecordRef::Entity(source) && patch.structural_change == RecordStructuralChange::Created
+                    });
+                    if !created {
+                        require_live_source(execution, predecessor, source)?;
+                    }
+                }
+            }
+            worth_relational_branch::internal_port::history::data::codec_retirement_closure::replay_lineage::authenticate(
+                execution, durable, predecessor, history, context,
+            )
+            .map_err(|cause| {
+                use worth_relational_branch::internal_port::history::data::codec_retirement_closure::CodecRetirementClosureStop as Stop;
+                let mut detail = String::from("invalid output publication source lineage");
+                if let Stop::Payload(cause) = &cause {
+                    detail = format!("{detail}: {cause}");
+                }
+                super::commit_stop::replay_commit_stop(stopped(cause), detail)
+            })
+        })
+        .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?
+        .0
+}
+
+fn authenticate_live_sources(
+    execution: &ExecutionRequest<'_, '_>,
+    predecessor: &AdmittedRelationalBranchBasis,
+    sources: &[EntityId],
+) -> Result<(), RelationalRecoveryStop> {
+    execution
+        .run_native_with_checkpoint(|context| {
+            for &source in sources {
+                context.checkpoint(1).map_err(request_stop)?;
+                require_live_source(execution, predecessor, source)?;
+            }
+            Ok(())
+        })
+        .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?
+        .0
+}
+
+fn require_live_source(
+    execution: &ExecutionRequest<'_, '_>,
+    predecessor: &AdmittedRelationalBranchBasis,
+    source: EntityId,
+) -> Result<(), RelationalRecoveryStop> {
+    use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
+    predecessor
+        .demand_head_partition(execution, source.partition_id)
+        .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?;
+    let live = predecessor
+        .get_current_partition(source.partition_id)
+        .and_then(|partition| partition.entity(source))
+        .is_some_and(|row| row.is_live());
+    live.then_some(())
+        .ok_or_else(|| replay_failure("output source is absent from the recovered predecessor"))
+}
+
+fn request_stop(stop: worth_execution::MapKernelStop) -> RelationalRecoveryStop {
+    RelationalRecoveryStop::Request(worth_execution::WorkCeilingDenial::Stopped(stop).into())
+}
+
+fn replay_failure(detail: &'static str) -> RelationalRecoveryStop {
+    DurabilityError::new(RecoveryFailureClass::ReplayFailure, detail).into()
 }
 
 /// Both standalone retirements and coupled prefixes carry the same authored evidence.

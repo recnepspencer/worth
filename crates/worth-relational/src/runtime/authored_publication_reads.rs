@@ -4,9 +4,10 @@ use crate::branch::basis::AdmittedRelationalBranchBasis;
 use crate::history::data::CommitId;
 use crate::identity::data::EntityId;
 use crate::mvcc::publication::application_publication::{
-    AuthoredOwnedMemberKind, AuthoredPublicationReads, RelationalAuthoredCoupledOwners,
-    RelationalAuthoredRetirement, RelationalInstalledApplicationPublicationAuthority,
-    RelationalRequiredOutputPublication, RequiredOutputRoleTarget,
+    AuthoredOwnedMemberKind, AuthoredPublicationReads, AuthoredRetirementAnchors,
+    RelationalAuthoredCoupledOwners, RelationalAuthoredRetirement,
+    RelationalInstalledApplicationPublicationAuthority, RelationalRequiredOutputPublication,
+    RequiredOutputRoleTarget,
 };
 use crate::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use crate::transactions::data::primitives::CreatedEntityRef;
@@ -20,39 +21,22 @@ impl RelationalRuntime {
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
         roles: &[RequiredOutputRoleTarget],
-    ) -> Result<Option<(EntityId, Vec<EntityId>)>, TransactionCommitError> {
+    ) -> Result<Option<AuthoredRetirementAnchors>, TransactionCommitError> {
         AuthoredPublicationReads::new(self.into())
             .select_authored_retirement_anchors(execution, installed, basis, roles)
     }
 
-    /// Native computes the complete opted-in source-scope closure before judging
-    /// the submitted roster. The anchor is a distinguished authored source.
+    /// Readmit every declared source and its complete current closure.
     pub fn readmit_authored_source_retirement(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        anchor: EntityId,
+        anchors: &AuthoredRetirementAnchors,
         roles: &[RequiredOutputRoleTarget],
     ) -> Result<Option<RelationalAuthoredRetirement>, TransactionCommitError> {
         AuthoredPublicationReads::new(self.into())
-            .readmit_authored_source_retirement(execution, installed, basis, anchor, roles)
-    }
-
-    /// Each explicitly declared co-anchor is an independently authenticated authored source.
-    pub fn readmit_authored_source_retirement_with_co_anchors(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        installed: &RelationalInstalledApplicationPublicationAuthority,
-        basis: &AdmittedRelationalBranchBasis,
-        anchor: EntityId,
-        co_anchors: &[EntityId],
-        roles: &[RequiredOutputRoleTarget],
-    ) -> Result<Option<RelationalAuthoredRetirement>, TransactionCommitError> {
-        AuthoredPublicationReads::new(self.into())
-            .readmit_authored_source_retirement_with_co_anchors(
-                execution, installed, basis, anchor, co_anchors, roles,
-            )
+            .readmit_authored_source_retirement(execution, installed, basis, anchors, roles)
     }
 
     /// The declared member kinds opt only this anchor into roster-only history.
@@ -62,7 +46,7 @@ impl RelationalRuntime {
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        anchors: (EntityId, &[EntityId]),
+        anchors: &AuthoredRetirementAnchors,
         roles: &[RequiredOutputRoleTarget],
         kinds: &[AuthoredOwnedMemberKind],
     ) -> Result<Option<RelationalAuthoredRetirement>, TransactionCommitError> {
@@ -120,12 +104,11 @@ impl RelationalRuntime {
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        anchor: EntityId,
-        co_anchors: &[EntityId],
+        anchors: &AuthoredRetirementAnchors,
         roles: &[RequiredOutputRoleTarget],
     ) -> Result<RelationalAuthoredCoupledOwners, TransactionCommitError> {
         AuthoredPublicationReads::new(self.into())
-            .readmit_authored_coupled_owners(execution, installed, basis, anchor, co_anchors, roles)
+            .readmit_authored_coupled_owners(execution, installed, basis, anchors, roles)
     }
 
     /// Retain correspondence for the actual corrective prefix. The caller has

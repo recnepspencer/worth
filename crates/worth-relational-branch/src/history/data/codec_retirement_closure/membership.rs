@@ -93,7 +93,7 @@ pub(super) fn validate_member(
 ) -> Result<Arc<CanonicalRequiredOutputOrigin>, Stop> {
     super::restoration_payload::validate_groups(
         runtime,
-        selected,
+        selected.as_view(),
         validated_history,
         context,
         basis.inner.root.schema_authority(),

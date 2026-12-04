@@ -71,6 +71,27 @@ impl JoinLegState {
             .flat_map(|rows| rows.iter())
             .filter_map(|(external, rows)| rows.get_min().map(|relation| (*external, *relation)))
     }
+    /// Exact membership count of one source-target pair.
+    pub fn count_between(&self, source: EntityId, target: EntityId) -> usize {
+        self.shared
+            .get(&source)
+            .and_then(|rows| rows.get(&target))
+            .map_or(0, im::OrdSet::len)
+    }
+
+    /// Borrow the source membership. A candidate can inspect only the
+    /// removed prefix and enough survivors to establish exclusivity.
+    pub fn outgoing_edges(
+        &self,
+        source: EntityId,
+    ) -> impl Iterator<Item = (RelationId, EntityId)> + '_ {
+        self.shared.get(&source).into_iter().flat_map(|targets| {
+            targets
+                .iter()
+                .flat_map(|(&target, edges)| edges.iter().map(move |&edge| (edge, target)))
+        })
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (RelationId, (EntityId, EntityId))> + '_ {
         self.relations
             .iter()

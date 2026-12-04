@@ -7,11 +7,11 @@ pub use publication_appendix::{
 };
 pub mod authored_cascade;
 pub mod authored_publication_reads;
-pub(crate) use authored_publication_reads::AuthoredPublicationReads;
 pub use crate::publication::ownership::retirement_admission::AuthoredOwnedMemberKind;
+pub(crate) use authored_publication_reads::AuthoredPublicationReads;
 pub mod restored_producer_prior;
-pub use authored_cascade::RelationalAuthoredRetirement;
 pub use crate::publication::ownership::authored_restoration::RelationalAuthoredRestoration;
+pub use authored_cascade::{AuthoredRetirementAnchors, RelationalAuthoredRetirement};
 pub use restored_producer_prior::RelationalRestoredProducerPrior;
 pub mod completion;
 pub mod coupled_assembly;

@@ -128,7 +128,7 @@ pub fn reconstruct(
             current = super::historical_selection::antecedent(
                 runtime.input.canonical_history,
                 &runtime.execution(),
-                &current,
+                current.as_view().envelope(),
                 origin,
                 validated_history,
                 context,

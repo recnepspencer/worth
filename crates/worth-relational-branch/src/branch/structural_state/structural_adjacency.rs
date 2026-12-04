@@ -61,43 +61,42 @@ impl StructuralStateView<'_> {
         Ok(relations)
     }
 
-    pub fn gather_relation_candidates(
+    /// Borrow the current and base adjacency independently. Candidate ids may
+    /// appear in both layers; callers resolve visibility through this view.
+    pub fn relation_candidate_layers(
         &self,
         entity_id: EntityId,
         outgoing: bool,
-    ) -> Vec<RelationId> {
-        let mut relation_ids = BTreeSet::new();
-        for partition in [
-            self.state().get_current_partition(entity_id.partition_id),
-            self.state().base_current_partition(entity_id.partition_id),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let candidates = if outgoing {
-                partition.outgoing_candidates(entity_id)
-            } else {
-                partition.incoming_candidates(entity_id)
-            };
-            relation_ids.extend(candidates);
-        }
-        relation_ids.into_iter().collect()
-    }
-
-    pub fn relation_candidate_count(&self, entity_id: EntityId, outgoing: bool) -> usize {
+    ) -> impl Iterator<Item = crate::storage::partition::AdjacencyIds<'_>> {
         [
             self.state().get_current_partition(entity_id.partition_id),
             self.state().base_current_partition(entity_id.partition_id),
         ]
         .into_iter()
         .flatten()
-        .fold(0usize, |count, partition| {
-            let candidates = if outgoing {
+        .map(move |partition| {
+            if outgoing {
                 partition.outgoing_candidates(entity_id)
             } else {
                 partition.incoming_candidates(entity_id)
-            };
-            count.saturating_add(candidates.len())
+            }
         })
+    }
+
+    pub fn gather_relation_candidates(
+        &self,
+        entity_id: EntityId,
+        outgoing: bool,
+    ) -> Vec<RelationId> {
+        self.relation_candidate_layers(entity_id, outgoing)
+            .flat_map(|layer| layer.iter().copied())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    pub fn relation_candidate_count(&self, entity_id: EntityId, outgoing: bool) -> usize {
+        self.relation_candidate_layers(entity_id, outgoing)
+            .fold(0, |count, layer| count.saturating_add(layer.len()))
     }
 }

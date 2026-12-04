@@ -27,6 +27,8 @@ use super::durable_publication::branch_history_publications::{
     changed_relations, create_entity_outcome_on_branch, fork,
 };
 
+mod cascade_funding;
+
 fn begin(
     runtime: &RelationalRuntime,
     branch: &str,
@@ -160,7 +162,16 @@ fn an_identity_retired_on_the_same_branch_is_not_carried_back() {
     assert_ne!(next, born);
 }
 
-fn owned_cascade_runtime(owned: KindId) -> RelationalRuntime {
+fn owned_cascade_runtime(owned: KindId, forbid: bool) -> RelationalRuntime {
+    use EndpointDeletionIntegrityMode as Mode;
+    let contracts = [("cascade", Mode::CascadeDeleteEntities)]
+        .into_iter()
+        .chain(forbid.then_some(("restrict", Mode::RejectDeleteWithLiveRelations)))
+        .map(|(id, mode)| EndpointDeletionIntegrityDeclaration {
+            contract_id: id.into(),
+            mode,
+        })
+        .collect();
     let registry = worth_testkit_relational::durable_publication::schema()
         .register_relation_kind(RelationKindRegistration {
             kind_id: owned,
@@ -175,10 +186,7 @@ fn owned_cascade_runtime(owned: KindId) -> RelationalRuntime {
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
-                vec![EndpointDeletionIntegrityDeclaration {
-                    contract_id: "owned_cascade".into(),
-                    mode: EndpointDeletionIntegrityMode::CascadeDeleteEntities,
-                }],
+                contracts,
             ),
         })
         .unwrap();
@@ -193,7 +201,7 @@ fn carrying_identities_requires_an_explicit_owned_cascade() {
     let host = serial_request();
     let execution = &ExecutionRequest::serial(&host);
     let owned = KindId(3);
-    let runtime = owned_cascade_runtime(owned);
+    let runtime = owned_cascade_runtime(owned, false);
     let owner = create(execution, &runtime, "owner", "main");
     let child = create(execution, &runtime, "child", "main");
     let mut setup = begin(&runtime, "main", RelationalTransactionIntent::ordinary());
@@ -271,4 +279,56 @@ fn is_allocation_denied(error: &TransactionCommitError) -> bool {
         TransactionCommitError::Conflict { error, .. }
             if matches!(error.class, ConflictClass::RecordAllocationDenied { .. })
     )
+}
+
+#[test]
+fn every_live_endpoint_contract_governs_implicit_cascade_deletion() {
+    use worth_dst::{DstRunner, Seed, Spec};
+    let host = serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let owned = KindId(3);
+    let runtime = owned_cascade_runtime(owned, true);
+    let entities = [
+        create(execution, &runtime, "owner", "main"),
+        create(execution, &runtime, "child", "main"),
+    ];
+    let mut setup = begin(&runtime, "main", RelationalTransactionIntent::ordinary());
+    setup
+        .push_batch(
+            WorkerIntentBatch::new("own child").push(MutationIntent::Create(
+                CreateIntent::Relation(RelationSpec {
+                    partition_id: PartitionId::main(),
+                    kind_id: owned,
+                    client_key: "child-owner".into(),
+                    source: EntityReference::Existing(entities[1]),
+                    target: EntityReference::Existing(entities[0]),
+                    fields: AspectFieldPatch::default(),
+                }),
+            )),
+            execution.allocation_policy(),
+        )
+        .unwrap();
+    let linked = setup.commit(execution, &runtime).unwrap();
+    let edge = changed_relations(&linked)[0];
+    release_test_commit_snapshot(&runtime, &linked);
+    for seed in 0..256 {
+        DstRunner::run(&Spec::new(Seed::new(seed), 1_700_000_000, 1), |_, run| {
+            let mut transaction = begin(&runtime, "main", RelationalTransactionIntent::ordinary());
+            let staged = if run.rng().pick(&[false, true]) {
+                WorkerIntentBatch::new("retire owner")
+            } else {
+                WorkerIntentBatch::new("retire overlapping roots").push(MutationIntent::Entity(
+                    EntityMutationIntent::Delete(DeleteEntityIntent { entity_id: entities[1] }),
+                ))
+            };
+            transaction.push_batch(staged.push(MutationIntent::Entity(
+                EntityMutationIntent::Delete(DeleteEntityIntent { entity_id: entities[0] }),
+            )), execution.allocation_policy()).unwrap();
+            let refusal = transaction.validate(execution, &runtime).unwrap_err();
+            assert!(matches!(refusal, TransactionCommitError::Conflict { error, .. }
+                if matches!(error.class, ConflictClass::DeletionRestricted { child, blocking_relation, .. }
+                    if child == entities[1] && blocking_relation == edge)), "seed {seed}");
+            Ok::<_, std::convert::Infallible>(())
+        }).unwrap();
+    }
 }

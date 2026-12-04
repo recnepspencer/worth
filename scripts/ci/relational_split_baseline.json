@@ -892,6 +892,7 @@
     "facade::lineage::classify_disclosed_branch_divergence",
     "facade::mvcc",
     "facade::mvcc::AuthoredOwnedMemberKind",
+    "facade::mvcc::AuthoredRetirementAnchors",
     "facade::mvcc::BranchBoundRelationalTransaction",
     "facade::mvcc::CommitConflict",
     "facade::mvcc::CommitResult",

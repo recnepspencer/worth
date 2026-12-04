@@ -13,6 +13,7 @@ impl RelationalPreparationRuntime {
             commit_work_budget: self.commit_work_budget.as_ref(),
             instrumentation: &self.services.instrumentation,
             history: &self.history,
+            incoming_indexes: &self.index_definitions,
             snapshot_capacity: &self.snapshot_capacity,
         }
     }

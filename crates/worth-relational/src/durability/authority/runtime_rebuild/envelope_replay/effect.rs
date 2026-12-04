@@ -150,17 +150,13 @@ pub(super) fn replay_ordinary_commit(
         Some(mode) => options.with_materialization_mode(mode),
         None => options,
     };
-    // Replay holds no application authority. Readmit what the commit recorded
-    // against the predecessor and verify any settlement roster before seeding.
+    let mut observation = None;
     let recorded = crate::durability::RecordedOutputPublication::readmit(
         execution,
         envelope,
         options.basis(),
         (&*restored).into(),
-    )?;
-    if let Some(recorded) = &recorded {
-        let mut observation = None;
-        recorded.validate_settlement_sources(envelope, execution, |relation| {
+        |relation| {
             let exact = match &observation {
                 Some(exact) => exact,
                 None => {
@@ -184,8 +180,8 @@ pub(super) fn replay_ordinary_commit(
                         .into()
                     }
                 })
-        })?;
-    }
+        },
+    )?;
     let options = match recorded {
         Some(recorded) => options.with_recorded_output_publication(recorded),
         None => options,

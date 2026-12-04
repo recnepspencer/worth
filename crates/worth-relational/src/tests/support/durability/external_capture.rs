@@ -104,7 +104,7 @@ pub(crate) struct OwnedOutputFixture {
     pub(crate) born: CommitResult,
     pub(crate) source: crate::identity::data::EntityId,
     pub(crate) output: crate::identity::data::EntityId,
-    owner: worth_proof::InstalledApplicationPublicationOwner,
+    pub(crate) owner: worth_proof::InstalledApplicationPublicationOwner,
 }
 
 impl OwnedOutputFixture {
@@ -117,31 +117,14 @@ impl OwnedOutputFixture {
         let installed =
             installed.with_source_scope_owned_producers([("owned".to_owned(), KindId(1))]);
         let source = create_entity(execution, &runtime, "owned-source");
-        let target = crate::transactions::data::CreatedEntityRef {
-            partition_id: PartitionId::main(),
-            kind_id: KindId(1),
-            client_key: crate::symbols::data::ClientKey::raw("owned-output"),
-        };
-        let admission = owner.admit_required_output("owned", [1; 32]);
-        let mut birth = crate::mvcc::publication::application_publication::native_birth_fixture(
-            admission,
-            vec![target.clone()],
-        );
-        if let crate::mvcc::publication::application_publication::RequiredOutputPublication::Birth {
-            meaning,
-            ..
-        } = &mut birth
-        {
-            meaning.source_scope = source;
-        }
-        let born = publish_owned_output(
+        let (born, output) = publish_owned_birth(
             execution,
             &runtime,
             &installed,
-            batch_create("owned-output"),
-            birth,
+            &owner,
+            source,
+            "owned-output",
         );
-        let output = born.created_entity(&target).unwrap();
         Self {
             runtime,
             installed,
@@ -164,6 +147,51 @@ impl OwnedOutputFixture {
             &[self.source, self.output],
         )
     }
+}
+
+pub(crate) fn publish_owned_birth(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    installed: &crate::mvcc::publication::application_publication::RelationalInstalledApplicationPublicationAuthority,
+    owner: &worth_proof::InstalledApplicationPublicationOwner,
+    source: crate::identity::data::EntityId,
+    key: &str,
+) -> (CommitResult, crate::identity::data::EntityId) {
+    let target = crate::transactions::data::CreatedEntityRef {
+        partition_id: PartitionId::main(),
+        kind_id: KindId(1),
+        client_key: crate::symbols::data::ClientKey::raw(key),
+    };
+    let admission = owner.admit_required_output("owned", [1; 32]);
+    let mut birth = crate::mvcc::publication::application_publication::native_birth_fixture(
+        admission,
+        vec![target.clone()],
+    );
+    if let crate::mvcc::publication::application_publication::RequiredOutputPublication::Birth {
+        meaning,
+        ..
+    } = &mut birth
+    {
+        meaning.source_scope = source;
+    }
+    let born = publish_owned_output(execution, runtime, installed, batch_create(key), birth);
+    let output = born.created_entity(&target).unwrap();
+    (born, output)
+}
+
+/// Recover a sealed birth from the medium after changing its recorded predecessor.
+pub(crate) fn replay_resealed_owned_output_birth(
+    tamper: impl FnOnce(&mut crate::history::data::CanonicalCommitEnvelopeBody),
+) -> crate::durability::data::RelationalRecoveryStop {
+    let host = crate::test_execution_policy::serial_request();
+    let execution = &worth_execution::ExecutionRequest::serial(&host);
+    let medium = OwnedTestDurableMedium::new();
+    let fixture = OwnedOutputFixture::publish(execution, Some(&medium));
+    medium.rewrite_artifact_envelope(execution, fixture.born.patch_position(), tamper);
+    readmitted_output(execution, &medium);
+    let (result, commits) = recover_output(execution, &medium);
+    assert_eq!(commits, 0);
+    result.expect_err("replay must bind a birth to the independently recovered predecessor")
 }
 
 /// Publish an owned output, retire it, reseal its WAL frame after `tamper`, and
@@ -206,13 +234,33 @@ pub(crate) fn replay_resealed_owned_output_retirement(
     medium.rewrite_artifact_envelope(execution, retirement.patch_position(), |body| {
         tamper(&fixture, body);
     });
+    let readmitted = readmitted_output(execution, &medium);
+    inspect_readmitted(&fixture, &retirement, &readmitted);
+    recover_output(execution, &medium)
+}
+
+pub(crate) fn readmitted_output(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    medium: &OwnedTestDurableMedium,
+) -> crate::durability::migration::ReadmittedCanonicalCommit {
     let artifact = medium.latest_committed_artifact().unwrap();
-    let readmitted = crate::facade::durability::RelationalCanonicalCommitArtifact::readmit(
+    crate::facade::durability::RelationalCanonicalCommitArtifact::readmit(
         artifact.as_bytes(),
         execution,
     )
-    .expect("the rewritten retirement must pass frame and canonical readmission");
-    inspect_readmitted(&fixture, &retirement, &readmitted);
+    .expect("the rewritten publication must pass frame and canonical readmission")
+}
+
+pub(crate) fn recover_output(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    medium: &Arc<OwnedTestDurableMedium>,
+) -> (
+    Result<
+        crate::durability::data::RecoveryOutcome,
+        crate::durability::data::RelationalRecoveryStop,
+    >,
+    usize,
+) {
     let (mut recovered, _) = owned_output_runtime(None);
     let plan = medium
         .recovery_plan(

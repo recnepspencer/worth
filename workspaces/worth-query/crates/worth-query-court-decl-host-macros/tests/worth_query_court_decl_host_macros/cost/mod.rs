@@ -1,6 +1,7 @@
 mod change_stream;
 mod cold_home_readmission;
 mod environment_fork;
+mod incoming_sum;
 mod provenance;
 
 pub(crate) use environment_fork::measure;

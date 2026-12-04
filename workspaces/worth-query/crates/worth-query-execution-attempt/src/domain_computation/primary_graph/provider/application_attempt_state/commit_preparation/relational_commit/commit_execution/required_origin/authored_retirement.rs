@@ -75,7 +75,7 @@ pub(super) fn bind(
             })
         })
         .map_err(transaction_commit_stop)?;
-    if let Some((anchor, co_anchors)) = anchors {
+    if let Some(anchors) = anchors {
         let kinds = attempt
             .authored_member_kinds(provider.graph.layout_ref())
             .map_err(|_| mismatch())?;
@@ -83,12 +83,11 @@ pub(super) fn bind(
             .graph
             .with_runtime(execution, |runtime| {
                 if kinds.is_empty() {
-                    runtime.readmit_authored_source_retirement_with_co_anchors(
+                    runtime.readmit_authored_source_retirement(
                         execution,
                         &publisher.native,
                         basis,
-                        anchor,
-                        &co_anchors,
+                        &anchors,
                         &retiring,
                     )
                 } else {
@@ -96,7 +95,7 @@ pub(super) fn bind(
                         execution,
                         &publisher.native,
                         basis,
-                        (anchor, &co_anchors),
+                        &anchors,
                         &retiring,
                         &kinds,
                     )

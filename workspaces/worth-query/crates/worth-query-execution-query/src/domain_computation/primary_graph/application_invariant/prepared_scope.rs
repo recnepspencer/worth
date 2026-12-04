@@ -8,6 +8,7 @@ use super::{WorthQueryInvariantAccessDenial, WorthQueryInvariantAccessDenialKind
 
 mod component_census;
 mod derived_relation;
+mod incoming_sum;
 pub use component_census::PreparedComponentCensus;
 mod retention_extent;
 
@@ -15,6 +16,7 @@ mod retention_extent;
 pub struct PlanningAdmission {
     entities: BTreeSet<EntityId>,
     relations: BTreeSet<RelationId>,
+    incoming_sums: incoming_sum::IncomingSumReads,
     censuses: HashMap<
         worth_relational::facade::runtime::AggregateCensusReadIdentity,
         PreparedComponentCensus,
@@ -28,6 +30,7 @@ pub struct PlanningAdmission {
 pub struct ApplicationInvariantAdmission {
     entities: BTreeSet<EntityId>,
     relations: BTreeSet<RelationId>,
+    incoming_sums: incoming_sum::IncomingSumReads,
     censuses: HashMap<
         worth_relational::facade::runtime::AggregateCensusReadIdentity,
         PreparedComponentCensus,
@@ -67,16 +70,20 @@ impl ApplicationInvariantAdmissionAccess {
             .lock()
             .expect("application invariant admission mutex must not be poisoned");
         budget
-            .claim_retained(retention_extent::frozen_bytes(
-                admission.entities.len(),
-                admission.relations.len(),
-                admission.derived.len(),
-                admission.censuses.len(),
-            ))
+            .claim_retained(
+                retention_extent::frozen_bytes(
+                    admission.entities.len(),
+                    admission.relations.len(),
+                    admission.derived.len(),
+                    admission.censuses.len(),
+                )
+                .saturating_add(incoming_sum::retained_bytes(&admission.incoming_sums)),
+            )
             .map_err(retention_denial)?;
         Ok(Arc::new(ApplicationInvariantAdmission {
             entities: admission.entities.clone(),
             relations: admission.relations.clone(),
+            incoming_sums: admission.incoming_sums.clone(),
             derived: admission.derived.clone(),
             censuses: admission.censuses.clone(),
         }))
