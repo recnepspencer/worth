@@ -63,6 +63,8 @@ where
             )
         })?;
     let query = installed.query();
+    // The application mapping is opaque. Its returned heap is admitted after
+    // materialization, before framework retention; it is not a preflight estimate.
     let (Projected(parameters), projection_memory) = run_stage(execution, 0, |context, _| {
         checkpoint(context, 1)?;
         project().map(Projected).map_err(MapKernelFailure::Domain)
@@ -108,6 +110,7 @@ where
                 framework,
             })
         })?;
+    // The opaque mapping's temporary backing has now been released by admission.
     drop(projection_memory);
     Ok(CapturedApplicationQueryParameters::captured(
         query.identity().clone(),

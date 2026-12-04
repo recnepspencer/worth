@@ -1,16 +1,16 @@
 //! Preserve the original selected transport audience across fresh verifier configuration.
 use super::transport_binding::WorthQueryTransportCompletionBindingDenial;
 use super::*;
-use crate::domain_computation::application_aftermath::dispatch_journal::custody::transport::QueryInboundJournalAdmissionTransportExt as _;
 use crate::domain_computation::application_aftermath::dispatch_journal::{
-    QueryDispatchJournalDenial as JournalDenial, QueryInboundDispatchSource, QueryTransportBinding,
-    WorthQueryDispatchJournal,
+    QueryDispatchJournalDenial as JournalDenial, QueryDispatchRecordIntent,
+    QueryInboundDispatchSource, QueryInboundJournalAdmission, QueryInboundRecord,
+    QueryTransportBinding, WorthQueryDispatchJournal,
 };
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    pub fn original_transport_binding_record(
+    fn original_transport_binding_record(
         &self,
         journal: &WorthQueryDispatchJournal,
         owner: &WorthQueryCommittedDispatchOutboxObservation,
@@ -78,9 +78,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .runtime
             .dispatch_journal
             .begin_inbound_admission(execution)?;
-        driver
-            .record_transport_binding(self, owner, execution)
-            .map(Some)
+        record_transport_binding(&driver, self, owner, execution).map(Some)
     }
 
     pub fn admit_installed_transport_completion_binding(
@@ -109,4 +107,32 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             runtime: self.runtime.authority_identity(),
         })
     }
+}
+
+fn record_transport_binding<Schema: worth_query_installation::facade::ApplicationSchema>(
+    admission: &QueryInboundJournalAdmission<'_>,
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    owner: &WorthQueryCommittedDispatchOutboxObservation,
+    request: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<QueryTransportBinding, JournalDenial> {
+    let prior = admission.journal.state().as_ref().and_then(|state| {
+        state
+            .ledger
+            .inbound
+            .transport_binding(owner.record().correlation().digest())
+            .cloned()
+    });
+    let binding =
+        runtime.original_transport_binding_record(admission.journal, owner, prior.as_ref())?;
+    if prior.as_ref() != Some(&binding) {
+        let medium = admission.journal.installed_medium()?;
+        admission.driver.publish(
+            medium.as_ref(),
+            QueryDispatchRecordIntent::Inbound(QueryInboundRecord::TransportBinding(
+                binding.clone(),
+            )),
+            request,
+        )?;
+    }
+    Ok(binding)
 }

@@ -2,7 +2,7 @@
 use super::super::{admission, stop::WorthQueryResourceActionDenial, value_capture};
 use super::*;
 use crate::domain_computation::primary_graph::{
-    application_query::{capture_parameters, ApplicationQueryNativeAccess},
+    application_query::ApplicationQueryNativeAccess,
     query_obligations::{QueryResourceObligation, QueryResourceResultKind},
     WorthQueryPrincipalResolutionMode,
 };
@@ -14,6 +14,7 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationScalarValueBinding,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_attempt::facade::primary_graph::application_query::capture_parameters;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryResourceAccessPurpose as Purpose;
 
@@ -206,11 +207,13 @@ impl<S: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_, S> 
                     &mut ApplicationQueryNativeAccess::acquire(),
                 )
                 .map_err(ResourceCause::Scope)?;
-            let parameters =
-                capture_parameters::<S, B::Access>(execution, self.runtime.inner(), 0, || {
-                    Ok(B::parameters(input))
-                })
-                .map_err(ResourceCause::ParameterCapture)?;
+            let parameters = capture_parameters::<S, B::Access>(
+                execution,
+                self.runtime.inner().installed_schema(),
+                0,
+                || Ok(B::parameters(input)),
+            )
+            .map_err(ResourceCause::ParameterCapture)?;
             let pending = pending(
                 &installed,
                 principal.principal().principal_entity_id(),

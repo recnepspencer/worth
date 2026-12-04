@@ -93,13 +93,13 @@ def macro_static(text):
 class Surface:
     """Every name resolved to its defining item, and the definitions public modules export."""
 
-    def __init__(self, tree, index, family_roots, *, resolver=resolve):
+    def __init__(self, tree, index, family_roots, *, resolver=resolve, find_public=True):
         self.index = index
         self.resolve = resolver
         self.family_roots = family_roots
         self.scopes = {names: declarations(node.own_text()) for names, node in index.items()
                        if not self.in_family(names)}
-        self.public_modules = reachable_modules(tree)
+        self.public_modules = reachable_modules(tree) if find_public else set()
         ungated = set().union(*(s.members for s in self.scopes.values()))
         self.gated_members = set().union(*(s.gated_members for s in self.scopes.values())) - ungated
         self._origins, self._exports = {}, {}

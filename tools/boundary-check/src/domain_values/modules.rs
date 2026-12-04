@@ -2,6 +2,7 @@
 use crate::config::Files;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use syn::Item;
 
 #[derive(Clone)]
@@ -10,7 +11,8 @@ pub(super) struct Module {
     pub source: String,
     directory: String,
     attribute_directory: String,
-    pub items: Vec<Item>,
+    // Cached module handles share the parsed syntax across claim lookups.
+    pub items: Rc<[Item]>,
     included: Vec<String>,
     namespace_ambiguous: bool,
 }
@@ -80,7 +82,7 @@ impl Sources<'_> {
             source,
             directory,
             attribute_directory,
-            items: file.items,
+            items: file.items.into(),
             included: Vec::new(),
             namespace_ambiguous,
         };
@@ -123,7 +125,7 @@ impl Sources<'_> {
                 source: parent.source.clone(),
                 attribute_directory: directory.clone(),
                 directory,
-                items: items.clone(),
+                items: items.as_slice().into(),
                 included: Vec::new(),
                 namespace_ambiguous,
             };
@@ -199,7 +201,14 @@ impl Sources<'_> {
             .rsplit_once('/')
             .ok_or("source directory missing")?
             .0;
-        module.items = self.include_items(&module.items, directory, &mut module.included, 0)?;
+        if module.items.iter().any(|item| {
+            matches!(item, Item::Macro(item)
+            if item.mac.path.is_ident("include"))
+        }) {
+            module.items = self
+                .include_items(&module.items, directory, &mut module.included, 0)?
+                .into();
+        }
         Ok(())
     }
     fn include_items(
@@ -314,7 +323,7 @@ impl Sources<'_> {
         if module.included.iter().any(|path| path == source) {
             found.push(module.name.clone());
         }
-        for item in &module.items {
+        for item in module.items.iter() {
             if let Item::Mod(child) = item {
                 // A descendant #[path] can redirect outside its parent's
                 // default directory. Walk actual declarations, never infer

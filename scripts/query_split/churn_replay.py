@@ -23,6 +23,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import execution_churn  # noqa: E402
 from crate_partition import Partition, file_modules  # noqa: E402
 from module_graph import LibraryModel, flattened_nodes, node_graph  # noqa: E402
 
@@ -36,14 +37,18 @@ def git(*args):
                           encoding='utf-8').stdout
 
 
-def list_commits(ref, count, threshold, crate):
+def list_commits(ref, count, threshold, crate, *, since=None, family=False):
     rows, skipped = [], []
-    for commit in git('log', '--no-merges', '--format=%H', ref, '--', crate).split():
+    date = [f'--since-as-filter={since}'] if since else []
+    pathspec = f':(glob){crate}*/**' if family else crate
+    for commit in git('log', '--no-merges', '--format=%H', *date, ref, '--', pathspec).split():
         changed = [p for p in git('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', commit).splitlines() if p]
         if len(changed) > threshold:
             skipped.append(commit)
             continue
-        rows.append((commit, sorted(p for p in changed if p.startswith(crate + '/'))))
+        paths = sorted(p for p in changed if p.startswith(crate + '/')
+                       or family and p.startswith(crate + '-'))
+        rows.append((commit, paths))
         if len(rows) == count:
             break
     return rows, skipped
@@ -123,22 +128,38 @@ def main(argv=None):
     listing.add_argument('--count', type=int, default=400)
     listing.add_argument('--threshold', type=int, default=150)
     listing.add_argument('--out', type=Path, required=True)
+    listing.add_argument('--since')
+    listing.add_argument('--execution-family', action='store_true')
     scoring = sub.add_parser('score')
     scoring.add_argument('commits', type=Path)
-    scoring.add_argument('candidates', type=Path, nargs='+')
+    scoring.add_argument('candidates', type=Path, nargs='*')
+    scoring.add_argument('--execution-family', action='store_true')
     scoring.add_argument('--out', type=Path, required=True)
     scoring.add_argument('--root', type=Path, default=Path.cwd())
     args = parser.parse_args(argv)
     if args.command == 'commits':
-        rows, skipped = list_commits(args.ref, args.count, args.threshold, CRATE)
+        rows, skipped = list_commits(args.ref, args.count, args.threshold, CRATE,
+                                     since=args.since, family=args.execution_family)
         header = [f'# churn replay commits: ref={args.ref} count={len(rows)} threshold={args.threshold} '
-                  f'skipped_mass_edits={len(skipped)}', '# commit<TAB>changed crate paths...']
+                  f'skipped_mass_edits={len(skipped)}' +
+                  (f' since={args.since}' if args.since else ''), '# commit<TAB>changed crate paths...']
         body = ['\t'.join([c] + f) for c, f in rows]
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text('\n'.join(header + body) + '\n', encoding='utf-8', newline='\n')
         print(json.dumps({'commits': len(rows), 'skipped_mass_edits': len(skipped)}))
         return 0
     commits = read_commits(args.commits)
+    if args.execution_family:
+        if args.candidates:
+            scoring.error('the current execution family needs no candidate files')
+        result = execution_churn.score((args.root / CRATE).parent, commits)
+        args.out.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(result, indent=2, sort_keys=True)
+        (args.out / 'churn-baseline.json').write_text(text + '\n', encoding='utf-8')
+        print(text)
+        return 0
+    if not args.candidates:
+        scoring.error('supply a candidate or --execution-family')
     threshold = next((part.split('=')[1] for part in args.commits.read_text(encoding='utf-8').split()
                       if part.startswith('threshold=')), '?')
     model = LibraryModel(args.root / LIB, args.root)

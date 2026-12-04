@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'test_topology')
 
 from court_partition import CEILING  # noqa: E402
 from churn_replay import CRATE, LIB  # noqa: E402
-from module_graph import LibraryModel  # noqa: E402
+from module_graph import LibraryModel, execution_libraries  # noqa: E402
 
 PACKAGE = 'worth-query-execution'
 WORKSPACES = ('Cargo.toml', 'workspaces/worth-query/Cargo.toml', 'workspaces/worth-query-bank-world/Cargo.toml',
@@ -107,6 +107,19 @@ def measures(root):
     return result
 
 
+def execution_edit_reach(root):
+    packages = [lib.parents[1].name for lib in execution_libraries((root / CRATE).parent)]
+    workspaces = {path: metadata(root / path) for path in WORKSPACES}
+    return {
+        package: {
+            path: {'count': len(reach), 'packages': reach}
+            for path, data in workspaces.items()
+            if (reach := edit_reach(data, package)) or any(p['name'] == package for p in data['packages'])
+        }
+        for package in packages
+    }
+
+
 def markdown(result):
     lines = ['# Structural measures: ' + result['package'], '',
              f"- production lines (non-test, own text): {result['production_lines']}",
@@ -131,7 +144,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--root', type=Path, default=Path.cwd())
+    parser.add_argument('--execution-family', action='store_true')
     args = parser.parse_args(argv)
+    if args.execution_family:
+        args.out.mkdir(parents=True, exist_ok=True)
+        result = execution_edit_reach(args.root.resolve())
+        (args.out / 'edit-reach-baseline.json').write_text(
+            json.dumps(result, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        return 0
     result = measures(args.root.resolve())
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'structural-measures.json').write_text(json.dumps(result, indent=1, sort_keys=True) + '\n',

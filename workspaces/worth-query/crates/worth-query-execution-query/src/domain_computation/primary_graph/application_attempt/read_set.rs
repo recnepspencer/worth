@@ -10,14 +10,13 @@ use super::{
 };
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
-use source_facts::validate_source_facts;
+use worth_query_execution_attempt::facade::primary_graph::application_attempt::read_set::source_facts::{merge_source_facts, validate_source_facts};
 pub mod admission;
 pub mod captured_input_transfer;
 pub mod projected_admission;
-pub mod source_facts;
+mod projected_source_validation;
 
 use worth_query_execution_lineage::facade::primary_graph::application_attempt::read_scope::WorthQueryApplicationReadScope;
 use worth_query_execution_lineage::facade::primary_graph::application_attempt::retained_decision_facts::{AuthoringSourceFacts, RetainedSourceFacts};
 use worth_query_execution_lineage::facade::primary_graph::application_attempt::snapshot_lease::WorthQueryApplicationSnapshotLease;
 use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryApplicationOperationInvariantProjectionSnapshot;
-use source_facts::merge_source_facts;

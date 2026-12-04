@@ -7,7 +7,10 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
 
 pub mod publication;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
-pub use publication::PreparedWorkflowInstanceCancellation;
+pub use publication::{
+    PerformedWorkflowInstanceCancellation, PreparedWorkflowInstanceCancellation,
+    WorkflowInstanceCancellationOutcome,
+};
 
 pub mod close;
 pub mod recorded;

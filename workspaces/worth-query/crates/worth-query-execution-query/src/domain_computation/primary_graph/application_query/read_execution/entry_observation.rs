@@ -11,11 +11,11 @@ thread_local! {
 }
 
 pub fn record_kernel_entry(root: EntityId) {
-    if !crate::domain_computation::execution_observation::is_installed() {
+    if !worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed() {
         return;
     }
     if CLEANUP_REGISTERED.with(|registered| !registered.replace(true)) {
-        crate::domain_computation::execution_observation::register_cleanup(clear_observations);
+        worth_query_execution_lineage::facade::domain_computation::execution_observation::register_cleanup(clear_observations);
     }
     ROOT_ENTRIES.with(|entries| {
         let mut entries = entries.borrow_mut();
@@ -59,9 +59,9 @@ mod observation_tests {
         assert_eq!(query_read_kernel_entries_on_this_thread_for_test(), before);
         assert!(!query_read_kernel_entries_by_root_on_this_thread_for_test().contains_key(&root));
         let outer =
-            crate::facade::domain_computation::execution_observation::WorthQueryExecutionObservation::install_on_this_thread();
+            worth_query_execution_lineage::facade::domain_computation::execution_observation::WorthQueryExecutionObservation::install_on_this_thread();
         let inner =
-            crate::facade::domain_computation::execution_observation::WorthQueryExecutionObservation::install_on_this_thread();
+            worth_query_execution_lineage::facade::domain_computation::execution_observation::WorthQueryExecutionObservation::install_on_this_thread();
         record_kernel_entry(root);
         assert_eq!(
             query_read_kernel_entries_on_this_thread_for_test(),
@@ -94,7 +94,7 @@ pub fn component_native_acquisitions_on_this_thread_for_test() -> u64 {
     COMPONENT_NATIVE_ACQUISITIONS.with(Cell::get)
 }
 pub fn record_component_native_acquisition() {
-    if !crate::domain_computation::execution_observation::is_installed() {
+    if !worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed() {
         return;
     }
     COMPONENT_NATIVE_ACQUISITIONS.with(|entries| {
