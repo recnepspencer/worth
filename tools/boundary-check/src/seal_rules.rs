@@ -153,7 +153,11 @@ fn definition_end(t: &[Token<'_>], name: usize, kind: &str) -> usize {
     while at < t.len() {
         match t[at].text {
             ";" => return at,
-            "{" if matches!(kind, "fn" | "struct" | "enum" | "union" | "macro" | "!") => {
+            "{" if matches!(
+                kind,
+                "fn" | "struct" | "enum" | "union" | "trait" | "macro" | "!"
+            ) =>
+            {
                 return close(t, at);
             }
             "(" | "[" if kind == "!" => return close(t, at),

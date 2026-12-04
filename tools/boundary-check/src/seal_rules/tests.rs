@@ -362,3 +362,20 @@ fn unused_test_doors_fail_even_if_named_in_other_definitions() {
         .iter()
         .all(|error| error.message.contains("no references")));
 }
+
+#[test]
+fn a_test_trait_requires_a_reference_outside_its_own_body() {
+    let declaration = "trait DoorForTest { fn matches(&self, other: &dyn DoorForTest); }";
+    let live = format!(
+        "{declaration} impl DoorForTest for () {{ fn matches(&self, _: &dyn DoorForTest) {{}} }} const _: () = ();"
+    );
+    let unused = Inputs::fixture(&[("owner/src/lib.rs", declaration)], "");
+    let errors = check(&unused);
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0]
+        .message
+        .contains("`DoorForTest` has no references"));
+
+    let used = Inputs::fixture(&[("owner/src/lib.rs", &live)], "");
+    assert!(check(&used).is_empty());
+}

@@ -8,6 +8,7 @@ const KERNEL: &str = "worth-query-execution-kernel";
 
 fn fixture(sources: &[(&str, &str, &str)], config: &[(&str, &str)]) -> Findings {
     let mut files: Files = [
+        ("road1.toml", include_str!("../../config/road1.toml")),
         (
             TWIN_POLICY,
             include_str!("../../config/execution-source-twins.toml"),
@@ -295,18 +296,22 @@ fn split_pub_guard_reports_local_functions_and_modules() {
                 LOW,
                 "src/lib.rs",
                 "
-                pub mod exported { pub struct Receipt; }
+                pub mod primary_graph {
+                    pub struct Receipt;
+                    impl Receipt { pub fn crate_local_member(&self) {} }
+                    pub fn crate_local() {}
+                    pub(crate) fn private() {}
+                    fn local(receipt: Receipt) { crate_local(); receipt.crate_local_member(); }
+                }
+                pub mod facade { pub use crate::primary_graph; }
                 pub mod unused {}
-                pub fn crate_local() {}
-                pub(crate) fn private() {}
-                fn local() { crate_local(); }
             ",
             ),
             (
                 HIGH,
                 "src/lib.rs",
                 "
-                use worth_query_execution_lower::exported::Receipt;
+                use worth_query_execution_lower::facade::primary_graph::Receipt;
                 fn inspect(_: Receipt) {}
             ",
             ),
@@ -321,7 +326,8 @@ fn split_pub_guard_reports_local_functions_and_modules() {
     assert_eq!(
         subjects,
         [
-            "worth_query_execution_lower::crate_local",
+            "worth_query_execution_lower::primary_graph::Receipt::crate_local_member",
+            "worth_query_execution_lower::primary_graph::crate_local",
             "worth_query_execution_lower::unused",
         ]
     );
@@ -336,12 +342,7 @@ fn closed_factory_callers_keep_the_registered_split_item_public() {
     let policy = format!("{CONFIG}certification-construction-callers.txt");
     let files = Files::from([
         (split_pub_baseline::PATH.into(), empty),
-        (
-            policy,
-            "query-original-withdrawal app/src/lib.rs
-"
-            .into(),
-        ),
+        (policy, "query-original-withdrawal app/src/lib.rs\n".into()),
     ]);
     let findings = fixture(
         &[(
@@ -355,4 +356,44 @@ fn closed_factory_callers_keep_the_registered_split_item_public() {
     assert!(split_pub_baseline::check(&findings, &files)
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn public_module_reexports_serve_their_actual_audience() {
+    let lower = (
+        LOW,
+        "src/lib.rs",
+        "pub mod submod { pub struct Receipt; impl Receipt { pub fn member(&self) {} } }",
+    );
+    let composition = (
+        FACADE,
+        "src/lib.rs",
+        "pub use worth_query_execution_lower::submod;",
+    );
+    let restricted = (
+        FACADE,
+        "src/lib.rs",
+        "pub(crate) use worth_query_execution_lower::submod;",
+    );
+    assert_eq!(
+        fixture(&[lower, restricted], &[]).count(Rule::Unreachable),
+        2
+    );
+    let internal = fixture(&[lower, composition], &[]);
+    assert_eq!(internal.count(Rule::Unreachable), 1);
+    assert_eq!(internal.split_pub.len(), 2);
+
+    let host = "worth-query-host";
+    let facade = (
+        host,
+        "src/facade.rs",
+        "pub use worth_query_execution::submod;",
+    );
+    let public_host = (host, "src/lib.rs", "pub mod facade;");
+    let private_host = (host, "src/lib.rs", "mod facade;");
+    assert!(fixture(&[lower, composition, public_host, facade], &[])
+        .split_pub
+        .is_empty());
+    let private = fixture(&[lower, composition, private_host, facade], &[]);
+    assert_eq!(private.split_pub.len(), 2);
 }

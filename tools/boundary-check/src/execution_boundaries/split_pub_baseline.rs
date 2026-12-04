@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 use crate::config::{diagnostic, Code, Diagnostic, Files};
 
-use super::{Findings, Rule};
+use super::Findings;
 
 pub(super) const PATH: &str = concat!(
     "tools/boundary-check/config/",
@@ -22,9 +22,8 @@ pub(super) fn from_findings<'a>(findings: &'a Findings, files: &Files) -> BTreeS
         .collect();
 
     findings
-        .details(Rule::Unreachable)
+        .split_pub
         .iter()
-        .chain(&findings.unreachable_modules)
         .map(String::as_str)
         .filter(|name| {
             let (package, _) = name.split_once("::").expect("qualified public item");

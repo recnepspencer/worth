@@ -47,7 +47,7 @@ impl Rule {
 #[derive(Default)]
 pub(super) struct Findings {
     by_rule: BTreeMap<Rule, Vec<String>>,
-    pub(super) unreachable_modules: Vec<String>,
+    pub(super) split_pub: Vec<String>,
 }
 
 impl Findings {

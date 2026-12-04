@@ -15,7 +15,7 @@ use ratchet::{Baseline, Findings, Rule};
 use std::path::Path;
 
 use crate::{
-    config::{diagnostic, strings, Code, Diagnostic, Files, CONFIG},
+    config::{diagnostic, string, strings, table, Code, Diagnostic, Files, CONFIG},
     inputs::Inputs,
 };
 use source_twins::TwinPolicy;
@@ -118,6 +118,7 @@ fn inventory(
         return Err(format!("no packages matched {}", policy.crate_prefix));
     }
     let sources = source_inventory(files, &roots);
+    let consumer_sources = source_inventory(files, &consumer_roots(files, &packages)?);
     let all_roots = packages.iter().map(|(_, root)| *root).collect::<Vec<_>>();
 
     let mut findings = Findings::default();
@@ -151,8 +152,46 @@ fn inventory(
             );
         }
     }
-    item_rules::inspect_sources(&sources, files, &packages, facade, &registry, &mut findings)?;
+    item_rules::inspect_sources(
+        &sources,
+        &consumer_sources,
+        files,
+        &packages,
+        facade,
+        &registry,
+        &mut findings,
+    )?;
     Ok(findings)
+}
+
+fn consumer_roots<'a>(
+    files: &Files,
+    packages: &[(&'a str, &'a str)],
+) -> Result<Vec<(&'a str, &'a str)>, String> {
+    let policy: toml::Value = toml::from_str(read(files, "road1.toml")?)
+        .map_err(|error| format!("road1.toml: {error}"))?;
+    let audience_policy = policy
+        .get("rule_contracts")
+        .and_then(|contracts| contracts.get("query_audience"))
+        .ok_or("road1.toml lacks Query audience policy")?;
+    let audiences = table(audience_policy, "audiences");
+    let entry_facades: Vec<_> = audiences
+        .into_iter()
+        .filter(|audience| {
+            strings(audience, "allowed_bands")
+                .iter()
+                .any(|band| band == "entry")
+        })
+        .map(|audience| string(audience, "package"))
+        .collect();
+    if entry_facades.is_empty() {
+        return Err("road1.toml requires a Query entry audience".into());
+    }
+    Ok(packages
+        .iter()
+        .copied()
+        .filter(|(name, _)| entry_facades.contains(name))
+        .collect())
 }
 
 fn required_name<'a>(policy: &'a toml::Value, name: &str) -> Result<&'a str, String> {

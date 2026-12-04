@@ -12,9 +12,10 @@ use super::{
     ExecutionSource,
 };
 
+#[derive(Default)]
 pub(super) struct Unreachable {
-    pub items: Vec<String>,
-    pub modules: Vec<String>,
+    pub f7: Vec<String>,
+    pub split_pub: Vec<String>,
 }
 
 pub(super) fn unneeded(
@@ -22,78 +23,81 @@ pub(super) fn unneeded(
     sources: &[ExecutionSource<'_>],
     files: &Files,
     roots: &[(&str, &str)],
+    consumer_roots: &[Module],
 ) -> Unreachable {
-    let mut facade_items = BTreeSet::new();
-    let mut visited = BTreeSet::new();
-    for root in scopes
+    let consumer_package = |module: &Module| consumer_roots.iter().any(|root| root[0] == module[0]);
+    let internal_facades = scopes
         .keys()
-        .filter(|module| module.len() == 2 && module[1] == "facade")
-    {
-        facade_items.insert(ItemId {
-            module: root[..1].to_vec(),
-            name: root[1].clone(),
-        });
-        visit_exports(scopes, root, &mut facade_items, &mut visited);
-    }
-
-    let candidates: BTreeMap<_, _> = scopes
+        .filter(|module| module.len() == 2 && module[1] == "facade" && !consumer_package(module));
+    // F7 measures the existing split, including re-exports at its composition boundary.
+    let f7_facades = exported_items(scopes, internal_facades);
+    let consumer_exports = exported_items(scopes, consumer_roots.iter());
+    let split_scopes = scopes
         .iter()
-        .flat_map(|(module, scope)| {
-            let facade_items = &facade_items;
-            scope.items.iter().filter_map(move |(name, declaration)| {
-                let item = ItemId {
-                    module: module.clone(),
-                    name: name.clone(),
-                };
-                (!facade_items.contains(&item)
-                    && (declaration.public || !declaration.members.is_empty()))
-                .then_some((item, declaration))
-            })
-        })
-        .collect();
-    let member_names = candidates
-        .values()
+        .filter(|(module, _)| !consumer_package(module));
+    let member_names = split_scopes
+        .clone()
+        .flat_map(|(_, scope)| scope.items.values())
         .flat_map(|declaration| declaration.members.iter().map(String::as_str))
         .collect();
-    let cross_crate = external_references(scopes, files, sources, roots, &member_names);
-    let mut unused = Vec::new();
-    for (item, declaration) in candidates {
-        let package = &item.module[0];
-        if declaration.public && !cross_crate.items.contains(&item) {
-            unused.push(item.qualified());
-        }
-        unused.extend(
-            declaration
-                .members
-                .iter()
-                .filter(|member| {
-                    !cross_crate
-                        .members
-                        .get(member.as_str())
-                        .is_some_and(|owners| owners.iter().any(|owner| owner != package))
-                })
-                .map(|member| format!("{}::{member}", item.qualified())),
-        );
-    }
-    let modules = scopes
-        .iter()
-        .flat_map(|(module, scope)| {
-            scope.public_modules.iter().map(move |name| ItemId {
+    let references = external_references(scopes, files, sources, roots, &member_names);
+    let mut unused = Unreachable::default();
+
+    for (module, scope) in split_scopes {
+        for (name, declaration) in &scope.items {
+            let id = ItemId {
                 module: module.clone(),
                 name: name.clone(),
-            })
-        })
-        .filter(|id| {
-            !facade_items.contains(id)
-                && !cross_crate.modules.contains(id)
-                && !cross_crate.items.contains(id)
-        })
-        .map(|id| id.qualified())
-        .collect();
-    Unreachable {
-        items: unused,
-        modules,
+            };
+            let f7_local = !f7_facades.contains(&id);
+            let split_local = !consumer_exports.contains(&id);
+            let no_reference = !references.items.contains(&id);
+            if declaration.public && no_reference {
+                if f7_local && !references.reexports.contains(&id) {
+                    unused.f7.push(id.qualified());
+                }
+                if split_local {
+                    unused.split_pub.push(id.qualified());
+                }
+            }
+            if f7_local || split_local {
+                for member in &declaration.members {
+                    if references.has_external_member(&module[0], member) {
+                        continue;
+                    }
+                    let qualified = format!("{}::{member}", id.qualified());
+                    if f7_local {
+                        unused.f7.push(qualified.clone());
+                    }
+                    if split_local {
+                        unused.split_pub.push(qualified);
+                    }
+                }
+            }
+        }
+        for name in &scope.public_modules {
+            let id = ItemId {
+                module: module.clone(),
+                name: name.clone(),
+            };
+            if !consumer_exports.contains(&id) && !references.modules.contains(&id) {
+                unused.split_pub.push(id.qualified());
+            }
+        }
     }
+    unused
+}
+
+fn exported_items<'a>(
+    scopes: &Scopes,
+    roots: impl Iterator<Item = &'a Module>,
+) -> BTreeSet<ItemId> {
+    let mut items = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    for root in roots {
+        visit_exports(scopes, root, &mut items, &mut visited);
+    }
+    items
 }
 
 fn visit_exports(
@@ -132,7 +136,9 @@ fn visit_exports(
         if provided_item(scopes, &target).is_some() && !import.glob {
             output.insert(target);
         } else {
-            output.insert(target.clone());
+            if !import.glob {
+                output.insert(target.clone());
+            }
             let mut child = target.module;
             child.push(target.name);
             visit_exports(scopes, &child, output, visited);
@@ -144,11 +150,41 @@ fn visit_exports(
 struct ExternalReferences {
     items: BTreeSet<ItemId>,
     modules: BTreeSet<ItemId>,
+    // A module re-export gives F7 reach. Only consumer exports exempt its contents
+    // from the per-item baseline, which otherwise requires direct references.
+    reexports: BTreeSet<ItemId>,
+    visited_reexports: BTreeSet<Module>,
     members: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl ExternalReferences {
-    fn record_path(&mut self, scopes: &Scopes, item: ItemId, glob: bool, public: bool) {
+    fn has_external_member(&self, package: &str, member: &str) -> bool {
+        self.members
+            .get(member)
+            .is_some_and(|owners| owners.iter().any(|owner| owner != package))
+    }
+
+    fn record_path(
+        &mut self,
+        scopes: &Scopes,
+        path: &[String],
+        item: ItemId,
+        glob: bool,
+        public: bool,
+    ) {
+        // A re-export can lead through a module outside the definition's ancestry.
+        if !path.starts_with(&item.module) {
+            for len in 2..path.len() {
+                let prefix = &path[..len];
+                if !scopes.contains_key(prefix) {
+                    break;
+                }
+                self.modules.insert(ItemId {
+                    module: prefix[..len - 1].to_vec(),
+                    name: prefix[len - 1].clone(),
+                });
+            }
+        }
         let mut module = item.module.clone();
         // The declaration's ancestor modules may have carried the external path.
         while module.len() > 1 {
@@ -164,7 +200,12 @@ impl ExternalReferences {
         if scopes.contains_key(&child) {
             self.modules.insert(item);
             if public {
-                visit_exports(scopes, &child, &mut self.items, &mut BTreeSet::new());
+                visit_exports(
+                    scopes,
+                    &child,
+                    &mut self.reexports,
+                    &mut self.visited_reexports,
+                );
             }
         } else if !glob {
             self.items.insert(item);
@@ -236,16 +277,12 @@ fn observe_paths(
                     .any(|token| crates.contains(token.text)))
             && let Ok(import) = syn::parse_str::<syn::ItemUse>(&source[token.start..end.end])
         {
+            let public = index > 0 && stream[index - 1].text == "pub";
             exports(&import.tree, &mut Vec::new(), &mut |path, glob, _alias| {
                 if let Some(item) = resolve(scopes, module, path)
                     && item.module.first().is_some_and(|package| package != owner)
                 {
-                    references.record_path(
-                        scopes,
-                        item,
-                        glob,
-                        super::mechanisms::is_public(&import.vis),
-                    );
+                    references.record_path(scopes, path, item, glob, public);
                 }
             });
         }
@@ -262,7 +299,7 @@ fn observe_paths(
             if let Some(item) = resolve(scopes, module, &path)
                 && item.module.first().is_some_and(|package| package != owner)
             {
-                references.record_path(scopes, item, false, false);
+                references.record_path(scopes, &path, item, false, false);
             }
         }
         // Syntax supplies a member name for method calls and associated paths,

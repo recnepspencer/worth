@@ -36,6 +36,9 @@ F9 applies when the split introduces the kernel crate.
 The split crate visibility check uses the public-reach inventory and checks each
 crate-local bare `pub` item against the
 [generated baseline](../../../tools/boundary-check/config/split-crate-pub-baseline.txt).
+Consumer exports are resolved from the Query entry audiences in
+[the boundary policy](../../../tools/boundary-check/config/road1.toml).
+Internal facade re-exports still contribute reach to F7.
 When a baseline entry becomes unnecessary, regenerate the file from the root.
 The command refuses new entries, and CI compares the file against the PR base.
 
