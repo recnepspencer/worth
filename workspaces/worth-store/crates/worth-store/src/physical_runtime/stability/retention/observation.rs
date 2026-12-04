@@ -77,9 +77,11 @@ impl PhysicalReadProtectionObservation {
     pub const fn releases(self) -> u64 {
         self.releases
     }
+    /// Ordered-index operations issued by the registry.
     pub const fn index_probes(self) -> u64 {
         self.index_probes
     }
+    /// Key comparisons and entries yielded by ordered-index scans.
     pub const fn examined_entries(self) -> u64 {
         self.examined_entries
     }

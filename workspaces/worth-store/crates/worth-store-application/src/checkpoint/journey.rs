@@ -103,7 +103,7 @@ pub(crate) fn without_reclaim(
                     if let Some(observe) = before_acknowledgement {
                         observe();
                     }
-                    let result = acknowledge(owner, &attempt, execution, context)?;
+                    let result = acknowledge(serving, owner, &attempt, execution, context)?;
                     if let Some(observe) = after_acknowledgement {
                         observe();
                     }
@@ -150,7 +150,7 @@ pub(super) fn recover(
                 if attempt.observation().selected_generation.is_none() {
                     drive_selection(serving, &attempt, context, None)?;
                 }
-                let result = acknowledge(owner, &attempt, execution, context)?;
+                let result = acknowledge(serving, owner, &attempt, execution, context)?;
                 super::physical_checkpoint::complete(
                     serving,
                     &attempt,
@@ -268,6 +268,7 @@ pub(super) fn drive_selection(
 }
 
 pub(super) fn acknowledge(
+    serving: &ServingPhysicalRuntime,
     owner: &HomeCheckpointOwner,
     attempt: &HomeCheckpointAttempt,
     execution: &ExecutionRequest<'_, '_>,
@@ -300,6 +301,7 @@ pub(super) fn acknowledge(
             .ok_or_else(|| Denial::RecoveryRequired(attempt.observation()))?,
         bytes: super::manifest::HEADER_BYTES + native.admission_section_len() + world.bytes().len(),
     };
+    serving.reset_checkpoint_journal_growth();
     attempt.finish(result);
     Ok(result)
 }

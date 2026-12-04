@@ -14,17 +14,10 @@ impl PhysicalCurrentRootOwner {
         self.lock_publication_state().durable_root.clone()
     }
 
-    /// Never waits: scheduling observations retry later instead.
-    pub(in crate::physical_runtime) fn try_record_anchors(
+    pub(in crate::physical_runtime) fn record_anchors(
         &self,
-    ) -> Option<worth_store_physical_format::RecordAnchorTable> {
-        match self.state.try_lock() {
-            Ok(state) => Some(state.current_root.record_anchors()),
-            Err(std::sync::TryLockError::Poisoned(error)) => {
-                Some(error.into_inner().current_root.record_anchors())
-            }
-            Err(std::sync::TryLockError::WouldBlock) => None,
-        }
+    ) -> std::sync::Arc<worth_store_physical_format::RecordAnchorTable> {
+        self.record_anchor_snapshot.load_full()
     }
 
     pub(in crate::physical_runtime) fn into_recovery_root_basis(

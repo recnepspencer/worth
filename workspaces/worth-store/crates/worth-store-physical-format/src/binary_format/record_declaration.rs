@@ -84,7 +84,8 @@ impl PhysicalRecordFormatDeclaration {
         self.encode()
     }
 
-    pub(crate) fn decode(bytes: [u8; 10]) -> Result<Self, PhysicalRecordFormatDenial> {
+    /// Decodes an observed canonical format identity without granting runtime admission.
+    pub fn decode(bytes: [u8; 10]) -> Result<Self, PhysicalRecordFormatDenial> {
         let version = u16::from_le_bytes([bytes[0], bytes[1]]);
         if version != PhysicalRecordFormatVersion::V2 as u16 {
             return Err(PhysicalRecordFormatDenial::UnsupportedVersion(version));

@@ -265,16 +265,33 @@ pub trait RuntimeWorldDurableMedium: Debug + Send + Sync {
     fn withdraw_staged_publication(&self, _subject: &WorldDurableArtifact) -> bool {
         false
     }
-    /// Offer World's occurrence to this thread's next Relational canonical
-    /// commit. `false` when the medium cannot carry it.
-    fn attach_occurrence_follower(
+    /// Offers World's occurrence to one canonical commit during the returned
+    /// scope. An unsupported medium declines the offer.
+    fn scope_occurrence_follower(
         &self,
         _follower: std::sync::Arc<dyn WorldOccurrenceFollower>,
-    ) -> bool {
-        false
+    ) -> Option<WorldOccurrenceFollowerScope> {
+        None
     }
-    /// Withdraw an offered follower no commit consumed.
-    fn detach_occurrence_follower(&self) {}
+}
+
+/// Holds the medium's synchronous occurrence offer until the Relational leg
+/// returns or unwinds.
+#[must_use]
+pub struct WorldOccurrenceFollowerScope(Option<Box<dyn FnOnce()>>);
+
+impl WorldOccurrenceFollowerScope {
+    pub fn new(withdraw: impl FnOnce() + 'static) -> Self {
+        Self(Some(Box::new(withdraw)))
+    }
+}
+
+impl Drop for WorldOccurrenceFollowerScope {
+    fn drop(&mut self) {
+        if let Some(withdraw) = self.0.take() {
+            withdraw();
+        }
+    }
 }
 
 use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Retry};

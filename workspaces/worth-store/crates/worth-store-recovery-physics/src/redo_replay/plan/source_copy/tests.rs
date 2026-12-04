@@ -1,4 +1,5 @@
 use super::*;
+const DOMAIN: &[u8] = b"store.physical.extent-copy-publication.v1";
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::store_namespace::*;
 use worth_store_physical_format::*;

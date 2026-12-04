@@ -69,6 +69,7 @@ pub(in crate::physical_runtime::record_serving) fn prepare_canonical_payload(
     }
     Ok(CanonicalRecordAppendPayload {
         batch: RecordAppendBatch {
+            anchored_member_extent_budget: batch.anchored_member_extent_budget,
             records,
             anchor_advances,
         },

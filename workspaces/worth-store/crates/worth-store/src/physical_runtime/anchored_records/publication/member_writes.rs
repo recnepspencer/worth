@@ -105,7 +105,7 @@ impl MemberWritePlan {
             let index = *written.entry(key).or_insert(next);
             sources.push(MemberSource::Written(index));
             if index == next {
-                grouping.push(key, bytes, capacity);
+                grouping.push(key, bytes, capacity)?;
             }
         }
         let batches = grouping
@@ -153,9 +153,24 @@ impl MemberWritePlan {
 
 impl BatchGrouping {
     /// Adds one content, closing the open batch first when it is full.
-    fn push(&mut self, key: [u8; 32], bytes: Vec<u8>, capacity: BatchCapacity) {
+    fn push(
+        &mut self,
+        key: [u8; 32],
+        bytes: Vec<u8>,
+        capacity: BatchCapacity,
+    ) -> Result<(), Failure> {
         let length = bytes.len() as u64;
         let extent = usize::from(capacity.is_extent(length));
+        if extent > capacity.extents {
+            return Err(Failure::Batch(
+                crate::physical_runtime::RecordAppendDenial::ArenaAllocationUnavailable(
+                    crate::physical_runtime::ArenaAllocationDenial::RangeBudget {
+                        required: extent,
+                        maximum: capacity.extents,
+                    },
+                ),
+            ));
+        }
         let full = self.open.len() == capacity.records
             || self.open_bytes + length > capacity.bytes
             || self.open_extents + extent > capacity.extents;
@@ -167,6 +182,7 @@ impl BatchGrouping {
         self.open.push((key, bytes));
         self.open_bytes += length;
         self.open_extents += extent;
+        Ok(())
     }
 
     fn into_batches(mut self) -> Vec<Vec<([u8; 32], Vec<u8>)>> {
@@ -185,8 +201,10 @@ impl PlannedMemberBatch {
             keys.push((key, bytes.len() as u64));
             builder = builder.push_owned(bytes);
         }
+        let mut batch = builder.build().map_err(Failure::Batch)?;
+        batch.anchored_member_extent_budget = true;
         Ok(Self {
-            batch: builder.build().map_err(Failure::Batch)?,
+            batch,
             contents: keys,
         })
     }

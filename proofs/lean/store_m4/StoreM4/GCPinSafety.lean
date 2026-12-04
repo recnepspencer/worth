@@ -4,7 +4,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/pin_table_kernel/transitions.rs:164-222 sha256:bfc5144a73023b130ab9a69436db88070b506b262c3a9052c2158e96611c98d6
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/pin_table_kernel/transitions.rs:224-340 sha256:655032bffbe18ed09432badd6854747fdf99a79a07e7a689cec360e0a96951ac
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/pin_table/core.rs:120-162 sha256:aa878e944bd5ebb57d83d9f428c5f39421dd95fed5e031cc01bad23e77ad1cf1
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/retention/registrations/reclaim_guard.rs:9-39 sha256:dfd39db11714d79ce9571ece1dc27589a9ad21ad924f0cf396930d07fbb7aad2
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/retention/registrations/reclaim_guard.rs:9-34 sha256:8e53209b4f7b55185dbf4edafe4a60dc981b7d158e5bfc235e83e85469cda866
 
 import StoreM4.PinSafety
 

@@ -75,6 +75,22 @@ impl ArenaReservation {
         }
     }
 
+    pub(in crate::physical_runtime::record_serving) fn reserve_batch(
+        owner: &SharedArenaAllocationOwner,
+        lengths: &[u64],
+        anchored_member_budget: bool,
+    ) -> Result<Vec<Self>, ArenaAllocationDenial> {
+        let claims = owner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reserve_batch(lengths, anchored_member_budget)?;
+        Ok(claims
+            .into_iter()
+            .map(|(token, range)| Self::from_reserved(owner, token, range))
+            .collect())
+    }
+
+    #[cfg(test)]
     pub(in crate::physical_runtime::record_serving) fn reserve(
         owner: &SharedArenaAllocationOwner,
         bytes: u64,

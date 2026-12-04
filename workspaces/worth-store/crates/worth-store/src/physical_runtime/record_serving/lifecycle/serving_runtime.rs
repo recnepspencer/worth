@@ -32,6 +32,7 @@ mod terminal_head_retirement;
 
 pub struct ServingPhysicalRuntime {
     journal_registry: crate::physical_runtime::OrderedJournalRegistry,
+    journal_growth: std::sync::Arc<crate::physical_runtime::ordered_journal::JournalGrowthTally>,
     scrub: crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner,
     blob_declarations: std::sync::Mutex<()>,
     blob_index_publications: std::sync::Mutex<()>,
@@ -51,14 +52,15 @@ impl ServingPhysicalRuntime {
     ) -> Result<Self, super::super::RecordServingAdmissionInspectionRequired> {
         match PhysicalStoreInstanceParts::from_record_admission(foundation) {
             Ok(parts) => {
+                let journals =
+                    crate::physical_runtime::ordered_journal::OrderedJournalState::default();
                 let serving = Self {
                     journal_registry,
                     scrub: crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner::new(),
                     blob_declarations: std::sync::Mutex::new(()),
                     blob_index_publications: std::sync::Mutex::new(()),
-                    ordered_journals: std::sync::Arc::new(
-                        std::sync::Mutex::new(Default::default()),
-                    ),
+                    journal_growth: journals.growth.clone(),
+                    ordered_journals: std::sync::Arc::new(std::sync::Mutex::new(journals)),
                     anchored_records: std::sync::Arc::new(
                         std::sync::Mutex::new(Default::default()),
                     ),

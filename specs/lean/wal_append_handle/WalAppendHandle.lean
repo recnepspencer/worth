@@ -15,6 +15,9 @@ Mirrors
                                      (seals the cache), `begin_artifact_append_mutation` -> `admission`
   workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/
     managed_work/worker_pool.rs      `dispatch`, `park`               -> `dispatch`, `finish`
+    managed_work/worker.rs           `WorkerSettlement::drop`       -> `panicJob`
+  workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/
+    allocation/batch_reservation.rs `reserve_batch`                 -> `BatchCapacity.reserve`
 
 Media. A path is the list of components of a coordination key below the
 artifact tree root; it names a file identity, and a file has a length. A
@@ -73,9 +76,14 @@ is free to take it, so no job waits behind a running one.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-72 sha256:0beed307c64e6acc3d93b79dc2e86eb21c2333d33fecf4f2d642fa67da331a39
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:97168c41d1f9ccc48bd0ca38f3377f00ac403e872dcf65e5f55afd206a4c0911
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:271-344 sha256:a134572abb40daf3ba720610dd0f31ffe0c9b18146f50c7e5a4fa812bd4abfec
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:46-99 sha256:f530aba992a15cf6533624041e81092d285aa8f3ca476a74eafa854a0fba37cf
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:148-183 sha256:a86b2971b8c5fff9d5e5e2bdbdd5bfb34d5fbd33ffe0eeace3b98804247d9689
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:186-204 sha256:a2df36eaeb30bcbae77ac191db7be54586764b7e4949b19b37af874bd892ca8d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:45-146 sha256:2b57003f3f71d3f62308d336ac08b9215b9e54283031eee5e2de0a45f4167795
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:148-186 sha256:4740ade838cf301f3affc73293217f70955b32359dc593f413ab5777e451cf85
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:189-207 sha256:9899866c6d705c949e1c86d92bf368cad31f6fda2d375c99b2c3771a92fff100
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:6-53 sha256:f3517f3ce396803e4a519b8cb9ce42a80c2a47bc11ddb824ad4dfa3962d8721b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:79-107 sha256:8ab27dda99e50e5f07bbefcd8e016e5bb5c7a1ce31963703aa89f18204339eb0
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation/batch_reservation.rs:7-63 sha256:f5c136119a61a26cb6d8d9f0bd9b8e70a2d3a13a60805c7a56a41f66144fccc8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:324-333 sha256:cfc16f20911f70d3462e2a04443abc9d120b2770cc14577293d3bc3c272794c7
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reservation.rs:78-91 sha256:ae8ac3bb535cf400bba100d0482693249ecf310c8f9ab2862a30bc337cf2a82e
 namespace WalAppendHandle
 
 /-! ## Media -/
@@ -535,7 +543,7 @@ theorem vectorTrace_writes : vectorEnd.writes.length = 8 := by decide
 
 /-! ## Reused managed-mutation workers -/
 
-def maxParked : Nat := 4
+namespace WorkerReuse
 
 /-- `parked = free + queued`; `running` workers each run one job. -/
 structure Pool where
@@ -545,11 +553,15 @@ structure Pool where
   running : Nat
   spawns : Nat
   stopping : Bool
+  limit : Nat
+  exited : Nat
+  joined : Nat
 
-def Pool.Inv (p : Pool) : Prop := p.parked = p.free + p.queued ∧ p.parked ≤ maxParked
+def Pool.Inv (p : Pool) : Prop := p.parked = p.free + p.queued ∧ p.parked ≤ p.limit
 
 /-- `dispatch`: a free parked worker takes the job, else a new worker runs it. -/
-def dispatch (p : Pool) : Pool :=
+def dispatch (prior : Pool) : Pool :=
+  let p := { prior with exited := 0, joined := prior.joined + prior.exited }
   if p.stopping = false ∧ p.free > 0 then { p with free := p.free - 1, queued := p.queued + 1 }
   else { p with running := p.running + 1, spawns := p.spawns + 1 }
 
@@ -561,15 +573,16 @@ def pickup (p : Pool) : Pool :=
 
 /-- `park`: a finished worker parks unless stopping or the bound is full. -/
 def finish (p : Pool) : Pool :=
-  if p.stopping = false ∧ p.free + p.queued < maxParked then
+  if p.stopping = false ∧ p.free + p.queued < p.limit then
     { p with running := p.running - 1, parked := p.parked + 1, free := p.free + 1 }
-  else { p with running := p.running - 1 }
+  else { p with running := p.running - 1, exited := p.exited + 1 }
 
 /-- `stop`: every free parked worker exits; queued jobs still run. -/
-def stop (p : Pool) : Pool := { p with stopping := true, parked := p.queued, free := 0 }
+def stop (p : Pool) : Pool :=
+  { p with stopping := true, parked := p.queued, free := 0, exited := p.exited + p.free }
 
 theorem dispatch_inv (p : Pool) (h : p.Inv) : (dispatch p).Inv := by
-  unfold dispatch Pool.Inv at *; split <;> simp_all <;> omega
+  unfold dispatch Pool.Inv at *; dsimp; split <;> simp_all <;> omega
 
 theorem pickup_inv (p : Pool) (h : p.Inv) : (pickup p).Inv := by
   unfold pickup Pool.Inv at *; split <;> simp_all <;> omega
@@ -584,8 +597,10 @@ theorem stop_inv (p : Pool) (h : p.Inv) : (stop p).Inv := by
 theorem queued_has_worker (p : Pool) (h : p.Inv) : p.queued ≤ p.parked := by
   unfold Pool.Inv at h; omega
 
-theorem finish_bounded (p : Pool) (h : p.Inv) : (finish p).parked ≤ maxParked :=
-  (finish_inv p h).2
+theorem finish_bounded (p : Pool) (h : p.Inv) : (finish p).parked ≤ p.limit := by
+  have invariant := (finish_inv p h).2
+  unfold finish at invariant ⊢
+  split <;> simp_all
 
 /-- One mutation on a warm pool: dispatch, wake, run, park. -/
 def mutation (p : Pool) : Pool := finish (pickup (dispatch p))
@@ -594,11 +609,11 @@ theorem warm_mutation_spawns_nothing (p : Pool) (h : p.Inv) (hs : p.stopping = f
     (hf : p.free ≥ 1) (hq : p.queued = 0) :
     (mutation p).spawns = p.spawns ∧ (mutation p).free = p.free ∧ (mutation p).queued = 0 ∧
     (mutation p).stopping = false ∧ (mutation p).Inv := by
-  obtain ⟨parked, free, queued, running, spawns, stopping⟩ := p
-  simp only [Pool.Inv, maxParked] at h hf hq hs ⊢
+  obtain ⟨parked, free, queued, running, spawns, stopping, limit, exited, joined⟩ := p
+  simp only [Pool.Inv] at h hf hq hs ⊢
   subst hq hs
-  have hfree : free - 1 < 4 := by omega
-  simp [mutation, dispatch, pickup, finish, maxParked, hfree,
+  have hfree : free - 1 < limit := by omega
+  simp [mutation, dispatch, pickup, finish, hfree,
     show free > 0 by omega]
   omega
 
@@ -628,13 +643,13 @@ theorem iter_pickup (k : Nat) (q : Pool) (hk : k ≤ q.queued) (hp : k ≤ q.par
     congr 1 <;> (try dsimp only) <;> omega
 
 theorem iter_finish_stopping (k : Nat) (q : Pool) (hs : q.stopping = true) :
-    iter finish k q = { q with running := q.running - k } := by
+    iter finish k q = { q with running := q.running - k, exited := q.exited + k } := by
   induction k generalizing q with
   | zero => simp [iter]
   | succ k ih =>
     simp only [iter, finish, hs, Bool.true_eq_false, false_and, ↓reduceIte]
     rw [ih]
-    · congr 1; dsimp only; omega
+    · congr 1 <;> (try dsimp only) <;> omega
     · rfl
 
 /-- After stop, queued jobs are taken and every running job finishes: no
@@ -645,5 +660,73 @@ theorem stopped_pool_drains (p : Pool) :
   rw [iter_pickup p.queued (stop p) (by simp [stop]) (by simp [stop]),
     iter_finish_stopping _ _ (by simp [stop])]
   simp [stop]
+
+/-- Dispatch owns the handle table. Exits already announced at dispatch are all
+joined, including on the branch that reuses a parked worker. -/
+theorem exited_handles_reaped_on_dispatch (p : Pool) :
+    (dispatch p).exited = 0 ∧ (dispatch p).joined = p.joined + p.exited := by
+  unfold dispatch
+  dsimp
+  split <;> simp
+
+inductive TerminalFact
+  | completed | provenNoEffect | workerPanicked
+  deriving DecidableEq
+
+/-- Execution can retain a physical fact before the worker publishes it. -/
+structure Attempt where
+  retained : Option TerminalFact
+  visible : Option TerminalFact
+
+def panicJob (p : Pool) (a : Attempt) : Pool × Attempt :=
+  let fact := a.retained.getD .workerPanicked
+  ({ p with running := p.running - 1, exited := p.exited + 1 },
+   match a.visible with
+   | some _ => a
+   | none => ⟨some fact, some fact⟩)
+
+theorem panicked_job_terminates_attempt (p : Pool) (a : Attempt)
+    (pending : a.visible = none) :
+    (panicJob p a).2.visible = some (a.retained.getD .workerPanicked) ∧
+    (panicJob p a).1.exited = p.exited + 1 := by
+  simp [panicJob, pending]
+
+theorem panicked_job_preserves_visible_fact (p : Pool) (a : Attempt) (fact : TerminalFact)
+    (published : a.visible = some fact) : (panicJob p a).2 = a := by
+  simp [panicJob, published]
+
+end WorkerReuse
+
+namespace BatchCapacity
+
+structure RangeIndex where
+  occupied : Nat
+  capacity : Nat
+
+/-- The allocator's single locked transition admits exact claims only after
+it budgets every requested extent and every tail left in a newly opened arena. -/
+def reserve (s : RangeIndex) (extents tails : Nat) : Option RangeIndex :=
+  if s.occupied + extents + tails ≤ s.capacity then
+    some { s with occupied := s.occupied + extents + tails }
+  else none
+
+theorem reservation_sound (s next : RangeIndex) (extents tails : Nat)
+    (accepted : reserve s extents tails = some next) :
+    extents + tails ≤ s.capacity - s.occupied ∧ next.occupied ≤ next.capacity := by
+  unfold reserve at accepted
+  split at accepted
+  · injection accepted with eq
+    subst next
+    dsimp
+    omega
+  · simp at accepted
+
+theorem zero_headroom_refuses_extents (s : RangeIndex) (extents tails : Nat)
+    (full : s.capacity ≤ s.occupied) (positive : 0 < extents) :
+    reserve s extents tails = none := by
+  have refused : ¬ s.occupied + extents + tails ≤ s.capacity := by omega
+  simp [reserve, refused]
+
+end BatchCapacity
 
 end WalAppendHandle
