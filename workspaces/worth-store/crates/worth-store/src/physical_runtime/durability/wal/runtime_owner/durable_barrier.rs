@@ -43,22 +43,15 @@ impl PhysicalWalRuntimeState {
         let Some(durable_end) = self.durable_lsn_end else {
             return false;
         };
-        let entries = self.segments.entries();
-        let Some(first_retained) =
-            crate::physical_runtime::durability::checkpoint::first_required_segment(
-                entries,
-                durable_end,
-                durable_end,
-            )
-        else {
-            return false;
-        };
-        first_retained > 0
-            && super::super::reclamation::segment_is_reclaimable(
-                entries[0],
-                &self.unresolved_retirement_spans,
-                &self.copy_obligations,
-                durable_end.get(),
-            )
+        self.segments
+            .first_closed_before(durable_end)
+            .is_some_and(|first| {
+                super::super::reclamation::segment_is_reclaimable(
+                    first,
+                    &self.unresolved_retirement_spans,
+                    &self.copy_obligations,
+                    durable_end.get(),
+                )
+            })
     }
 }

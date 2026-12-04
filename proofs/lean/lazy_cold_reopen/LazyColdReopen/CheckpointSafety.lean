@@ -1,4 +1,4 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/checkpoint_cutover.rs:40-56 sha256:623c22e75320a6dfb94a328d9052541c9c4ec28ebcb112facdfb92be0a985fc9
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/checkpoint_cutover.rs:41-57 sha256:623c22e75320a6dfb94a328d9052541c9c4ec28ebcb112facdfb92be0a985fc9
 import LazyColdReopen.ReadEvictSafety
 
 /-!

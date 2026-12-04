@@ -14,9 +14,28 @@ impl PhysicalWalRuntimeOwner {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         crate::physical_runtime::PhysicalRecoveryWalTail::from_inventory(
             state.durable_lsn_end,
-            state.segments.entries(),
+            state.segments.entries(super::RecoveryScanToken(())),
             state.sealed,
         )
+    }
+
+    pub(in crate::physical_runtime) fn reopened_wal_segments(&self) -> Vec<((u64, u64), u64)> {
+        self.shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .segments
+            .entries(super::RecoveryScanToken(()))
+            .iter()
+            .map(|entry| {
+                (
+                    (
+                        entry.identity().segment().get(),
+                        entry.identity().generation().get(),
+                    ),
+                    entry.byte_count(),
+                )
+            })
+            .collect()
     }
 
     pub(in crate::physical_runtime) fn bind_publication_retention(

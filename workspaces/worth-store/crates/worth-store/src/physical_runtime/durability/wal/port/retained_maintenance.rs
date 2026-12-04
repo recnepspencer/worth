@@ -36,15 +36,16 @@ impl PhysicalWalAppendPort {
                             start,
                             end,
                         ))
-                        && state.segments.entries().iter().any(|entry| {
-                            entry.identity().segment().get() == segment
-                                && entry.identity().generation().get() == generation
-                                && entry.lsn_range().start().get() <= start
-                                && entry.lsn_range().end_exclusive().get() >= end
-                                && offset
-                                    .checked_add(bytes)
-                                    .is_some_and(|end| end <= entry.byte_count())
-                        })
+                        && state
+                            .segments
+                            .get(segment, generation)
+                            .is_some_and(|entry| {
+                                entry.lsn_range().start().get() <= start
+                                    && entry.lsn_range().end_exclusive().get() >= end
+                                    && offset
+                                        .checked_add(bytes)
+                                        .is_some_and(|end| end <= entry.byte_count())
+                            })
                 })
                 .cloned()
         }

@@ -13,6 +13,8 @@ mod operation;
 mod outcome;
 mod progression;
 mod recovery;
+mod scratch;
+pub(in crate::physical_runtime) use scratch::{WalFrameScratch, WalGroupScratch};
 mod settlement;
 mod staging;
 mod successor;

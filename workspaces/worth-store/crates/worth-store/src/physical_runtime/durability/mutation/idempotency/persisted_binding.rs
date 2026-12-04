@@ -26,18 +26,23 @@ pub(in crate::physical_runtime) struct PersistedPhysicalMutationAttemptBinding {
 impl PersistedPhysicalMutationAttemptBinding {
     pub(in crate::physical_runtime) fn from_allocated(
         binding: &AllocatedPhysicalMutationAttemptBinding,
+        encoded: &[u8],
     ) -> Self {
-        let mut persisted = Self {
+        let persisted = Self {
             key: binding.key().clone(),
             fingerprint: binding.fingerprint(),
             mutation: binding.mutation_identity(),
             group: binding.group_binding(),
             member: binding.member(),
             redo_digest: CanonicalDigestId::new(binding.redo_digest()),
-            bytes: Box::default(),
+            bytes: encoded.into(),
         };
-        persisted.bytes = persisted.encode().into_boxed_slice();
-        debug_assert_eq!(persisted.bytes(), binding.encode_persisted());
+        #[cfg(debug_assertions)]
+        {
+            let mut exact = super::canonical_encoding::CanonicalBindingComparison::new(encoded);
+            persisted.encode_into(&mut exact);
+            debug_assert!(exact.matches());
+        }
         persisted
     }
 
@@ -99,13 +104,39 @@ impl PersistedPhysicalMutationAttemptBinding {
         *self.redo_digest.bytes()
     }
 
+    #[cfg(test)]
     fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(320);
+        let mut bytes = Vec::new();
         self.encode_into(&mut bytes);
         bytes
     }
 
     fn encode_into(&self, bytes: &mut impl CanonicalBindingEncoding) {
+        AttemptBindingFields {
+            key: &self.key,
+            fingerprint: self.fingerprint,
+            mutation: self.mutation,
+            group: self.group,
+            member: self.member,
+            redo_digest: *self.redo_digest.bytes(),
+        }
+        .write(bytes);
+    }
+}
+
+/// Borrowed canonical fields shared by the live member writer and reopen
+/// comparison. The stored representation carries the immutable byte field too.
+pub(super) struct AttemptBindingFields<'a> {
+    pub(super) key: &'a super::PhysicalMutationIdempotencyKey,
+    pub(super) fingerprint: crate::physical_runtime::PhysicalMutationRequestFingerprint,
+    pub(super) mutation: crate::physical_runtime::PhysicalMutationIdentity,
+    pub(super) group: crate::physical_runtime::PhysicalDurabilityGroupMemberBinding,
+    pub(super) member: crate::physical_runtime::PhysicalWalMemberBasis,
+    pub(super) redo_digest: [u8; 32],
+}
+
+impl AttemptBindingFields<'_> {
+    pub(super) fn write(&self, bytes: &mut impl CanonicalBindingEncoding) {
         let lease = self.key.lease();
         let range = self.member.lsn_range();
         bytes.field(worth_store_wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN);
@@ -127,6 +158,6 @@ impl PersistedPhysicalMutationAttemptBinding {
         bytes.field(&self.member.member_identity().bytes());
         bytes.write(&range.start().get().to_le_bytes());
         bytes.write(&range.end_exclusive().get().to_le_bytes());
-        bytes.field(self.redo_digest.bytes());
+        bytes.field(&self.redo_digest);
     }
 }

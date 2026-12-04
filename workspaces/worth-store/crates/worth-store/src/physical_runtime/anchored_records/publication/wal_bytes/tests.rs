@@ -196,18 +196,20 @@ fn wal_bytes(
 ) -> u64 {
     let range =
         WalLsnRange::new(LogSequenceNumber::new(LSN), LogSequenceNumber::new(LSN + 1)).unwrap();
-    let redo = CanonicalRedoRecords::from_prepared_records(
+    let mut redo = Vec::new();
+    CanonicalRedoRecords::from_prepared_records(
         vec![bytes],
         range,
         &[CanonicalVec::try_from_sorted(claims).unwrap()],
         projection,
+        &mut redo,
     );
     // The fixed attempt-binding field has a separate encoder and no record
     // entries. Frame the real redo bytes with its fixed-width envelope.
     let mut member = ATTEMPT_BINDING.to_le_bytes().to_vec();
     member.resize(member.len() + ATTEMPT_BINDING as usize, 0);
-    member.extend_from_slice(&(redo.encoded().len() as u64).to_le_bytes());
-    member.extend_from_slice(redo.encoded());
+    member.extend_from_slice(&(redo.len() as u64).to_le_bytes());
+    member.extend_from_slice(&redo);
     encode_wal_frame_v1(
         WalFrameV1EncodeRequest::from_segment_identity(
             WalSegmentIdentity::new(1, 1).unwrap(),

@@ -33,6 +33,7 @@ impl PhysicalWalCheckpointCutover<'_> {
                 self.state
                     .durable_lsn_end
                     .expect("an admitted checkpoint cutover has a durable WAL frontier"),
+                super::reclamation::RecoveryScanToken::at_checkpoint(self),
             )
             .expect("an admitted checkpoint cutover has a nonempty WAL inventory")
     }

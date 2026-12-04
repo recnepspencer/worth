@@ -19,6 +19,14 @@ impl CanonicalBindingEncoding for Vec<u8> {
     }
 }
 
+impl CanonicalBindingEncoding for &mut [u8] {
+    fn write(&mut self, bytes: &[u8]) {
+        let (field, remainder) = std::mem::take(self).split_at_mut(bytes.len());
+        field.copy_from_slice(bytes);
+        *self = remainder;
+    }
+}
+
 pub(super) struct CanonicalBindingComparison<'bytes> {
     remaining: &'bytes [u8],
     equal: bool,

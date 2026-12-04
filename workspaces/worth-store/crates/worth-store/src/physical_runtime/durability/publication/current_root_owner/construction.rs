@@ -49,7 +49,6 @@ impl PhysicalCurrentRootOwner {
                     },
                 durable_root: current_root.clone(),
                 committed: Default::default(),
-                taken_bytes: 0,
                 superseded: Vec::new(),
                 unpublished: Vec::new(),
                 current_root,

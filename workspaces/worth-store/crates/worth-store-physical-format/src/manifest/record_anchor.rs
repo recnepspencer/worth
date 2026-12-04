@@ -36,6 +36,11 @@ impl RecordAnchorName {
         Some(Self(padded))
     }
 
+    /// The canonical fixed-width spelling used in the root and WAL wire.
+    pub const fn padded_bytes(&self) -> &[u8; RECORD_ANCHOR_NAME_BYTES] {
+        &self.0
+    }
+
     pub fn as_str(&self) -> &str {
         let end = self
             .0
@@ -181,38 +186,56 @@ impl RecordAnchorTable {
         self.get(name).map_or(0, RecordAnchor::generation)
     }
 
-    pub fn advanced(self, advance: RecordAnchorAdvance) -> Result<Self, RecordAnchorAdvanceDenial> {
-        let current = self.generation(advance.name);
-        if current != advance.expected_generation {
+    pub fn advanced(
+        mut self,
+        advance: RecordAnchorAdvance,
+    ) -> Result<Self, RecordAnchorAdvanceDenial> {
+        self.apply(advance)?;
+        Ok(self)
+    }
+
+    /// Replaces an existing anchor in its slot. Only a newly named anchor
+    /// shifts any neighbors, inside the fixed on-wire table.
+    fn apply(&mut self, advance: RecordAnchorAdvance) -> Result<(), RecordAnchorAdvanceDenial> {
+        let index = self
+            .entries
+            .partition_point(|entry| entry.is_some_and(|anchor| anchor.name < advance.name));
+        let current = self
+            .entries
+            .get(index)
+            .copied()
+            .flatten()
+            .filter(|anchor| anchor.name == advance.name);
+        let generation = current.map_or(0, RecordAnchor::generation);
+        if generation != advance.expected_generation {
             return Err(RecordAnchorAdvanceDenial::GenerationConflict {
-                current,
+                current: generation,
                 expected: advance.expected_generation,
             });
         }
-        let next = RecordAnchor {
+        if current.is_none() {
+            if self.entries[MAXIMUM_RECORD_ANCHORS - 1].is_some() {
+                return Err(RecordAnchorAdvanceDenial::TableFull);
+            }
+            if index + 1 < MAXIMUM_RECORD_ANCHORS {
+                self.entries
+                    .copy_within(index..MAXIMUM_RECORD_ANCHORS - 1, index + 1);
+            }
+        }
+        self.entries[index] = Some(RecordAnchor {
             name: advance.name,
             record: advance.record,
             record_payload_sha256: advance.record_payload_sha256,
             generation: advance.next_generation(),
-        };
-        let mut anchors: Vec<RecordAnchor> = self.iter().filter(|a| a.name != next.name).collect();
-        if anchors.len() == MAXIMUM_RECORD_ANCHORS {
-            return Err(RecordAnchorAdvanceDenial::TableFull);
-        }
-        anchors.push(next);
-        anchors.sort_by_key(|anchor| anchor.name);
-        let mut table = Self::EMPTY;
-        for (slot, anchor) in table.entries.iter_mut().zip(anchors) {
-            *slot = Some(anchor);
-        }
-        Ok(table)
+        });
+        Ok(())
     }
 
     /// Applies every advance of one root step, each against this table's
     /// current generation of its own (unique) name. One conflict or duplicate
     /// name refuses all.
     pub fn advanced_all(
-        self,
+        mut self,
         advances: &[RecordAnchorAdvance],
     ) -> Result<Self, RecordAnchorAdvanceDenial> {
         for (i, advance) in advances.iter().enumerate() {
@@ -226,9 +249,10 @@ impl RecordAnchorTable {
                 });
             }
         }
-        advances
-            .iter()
-            .try_fold(self, |table, advance| table.advanced(*advance))
+        for &advance in advances {
+            self.apply(advance)?;
+        }
+        Ok(self)
     }
 
     pub(super) fn encode(&self, target: &mut [u8]) {
