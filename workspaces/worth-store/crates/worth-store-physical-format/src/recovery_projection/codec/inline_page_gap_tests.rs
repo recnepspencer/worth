@@ -265,6 +265,64 @@ fn repeated_zero_gap_frames_exceeding_gap_budget_refuse_before_amplifying() {
     );
 }
 
+#[test]
+fn multi_page_sparse_projections_round_trip_across_gap_budget_boundary() {
+    let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
+    for (page_count, page_size) in [(4_usize, MAXIMUM_GAPPED_FRAME_BYTES), (12_usize, 16_384)] {
+        let mut page = vec![0_u8; page_size];
+        page[..48].fill(0xA5);
+        page[page_size - 64..].fill(0x5A);
+        let frames = (1..=page_count as u64)
+            .map(|page_id| {
+                let cell = authority()
+                    .page_cell(
+                        PhysicalSegmentId::from_raw(1).unwrap(),
+                        PhysicalPageId::from_raw(page_id).unwrap(),
+                    )
+                    .with_page_generation(PhysicalGeneration::from_raw(3).unwrap());
+                let artifact = RecordArtifactFile::Segment {
+                    segment: 1,
+                    generation: 1,
+                };
+                let coord = RecordFrameCoordinate::new(
+                    artifact,
+                    (page_id - 1) * page_size as u64,
+                    page_size as u32,
+                )
+                .unwrap();
+                PersistedPhysicalRecoveryFrame::new(
+                    PersistedPhysicalDataFrameSubject::InlinePage(cell),
+                    coord,
+                    &page,
+                )
+                .unwrap()
+            })
+            .collect();
+        let record = PersistedRecordIdentity::new([7; 16], 9).unwrap();
+        let root =
+            PersistedPhysicalRecoveryRootState::new(page_size as u64, 1, 32, vec![], None, None)
+                .unwrap();
+        let multi = PersistedPhysicalRecoveryProjection::new(
+            11,
+            root,
+            vec![record],
+            frames,
+            vec![],
+            vec![],
+            vec![],
+        )
+        .unwrap();
+        let encoded = multi.encode();
+        let decode_limits = PhysicalRecoveryProjectionDecodeLimits {
+            frames: page_count as u64,
+            ..limits()
+        };
+        let decoded =
+            PersistedPhysicalRecoveryProjection::decode(&encoded, decode_limits, format).unwrap();
+        assert_eq!(decoded, multi);
+    }
+}
+
 /// Replays the decided vectors of
 /// `specs/lean/inline_page_zero_gap/InlinePageZeroGap.lean` on the compiled
 /// encoder (`elide_zero_gap`) and decoder (`restored_gap`, `read_frame`).

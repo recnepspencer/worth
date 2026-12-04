@@ -79,13 +79,21 @@ pub(super) fn decode_metadata(
                     required: exceeded.required,
                 }
             }
-            PhysicalRecoveryDecodeFailure::AllocationFailed { requested, .. }
-            | PhysicalRecoveryDecodeFailure::AllocatorExceededReservation {
-                actual: requested,
-                ..
+            PhysicalRecoveryDecodeFailure::AllocationFailed { .. } => {
+                PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                    admitted: available_bytes,
+                    required: storage.used_bytes(),
+                }
+            }
+            PhysicalRecoveryDecodeFailure::AllocatorExceededReservation {
+                requested,
+                actual,
             } => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
                 admitted: available_bytes,
-                required: storage.used_bytes().saturating_add(requested),
+                required: storage
+                    .used_bytes()
+                    .saturating_sub(requested)
+                    .saturating_add(actual),
             },
             PhysicalRecoveryDecodeFailure::SizeOverflow => PhysicalWalOpenFailure::CounterOverflow,
             PhysicalRecoveryDecodeFailure::Canonical(
@@ -174,13 +182,21 @@ pub(super) fn decode_metadata(
                         required: exceeded.required,
                     }
                 }
-                PhysicalRecoveryDecodeFailure::AllocationFailed { requested, .. }
-                | PhysicalRecoveryDecodeFailure::AllocatorExceededReservation {
-                    actual: requested,
-                    ..
+                PhysicalRecoveryDecodeFailure::AllocationFailed { .. } => {
+                    PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                        admitted: available_bytes,
+                        required: storage.used_bytes(),
+                    }
+                }
+                PhysicalRecoveryDecodeFailure::AllocatorExceededReservation {
+                    requested,
+                    actual,
                 } => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
                     admitted: available_bytes,
-                    required: storage.used_bytes().saturating_add(requested),
+                    required: storage
+                        .used_bytes()
+                        .saturating_sub(requested)
+                        .saturating_add(actual),
                 },
                 PhysicalRecoveryDecodeFailure::SizeOverflow => {
                     PhysicalWalOpenFailure::CounterOverflow

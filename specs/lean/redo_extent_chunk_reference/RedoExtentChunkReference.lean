@@ -40,9 +40,9 @@ the same properties on the compiled codec.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:35-56 sha256:f30d054c6371d36e9c1c8c934e74324ad729d6caf0912dfbbcc733bf88d42157
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-105 sha256:ce5c342310ed37935b69cef21b889e25bd0b2c32b9d17a25304d0062efd0f069
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:107-176 sha256:13c3179d593142f60c1636d88c288bb629e9d6aa3aebb422d8aa2adc830a5b37
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:175-197 sha256:f79745a5e46da52ff65011376c79327f2c4980604ad9e98b3b4d6ce0a231e036
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-113 sha256:5fbcb0ef8efee9a856749e73cf45f1f8490e2862aee09cc8fac93d03dcdae2c2
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:115-184 sha256:13c3179d593142f60c1636d88c288bb629e9d6aa3aebb422d8aa2adc830a5b37
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:187-209 sha256:f79745a5e46da52ff65011376c79327f2c4980604ad9e98b3b4d6ce0a231e036
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_coordinate.rs:3-20 sha256:ad57387c71477020008f5b833c891967e082d7383dfc9ed0a559da083ba22851
 namespace RedoExtentChunkReference
 

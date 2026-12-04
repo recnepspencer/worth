@@ -42,9 +42,10 @@ The compiled codec replays the conformance vectors below in
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:13-62 sha256:efe87716526cfe294d57a36e1c84ed5c8de03de733958280a6a252f7a7544ff8
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:64-111 sha256:1099cce635a5e3864df09b5d8160b0eefe64171ebead7f07c194385a1c2e4ef7
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-91 sha256:fa0c66f7e340d48e48d4b149d913b0f89ee66c70b17cba1e0a548ee8740dd021
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:107-155 sha256:4c963ad995862af007b8b91329e3e90cf542bc1d62de696c0a89a0e1e30189ae
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:175-197 sha256:f79745a5e46da52ff65011376c79327f2c4980604ad9e98b3b4d6ce0a231e036
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-99 sha256:e6b065ee58f2f6aba25ce8cd90e23833a07d96c698d042cefc2f00b9a1d17e41
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:115-163 sha256:4c963ad995862af007b8b91329e3e90cf542bc1d62de696c0a89a0e1e30189ae
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:74-91 sha256:01742d7daeff8a4862e6347b534aa82dd5a2656148e75fe493e48c2199332025
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:187-209 sha256:f79745a5e46da52ff65011376c79327f2c4980604ad9e98b3b4d6ce0a231e036
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_coordinate.rs:3-20 sha256:ad57387c71477020008f5b833c891967e082d7383dfc9ed0a559da083ba22851
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/decode_storage.rs:139-155 sha256:6daaf98335d2f6c35f50625137846d3e8fa437dccf386be4124bbc6fee552936
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:25-46 sha256:097909a4e8f61d645403372ec083b56330fa92016af5e55de2a7bf520174d8bf
@@ -436,5 +437,142 @@ the budget refuse (`none`). -/
 theorem vector_repeated_gap_exceeding_budget_refuses :
     decodeManyBounded [(20, .gap [] []), (20, .gap [] [])] 30 = none := by
   decide
+
+/-! ## Symmetric bounded multi-frame encoding (`codec.rs` + `frame_payload.rs`)
+
+The encoder tracks `used_gap_bytes` against `gap_budget(encoded_prefix_bytes)`
+and falls back to `.literal` whenever eliding a frame's zero run would exceed
+that budget. Because `encoded_prefix_bytes` is monotone non-decreasing and
+always `≤ final_encoded_bytes`, every encoded frame sequence round-trips
+unconditionally through `decodeManyBounded` under `gapBudget final_encoded_bytes`. -/
+
+/-- Encode one frame respecting `gapBudget prefixLen`; falls back to `.literal`
+if eliding its zero run would exceed the monotonic prefix budget. -/
+def encodeBounded (frame : Bytes) (prefixLen usedGap : Nat) : Wire × Nat :=
+  match encode frame with
+  | .literal bytes => (.literal bytes, usedGap)
+  | .gap head tail =>
+    let elided := frame.length - head.length - tail.length
+    if usedGap + elided ≤ gapBudget prefixLen then
+      (.gap head tail, usedGap + elided)
+    else
+      (.literal frame, usedGap)
+
+/-- Encode a sequence of frames while accumulating wire prefix length and
+cumulative elided zero-gap bytes. -/
+def encodeManyBounded : List Bytes → Nat → Nat → List (Nat × Wire) × Nat × Nat
+  | [], prefixLen, usedGap => ([], prefixLen, usedGap)
+  | frame :: rest, prefixLen, usedGap =>
+    let (w, used1) := encodeBounded frame prefixLen usedGap
+    let prefix1 := prefixLen + wireBytes w
+    let (restItems, endPrefix, endUsed) := encodeManyBounded rest prefix1 used1
+    ((frame.length, w) :: restItems, endPrefix, endUsed)
+
+/-- Auxiliary invariant: `encodeManyBounded` never shrinks `prefixLen`, keeps
+`endUsed ≤ gapBudget endPrefix`, and decodes back to the exact original frames
+for any final total length `finalLen ≥ endPrefix` and remaining budget
+`rem ≥ endUsed - usedGap`. -/
+theorem encodeManyBounded_roundtrip_aux :
+    ∀ (frames : List Bytes) (prefixLen usedGap finalLen : Nat),
+      usedGap ≤ gapBudget prefixLen →
+      let (items, endPrefix, endUsed) := encodeManyBounded frames prefixLen usedGap
+      prefixLen ≤ endPrefix ∧
+      usedGap ≤ endUsed ∧
+      endUsed ≤ gapBudget endPrefix ∧
+      (endPrefix ≤ finalLen →
+        decodeManyBounded items (gapBudget finalLen - usedGap) =
+          some (frames, gapBudget finalLen - endUsed)) := by
+  intro frames
+  induction frames with
+  | nil =>
+    intro prefixLen usedGap finalLen hUsed
+    dsimp only [encodeManyBounded]
+    refine ⟨Nat.le_refl _, Nat.le_refl _, hUsed, ?_⟩
+    intro _
+    simp [decodeManyBounded]
+  | cons frame rest ih =>
+    intro prefixLen usedGap finalLen hUsed
+    dsimp only [encodeManyBounded]
+    have hStep :
+        usedGap ≤ (encodeBounded frame prefixLen usedGap).2 ∧
+        (encodeBounded frame prefixLen usedGap).2 ≤
+          gapBudget (prefixLen + wireBytes (encodeBounded frame prefixLen usedGap).1) ∧
+        (∀ rem, (encodeBounded frame prefixLen usedGap).2 - usedGap ≤ rem →
+          decodeBounded frame.length rem (encodeBounded frame prefixLen usedGap).1 =
+            some (frame, rem - ((encodeBounded frame prefixLen usedGap).2 - usedGap))) := by
+      unfold encodeBounded
+      cases hEnc : encode frame with
+      | literal bytes =>
+        have hRt := roundtrip frame
+        rw [hEnc] at hRt
+        simp only [decode] at hRt
+        split at hRt
+        · rename_i hLen
+          simp only [Option.some.injEq] at hRt
+          subst hRt
+          refine ⟨Nat.le_refl _, ?_, ?_⟩
+          · simp only [gapBudget] at hUsed ⊢; omega
+          · intro rem _
+            simp [decodeBounded]
+        · simp at hRt
+      | gap head tail =>
+        have hRt := roundtrip frame
+        rw [hEnc] at hRt
+        simp only [decode] at hRt
+        cases hGap : restoredGap frame.length head.length tail.length with
+        | none => simp [hGap] at hRt
+        | some g =>
+          simp only [hGap, Option.map_some, Option.some.injEq] at hRt
+          have hGeq : g = frame.length - head.length - tail.length := by
+            simp only [restoredGap] at hGap
+            split at hGap
+            · simp only [Option.some.injEq] at hGap; omega
+            · simp at hGap
+          by_cases hFits : usedGap + (frame.length - head.length - tail.length) ≤ gapBudget prefixLen
+          · simp only [hFits, ↓reduceIte]
+            refine ⟨by omega, ?_, ?_⟩
+            · simp only [gapBudget] at hFits ⊢; omega
+            · intro rem hRem
+              simp only [decodeBounded, hGap]
+              have hLe : g ≤ rem := by omega
+              simp only [hLe, ↓reduceIte, hRt]
+              congr 1; congr 1; omega
+          · simp only [hFits, ↓reduceIte]
+            refine ⟨Nat.le_refl _, ?_, ?_⟩
+            · simp only [gapBudget] at hUsed ⊢; omega
+            · intro rem _
+              simp [decodeBounded]
+    rcases hStep with ⟨hUsedLe1, hUsed1Bound, hDec1⟩
+    have hRest := ih (prefixLen + wireBytes (encodeBounded frame prefixLen usedGap).1)
+      (encodeBounded frame prefixLen usedGap).2 finalLen hUsed1Bound
+    dsimp only at hRest
+    rcases hRest with ⟨hPrefRest, hUsedRest, hEndBound, hDecRest⟩
+    refine ⟨by omega, by omega, hEndBound, ?_⟩
+    intro hFin
+    have hRem1 : (encodeBounded frame prefixLen usedGap).2 - usedGap ≤ gapBudget finalLen - usedGap := by
+      have : gapBudget (prefixLen + wireBytes (encodeBounded frame prefixLen usedGap).1) ≤ gapBudget finalLen := by
+        simp only [gapBudget]; omega
+      omega
+    have h1 := hDec1 (gapBudget finalLen - usedGap) hRem1
+    have hSubEq :
+        gapBudget finalLen - usedGap - ((encodeBounded frame prefixLen usedGap).2 - usedGap) =
+          gapBudget finalLen - (encodeBounded frame prefixLen usedGap).2 := by
+      have : gapBudget (prefixLen + wireBytes (encodeBounded frame prefixLen usedGap).1) ≤ gapBudget finalLen := by
+        simp only [gapBudget]; omega
+      omega
+    simp only [decodeManyBounded, h1, hSubEq, hDecRest hFin]
+
+/-- Unconditional multi-frame round-trip: any sequence of frames encoded with
+`encodeManyBounded` from any initial prefix length `initPrefix` decodes back
+to the exact original frames under `gapBudget finalLen` for any
+`finalLen ≥ endPrefix`. -/
+theorem roundtripManyBounded (frames : List Bytes) (initPrefix finalLen : Nat)
+    (hFin : (encodeManyBounded frames initPrefix 0).2.1 ≤ finalLen) :
+    decodeManyBounded (encodeManyBounded frames initPrefix 0).1 (gapBudget finalLen) =
+      some (frames, gapBudget finalLen - (encodeManyBounded frames initPrefix 0).2.2) := by
+  have h := encodeManyBounded_roundtrip_aux frames initPrefix 0 finalLen (Nat.zero_le _)
+  dsimp only at h
+  rcases h with ⟨_, _, _, hDec⟩
+  simpa using hDec hFin
 
 end InlinePageZeroGap

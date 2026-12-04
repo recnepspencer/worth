@@ -61,12 +61,20 @@ pub(super) fn write_frame(
     frame: &PersistedPhysicalRecoveryFrame,
     roster: &[PersistedRecordIdentity],
     records: Option<RedoMemberRecords<'_>>,
+    encoded_prefix_bytes: usize,
+    used_gap_bytes: &mut usize,
 ) {
     if let Some(header) = records.and_then(|records| record_slice_header(frame, roster, records)) {
         let bytes = FrameBytes::ChunkRecordSlice;
         write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
         field(target, header);
-    } else if let Some(gap) = inline_page_zero_gap(frame) {
+    } else if let Some((gap, next_used)) = inline_page_zero_gap(frame).and_then(|gap| {
+        let elided = frame.bytes().len() - gap.head.len() - gap.tail.len();
+        let next_used = used_gap_bytes.checked_add(elided)?;
+        (next_used <= super::inline_page_gap::gap_budget(encoded_prefix_bytes))
+            .then_some((gap, next_used))
+    }) {
+        *used_gap_bytes = next_used;
         let bytes = FrameBytes::ZeroGap;
         write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
         field(target, gap.head);

@@ -73,9 +73,21 @@ impl PersistedPhysicalRecoveryProjection {
         match &self.payload {
             PersistedPhysicalRecoveryPayload::Frames(frames) => {
                 target.push(0);
-                write_sequence(&mut target, frames, |target, frame| {
-                    write_frame(target, frame, &self.record_identities, records)
-                });
+                target.extend_from_slice(&(frames.len() as u64).to_le_bytes());
+                let mut used_gap_bytes = 0_usize;
+                for frame in frames.iter() {
+                    let encoded_prefix_bytes = target.len();
+                    let mut encoded = Vec::new();
+                    write_frame(
+                        &mut encoded,
+                        frame,
+                        &self.record_identities,
+                        records,
+                        encoded_prefix_bytes,
+                        &mut used_gap_bytes,
+                    );
+                    field(&mut target, &encoded);
+                }
             }
             PersistedPhysicalRecoveryPayload::SourceCopy(recipe) => {
                 target.push(1);
