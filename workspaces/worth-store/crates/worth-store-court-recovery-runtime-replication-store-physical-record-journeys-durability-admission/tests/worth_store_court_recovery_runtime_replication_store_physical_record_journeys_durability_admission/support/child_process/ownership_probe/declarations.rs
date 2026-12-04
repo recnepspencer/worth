@@ -9,9 +9,12 @@ pub(crate) use {
 };
 
 pub(crate) fn run(root: &Path) {
-    let admitted = worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root)
-        .ok()
-        .and_then(|request| worth_store::physical_runtime::PhysicalStore::admit(request).ok());
+    let admitted = worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+        worth_execution::MonotonicClock::system(),
+        root,
+    )
+    .ok()
+    .and_then(|request| worth_store::physical_runtime::PhysicalStore::admit(request).ok());
     let admitted = admitted.is_some_and(|runtime| {
         matches!(
             runtime

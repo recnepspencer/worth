@@ -108,19 +108,19 @@ impl worth_query_host::InstallableProgram for BoardProgram {
                 .creating(governs())
                 .merging(governs())
                 .disclosing(board(), browses())
-                .reaching(TaskFacts::task_id(), |task| {
+                .reaching(TaskRow::COL.task_id, |task| {
                     WorthQueryEligibilityQuestion::new(
                         Desk,
                         WorkOnTask::reference(),
-                        TaskFacts::task_id(),
+                        TaskRow::COL.task_id,
                         task,
                     )
                 })
-                .reaching(SprintFacts::sprint_id(), |sprint| {
+                .reaching(SprintRow::COL.sprint_id, |sprint| {
                     WorthQueryEligibilityQuestion::new(
                         Desk,
                         StaffSprint::reference(),
-                        SprintFacts::sprint_id(),
+                        SprintRow::COL.sprint_id,
                         sprint,
                     )
                 }),
@@ -155,7 +155,7 @@ fn seed(
     for sprint in [PUBLIC_SPRINT, SECRET_SPRINT] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Sprint::reference(), key(sprint))
-                .field(SprintFacts::sprint_id(), sprint.to_owned()),
+                .field(SprintRow::COL.sprint_id, sprint.to_owned()),
         )?;
     }
     link(graph, Staffs::reference(), "contractor", PUBLIC_SPRINT)?;
@@ -168,13 +168,13 @@ fn seed(
     link(graph, Plans::reference(), SECRET_SPRINT, "OPS-1")?;
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Memo::reference(), key(MEMO))
-            .field(MemoFacts::text(), MEMO.to_owned()),
+            .field(MemoRow::COL.text, MEMO.to_owned()),
     )?;
     link(graph, Cites::reference(), "OPS-1", MEMO)?;
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Budget::reference(), key("B-1"))
-            .field(BudgetFacts::budget_id(), "B-1".to_owned())
-            .field(BudgetFacts::amount(), 100),
+            .field(BudgetRow::COL.budget_id, "B-1".to_owned())
+            .field(BudgetRow::COL.amount, 100),
     )
 }
 
@@ -182,10 +182,10 @@ fn seed(
 fn seed_task(graph: &mut Bootstrap, sprint: &str, task: &str) -> Seeded {
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Task::reference(), key(task))
-            .field(TaskFacts::task_id(), task.to_owned())
-            .field(TaskFacts::label(), format!("facts-{task}"))
-            .field(TaskFacts::hours(), 3)
-            .field(TaskNotes::label(), format!("notes-{task}")),
+            .field(TaskRow::COL.task_id, task.to_owned())
+            .field(TaskRow::COL.label, format!("facts-{task}"))
+            .field(TaskRow::COL.hours, 3)
+            .field(TaskRow::COL.label, format!("notes-{task}")),
     )?;
     link(graph, Plans::reference(), sprint, task)
 }

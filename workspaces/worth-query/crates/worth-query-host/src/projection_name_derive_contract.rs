@@ -22,7 +22,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -38,7 +38,7 @@
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Task)]
 //! pub struct NamedTask {
-//!     #[worth_query(field = TaskKey, slot = "doc.board.named-task.key")]
+//!     #[worth_query(field = TaskFactsRow::COL.task_key, slot = "doc.board.named-task.key")]
 //!     pub key: u64,
 //!     #[worth_query(name)]
 //!     pub name: WorthQueryName<Task>,
@@ -47,8 +47,8 @@
 //! }
 //!
 //! // A read observes names only for a projection that asks for one.
-//! assert!(NamedTask::PROJECTS_PERSISTENT_NAMES);
-//! assert!(<NamedTask as WorthQueryApplicationProjection<Schema, Tasks>>::PROJECTS_PERSISTENT_NAMES);
+//! fn requires_names<Row: worth_query_host::facade::primary_graph::ProjectsPersistentNames>() {}
+//! requires_names::<NamedTask>();
 //! // The name is the row's own identity, not a declared result slot.
 //! let _shape = NamedTask::result_shape::<Tasks>();
 //! fn read_name(
@@ -78,7 +78,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -93,7 +93,7 @@
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Task)]
 //! pub struct NamedTask {
-//!     #[worth_query(field = TaskKey, slot = "doc.board.named-task.key")]
+//!     #[worth_query(field = TaskFactsRow::COL.task_key, slot = "doc.board.named-task.key")]
 //!     pub key: u64,
 //!     #[worth_query(name)]
 //!     pub name: WorthQueryName<Project>,
@@ -119,7 +119,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,

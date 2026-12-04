@@ -34,11 +34,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(TaskFacts), reference(S, F))] pub struct Task;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task)]
 //! pub struct TaskRowRec {
 //!     #[worth_query(equality, read_only)] pub k: u64,
 //!     #[worth_query(equality)] pub state: String,
@@ -64,8 +64,8 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = K, fields = TaskFacts, limits = 8,
-//!     where_optional(state = boxed_state),
+//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     where_optional(TaskRowRec::COL.state = boxed_state),
 //! )]
 //! pub struct DerefOptionalQuery {
 //!     #[worth_query(scope)] pub k: u64,
@@ -80,7 +80,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = RowB, root = Task, scope = K, limits = 8,
+//!     result = RowB, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     lanes = OneShot, live = whole_result,
 //! )]
 //! pub struct BadLive {
@@ -95,7 +95,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = RowB, root = Task, scope = K, limits = 8,
+//!     result = RowB, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_no_related(),
 //! )]
 //! pub struct EmptyRelated {
@@ -141,11 +141,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(TaskFacts), reference(S, F))] pub struct Task;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task)]
 //! pub struct TaskRowRec {
 //!     #[worth_query(equality, read_only)] pub k: u64,
 //!     #[worth_query(equality)] pub state: String,
@@ -172,9 +172,9 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = K, fields = TaskFacts, limits = 8,
-//!     where_equal(state = "OPEN"),
-//!     where_lte_optional(due_date = r#type),
+//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     where_equal(TaskRowRec::COL.state = "OPEN"),
+//!     where_lte_optional(TaskRowRec::COL.due_date = r#type),
 //!     live = whole_result, audit_history,
 //! )]
 //! pub struct HygienicLiveQuery<T: 'static, const N: usize> {
@@ -198,8 +198,8 @@
 //!     failure = U64ApplicationValueBinding, provider = (), scope = resource_scope,
 //!     query_parameters = resource_parameters)]
 //! pub struct TaskResource;
-//! fn resource_scope(key: &u64) -> ApplicationQueryFieldScope<K> {
-//!     ApplicationQueryFieldScope::new(TaskRowRec::select_k(), *key)
+//! fn resource_scope(key: &u64) -> ApplicationQueryFieldScope<<TaskRowRec as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("k") }>>::Selector> {
+//!     ApplicationQueryFieldScope::new(TaskRowRec::COL.k, *key)
 //! }
 //! fn resource_parameters(_: &u64) -> ApplicationQueryParameterSet<HygienicLiveQueryQuery<(), 4>> {
 //!     ApplicationQueryParameterSet::new()
@@ -232,11 +232,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(TaskFacts), relations(BlockedBy), reference(S, F))] pub struct Task;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = Task, from = Task, reference(S, F))] pub struct BlockedBy;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task)]
 //! pub struct TaskRowRec { #[worth_query(equality, read_only)] pub k: u64, #[worth_query(equality)] pub prio: u64 }
 //! #[derive(Clone, Debug, Eq, PartialEq)] pub struct TaskView { pub k: u64 }
 //! impl TaskView {
@@ -257,8 +257,8 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = K, fields = TaskFacts, limits = 8,
-//!     where_no_related(BlockedBy, where_gt(PA::pid() = 1)),
+//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     where_no_related(BlockedBy, where_gt(PRow::COL.pid = 1)),
 //! )]
 //! pub struct WrongEntityRelatedFilter { #[worth_query(scope)] pub k: u64 }
 //! ```

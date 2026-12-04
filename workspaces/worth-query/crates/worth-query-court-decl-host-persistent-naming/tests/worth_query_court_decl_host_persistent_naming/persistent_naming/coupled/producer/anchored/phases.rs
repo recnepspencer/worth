@@ -7,7 +7,11 @@ use super::*;
 /// fits within it except one that resolves until it is spent.
 pub const PRESERVE_WORK: usize = 256;
 
-type Scope = ApplicationMutationFieldScope<ModelKey>;
+type Scope = ApplicationMutationFieldScope<
+    <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("modelkey") },
+    >>::Selector,
+>;
 type Data<Captured> = WorthQueryCapturedProducerInputs<Schema, super::Capture, Captured>;
 
 fn member_key() -> MemberKey {
@@ -46,8 +50,8 @@ macro_rules! anchored_phase {
             const HANDLER_IDENTITY: &'static str = $identity;
             const IDEMPOTENCY_IDENTITY: &'static str = $identity;
             const WORKFLOW_POSTURE: WorkflowPosture<Schema> = WorkflowPosture::Program;
-            fn scope_field() -> ModelKey {
-                ModelFactsRow::select_modelkey()
+            fn scope_field() -> <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelkey") }>>::Selector {
+                ModelFactsRow::COL.modelkey
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 Schema,
@@ -66,7 +70,7 @@ macro_rules! anchored_phase {
                 self
             }
             fn scope_binding(&self) -> Scope {
-                Scope::new(ModelFactsRow::select_modelkey(), self.key.clone())
+                Scope::new(ModelFactsRow::COL.modelkey, self.key.clone())
             }
         }
         pub struct Provider;
@@ -179,7 +183,7 @@ pub mod initial {
     use super::*;
     worth_query_operation!(pub AnchoredInitial for Schema, input InputBinding; access {
         read_entities: [Model, Member];
-        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+        read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         read_relations: [ModelMember];
         writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         creates: [Member]; links: [ModelMember];
@@ -207,7 +211,7 @@ pub mod initial {
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerExecutionDenial> {
-        let model = reader.resolve_entity(ModelFactsRow::select_modelkey(), input.key.clone())?;
+        let model = reader.resolve_entity(ModelFactsRow::COL.modelkey, input.key.clone())?;
         Ok(Decision(reader.mutation_target(&model)?))
     }
 
@@ -241,7 +245,7 @@ pub mod preserve {
     use super::*;
     worth_query_operation!(pub AnchoredPreserve for Schema, input InputBinding; access {
         read_entities: [Model, Member];
-        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+        read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         read_relations: [ModelMember];
         writes: [select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     });

@@ -95,14 +95,14 @@ pub struct Grantee;
 pub struct GrantSite;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User)]
 pub struct UserRow {
     #[worth_query(equality, read_only)]
     pub user_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -111,7 +111,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site)]
 pub struct SiteRow {
     #[worth_query(equality, unique, read_only)]
     pub site_code: String,
@@ -120,14 +120,14 @@ pub struct SiteRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = DossierFacts, fragment = Records, entity = Dossier, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = DossierFacts, fragment = Records, entity = Dossier)]
 pub struct DossierRow {
     #[worth_query(equality, unique, read_only)]
     pub dossier_id: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant)]
 pub struct GrantRow {
     #[worth_query(equality, unique)]
     pub grant_id: String,
@@ -149,10 +149,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub UserBinding in TransferSchema, mapping Mapping => User {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingUser,
-        principal: UserId = UserFacts::user_id(),
+        principal: UserRow::COL.user_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(NAMESPACE, idempotency),

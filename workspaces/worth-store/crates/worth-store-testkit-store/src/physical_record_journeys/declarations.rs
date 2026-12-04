@@ -60,8 +60,15 @@ pub fn configuration() -> (
 }
 
 pub fn media(root: &Path) -> MediaOwnedPhysicalRuntime {
+    media_with_clock(root, worth_execution::MonotonicClock::system())
+}
+
+pub fn media_with_clock(
+    root: &Path,
+    clock: worth_execution::MonotonicClock,
+) -> MediaOwnedPhysicalRuntime {
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(clock, root).unwrap(),
     )
     .unwrap();
     match runtime

@@ -26,7 +26,7 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
     WorthQueryApplicationLiveOverflow, WorthQueryApplicationLiveUpdate, WorthQueryApplicationOmission,
     WorthQueryApplicationOneShotDenial, WorthQueryApplicationOneShotDenialKind, WorthQueryApplicationOneShotResult,
     WorthQueryApplicationOutputDemandDisclosure, WorthQueryApplicationOutputDemandSource,
-    WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
+    DerivedEntityNames, DerivedGroupNames, DerivedNoNames, DerivedProjectionNames, ProjectionNameRequirement, ProjectionNames, ProjectsPersistentNames, WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
     WorthQueryApplicationProjectionDenialKind, WorthQueryApplicationProjectionRow,
     WorthQueryApplicationProjectionRows, WorthQueryApplicationQueryAccessContext,
     WorthQueryApplicationQueryAccessReceipt, WorthQueryApplicationQueryAdmissionDenial,

@@ -67,13 +67,13 @@ where
         native,
         |runtime, layout, plan| {
             let mut raw = read_bounded_root_rows(runtime, execution, layout, plan, Some(spent))?;
-            if QueryResult::PROJECTS_PERSISTENT_NAMES {
+            if QueryResult::NAME_REQUIREMENT.reads_names() {
                 observe_persistent_names(
                     runtime,
                     execution,
                     plan,
                     &mut raw,
-                    QueryResult::PROJECTS_GROUP_NAMES,
+                    QueryResult::NAME_REQUIREMENT.reads_groups(),
                 );
             }
             Ok(raw)

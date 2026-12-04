@@ -47,7 +47,7 @@ fn author() -> PrinId {
     select_field::<_, _, _, u64, _, _>(VaultFrag, Prin, PrinFacts, "PrinId")
 }
 
-fixture_owner_authorization!(EditGrantAuthority for HiddenSchema in VaultFrag, Prin where author => 2;
+fixture_owner_authorization!(EditGrantAuthority for HiddenSchema in VaultFrag, Prin where author() => 2;
     EditGrantOperation, DisableVaultReaderOperation,
 );
 

@@ -132,9 +132,9 @@ fn seed(
                 Counter::reference(),
                 WorthQueryApplicationEntityKey::new(format!("counter-{id}")).unwrap(),
             )
-            .field(CounterFacts::counter_id(), id)
-            .field(CounterFacts::label(), label.to_owned())
-            .field(CounterFacts::value(), value),
+            .field(CounterRow::COL.counter_id, id)
+            .field(CounterRow::COL.label, label.to_owned())
+            .field(CounterRow::COL.value, value),
         )?;
     }
     Ok(())

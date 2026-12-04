@@ -34,6 +34,7 @@ mod group_wal_planning;
 mod lifecycle;
 mod managed_mutation;
 mod manifest_residue;
+mod mutation_terminal;
 mod pre_seal_cancellation;
 mod publication_retention;
 pub(in crate::physical_runtime) use publication_retention::AdmittedPublicationRetention;
@@ -74,6 +75,7 @@ pub use certification_submission::CertificationPhysicalRecordSubmission;
 pub use submission::PhysicalRecordSubmission;
 
 pub(in crate::physical_runtime) struct RecordPublicationDirector {
+    clock: worth_execution::MonotonicClock,
     reader_factory: crate::physical_runtime::record_serving::lifecycle::record_lifecycle::RecordReaderLeaseFactory,
     runtime: Weak<PhysicalStoreWorkRuntime>,
     mutation_identity: crate::physical_runtime::PhysicalMutationSubmission,
@@ -213,6 +215,7 @@ impl RecordPublicationDirector {
             .wal
             .bind_publication_admission(root_owner.publication_admission());
         let director = Arc::new_cyclic(|director| Self {
+            clock: runtime.clock().clone(),
             reader_factory: foundation.reader_factory,
             runtime: Arc::downgrade(runtime),
             mutation_identity: runtime.submission.mutation_submission(),
@@ -373,22 +376,6 @@ impl RecordPublicationDirector {
         &self,
     ) -> crate::physical_runtime::PhysicalMutationObservation {
         self.mutations.observation()
-    }
-
-    pub(in crate::physical_runtime) fn persist_mutation_terminal(
-        &self,
-        terminal: &crate::physical_runtime::PhysicalMutationTerminalFact,
-    ) -> Result<(), crate::physical_runtime::durability::PhysicalMutationTerminalizationDenial>
-    {
-        match terminal {
-            crate::physical_runtime::PhysicalMutationTerminalFact::Completed(fact) => {
-                self.idempotency.record_completed(Arc::clone(fact))
-            }
-            crate::physical_runtime::PhysicalMutationTerminalFact::ProvenNoEffect(_) => Ok(()),
-            crate::physical_runtime::PhysicalMutationTerminalFact::Indeterminate(fate) => {
-                self.idempotency.record_indeterminate(fate.clone())
-            }
-        }
     }
 
     pub(in crate::physical_runtime) fn pause_mutation_at(

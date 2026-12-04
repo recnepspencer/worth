@@ -17,6 +17,7 @@ use super::super::{
 };
 
 pub(super) struct PreparedPhysicalWorkRuntime {
+    clock: worth_execution::MonotonicClock,
     record_work: Arc<RecordWorkAdmission>,
     scheduler: PhysicalSchedulerAdmissionOwner,
     admission: PhysicalWorkAdmissionAuthority,
@@ -65,6 +66,7 @@ pub(super) fn prepare_work_runtime(
         lifecycle,
     );
     Ok(PreparedPhysicalWorkRuntime {
+        clock: core.clock().clone(),
         record_work: Arc::new(record_work),
         scheduler,
         admission,
@@ -94,6 +96,7 @@ impl PreparedPhysicalWorkRuntime {
     pub(super) fn install(self, media: QualifiedFilesystemMedia) -> InstalledPhysicalWorkRuntime {
         InstalledPhysicalWorkRuntime {
             runtime: PhysicalStoreWorkRuntime::new(
+                self.clock,
                 self.submission,
                 self.signal,
                 PhysicalWorkExecutor::new(media),

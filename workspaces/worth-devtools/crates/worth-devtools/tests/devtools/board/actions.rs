@@ -10,13 +10,13 @@ use super::schema::*;
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
     input = OpenTaskInput, operation = OpenTaskOp, binding = OpenTaskBinding,
-    scope = MemberId, scope_const = super::access::OWNER,
+    scope = MemberRow::COL.member_id, scope_const = super::access::OWNER,
     delivery = TaskOpened, result = UnitApplicationValueBinding,
     decision = super::handler::OpenDecision, program, principal_only,
     access(
         read_entities: [Sprint];
-        read_fields: [SprintFacts::sprint_id()];
-        writes: [TaskFacts::task_id(), TaskFacts::label(), TaskFacts::hours()];
+        read_fields: [SprintRow::COL.sprint_id];
+        writes: [TaskRow::COL.task_id, TaskRow::COL.label, TaskRow::COL.hours];
         creates: [Task];
         links: [Plans];
     )
@@ -32,13 +32,13 @@ pub struct OpenTask {
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
     input = RelabelInput, operation = RelabelOp, binding = RelabelBinding,
-    scope = MemberId, scope_const = super::access::OWNER,
+    scope = MemberRow::COL.member_id, scope_const = super::access::OWNER,
     delivery = TaskRelabelled, result = UnitApplicationValueBinding,
     decision = super::handler::RelabelDecision, program, principal_only,
     access(
         read_entities: [Task];
-        read_fields: [TaskFacts::task_id(), TaskFacts::label()];
-        writes: [TaskFacts::label()];
+        read_fields: [TaskRow::COL.task_id, TaskRow::COL.label];
+        writes: [TaskRow::COL.label];
     )
 )]
 pub struct Relabel {
@@ -51,19 +51,16 @@ pub struct Relabel {
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
     input = LogHoursInput, operation = LogHoursOp, binding = LogHoursBinding,
-    scope = MemberId, scope_const = super::access::OWNER,
+    scope = MemberRow::COL.member_id, scope_const = super::access::OWNER,
     delivery = HoursLogged, result = UnitApplicationValueBinding,
     decision = super::handler::LogHoursDecision, program, principal_only,
     access(
         read_entities: [Task];
-        read_fields: [TaskFacts::task_id(), TaskFacts::hours()];
-        writes: [TaskFacts::hours()];
+        read_fields: [TaskRow::COL.task_id, TaskRow::COL.hours];
+        writes: [TaskRow::COL.hours];
     )
 )]
 pub struct LogHours {
     pub task: String,
     pub hours: i64,
 }
-
-impl OperationWrites<RelabelOp> for Label {}
-impl OperationWrites<LogHoursOp> for Hours {}

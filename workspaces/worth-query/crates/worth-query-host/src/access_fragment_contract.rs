@@ -24,14 +24,14 @@
 //! #[worth_query(entity, aspects(NoteFacts))]
 //! pub struct Note;
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! pub struct TaskRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub task_key: u64,
 //!     pub title: String,
 //! }
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Board, entity = Note, legacy_aliases)]
+//! #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Board, entity = Note)]
 //! pub struct NoteRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub note_key: u64,

@@ -8,9 +8,11 @@ pub struct Row {
 worth_query_structured_value_binding!(pub RowBinding for Row { identity: "owned-model.row.v1" });
 pub struct Parameters;
 worth_query_structured_value_binding!(pub ParametersBinding for Parameters { identity: "owned-model.parameters.v1" });
-macro_rules! scalar_read { ($module:ident, $entity:ident, $key:ident, $value:ident, $semantic:literal, $query:literal, $binding:literal) => { pub mod $module {
+macro_rules! scalar_read { ($module:ident, $entity:ident, $key:ty = $key_field:expr, $value:ty = $value_field:expr, $semantic:literal, $query:literal, $binding:literal) => { pub mod $module {
 use super::*;
-use super::super::schema::{$entity as Entity, $key as Key, $value as Value};
+use super::super::schema::$entity as Entity;
+type Key = $key;
+type Value = $value;
 worth_query_application_query!(pub Query for Schema, identity $query, parameters ParametersBinding, result RowBinding, scope Entity => $semantic, name $semantic);
 const BINDING_ID: &str = $binding;
 pub struct KeySlot;
@@ -18,10 +20,10 @@ pub struct ValueSlot;
 worth_query_portable_type!(KeySlot => "owned-model.key-slot.v1");
 worth_query_portable_type!(ValueSlot => "owned-model.value-slot.v1");
 fn key() -> ApplicationQueryResultFieldRef<Query, KeySlot, Schema, Key> {
-    ApplicationQueryResultFieldRef::new("key", Key::at(stringify!($key)))
+    ApplicationQueryResultFieldRef::new("key", $key_field)
 }
 fn value() -> ApplicationQueryResultFieldRef<Query, ValueSlot, Schema, Value> {
-    ApplicationQueryResultFieldRef::new("value", Value::at(stringify!($value)))
+    ApplicationQueryResultFieldRef::new("value", $value_field)
 }
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
@@ -84,7 +86,7 @@ impl ApplicationQueryBinding<Schema> for Binding {
     const IDENTITY: &'static str = BINDING_ID;
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at(stringify!($key))
+        $key_field
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -103,7 +105,7 @@ impl ApplicationQueryIntent<Schema> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at(stringify!($key)), self.0)
+        Scope::new($key_field, self.0)
     }
 }
 
@@ -111,8 +113,8 @@ impl ApplicationQueryIntent<Schema> for Read {
 scalar_read!(
     model,
     Model,
-    ModelKey,
-    ModelValue,
+    <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelkey") }>>::Selector = ModelFactsRow::COL.modelkey,
+    <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelvalue") }>>::Selector = ModelFactsRow::COL.modelvalue,
     "Model",
     "owned-model.model-read.v1",
     "owned-model.model-binding.v1"
@@ -120,8 +122,8 @@ scalar_read!(
 scalar_read!(
     member,
     Member,
-    MemberKey,
-    MemberValue,
+    MemberKey = MemberKey::at("MemberKey"),
+    MemberValue = MemberValue::at("MemberValue"),
     "Member",
     "owned-model.member-read.v1",
     "owned-model.member-binding.v1"

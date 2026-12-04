@@ -33,7 +33,7 @@ pub struct GroupedMember {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Model)]
 pub struct MaybeNamedModel {
-    #[worth_query(field = ModelKey, slot = "owned-model.maybe-named-model.key.v1")]
+    #[worth_query(field = ModelFactsRow::COL.modelkey, slot = "owned-model.maybe-named-model.key.v1")]
     pub key: String,
     #[worth_query(name)]
     pub name: Option<WorthQueryName<Model>>,
@@ -43,15 +43,16 @@ pub struct MaybeNamedModel {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = Schema, root = Model)]
 pub struct StrictlyNamedModel {
-    #[worth_query(field = ModelKey, slot = "owned-model.strictly-named-model.key.v1")]
+    #[worth_query(field = ModelFactsRow::COL.modelkey, slot = "owned-model.strictly-named-model.key.v1")]
     pub key: String,
     #[worth_query(name)]
     pub name: WorthQueryName<Model>,
 }
 
-macro_rules! named_read { ($module:ident, $row:ident, $entity:ident, $key:ident, $semantic:literal, $identity:literal) => { pub mod $module {
+macro_rules! named_read { ($module:ident, $row:ident, $entity:ident, $key:ty = $key_field:expr, $semantic:literal, $identity:literal) => { pub mod $module {
 use super::*;
-use super::super::schema::{$entity as Entity, $key as Key};
+use super::super::schema::$entity as Entity;
+type Key = $key;
 worth_query_structured_value_binding!(pub RowBinding for $row { identity: concat!($identity, ".row") });
 worth_query_application_query!(pub Query for Schema, identity concat!($identity, ".query"),
     parameters query::ParametersBinding, result RowBinding, scope Entity => $semantic, name $semantic);
@@ -92,7 +93,7 @@ impl ApplicationQueryBinding<Schema> for Binding {
     const IDENTITY: &'static str = concat!($identity, ".binding");
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> Key {
-        Key::at(stringify!($key))
+        $key_field
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -111,7 +112,7 @@ impl ApplicationQueryIntent<Schema> for Read {
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope {
-        Scope::new(Key::at(stringify!($key)), self.0)
+        Scope::new($key_field, self.0)
     }
 }
 } }; }
@@ -119,7 +120,7 @@ named_read!(
     member,
     NamedMember,
     Member,
-    MemberKey,
+    MemberKey = MemberKey::at("MemberKey"),
     "NamedMember",
     "owned-model.named-member.v1"
 );
@@ -127,7 +128,7 @@ named_read!(
     grouped_member,
     GroupedMember,
     Member,
-    MemberKey,
+    MemberKey = MemberKey::at("MemberKey"),
     "GroupedMember",
     "owned-model.grouped-member.v1"
 );
@@ -135,7 +136,7 @@ named_read!(
     model,
     MaybeNamedModel,
     Model,
-    ModelKey,
+    <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelkey") }>>::Selector = ModelFactsRow::COL.modelkey,
     "MaybeNamedModel",
     "owned-model.maybe-named-model.v1"
 );
@@ -143,7 +144,7 @@ named_read!(
     strict_model,
     StrictlyNamedModel,
     Model,
-    ModelKey,
+    <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelkey") }>>::Selector = ModelFactsRow::COL.modelkey,
     "StrictlyNamedModel",
     "owned-model.strictly-named-model.v1"
 );

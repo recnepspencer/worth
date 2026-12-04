@@ -100,21 +100,21 @@ pub struct Administers;
 pub struct Publishes;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OperatorFacts, fragment = Records, entity = Operator, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OperatorFacts, fragment = Records, entity = Operator)]
 pub struct OperatorRow {
     #[worth_query(equality, unique, read_only)]
     pub operator_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site)]
 pub struct SiteRow {
     #[worth_query(equality, unique, read_only)]
     pub site_id: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document)]
 pub struct DocumentRow {
     #[worth_query(equality, unique, read_only)]
     pub document_id: String,
@@ -123,7 +123,7 @@ pub struct DocumentRow {
 
 /// `role` is `approver`, `author`, `admin` or `reader`; only `active` ones count.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment)]
 pub struct AssignmentRow {
     #[worth_query(equality, unique, read_only)]
     pub assignment_id: String,
@@ -143,8 +143,8 @@ worth_query_principal_registry! {
             idempotency: u64 = worth_query_identity!(QMS, idempotency),
             denial: BodyDenial,
         },
-        principal: Operator => OperatorId = OperatorFacts::operator_id(),
-        directory: Site => SiteId = SiteFacts::site_id(),
+        principal: Operator => OperatorRow::COL.operator_id,
+        directory: Site => SiteRow::COL.site_id,
         onboarding: ManageOperators,
     }
 }
@@ -153,9 +153,9 @@ pub use accounts::Qms;
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = QmsSchema, root = Document, namespace = QMS, member)]
 pub struct DocumentView {
-    #[worth_query(field = DocumentId)]
+    #[worth_query(field = DocumentRow::COL.document_id)]
     pub id: String,
-    #[worth_query(field = Approved)]
+    #[worth_query(field = DocumentRow::COL.approved)]
     pub approved: bool,
 }
 
@@ -163,7 +163,7 @@ pub struct DocumentView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = QmsSchema, context = Qms, namespace = QMS, member,
-    result = DocumentView, root = Document, scope = SiteId,
+    result = DocumentView, root = Document, scope = SiteRow::COL.site_id,
     root_path(Publishes), order_by(DocumentView::id(), Ascending), limits = 2,
     ability = ReadDocuments::reference(),
 )]
@@ -181,7 +181,7 @@ pub struct SiteDocuments {
     reads(Document)
 )]
 pub struct ApproveDocument {
-    #[worth_query(scope = DocumentId)]
+    #[worth_query(scope = DocumentRow::COL.document_id)]
     pub document: String,
     pub approved: bool,
 }
@@ -190,7 +190,7 @@ pub fn approve_document_operation(
 ) -> ApplicationOperationDefinition<QmsSchema, ApproveDocumentOp, ApproveDocument> {
     ApproveDocumentOp::reference()
         .typed_body()
-        .assign_input(DocumentFacts::approved(), ApproveDocument::approved_input())
+        .assign_input(DocumentRow::COL.approved, ApproveDocument::approved_input())
         .finish_pure_definition()
         .expect("approve body admits")
 }

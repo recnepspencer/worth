@@ -35,7 +35,7 @@ worth_query_structured_value_binding!(pub OpenRequestInput for OpenRequest {
 
 worth_query_operation!(
     pub OpenRequestOp for BirthSchema, input OpenRequestInput;
-    access { read_fields: [CompanyFacts::company_id(), OwnerFacts::owner_id()]; };
+    access { read_fields: [CompanyRow::COL.company_id, OwnerRow::COL.owner_id]; };
     reads [Company, Owner];
     creates [Request];
     links [RequestCompany, OpenedRequest]
@@ -55,7 +55,7 @@ worth_query_mutation_binding!(
     admission ApplicationCapabilityAdmission<OpenRequestCapability>,
     program required,
     outputs RequestOutputs,
-    scope CompanyId, field CompanyFacts::company_id(), value company_scope,
+    scope CompanyRow::COL.company_id, value company_scope,
 );
 
 impl ApplicationCapabilityMutationBinding<BirthSchema> for OpenRequestBinding {
@@ -105,10 +105,10 @@ pub fn open_request_operation(
         .typed_body()
         .in_scope(Company::reference())
         .create_in_scope(Request::reference(), "request")
-        .initialize_input(RequestFacts::request_id(), request_input())
-        .initialize_from_admission_time(RequestFacts::created_at())
-        .initialize_from_scope(CompanyFacts::company_id(), RequestFacts::company_code())
-        .initialize(RequestFacts::approved(), false)
+        .initialize_input(RequestRow::COL.request_id, request_input())
+        .initialize_from_admission_time(RequestRow::COL.created_at)
+        .initialize_from_scope(CompanyRow::COL.company_id, RequestRow::COL.company_code)
+        .initialize(RequestRow::COL.approved, false)
         .link_to_scope(RequestCompany::reference(), "company")
         .into_inner()
         .expect("the company link admits")

@@ -15,8 +15,8 @@ use worth_query_host::facade::primary_graph::{
 };
 
 mod edit_key;
-pub use edit_key::{NoteKey, TicketKey};
 use edit_key::EditContext;
+pub use edit_key::{NoteKey, TicketKey};
 
 pub const DESK: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("body-admission-time.dx.v1");
@@ -92,14 +92,14 @@ pub struct TicketEntries;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -109,7 +109,7 @@ pub struct MappingRow {
 
 /// `noted_at` is written only by the noting handler from `admitted_at()`.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = DeskFacts, fragment = Records, entity = Desk, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = DeskFacts, fragment = Records, entity = Desk)]
 pub struct DeskRow {
     #[worth_query(equality, unique, read_only)]
     pub desk_id: u64,
@@ -119,7 +119,7 @@ pub struct DeskRow {
 /// `created_at` is read-only: only the birth body initializes it, from
 /// trusted admission time. No caller input carries it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TicketFacts, fragment = Records, entity = Ticket, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = TicketFacts, fragment = Records, entity = Ticket)]
 pub struct TicketRow {
     #[worth_query(equality, unique, read_only)]
     pub ticket_id: u64,
@@ -129,7 +129,7 @@ pub struct TicketRow {
 
 /// `opened_at` is initialized by the child site from trusted admission time.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = EntryFacts, fragment = Records, entity = Entry, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = EntryFacts, fragment = Records, entity = Entry)]
 pub struct EntryRow {
     #[worth_query(equality, unique, read_only)]
     pub entry_id: u64,
@@ -143,10 +143,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in DeskSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(DESK, idempotency),
@@ -157,16 +157,16 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DeskSchema, root = Ticket, namespace = DESK, member)]
 pub struct TicketView {
-    #[worth_query(field = TicketId)]
+    #[worth_query(field = TicketRow::COL.ticket_id)]
     pub id: u64,
-    #[worth_query(field = CreatedAt)]
+    #[worth_query(field = TicketRow::COL.created_at)]
     pub created_at: CanonicalTimestamp,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DeskSchema, context = Desktop, namespace = DESK, member,
-    result = TicketView, root = Ticket, scope = TicketId, cardinality = ExactlyOne, limits = 1,
+    result = TicketView, root = Ticket, scope = TicketRow::COL.ticket_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadTicket {
     #[worth_query(scope)]
@@ -176,16 +176,16 @@ pub struct ReadTicket {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DeskSchema, root = Entry, namespace = DESK, member)]
 pub struct EntryView {
-    #[worth_query(field = EntryId)]
+    #[worth_query(field = EntryRow::COL.entry_id)]
     pub id: u64,
-    #[worth_query(field = OpenedAt)]
+    #[worth_query(field = EntryRow::COL.opened_at)]
     pub opened_at: CanonicalTimestamp,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DeskSchema, context = Desktop, namespace = DESK, member,
-    result = EntryView, root = Entry, scope = EntryId, cardinality = ExactlyOne, limits = 1,
+    result = EntryView, root = Entry, scope = EntryRow::COL.entry_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadEntry {
     #[worth_query(scope)]
@@ -195,16 +195,16 @@ pub struct ReadEntry {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DeskSchema, root = Desk, namespace = DESK, member)]
 pub struct DeskView {
-    #[worth_query(field = DeskId)]
+    #[worth_query(field = DeskRow::COL.desk_id)]
     pub id: u64,
-    #[worth_query(field = NotedAt)]
+    #[worth_query(field = DeskRow::COL.noted_at)]
     pub noted_at: CanonicalTimestamp,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DeskSchema, context = Desktop, namespace = DESK, member,
-    result = DeskView, root = Desk, scope = DeskId, cardinality = ExactlyOne, limits = 1,
+    result = DeskView, root = Desk, scope = DeskRow::COL.desk_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadDesk {
     #[worth_query(scope)]
@@ -221,7 +221,7 @@ pub struct ReadDesk {
     links(TicketEntries),
 )]
 pub struct OpenTicket {
-    #[worth_query(scope = DeskId)]
+    #[worth_query(scope = DeskRow::COL.desk_id)]
     pub desk: u64,
     pub ticket: u64,
 }
@@ -234,14 +234,14 @@ pub fn open_ticket_operation(
         .typed_body()
         .in_scope(Desk::reference())
         .create_in_scope(Ticket::reference(), "ticket")
-        .initialize_input(TicketFacts::ticket_id(), OpenTicket::ticket_input())
-        .initialize_from_admission_time(TicketFacts::created_at())
+        .initialize_input(TicketRow::COL.ticket_id, OpenTicket::ticket_input())
+        .initialize_from_admission_time(TicketRow::COL.created_at)
         .into_inner()
         .and_then(|ticket| {
             ticket.with_child(TicketEntries::reference(), "entry", |entry| {
                 entry
-                    .initialize_input(EntryFacts::entry_id(), "ticket")?
-                    .initialize_from_admission_time(EntryFacts::opened_at())
+                    .initialize_input(EntryRow::COL.entry_id, "ticket")?
+                    .initialize_from_admission_time(EntryRow::COL.opened_at)
             })
         })
         .and_then(|ticket| ticket.finish())
@@ -260,12 +260,12 @@ pub fn open_ticket_operation(
     program,
     access(
         read_entities: [Desk];
-        read_fields: [DeskFacts::desk_id(), DeskFacts::noted_at()];
-        writes: [DeskFacts::noted_at()];
+        read_fields: [DeskRow::COL.desk_id, DeskRow::COL.noted_at];
+        writes: [DeskRow::COL.noted_at];
     )
 )]
 pub struct NoteDesk {
-    #[worth_query(scope = DeskId)]
+    #[worth_query(scope = DeskRow::COL.desk_id)]
     pub desk: u64,
 }
 
@@ -274,8 +274,6 @@ pub struct NoteDecision {
     pub target: WorthQueryInvariantMutationTarget<DeskSchema, Desk>,
     pub noted_at: CanonicalTimestamp,
 }
-
-impl worth_query_decl::facade::application_schema::OperationWrites<NoteDeskOp> for NotedAt {}
 
 worth_query_structured_value_binding!(pub NotedAtResult for CanonicalTimestamp {
     identity: "body-admission-time.dx.v1.note-desk.result"

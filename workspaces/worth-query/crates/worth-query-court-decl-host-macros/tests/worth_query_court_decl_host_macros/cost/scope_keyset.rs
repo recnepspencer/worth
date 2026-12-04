@@ -17,7 +17,7 @@ fn page_cost(total: usize) -> (usize, usize, usize) {
     let question = WorthQueryScopeEligibilityQuestion::new(
         Qms,
         ReviewDocuments::reference(),
-        DocumentFacts::document_id(),
+        crate::rebac_eligibility_dx::schema::DocumentRow::COL.document_id,
     );
     let width = NonZeroUsize::new(10).unwrap();
     let first = carol.accessible_scopes(&question, width, None).unwrap();

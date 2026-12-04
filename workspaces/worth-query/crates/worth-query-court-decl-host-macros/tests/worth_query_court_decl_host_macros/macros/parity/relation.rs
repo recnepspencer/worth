@@ -55,8 +55,8 @@ mod written {
             OutlineQuery,
             OwnerKeySlot,
             Schema,
-            ProjectKey,
-        >::new("owner_key", ProjectFactsValue::select_key()));
+            <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector,
+        >::new("owner_key", ProjectFactsValue::COL.key));
         let task = ApplicationQueryResultShapeBuilder::<_, _, _, (), NestedBinding>::new(
             Task::reference(),
         )
@@ -64,14 +64,14 @@ mod written {
             OutlineQuery,
             TaskKeySlot,
             Schema,
-            TaskKey,
-        >::new("task_key", TaskFactsValue::select_key()))
+            <TaskFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector,
+        >::new("task_key", TaskFactsValue::COL.key))
         .field(ApplicationQueryResultFieldRef::<
             OutlineQuery,
             TitleSlot,
             Schema,
-            Title,
-        >::new("title", TaskFactsValue::select_title()))
+            <TaskFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("title") }>>::Selector,
+        >::new("title", TaskFactsValue::COL.title))
         .relation(
             ApplicationQueryResultRelationRef::<
                 OutlineQuery,
@@ -90,8 +90,8 @@ mod written {
                 OutlineQuery,
                 KeySlot,
                 Schema,
-                ProjectKey,
-            >::new("key", ProjectFactsValue::select_key()))
+                <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector,
+            >::new("key", ProjectFactsValue::COL.key))
             .relation(tasks(), task)
             .build()
     }
@@ -161,7 +161,7 @@ fn derived_relation_matches_manual_relation_integrity_and_reference() {
         )]
         pub struct Owns;
         #[derive(WorthQueryRecord)]
-        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent, legacy_aliases)]
+        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent)]
         pub struct ParentRow {
             #[worth_query(column = "ParentKey", equality, read_only)]
             pub key: u64,
@@ -219,7 +219,7 @@ fn derived_relation_matches_manual_relation_integrity_and_reference() {
             }
         }
         #[derive(WorthQueryRecord)]
-        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent, legacy_aliases)]
+        #[worth_query(bindings = NativeScalars, aspect = ParentFacts, fragment = Graph, entity = Parent)]
         pub struct ParentRow {
             #[worth_query(column = "ParentKey", equality, read_only)]
             pub key: u64,

@@ -20,7 +20,7 @@ const CHECKPOINT_MEMORY_BUDGET_BYTES: u64 = 512 * 1024;
 
 pub(super) fn admit_media(root: &Path) -> Result<MediaOwnedPhysicalRuntime, String> {
     let runtime = PhysicalStore::admit(
-        PhysicalRuntimeAdmission::new(root)
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
             .map_err(|denial| format!("ordinary writer root denied: {denial:?}"))?,
     )
     .map_err(|denial| format!("ordinary writer runtime denied: {denial:?}"))?;

@@ -36,7 +36,7 @@
 //! # #[worth_query(relation, to = Principal, from = Mapping, reference(Schema, Board))]
 //! # pub struct Target;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Board, entity = Mapping)]
 //! # pub struct MappingRow {
 //! #     #[worth_query(equality)]
 //! #     pub identity: WorthQueryExternalPrincipalIdentity,
@@ -44,13 +44,13 @@
 //! #     pub status: WorthQueryPrincipalMappingStatus,
 //! # }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = PrincipalFacts, fragment = Board, entity = Principal)]
 //! # pub struct PrincipalRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub principal_key: u64,
 //! # }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -98,7 +98,7 @@
 //! #[worth_query(entity, aspects(ChamferFacts))]
 //! pub struct Chamfer;
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = Codecs, aspect = ChamferFacts, fragment = Board, entity = Chamfer, legacy_aliases)]
+//! #[worth_query(bindings = Codecs, aspect = ChamferFacts, fragment = Board, entity = Chamfer)]
 //! pub struct ChamferRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub chamfer_key: u64,
@@ -113,7 +113,7 @@
 //!     operation = RetargetChamfer, binding = RetargetBinding, result = Done, decision = (),
 //!     reads(Task))]
 //! pub struct Retarget {
-//!     #[worth_query(scope = TaskKey)]
+//!     #[worth_query(scope = TaskRow::COL.task_key)]
 //!     pub task: u64,
 //!     pub target: NamedTarget<Task>,
 //!     pub support: Option<WorthQueryName<Task>>,
@@ -125,9 +125,9 @@
 //! fn records<Row: 'static, B: Record<Row>>() {}
 //! records::<ChamferRow, Codecs>();
 //! // The derived column selections carry the held types.
-//! fn held<Selection: RecordSelection<Value = Held>, Held>() {}
-//! held::<TargetTask, NamedTarget<Task>>();
-//! held::<SupportTask, WorthQueryName<Task>>();
+//! fn held<Held>(_: impl RecordSelection<Value = Held>) {}
+//! held::<NamedTarget<Task>>(ChamferRow::COL.target_task);
+//! held::<WorthQueryName<Task>>(ChamferRow::COL.support_task);
 //! ```
 //!
 //! A kind that declares no persistent-name subject has no stored form, so a
@@ -145,7 +145,7 @@
 //! #[worth_query(entity, aspects(TaskFacts))]
 //! pub struct Task;
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! pub struct TaskRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub task_key: u64,

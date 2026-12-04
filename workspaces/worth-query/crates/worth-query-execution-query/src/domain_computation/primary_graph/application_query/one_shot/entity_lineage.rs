@@ -101,13 +101,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     name,
                     limits,
                 )?;
-                if SubjectResult::<Schema, History>::PROJECTS_PERSISTENT_NAMES {
+                if SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,
                         &execution,
                         plan,
                         &mut raw,
-                        SubjectResult::<Schema, History>::PROJECTS_GROUP_NAMES,
+                        SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok((raw, lineages))

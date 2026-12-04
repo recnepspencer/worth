@@ -79,14 +79,14 @@ pub struct MappingOwner;
 pub struct BinMovements;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -95,7 +95,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = BinFacts, fragment = Records, entity = Bin, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = BinFacts, fragment = Records, entity = Bin)]
 pub struct BinRow {
     #[worth_query(equality, unique, read_only)]
     pub bin_id: u64,
@@ -105,7 +105,7 @@ pub struct BinRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot)]
 pub struct LotRow {
     #[worth_query(equality, unique, read_only)]
     pub lot_id: u64,
@@ -113,7 +113,7 @@ pub struct LotRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MovementFacts, fragment = Records, entity = Movement, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MovementFacts, fragment = Records, entity = Movement)]
 pub struct MovementRow {
     #[worth_query(equality, unique, read_only)]
     pub movement_id: u64,
@@ -126,10 +126,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in StockSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desk {
         idempotency: u64 = worth_query_identity!(STOCK, idempotency),
@@ -140,18 +140,18 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = StockSchema, root = Bin, namespace = STOCK, member)]
 pub struct BinView {
-    #[worth_query(field = BinId)]
+    #[worth_query(field = BinRow::COL.bin_id)]
     pub id: u64,
-    #[worth_query(field = OnHand)]
+    #[worth_query(field = BinRow::COL.on_hand)]
     pub on_hand: u64,
-    #[worth_query(field = Label)]
+    #[worth_query(field = BinRow::COL.label)]
     pub label: String,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desk, namespace = STOCK, member,
-    result = BinView, root = Bin, scope = BinId, cardinality = ExactlyOne, limits = 1,
+    result = BinView, root = Bin, scope = BinRow::COL.bin_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadBin {
     #[worth_query(scope)]
@@ -161,16 +161,16 @@ pub struct ReadBin {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = StockSchema, root = Movement, namespace = STOCK, member)]
 pub struct MovementView {
-    #[worth_query(field = MovementId)]
+    #[worth_query(field = MovementRow::COL.movement_id)]
     pub id: u64,
-    #[worth_query(field = Moved)]
+    #[worth_query(field = MovementRow::COL.moved)]
     pub moved: u64,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desk, namespace = STOCK, member,
-    result = MovementView, root = Movement, scope = MovementId, limits = 1,
+    result = MovementView, root = Movement, scope = MovementRow::COL.movement_id, limits = 1,
 )]
 pub struct ReadMovement {
     #[worth_query(scope)]

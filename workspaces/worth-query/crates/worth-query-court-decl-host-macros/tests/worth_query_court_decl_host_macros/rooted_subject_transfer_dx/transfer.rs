@@ -49,7 +49,7 @@ pub fn declare(
     let rule = ApplicationAuthorizationPathBuilder::from_principal(User::reference())
         .forward(Grantee::reference())
         .forward(GrantSite::reference())
-        .when(SiteFacts::active().eq(true))
+        .when(SiteRow::COL.active.eq(true))
         .reverse(DossierSite::reference())
         .allow(Dossier::reference());
     schema
@@ -84,10 +84,10 @@ impl OperationHandler<TransferSchema, TransferDossierSiteBinding> for TransferDo
         reader: &mut Reader<'_, '_, '_>,
     ) -> Result<TransferTargets, Failure> {
         let dossier = reader
-            .resolve_entity(DossierFacts::dossier_id(), input.dossier.clone())
+            .resolve_entity(DossierRow::COL.dossier_id, input.dossier.clone())
             .map_err(HandlerFailure::Execution)?;
         let target_site = reader
-            .resolve_entity(SiteFacts::site_code(), input.target_site.clone())
+            .resolve_entity(SiteRow::COL.site_code, input.target_site.clone())
             .map_err(HandlerFailure::Execution)?;
         let existing = reader
             .relations_from(DossierSite::reference(), &dossier)

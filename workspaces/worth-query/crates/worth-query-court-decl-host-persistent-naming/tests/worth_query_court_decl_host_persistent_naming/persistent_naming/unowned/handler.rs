@@ -17,8 +17,7 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
     > {
         let result = (|| {
             if input.phase == 0 {
-                let base =
-                    reader.resolve_entity(BadgeFactsRow::select_badgekey(), "base".to_owned())?;
+                let base = reader.resolve_entity(BadgeFactsRow::COL.badgekey, "base".to_owned())?;
                 let name = reader
                     .reader()
                     .name_of(&base)
@@ -83,8 +82,8 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
                     entity(Storage, Badge),
                     WorthQueryApplicationEntityKey::new(key).unwrap(),
                 )?;
-                writer.initialize_field(&e, BadgeFactsRow::select_badgekey(), key.to_owned())?;
-                writer.initialize_field(&e, BadgeFactsRow::select_badgevalue(), val)?;
+                writer.initialize_field(&e, BadgeFactsRow::COL.badgekey, key.to_owned())?;
+                writer.initialize_field(&e, BadgeFactsRow::COL.badgevalue, val)?;
                 Ok(e)
             };
             let (p1, p2) = (mk("p1", 1)?, mk("p2", 2)?);

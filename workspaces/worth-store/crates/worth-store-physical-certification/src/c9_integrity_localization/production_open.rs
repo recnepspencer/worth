@@ -37,7 +37,7 @@ pub(super) fn outcome(
     profile: ProductionWorldProfile,
 ) -> Result<worth_store::physical_runtime::RecordStoreOpenOutcome, String> {
     let runtime = PhysicalStore::admit(
-        PhysicalRuntimeAdmission::new(root)
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
             .map_err(|error| format!("open runtime declaration: {error:?}"))?,
     )
     .map_err(|error| format!("open runtime: {error:?}"))?;

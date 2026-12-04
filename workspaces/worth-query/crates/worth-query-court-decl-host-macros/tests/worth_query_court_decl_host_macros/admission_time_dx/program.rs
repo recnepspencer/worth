@@ -140,8 +140,14 @@ impl worth_query_host::InstallableProgram for DatedProgram {
     }
 }
 
-type OwnerQuestion =
-    WorthQueryEligibilityQuestion<DatedSchema, Desktop, FixtureOwnerAuthorization, OwnerId>;
+type OwnerQuestion = WorthQueryEligibilityQuestion<
+    DatedSchema,
+    Desktop,
+    FixtureOwnerAuthorization,
+    <OwnerRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("owner_id") },
+    >>::Selector,
+>;
 
 fn owns() -> OwnerQuestion {
     WorthQueryEligibilityQuestion::new(
@@ -150,7 +156,7 @@ fn owns() -> OwnerQuestion {
             "RunFixtureOperations",
             Owner::reference().name(),
         ),
-        OwnerFacts::owner_id(),
+        OwnerRow::COL.owner_id,
         1,
     )
 }
@@ -173,11 +179,11 @@ fn seed(
                 Lot::reference(),
                 WorthQueryApplicationEntityKey::new(format!("lot-{lot}")).unwrap(),
             )
-            .field(LotFacts::lot_id(), lot)
-            .field(LotFacts::effective_on(), new_year)
-            .field(LotFacts::expires_on(), new_year)
+            .field(LotRow::COL.lot_id, lot)
+            .field(LotRow::COL.effective_on, new_year)
+            .field(LotRow::COL.expires_on, new_year)
             .field(
-                LotFacts::stamped_at(),
+                LotRow::COL.stamped_at,
                 CanonicalTimestamp {
                     micros_since_unix_epoch: 0,
                 },

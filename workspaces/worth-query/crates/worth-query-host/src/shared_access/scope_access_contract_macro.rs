@@ -4,8 +4,8 @@
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __worth_query_scope_access_contracts {
-    ($Schema:ident, $Scope:ident, $Principal:ident, $ScopeFacts:ident :: $scope_key:ident,
-     [$($ReadFacts:ident :: $read:ident),+]) => {
+    ($Schema:ident, $Scope:ident, $Principal:ident, $ScopeRow:ident :: COL . $scope_key:ident,
+     [$($ReadRow:ident :: COL . $read:ident),+]) => {
         $crate::facade::worth_query_capability_context!(pub ScopeAccessContext in $Schema);
         $crate::facade::worth_query_capability_provenance!(pub ScopeAccessProvenance in $Schema);
         $crate::facade::worth_query_capability!(pub ScopeReadCapability in $Schema);
@@ -45,7 +45,7 @@ macro_rules! __worth_query_scope_access_contracts {
                 ApplicationCapabilityRequestProjectionDenial::input_variant("scope key")
             })?;
             let request = ApplicationCapabilityRequestProjection::new(
-                ApplicationCapabilityEntitySelector::new($ScopeFacts::$scope_key(), key).map_err(|_| {
+                ApplicationCapabilityEntitySelector::new($ScopeRow::COL.$scope_key, key).map_err(|_| {
                     ApplicationCapabilityRequestProjectionDenial::input_variant("scope key")
                 })?,
                 $crate::facade::shared_access::scope_grant_value(ScopeGrantAction::Access),
@@ -115,25 +115,25 @@ macro_rules! __worth_query_scope_access_contracts {
             }
             ::core::result::Result::Ok(ApplicationCapabilityContractBuilder::new(capability, operation, ScopeGrant::reference())
                 .target(ApplicationCapabilityTargetDefinition::new(
-                    ApplicationCapabilityValueBinding::new(ScopeGrantFacts::action(), value(ScopeGrantAction::Access))?,
+                    ApplicationCapabilityValueBinding::new(ScopeGrantRow::COL.action, value(ScopeGrantAction::Access))?,
                     relation(ScopeGrantResource::reference()),
                     ApplicationCapabilityRelationDimension::not_applicable(),
                     ApplicationCapabilityFieldDimension::bound(dimension)?,
-                    ApplicationCapabilityValueBinding::new(ScopeGrantFacts::purpose(), value(ScopeGrantPurpose::Shared))?,
+                    ApplicationCapabilityValueBinding::new(ScopeGrantRow::COL.purpose, value(ScopeGrantPurpose::Shared))?,
                 ))
                 .constraints(ApplicationCapabilityConstraintDefinition::new(
                     ApplicationCapabilityMagnitudeDimension::not_applicable(),
                     ApplicationCapabilityCardinalityDimension::One,
                     ApplicationCapabilityCurrentnessDefinition::new(
-                        ApplicationCapabilityValueBinding::new(ScopeGrantFacts::active(), value(true))?,
+                        ApplicationCapabilityValueBinding::new(ScopeGrantRow::COL.active, value(true))?,
                         ApplicationCapabilityWorkflowDefinition::new(
-                            field(ScopeGrantFacts::workflow())?,
-                            field($ScopeFacts::$scope_key())?,
+                            field(ScopeGrantRow::COL.workflow)?,
+                            field($ScopeRow::COL.$scope_key)?,
                         ),
                         ApplicationCapabilityValidityDefinition::new(
                             ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                            field(ScopeGrantFacts::not_before())?,
-                            field(ScopeGrantFacts::not_after())?,
+                            field(ScopeGrantRow::COL.not_before)?,
+                            field(ScopeGrantRow::COL.not_after)?,
                         ),
                     ),
                     ScopeAccessContext::reference(),
@@ -142,7 +142,7 @@ macro_rules! __worth_query_scope_access_contracts {
                     relation(ScopeGrantParent::reference()),
                     relation(ScopeGrantor::reference()),
                     relation(ScopeGrantee::reference()),
-                    field(ScopeGrantFacts::delegation_limit())?,
+                    field(ScopeGrantRow::COL.delegation_limit)?,
                     ScopeAccessProvenance::reference(),
                 ))
                 .composition(ApplicationCapabilityComposition::new(
@@ -193,20 +193,20 @@ macro_rules! __worth_query_scope_access_contracts {
                     .capability_provenance(ScopeAccessProvenance::reference())
                     .operation(pure(read))
                     .operation_projection_work_budget(read, 64)
-                    $(.operation_read_field(read, $ReadFacts::$read()))+
+                    $(.operation_read_field(read, $ReadRow::COL.$read))+
                     .operation(pure(watch))
                     .operation_projection_work_budget(watch, 64)
-                    $(.operation_read_field(watch, $ReadFacts::$read()))+
+                    $(.operation_read_field(watch, $ReadRow::COL.$read))+
                     .capability(scope_capability(
                         ScopeReadCapability::reference(),
                         read,
-                        ScopeGrantFacts::disclosure(),
+                        ScopeGrantRow::COL.disclosure,
                         scope_view(),
                     )?)
                     .capability(scope_capability(
                         ScopeWatchCapability::reference(),
                         watch,
-                        ScopeGrantFacts::access(),
+                        ScopeGrantRow::COL.access,
                         $crate::facade::shared_access::scope_grant_value(ScopeAccess::ReadAndWatch),
                     )?))
             }

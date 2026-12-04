@@ -18,9 +18,7 @@ use worth_query_host::facade::{
 
 use super::{
     identity, program,
-    schema::{
-        project_access, BoardSchema, Desktop, Listing, Project, ProjectDirectory, ProjectId, NS,
-    },
+    schema::{project_access, BoardSchema, Desktop, Project, ProjectDirectory, ProjectRow, NS},
     shared::RenameProject,
     ALICE, PROJECT,
 };
@@ -29,16 +27,16 @@ use super::{
 #[derive(Clone, Debug, WorthQueryRow)]
 #[worth_query(schema = BoardSchema, root = Project, namespace = NS, member)]
 pub struct ProjectKeyRow {
-    #[worth_query(field = ProjectId)]
+    #[worth_query(field = ProjectRow::COL.project_id)]
     pub id: String,
-    #[worth_query(field = Listing)]
+    #[worth_query(field = ProjectRow::COL.listing)]
     pub listing: String,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desktop, namespace = NS, member,
-    result = ProjectKeyRow, root = Project, scope = ProjectId, root_path(ProjectDirectory), limits = 1,
+    result = ProjectKeyRow, root = Project, scope = ProjectRow::COL.project_id, root_path(ProjectDirectory), limits = 1,
 )]
 pub struct ProjectIndexSource {
     #[worth_query(scope)]
@@ -55,7 +53,7 @@ pub struct ProjectKeyIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desktop, namespace = NS, member,
-    scope = ProjectId, managed_index = ProjectKeyIndex, lanes = OneShotAndLive, limits = 1,
+    scope = ProjectRow::COL.project_id, managed_index = ProjectKeyIndex, lanes = OneShotAndLive, limits = 1,
     disclosure = project_access::disclosure(), disclose_by = project_access::scope_view(),
 )]
 pub struct FindSharedProject {

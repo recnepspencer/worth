@@ -46,7 +46,7 @@ fn admit_media(
     media: FilesystemMediaAdmission,
     handoff: RecoveredPhysicalServingHandoff,
 ) -> Result<RecoveredMediaOwnedPhysicalRuntime, Refusal> {
-    let admission = PhysicalRuntimeAdmission::new(root)
+    let admission = PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
         .map_err(|error| Refusal::new(Stage::RuntimeAdmission, format!("{error:?}")))?;
     let runtime = PhysicalStore::admit(admission)
         .map_err(|error| Refusal::new(Stage::RuntimeAdmission, format!("{error:?}")))?;

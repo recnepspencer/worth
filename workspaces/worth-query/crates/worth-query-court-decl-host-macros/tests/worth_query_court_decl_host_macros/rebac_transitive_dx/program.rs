@@ -36,7 +36,7 @@ impl Registration<TransitiveSchema> for TransitiveAccess {
             .forward(MemberOf::reference())
             .transitive_forward(Subfolder::reference(), depth3)
             .forward(FolderDoc::reference())
-            .when(DocumentFacts::author_id().ne_actor(UserFacts::user_id()))
+            .when(DocumentRow::COL.author_id.ne_actor(UserRow::COL.user_id))
             .allow(Document::reference());
         let read_strict_sub = Path::from_principal(User::reference())
             .forward(MemberOf::reference())
@@ -58,20 +58,26 @@ impl Registration<TransitiveSchema> for TransitiveAccess {
             .forward(HoldsClearance::reference())
             .forward(DocRequires::reference())
             .allow(Document::reference());
-        let blocked = |depth| Path::from_principal(User::reference())
-            .forward(MemberOf::reference())
-            .transitive_forward_strict(Subfolder::reference(), depth)
-            .forward(FolderDoc::reference())
-            .when(DocumentFacts::doc_id().eq("D2".to_owned()))
-            .deny(Document::reference());
+        let blocked = |depth| {
+            Path::from_principal(User::reference())
+                .forward(MemberOf::reference())
+                .transitive_forward_strict(Subfolder::reference(), depth)
+                .forward(FolderDoc::reference())
+                .when(DocumentRow::COL.doc_id.eq("D2".to_owned()))
+                .deny(Document::reference())
+        };
         let deny_all = Path::from_principal(User::reference())
             .forward(HoldsClearance::reference())
             .forward_all(DocRequires::reference())
             .deny(Document::reference());
         let blocked_rule = ApplicationAuthorizationRule::new()
-            .path(direct).path(allowed.clone()).path(blocked(full_depth)).path(deny_all);
+            .path(direct)
+            .path(allowed.clone())
+            .path(blocked(full_depth))
+            .path(deny_all);
         let uncertain_rule = ApplicationAuthorizationRule::new()
-            .path(allowed).path(blocked(shallow_depth));
+            .path(allowed)
+            .path(blocked(shallow_depth));
         let admin_graph = Path::from_principal(User::reference())
             .forward(MemberOf::reference())
             .allow(Folder::reference());
@@ -79,8 +85,16 @@ impl Registration<TransitiveSchema> for TransitiveAccess {
         Ok(builder
             .policy(BlockedPolicy::reference())
             .policy(UncertainPolicy::reference())
-            .ability_rule(ReadUnlessBlocked::reference(), BlockedPolicy::reference(), blocked_rule)
-            .ability_rule(ReadUnlessUncertain::reference(), UncertainPolicy::reference(), uncertain_rule)
+            .ability_rule(
+                ReadUnlessBlocked::reference(),
+                BlockedPolicy::reference(),
+                blocked_rule,
+            )
+            .ability_rule(
+                ReadUnlessUncertain::reference(),
+                UncertainPolicy::reference(),
+                uncertain_rule,
+            )
             .ability(ReadStrictSub::reference())
             .ability(ReadCleared::reference())
             .ability(AdminGraph::reference())
@@ -133,7 +147,7 @@ impl InstallableProgram for TransitiveProgram {
             WorthQueryEligibilityQuestion::new(
                 Desktop,
                 AdminGraph::reference(),
-                FolderFacts::folder_id(),
+                FolderRow::COL.folder_id,
                 "F_ADMIN".to_owned(),
             )
         };
@@ -171,13 +185,13 @@ fn seed(
     for folder in ["F0", "F1", "F2", "F3", "F4", "F_ADMIN"] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Folder::reference(), key(folder))
-                .field(FolderFacts::folder_id(), folder.to_owned()),
+                .field(FolderRow::COL.folder_id, folder.to_owned()),
         )?;
     }
     for clearance in ["C1", "C2", "C3"] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Clearance::reference(), key(clearance))
-                .field(ClearanceFacts::clearance_id(), clearance.to_owned()),
+                .field(ClearanceRow::COL.clearance_id, clearance.to_owned()),
         )?;
     }
     // Hierarchy: F0 -> F1 -> F2 -> F3 -> F4, plus cycle F2 -> F1.
@@ -224,9 +238,9 @@ fn seed(
     ] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Document::reference(), key(doc))
-                .field(DocumentFacts::doc_id(), doc.to_owned())
-                .field(DocumentFacts::author_id(), author)
-                .field(DocumentFacts::note(), 0_u64),
+                .field(DocumentRow::COL.doc_id, doc.to_owned())
+                .field(DocumentRow::COL.author_id, author)
+                .field(DocumentRow::COL.note, 0_u64),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             FolderDoc::reference(),

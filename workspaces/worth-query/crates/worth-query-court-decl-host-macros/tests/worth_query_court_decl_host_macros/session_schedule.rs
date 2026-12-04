@@ -84,13 +84,13 @@ struct Rule;
 #[worth_query(to = Rule, from = Rule, reference(Schema, Records))]
 struct Rules;
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RuleIdentity, fragment = Records, entity = Rule, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = RuleIdentity, fragment = Records, entity = Rule)]
 struct RuleIdentityRecord {
     #[worth_query(equality, unique, read_only)]
     id: String,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RuleFacts, fragment = Records, entity = Rule, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = RuleFacts, fragment = Records, entity = Rule)]
 struct RuleRecord {
     revision: u64,
     due: u64,
@@ -106,7 +106,7 @@ struct Mapping;
 #[worth_query(to = Rule, from = Mapping, reference(Schema, Records))]
 struct MapsTo;
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 struct MappingRecord {
     #[worth_query(equality)]
     identity: WorthQueryExternalPrincipalIdentity,
@@ -115,10 +115,10 @@ struct MappingRecord {
 }
 worth_query_principal_binding! {
     Owner in Schema, mapping Mapping => Rule {
-        identity: MappingFacts::identity(),
-        status: MappingFacts::status(),
+        identity: MappingRecord::COL.identity,
+        status: MappingRecord::COL.status,
         target: MapsTo,
-        principal: Id = RuleIdentity::id(),
+        principal: RuleIdentityRecord::COL.id,
     }
 }
 #[derive(WorthQueryContext)]
@@ -130,15 +130,15 @@ struct Context;
 #[derive(Clone, Debug, WorthQueryRow)]
 #[worth_query(schema = Schema, root = Rule, namespace = NAMESPACE, member)]
 struct RuleRow {
-    #[worth_query(field = Id)]
+    #[worth_query(field = RuleIdentityRecord::COL.id)]
     id: String,
-    #[worth_query(field = Revision)]
+    #[worth_query(field = RuleRecord::COL.revision)]
     revision: u64,
-    #[worth_query(field = Due)]
+    #[worth_query(field = RuleRecord::COL.due)]
     due: u64,
-    #[worth_query(field = Fired)]
+    #[worth_query(field = RuleRecord::COL.fired)]
     fired: u64,
-    #[worth_query(field = Lifecycle)]
+    #[worth_query(field = RuleRecord::COL.lifecycle)]
     lifecycle: RuleLifecycle,
 }
 impl WorthQueryRecurringRow for RuleRow {
@@ -159,15 +159,15 @@ impl WorthQueryRecurringRow for RuleRow {
 }
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = Schema, context = Context, namespace = NAMESPACE, member,
-    result = RuleRow, root = Rule, scope = Id, root_path(Rules),
+    result = RuleRow, root = Rule, scope = RuleIdentityRecord::COL.id, root_path(Rules),
     order_by(RuleRow::id(), Ascending), limits = 4)]
 struct ReadRules {
     #[worth_query(scope)]
     hub: String,
 }
 worth_query_operation!(Fire for Schema, input WorthQueryRecurringOccurrenceBinding);
-worth_query_operation_reads!(Fire => [Id, Revision, Lifecycle]);
-worth_query_operation_writes!(Fire => [Revision, Lifecycle]);
+worth_query_operation_reads!(Fire => [<RuleIdentityRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("id") }>>::Selector, <RuleRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("revision") }>>::Selector, <RuleRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("lifecycle") }>>::Selector]);
+worth_query_operation_writes!(Fire => [<RuleRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("revision") }>>::WriteMarker, <RuleRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("lifecycle") }>>::WriteMarker, <RuleRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("fired") }>>::WriteMarker, <RuleRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("due") }>>::WriteMarker]);
 
 struct Recurrence(Option<WorthQueryAdmissionTimeController>);
 
@@ -194,15 +194,15 @@ impl Registration<Schema> for Recurrence {
         Ok(builder
             .operation(op.definition().no_external_effect().no_aftermath().finish())
             .operation_projection_work_budget(op, 16)
-            .operation_read_field(op, RuleIdentity::id())
-            .operation_read_field(op, RuleFacts::revision())
-            .operation_read_field(op, RuleFacts::due())
-            .operation_read_field(op, RuleFacts::fired())
-            .operation_read_field(op, RuleFacts::lifecycle())
-            .operation_write(op, RuleFacts::revision())
-            .operation_write(op, RuleFacts::due())
-            .operation_write(op, RuleFacts::fired())
-            .operation_write(op, RuleFacts::lifecycle()))
+            .operation_read_field(op, RuleIdentityRecord::COL.id)
+            .operation_read_field(op, RuleRecord::COL.revision)
+            .operation_read_field(op, RuleRecord::COL.due)
+            .operation_read_field(op, RuleRecord::COL.fired)
+            .operation_read_field(op, RuleRecord::COL.lifecycle)
+            .operation_write(op, RuleRecord::COL.revision)
+            .operation_write(op, RuleRecord::COL.due)
+            .operation_write(op, RuleRecord::COL.fired)
+            .operation_write(op, RuleRecord::COL.lifecycle))
     }
 }
 impl WorthQueryTemporalOperationInvoker<Schema, Fire, Occurrence, Rule> for Recurrence {
@@ -217,10 +217,10 @@ impl WorthQueryTemporalOperationInvoker<Schema, Fire, Occurrence, Rule> for Recu
         let kind = FailureKind::ProjectionRejected;
         let refused = || InvocationFailure::new(kind, "Rule projection refused.");
         let rule = reader
-            .resolve_entity(RuleIdentity::id(), input.rule_id.clone())
+            .resolve_entity(RuleIdentityRecord::COL.id, input.rule_id.clone())
             .map_err(|_| refused())?;
         reader
-            .decision_field(&rule, RuleFacts::fired())
+            .decision_field(&rule, RuleRecord::COL.fired)
             .map_err(|_| refused())?;
         reader.mutation_target(&rule).map_err(|_| refused())
     }
@@ -248,7 +248,7 @@ impl WorthQueryTemporalOperationInvoker<Schema, Fire, Occurrence, Rule> for Recu
         }
         let rule = effects.projected_entity(&target).map_err(refused)?;
         effects
-            .write_field(&rule, RuleFacts::fired(), input.fired_count + 1)
+            .write_field(&rule, RuleRecord::COL.fired, input.fired_count + 1)
             .map_err(refused)
     }
 }
@@ -257,8 +257,8 @@ fn node_spec() -> WorthQueryDesktopTemporalNodeSpec {
         "fire_scheduled_rule",
         1,
         Recurrence::NODE,
-        RuleIdentity::id(),
-        RuleFacts::gate(),
+        RuleIdentityRecord::COL.id,
+        RuleRecord::COL.gate,
         "court.schedule.temporal",
     )
 }
@@ -303,15 +303,15 @@ impl WorthQueryApplicationConditionalBinding<Schema> for Recurrence {
                 bounds: WorthQueryTemporalIntentBounds::new(4, 16, 1).unwrap(),
                 principal_binding: Owner::reference(),
                 principal_source,
-                scope_field: RuleIdentity::id(),
+                scope_field: RuleIdentityRecord::COL.id,
                 scope_value: "hub".to_owned(),
                 invoker: Recurrence(config.expires_caller_when_firing),
-                identity_field: RuleIdentity::id(),
-                revision_field: RuleFacts::revision(),
-                lifecycle_field: RuleFacts::lifecycle(),
+                identity_field: RuleIdentityRecord::COL.id,
+                revision_field: RuleRecord::COL.revision,
+                lifecycle_field: RuleRecord::COL.lifecycle,
                 active_lifecycle: RuleLifecycle::Active,
                 completed_lifecycle: RuleLifecycle::Completed,
-                due_field: WorthQueryTemporalDueField::new(RuleFacts::due()),
+                due_field: WorthQueryTemporalDueField::new(RuleRecord::COL.due),
                 authorization: WorthQueryPublicTemporalOperationAuthorization,
                 query_authorization: WorthQueryPublicTemporalQueryAuthorization,
                 _marker: PhantomData::<fn() -> (Clock, ReadRulesBinding, Rule, Rule)>,
@@ -361,12 +361,12 @@ fn seed(
         WorthQueryPrincipalMappingStatus::Enabled,
     )?;
     let seed = WorthQueryApplicationEntitySeed::new(Rule::reference(), rule())
-        .field(RuleIdentity::id(), "rule".to_owned())
-        .field(RuleFacts::revision(), 1)
-        .field(RuleFacts::due(), 10)
-        .field(RuleFacts::fired(), 0)
-        .field(RuleFacts::lifecycle(), RuleLifecycle::Active)
-        .field(RuleFacts::gate(), true);
+        .field(RuleIdentityRecord::COL.id, "rule".to_owned())
+        .field(RuleRecord::COL.revision, 1)
+        .field(RuleRecord::COL.due, 10)
+        .field(RuleRecord::COL.fired, 0)
+        .field(RuleRecord::COL.lifecycle, RuleLifecycle::Active)
+        .field(RuleRecord::COL.gate, true);
     graph.bind_entity(seed)?;
     let link = WorthQueryApplicationRelationSeed::new(Rules::reference(), "link", hub, rule());
     graph.bind_relation(link)

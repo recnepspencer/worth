@@ -43,7 +43,7 @@ fn fixed_project_owned(_: ReadInbox) -> u64 {
     name = "parity_search",
 )]
 pub struct DerivedSearch {
-    #[worth_query(scope = ProjectKey)]
+    #[worth_query(scope = ProjectFactsValue::COL.key)]
     pub project: u64,
     pub q: String,
 }
@@ -56,7 +56,7 @@ pub struct DerivedSearch {
     query = DerivedInboxQuery,
     binding = DerivedInboxBinding,
     result = RowBinding,
-    scope = ProjectKey,
+    scope = ProjectFactsValue::COL.key,
     scope_value = fixed_project_owned,
     root = Task,
     cardinality = ExactlyOne,
@@ -100,14 +100,14 @@ worth_query_structured_value_binding!(pub LegacyUnitParams for () {
     name = "parity_legacy",
 )]
 pub struct LegacyRead {
-    #[worth_query(scope = ProjectKey)]
+    #[worth_query(scope = ProjectFactsValue::COL.key)]
     pub project: u64,
 }
 
 fn derived_search_definition(
 ) -> ApplicationQueryDefinitionBuilder<Schema, DerivedSearchQuery, (), TaskRow, Project> {
     let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("title", TaskFacts::title())
+        .field("title", TaskFactsValue::COL.title)
         .and_then(|operands| operands.parameter("q", DerivedSearchQuery::q()))
         .and_then(|operands| operands.parse("contains_ignore_ascii_case(title, q)"))
         .expect("derived filter admits");
@@ -162,7 +162,7 @@ mod written {
         input WrittenSearchInput,
         query WrittenSearchQuery,
         parameters => search_params,
-        scope ProjectKey, field ProjectFactsValue::select_key(), value search_project,
+        scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector, field ProjectFactsValue::COL.key, value search_project,
         limits results 32
     );
 
@@ -170,7 +170,7 @@ mod written {
         cardinality: ApplicationQueryCardinality,
     ) -> ApplicationQueryDefinitionBuilder<Schema, WrittenSearchQuery, (), TaskRow, Project> {
         let filter = ApplicationQueryWhereFilterOperands::new()
-            .field("title", TaskFactsValue::select_title())
+            .field("title", TaskFactsValue::COL.title)
             .and_then(|operands| operands.parameter("q", q_ref()))
             .and_then(|operands| operands.parse("contains_ignore_ascii_case(title, q)"))
             .expect("written filter admits");
@@ -204,7 +204,7 @@ mod written {
         identity worth_query_identity!(FIXED_SCOPE_QUERY, binding),
         input WrittenInboxInput,
         query WrittenInboxQuery,
-        scope ProjectKey, field ProjectFactsValue::select_key(), value written_fixed_project,
+        scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector, field ProjectFactsValue::COL.key, value written_fixed_project,
         limits results 1
     );
 

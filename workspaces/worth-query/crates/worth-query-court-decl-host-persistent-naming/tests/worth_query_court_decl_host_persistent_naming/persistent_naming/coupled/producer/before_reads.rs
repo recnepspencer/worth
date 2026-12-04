@@ -17,7 +17,7 @@ use worth_query_host::facade::application_naming::{
 
 worth_query_operation!(pub ReadNames for Schema, input preserve::InputBinding; access {
     read_entities: [Model, Member];
-    read_fields: [ModelFactsRow::select_modelkey(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+    read_fields: [ModelFactsRow::COL.modelkey, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     read_relations: [ModelMember]; principal_only: [];
 });
 impl ApplicationOperationAuthorization<Schema> for ReadNames {
@@ -27,7 +27,7 @@ impl ApplicationOperationAuthorization<Schema> for ReadNames {
 // The same reads, with work enough to admit a name and not to walk it.
 worth_query_operation!(pub ReadNamesBriefly for Schema, input preserve::InputBinding; access {
     read_entities: [Model, Member];
-    read_fields: [ModelFactsRow::select_modelkey(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+    read_fields: [ModelFactsRow::COL.modelkey, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     read_relations: [ModelMember]; principal_only: [];
 });
 impl ApplicationOperationAuthorization<Schema> for ReadNamesBriefly {
@@ -288,7 +288,7 @@ where
                 .iter()
                 .map(|candidate| {
                     let owners = candidate.owners().iter().map(|owner| {
-                        old.field(owner, ModelFactsRow::select_modelkey())
+                        old.field(owner, ModelFactsRow::COL.modelkey)
                             .expect("an owner reads its key")
                             .expect("a model has a key")
                     });

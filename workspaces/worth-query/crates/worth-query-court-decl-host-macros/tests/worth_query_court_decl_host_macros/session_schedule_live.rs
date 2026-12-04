@@ -14,7 +14,7 @@ use super::*;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = Schema, context = Context, namespace = NAMESPACE, member,
-    result = RuleRow, root = Rule, scope = Id, root_path(Rules),
+    result = RuleRow, root = Rule, scope = RuleIdentityRecord::COL.id, root_path(Rules),
     order_by(RuleRow::id(), Ascending), live = whole_result, limits = 4)]
 pub(super) struct WatchRules {
     #[worth_query(scope)]

@@ -59,27 +59,19 @@ pub struct CertificationPhysicalAbandonmentWaitObserver {
 #[cfg(feature = "certification-test-authority")]
 impl CertificationPhysicalAbandonmentWaitObserver {
     pub fn await_observed_outstanding(&self, expected: usize) -> bool {
-        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(5);
-        let mut state = self
+        let state = self
             .shared
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        while state.await_idle_observed_outstanding < expected {
-            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
-                return false;
-            };
-            let (next, wait) = self
-                .shared
-                .wait_observed
-                .wait_timeout(state, remaining)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            state = next;
-            if wait.timed_out() && state.await_idle_observed_outstanding < expected {
-                return false;
-            }
-        }
-        true
+        let (state, _) = self
+            .shared
+            .wait_observed
+            .wait_timeout_while(state, std::time::Duration::from_secs(5), |state| {
+                state.await_idle_observed_outstanding < expected
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !(state.await_idle_observed_outstanding < expected)
     }
 }
 

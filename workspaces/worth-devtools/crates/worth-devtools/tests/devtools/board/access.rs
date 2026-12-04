@@ -1,6 +1,8 @@
 //! Who governs the board, who browses it, and what each member reaches: a
 //! sprint it staffs, and every task such a sprint plans.
-use worth_query_decl::facade::application_schema::fragment::Registration;
+use worth_query_decl::facade::application_schema::fragment::{
+    column_member, RecordColumnMember, Registration,
+};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
 use worth_query_host::facade::branches::DisclosureScope;
@@ -23,7 +25,7 @@ pub const CONTRACTOR: u64 = 2;
 fn member(id: u64) -> ApplicationAuthorizationPathBuilder<BoardSchema, Member, Member> {
     ApplicationAuthorizationPathBuilder::from_principal(Member::reference())
         .where_equal(
-            MemberFacts::member_id(),
+            MemberRow::COL.member_id,
             ApplicationEncodedScalarValue::try_new(id).expect("a member id encodes"),
         )
         .expect("the member id is an equality column")
@@ -62,7 +64,9 @@ impl Registration<BoardSchema> for BoardAccess {
             .ability_policy(
                 WorkOnTask::reference(),
                 TaskPolicy::reference(),
-                [staffed().forward(Plans::reference()).allow(Task::reference())],
+                [staffed()
+                    .forward(Plans::reference())
+                    .allow(Task::reference())],
             )
             .ability_policy(
                 StaffSprint::reference(),
@@ -72,15 +76,30 @@ impl Registration<BoardSchema> for BoardAccess {
     }
 }
 
-pub fn governs() -> WorthQueryEligibilityQuestion<BoardSchema, Desk, GovernBoard, MemberId> {
-    WorthQueryEligibilityQuestion::new(Desk, GovernBoard::reference(), MemberFacts::member_id(), OWNER)
+pub fn governs() -> WorthQueryEligibilityQuestion<
+    BoardSchema,
+    Desk,
+    GovernBoard,
+    <MemberRow as RecordColumnMember<{ column_member("member_id") }>>::Selector,
+> {
+    WorthQueryEligibilityQuestion::new(
+        Desk,
+        GovernBoard::reference(),
+        MemberRow::COL.member_id,
+        OWNER,
+    )
 }
 
-pub fn browses() -> WorthQueryEligibilityQuestion<BoardSchema, Desk, BrowseBoard, MemberId> {
+pub fn browses() -> WorthQueryEligibilityQuestion<
+    BoardSchema,
+    Desk,
+    BrowseBoard,
+    <MemberRow as RecordColumnMember<{ column_member("member_id") }>>::Selector,
+> {
     WorthQueryEligibilityQuestion::new(
         Desk,
         BrowseBoard::reference(),
-        MemberFacts::member_id(),
+        MemberRow::COL.member_id,
         CONTRACTOR,
     )
 }
@@ -90,12 +109,12 @@ pub fn browses() -> WorthQueryEligibilityQuestion<BoardSchema, Desk, BrowseBoard
 pub fn board() -> DisclosureScope<BoardSchema> {
     DisclosureScope::new()
         .entity(Task::reference())
-        .column(TaskFacts::task_id())
-        .column(TaskFacts::label())
+        .column(TaskRow::COL.task_id)
+        .column(TaskRow::COL.label)
         .entity(Sprint::reference())
-        .column(SprintFacts::sprint_id())
+        .column(SprintRow::COL.sprint_id)
         .entity(Memo::reference())
-        .column(MemoFacts::text())
+        .column(MemoRow::COL.text)
         .relation(Plans::reference())
         .relation(Cites::reference())
 }

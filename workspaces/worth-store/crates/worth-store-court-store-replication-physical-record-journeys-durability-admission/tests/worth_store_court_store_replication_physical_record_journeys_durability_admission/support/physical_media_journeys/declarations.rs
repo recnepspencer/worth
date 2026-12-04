@@ -24,7 +24,11 @@ pub(crate) fn media_admission() -> FilesystemMediaAdmission {
 
 pub(crate) fn admit_runtime(root: &Path) -> worth_store::physical_runtime::AdmittedPhysicalRuntime {
     worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap()
 }

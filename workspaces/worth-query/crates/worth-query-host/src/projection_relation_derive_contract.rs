@@ -29,13 +29,13 @@
 //! # #[worth_query(relation, to = Task)]
 //! # pub struct Contains;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = ProjectFacts, fragment = Board, entity = Project, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = ProjectFacts, fragment = Board, entity = Project)]
 //! # pub struct ProjectFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub project_key: u64,
 //! # }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -51,13 +51,13 @@
 //! # #[derive(Clone, Debug, WorthQueryProjection)]
 //! # #[worth_query(schema = Schema, root = Project, namespace = ROWS)]
 //! # pub struct ProjectKeyRow {
-//! #     #[worth_query(field = ProjectKey, name = "project_key")]
+//! #     #[worth_query(field = ProjectFactsRow::COL.project_key, name = "project_key")]
 //! #     pub key: u64,
 //! # }
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Project, namespace = ROWS)]
 //! pub struct ProjectRow {
-//!     #[worth_query(field = ProjectKey)]
+//!     #[worth_query(field = ProjectFactsRow::COL.project_key)]
 //!     pub key: u64,
 //!     #[worth_query(relation = Contains, nested = Nested)]
 //!     pub tasks: Vec<TaskRow>,
@@ -65,7 +65,7 @@
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 //! pub struct TaskRow {
-//!     #[worth_query(field = TaskKey, name = "task_key", selector = task_key)]
+//!     #[worth_query(field = TaskFactsRow::COL.task_key, name = "task_key", selector = task_key)]
 //!     id: u64,
 //!     #[worth_query(relation = Contains, reverse_from = Project, nested = Nested,
 //!         slot = "doc.legacy.project")]
@@ -112,13 +112,13 @@
 //! # #[worth_query(relation, to = Task)]
 //! # pub struct Contains;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = ProjectFacts, fragment = Board, entity = Project, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = ProjectFacts, fragment = Board, entity = Project)]
 //! # pub struct ProjectFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub project_key: u64,
 //! # }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -134,13 +134,13 @@
 //! # #[derive(Clone, Debug, WorthQueryProjection)]
 //! # #[worth_query(schema = Schema, root = Project, namespace = ROWS)]
 //! # pub struct ProjectKeyRow {
-//! #     #[worth_query(field = ProjectKey, name = "project_key")]
+//! #     #[worth_query(field = ProjectFactsRow::COL.project_key, name = "project_key")]
 //! #     pub key: u64,
 //! # }
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Project, namespace = ROWS)]
 //! pub struct ProjectRow {
-//!     #[worth_query(field = ProjectKey)]
+//!     #[worth_query(field = ProjectFactsRow::COL.project_key)]
 //!     pub key: u64,
 //!     #[worth_query(relation = Contains, nested = Nested)]
 //!     pub tasks: Vec<TaskRow>,
@@ -148,7 +148,7 @@
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 //! pub struct TaskRow {
-//!     #[worth_query(field = TaskKey, name = "task_key")]
+//!     #[worth_query(field = TaskFactsRow::COL.task_key, name = "task_key")]
 //!     id: u64,
 //!     #[worth_query(relation = Contains, reverse_from = Project, nested = Nested,
 //!         slot = "doc.legacy.project")]
@@ -185,13 +185,13 @@
 //! # #[worth_query(relation, to = Task)]
 //! # pub struct Contains;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = ProjectFacts, fragment = Board, entity = Project, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = ProjectFacts, fragment = Board, entity = Project)]
 //! # pub struct ProjectFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub project_key: u64,
 //! # }
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -207,13 +207,13 @@
 //! # #[derive(Clone, Debug, WorthQueryProjection)]
 //! # #[worth_query(schema = Schema, root = Project, namespace = ROWS)]
 //! # pub struct ProjectKeyRow {
-//! #     #[worth_query(field = ProjectKey, name = "project_key")]
+//! #     #[worth_query(field = ProjectFactsRow::COL.project_key, name = "project_key")]
 //! #     pub key: u64,
 //! # }
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Project, namespace = ROWS)]
 //! pub struct ProjectRow {
-//!     #[worth_query(field = ProjectKey)]
+//!     #[worth_query(field = ProjectFactsRow::COL.project_key)]
 //!     pub key: u64,
 //!     #[worth_query(relation = Contains, nested = Nested)]
 //!     pub tasks: Vec<ProjectKeyRow>,

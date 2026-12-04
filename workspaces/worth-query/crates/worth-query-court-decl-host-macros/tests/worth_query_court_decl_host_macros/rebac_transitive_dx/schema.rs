@@ -131,14 +131,14 @@ pub struct HoldsClearance;
 pub struct DocRequires;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User)]
 pub struct UserRow {
     #[worth_query(equality, read_only)]
     pub user_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -147,21 +147,21 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = FolderFacts, fragment = Records, entity = Folder, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = FolderFacts, fragment = Records, entity = Folder)]
 pub struct FolderRow {
     #[worth_query(equality, unique, read_only)]
     pub folder_id: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ClearanceFacts, fragment = Records, entity = Clearance, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = ClearanceFacts, fragment = Records, entity = Clearance)]
 pub struct ClearanceRow {
     #[worth_query(equality, unique, read_only)]
     pub clearance_id: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document)]
 pub struct DocumentRow {
     #[worth_query(equality, unique, read_only)]
     pub doc_id: String,
@@ -176,10 +176,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub UserBinding in TransitiveSchema, mapping Mapping => User {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingUser,
-        principal: UserId = UserFacts::user_id(),
+        principal: UserRow::COL.user_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(TRANSITIVE, idempotency),
@@ -203,20 +203,18 @@ pub enum GraphEdit {
     access(
         read_entities: [Folder, Clearance, Document];
         read_relations: [Subfolder];
-        read_fields: [FolderFacts::folder_id(), ClearanceFacts::clearance_id(),
-            DocumentFacts::doc_id(), DocumentFacts::note()];
-        writes: [DocumentFacts::note()];
+        read_fields: [FolderRow::COL.folder_id, ClearanceRow::COL.clearance_id,
+            DocumentRow::COL.doc_id, DocumentRow::COL.note];
+        writes: [DocumentRow::COL.note];
         links: [DocRequires];
         unlinks: [Subfolder];
     )
 )]
 pub struct EditGraph {
-    #[worth_query(scope = FolderId)]
+    #[worth_query(scope = FolderRow::COL.folder_id)]
     pub admin_folder: String,
     pub edit: GraphEdit,
 }
-
-impl OperationWrites<EditGraphOp> for Note {}
 
 pub enum EditDecision {
     Unlink {
@@ -250,13 +248,13 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
         match &input.edit {
             GraphEdit::UnlinkSubfolder { from, to } => {
                 let from_e = reader
-                    .resolve_entity(FolderFacts::folder_id(), from.clone())
+                    .resolve_entity(FolderRow::COL.folder_id, from.clone())
                     .map_err(exec_err)?;
                 reader
                     .relations_from(Subfolder::reference(), &from_e)
                     .map_err(exec_err)?;
                 let to_e = reader
-                    .resolve_entity(FolderFacts::folder_id(), to.clone())
+                    .resolve_entity(FolderRow::COL.folder_id, to.clone())
                     .map_err(exec_err)?;
                 Ok(EditDecision::Unlink {
                     from: reader.mutation_target(&from_e).map_err(exec_err)?,
@@ -265,10 +263,10 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
             }
             GraphEdit::AddRequirement { clearance, doc } => {
                 let c = reader
-                    .resolve_entity(ClearanceFacts::clearance_id(), clearance.clone())
+                    .resolve_entity(ClearanceRow::COL.clearance_id, clearance.clone())
                     .map_err(exec_err)?;
                 let d = reader
-                    .resolve_entity(DocumentFacts::doc_id(), doc.clone())
+                    .resolve_entity(DocumentRow::COL.doc_id, doc.clone())
                     .map_err(exec_err)?;
                 Ok(EditDecision::AddReq {
                     clearance: reader.mutation_target(&c).map_err(exec_err)?,
@@ -277,9 +275,9 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
             }
             GraphEdit::TouchNote { doc, note } => {
                 let d = reader
-                    .resolve_entity(DocumentFacts::doc_id(), doc.clone())
+                    .resolve_entity(DocumentRow::COL.doc_id, doc.clone())
                     .map_err(exec_err)?;
-                reader.field(&d, DocumentFacts::note()).map_err(exec_err)?;
+                reader.field(&d, DocumentRow::COL.note).map_err(exec_err)?;
                 Ok(EditDecision::Note {
                     doc: reader.mutation_target(&d).map_err(exec_err)?,
                     note: *note,
@@ -318,7 +316,7 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
             EditDecision::Note { doc, note } => {
                 let d = writer.projected_entity(&doc).map_err(exec_err)?;
                 writer
-                    .write_field(&d, DocumentFacts::note(), note)
+                    .write_field(&d, DocumentRow::COL.note, note)
                     .map_err(exec_err)
             }
         }

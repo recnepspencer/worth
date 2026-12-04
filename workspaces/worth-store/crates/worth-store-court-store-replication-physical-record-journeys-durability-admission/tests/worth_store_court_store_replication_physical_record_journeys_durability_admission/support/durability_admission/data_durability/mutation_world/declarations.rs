@@ -94,7 +94,11 @@ pub(crate) fn fault_scheduled_media(
             )])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let media = match runtime
@@ -126,7 +130,11 @@ pub(crate) fn fault_scheduled_media_at_identified_ordinal(
             .for_identified_operation_ordinal()])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     match runtime
@@ -145,7 +153,11 @@ pub(crate) fn certification_media(
         worth_store_physical_backend::FilesystemAccessPosture::CoordinatedServiceAccount,
     );
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     match runtime.try_admit_filesystem_media(admission).into_raw() {

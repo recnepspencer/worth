@@ -92,7 +92,7 @@ impl OperationHandler<SpatialSchema, SurveyModelBinding> for Surveyor {
             competitor();
         }
         let stamp = writer.projected_entity(&model).and_then(|model| {
-            writer.write_optional_field(&model, ModelFacts::surveyed(), Some(input.last))
+            writer.write_optional_field(&model, ModelRow::COL.surveyed, Some(input.last))
         });
         stamp.map_err(|cause| HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
     }
@@ -102,7 +102,7 @@ fn survey(
     input: &SurveyModel,
     reader: &mut DecisionReader<'_, '_, '_, SpatialSchema, SurveyModelBinding>,
 ) -> Result<Target<SpatialSchema, Model>, HandlerExecutionDenial> {
-    let model = reader.resolve_entity(ModelFacts::model_id(), input.model.clone())?;
+    let model = reader.resolve_entity(ModelRow::COL.model_id, input.model.clone())?;
     let whole = reader.index_root_summary::<EdgeBoxes, _>(everywhere())?;
     let range =
         reader.index_range_summary::<EdgeBoxes, _>(everywhere(), input.first..=input.last)?;
@@ -110,7 +110,7 @@ fn survey(
         observed.decision = Some((whole.into_summary(), range.into_summary()));
     });
     reader.entity(&model, Model::reference())?;
-    reader.field(&model, ModelFacts::surveyed())?;
+    reader.field(&model, ModelRow::COL.surveyed)?;
     reader.mutation_target(&model)
 }
 

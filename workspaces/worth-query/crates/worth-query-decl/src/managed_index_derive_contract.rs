@@ -294,11 +294,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(EA), reference(S, F))] pub struct E;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = EA, fragment = F, entity = E, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = EA, fragment = F, entity = E)]
 //! pub struct ERow { #[worth_query(equality, read_only)] pub k: u64 }
 //! #[derive(Clone, Debug, Eq, PartialEq)]
 //! pub struct Row { pub k: u64 }
@@ -315,13 +315,13 @@
 //!     fn principal_binding() -> ApplicationPrincipalBindingRef<S, PB, M, P, u64, U64ApplicationValueBinding> { unimplemented!() }
 //! }
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = K, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = ERow::COL.k, limits = 8)]
 //! pub struct Src { #[worth_query(scope)] pub k: u64 }
 //! #[derive(WorthManagedIndex)]
 //! #[worth_query(schema = S, entity = E, source = SrcBinding, probe = String)]
 //! pub struct StrIdx;
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = K, managed_index = StrIdx, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = ERow::COL.k, managed_index = StrIdx, limits = 8)]
 //! pub struct ValidProbeQuery {
 //!     #[worth_query(scope)] pub k: u64,
 //!     #[worth_query(probe)] pub prefix: String,
@@ -365,11 +365,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(EA), reference(S, F))] pub struct E;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = EA, fragment = F, entity = E, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = EA, fragment = F, entity = E)]
 //! pub struct ERow { #[worth_query(equality, read_only)] pub k: u64 }
 //! #[derive(Clone, Debug, Eq, PartialEq)]
 //! pub struct Row { pub k: u64 }
@@ -386,13 +386,13 @@
 //!     fn principal_binding() -> ApplicationPrincipalBindingRef<S, PB, M, P, u64, U64ApplicationValueBinding> { unimplemented!() }
 //! }
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = K, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = ERow::COL.k, limits = 8)]
 //! pub struct Src { #[worth_query(scope)] pub k: u64 }
 //! #[derive(WorthManagedIndex)]
 //! #[worth_query(schema = S, entity = E, source = SrcBinding, probe = String)]
 //! pub struct StrIdx;
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = K, managed_index = StrIdx, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = ERow::COL.k, managed_index = StrIdx, limits = 8)]
 //! pub struct DerefProbeQuery {
 //!     #[worth_query(scope)] pub k: u64,
 //!     #[worth_query(probe)] pub boxed_string: Box<String>,

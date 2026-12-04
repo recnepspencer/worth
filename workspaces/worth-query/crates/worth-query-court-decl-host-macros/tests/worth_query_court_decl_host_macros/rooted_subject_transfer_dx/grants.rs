@@ -36,7 +36,7 @@ pub fn site_request(
     site: &str,
     action: &str,
 ) -> Result<SiteProjection, ApplicationCapabilityRequestProjectionDenial> {
-    let selector = ApplicationCapabilityEntitySelector::new(SiteFacts::site_code(), encoded(site))
+    let selector = ApplicationCapabilityEntitySelector::new(SiteRow::COL.site_code, encoded(site))
         .map_err(|_| ApplicationCapabilityRequestProjectionDenial::input_variant("site"))?;
     Ok(ApplicationCapabilityRequestProjection::new(
         selector,
@@ -59,7 +59,7 @@ fn value(
 
 fn active_site() -> ApplicationCapabilityValueBinding {
     ApplicationCapabilityValueBinding::new(
-        SiteFacts::active(),
+        SiteRow::COL.active,
         ApplicationEncodedScalarValue::<BoolApplicationValueBinding>::try_new(true)
             .expect("bool encodes"),
     )
@@ -151,21 +151,21 @@ where
 {
     ApplicationCapabilityContractBuilder::new(capability, operation, Grant::reference())
         .target(ApplicationCapabilityTargetDefinition::new(
-            value(GrantFacts::action(), action),
+            value(GrantRow::COL.action, action),
             resource,
             ApplicationCapabilityRelationDimension::not_applicable(),
             ApplicationCapabilityFieldDimension::not_applicable(),
-            value(GrantFacts::purpose(), PURPOSE),
+            value(GrantRow::COL.purpose, PURPOSE),
         ))
         .constraints(ApplicationCapabilityConstraintDefinition::new(
             ApplicationCapabilityMagnitudeDimension::not_applicable(),
             ApplicationCapabilityCardinalityDimension::One,
             ApplicationCapabilityCurrentnessDefinition::standing(
-                value(GrantFacts::status(), ACTIVE),
+                value(GrantRow::COL.status, ACTIVE),
                 ApplicationCapabilityValidityDefinition::new(
                     ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                    field(GrantFacts::not_before()),
-                    field(GrantFacts::not_after()),
+                    field(GrantRow::COL.not_before),
+                    field(GrantRow::COL.not_after),
                 ),
             )
             .require_active(active_site()),

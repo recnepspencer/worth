@@ -1,9 +1,4 @@
-//! Edge-case courts for Blockers 2, 4, 5, 6, and 7:
-//! - Blocker 2: `bound_application_query` collision & duplicate query refusals
-//! - Blocker 4: uppercase record fields (`X`) and disambiguated `selector_const`
-//! - Blocker 5: generic-family `as ActionAlias` (fixed + generic + schema-generic)
-//! - Blocker 6: domain result carrier without inherent `result_shape` via `definition_with`
-//! - Blocker 7: correction callback hygiene (`original`, `preimage`, `key`) and wrong-scalar pre-image
+//! Derive hygiene for records, query carriers, actions and corrections.
 use super::super::actions::{CompleteBinding, RenameBinding, Renamed};
 use super::super::schema::*;
 use super::board;
@@ -46,7 +41,7 @@ worth_query_portable_type!(CarrierTitleSlot => "macros.parity.domain-carrier.slo
     name = "domain_carrier_read",
 )]
 pub struct ReadDomainCarrier {
-    #[worth_query(scope = ProjectKey)]
+    #[worth_query(scope = ProjectFactsValue::COL.key)]
     pub project: u64,
 }
 
@@ -63,8 +58,8 @@ fn domain_result_carrier_without_derived_projection_uses_definition_with() {
         DomainCarrierQuery,
         CarrierTitleSlot,
         Schema,
-        Title,
-    >::new("title", TaskFacts::title()))
+        <TaskFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("title") }>>::Selector,
+    >::new("title", TaskFactsValue::COL.title))
     .build();
     let def = DomainCarrierQuery::definition_with(shape).root_path(
         ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
@@ -82,9 +77,8 @@ fn domain_result_carrier_without_derived_projection_uses_definition_with() {
     assert_eq!(req.project, 1);
 }
 
-// --- Blocker 4: Uppercase field `X` + disambiguated `selector_const` ---
 #[test]
-fn uppercase_and_disambiguated_record_fields_compile_without_selector_collision() {
+fn row_columns_preserve_distinct_fields_without_case_normalization() {
     #[derive(Clone, Copy, WorthQuerySchema)]
     #[worth_query(
         schema,
@@ -100,32 +94,21 @@ fn uppercase_and_disambiguated_record_fields_compile_without_selector_collision(
     #[worth_query(entity, aspects(MetricFacts))]
     pub struct Metric;
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = NativeScalars, aspect = MetricFacts, fragment = UpperFrag, entity = Metric, legacy_aliases)]
+    #[worth_query(bindings = NativeScalars, aspect = MetricFacts, fragment = UpperFrag, entity = Metric)]
     #[allow(non_snake_case)]
     pub struct MetricRow {
         #[worth_query(equality, read_only)]
         pub X: u64,
         #[worth_query(column = "FooBar")]
         pub foo_bar: u64,
-        #[worth_query(column = "FooBarAlt", selector_const = FOO_BAR_ALT)]
+        #[worth_query(column = "FooBarAlt")]
         pub fooBar: u64,
     }
 
-    assert_eq!(MetricRow::X.path(), MetricRow::select_X().path());
-    assert_eq!(MetricRow::select_X().path(), MetricRow::select_X().path());
-    assert_eq!(MetricFacts::X().path(), MetricRow::select_X().path());
-    assert_eq!(
-        MetricRow::FOO_BAR.path(),
-        MetricRow::select_foo_bar().path()
-    );
-    assert_eq!(
-        MetricRow::FOO_BAR_ALT.path(),
-        MetricRow::select_fooBar().path()
-    );
-    assert_eq!(
-        MetricFacts::fooBar().path(),
-        MetricRow::select_fooBar().path()
-    );
+    use worth_query_decl::facade::application_schema::fragment::RecordSelection as _;
+    assert_eq!(MetricRow::COL.X.field(), "X");
+    assert_eq!(MetricRow::COL.foo_bar.field(), "FooBar");
+    assert_eq!(MetricRow::COL.fooBar.field(), "FooBarAlt");
     let _ = UpperRoot::declaration().expect("upper-field record schema declares");
 }
 

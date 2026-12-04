@@ -22,6 +22,7 @@ fn capabilities_typecheck() {
     let access = PhysicalRecordAccessPolicy::builder().admit(format).unwrap();
     let owner = PhysicalStore::admit(
         PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
             std::env::temp_dir().join("worth-store-independent-scan-and-mutation"),
         )
         .unwrap(),

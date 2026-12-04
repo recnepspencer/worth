@@ -64,7 +64,7 @@ pub mod initial {
     use super::*;
     worth_query_operation!(pub StirRootInitial for Schema, input InputBinding; access {
         read_entities: [Model, Member];
-        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+        read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         read_relations: [ModelMember];
         writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         creates: [Member]; links: [ModelMember];
@@ -102,7 +102,7 @@ pub mod initial {
         ) -> Result<Decision, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let source = reader.resolve_entity(model_key(), input.key.clone())?;
-                reader.field(&source, ModelFactsRow::select_modelvalue())?;
+                reader.field(&source, ModelFactsRow::COL.modelvalue)?;
                 Ok::<_, HandlerExecutionDenial>(Decision(reader.mutation_target(&source)?))
             })();
             match result {
@@ -165,7 +165,7 @@ pub mod preserve {
     use super::*;
     worth_query_operation!(pub StirRootPreserve for Schema, input InputBinding; access {
         read_entities: [Model, Member];
-        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+        read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         read_relations: [ModelMember, Seam];
         writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
         creates: [Member]; links: [ModelMember];
@@ -209,7 +209,7 @@ pub mod preserve {
         ) -> Result<Decision, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let source = reader.resolve_entity(model_key(), input.key.clone())?;
-                reader.field(&source, ModelFactsRow::select_modelvalue())?;
+                reader.field(&source, ModelFactsRow::COL.modelvalue)?;
                 let primary = reader.prior_output_preserved_or_created::<
                     Binding,
                     Primary,

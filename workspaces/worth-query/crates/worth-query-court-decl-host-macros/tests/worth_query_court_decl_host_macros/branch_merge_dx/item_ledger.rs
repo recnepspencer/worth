@@ -65,7 +65,7 @@ fn resolve(
     Ok(Rule {
         item: resolver.typed_entity(Item::reference()).ok_or("item")?,
         stock: resolver
-            .typed_incoming_sum(Moves::reference(), MovementFacts::quantity())
+            .typed_incoming_sum(Moves::reference(), MovementRow::COL.quantity)
             .ok_or("an item's movements")?,
     })
 }

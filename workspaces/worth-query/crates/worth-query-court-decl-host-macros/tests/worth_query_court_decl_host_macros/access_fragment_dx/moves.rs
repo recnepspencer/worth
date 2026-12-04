@@ -24,7 +24,7 @@ pub const WRITE_LABEL: u64 = 2;
     access(include: [super::posting::stock_posting_access];)
 )]
 pub struct Adjust {
-    #[worth_query(scope = BinId)]
+    #[worth_query(scope = BinRow::COL.bin_id)]
     pub bin: u64,
     pub add: u64,
     pub probe: u64,
@@ -44,12 +44,12 @@ impl OperationHandler<StockSchema, AdjustBinding> for Adjuster {
         reader: &mut DecisionReader<'_, '_, '_, StockSchema, AdjustBinding>,
     ) -> Result<AdjustDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let observed = reader
-            .resolve_entity(BinFacts::bin_id(), input.bin)
+            .resolve_entity(BinRow::COL.bin_id, input.bin)
             .and_then(|bin| {
                 if input.probe == READ_LABEL {
-                    reader.field(&bin, BinFacts::label())?;
+                    reader.field(&bin, BinRow::COL.label)?;
                 }
-                let on_hand = reader.field(&bin, BinFacts::on_hand())?;
+                let on_hand = reader.field(&bin, BinRow::COL.on_hand)?;
                 Ok((reader.write_target(&bin)?, on_hand.unwrap_or_default()))
             });
         match observed {
@@ -68,19 +68,31 @@ impl OperationHandler<StockSchema, AdjustBinding> for Adjuster {
         writer: &mut CandidateWriter<'_, StockSchema, AdjustBinding>,
     ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let written = writer.projected_entity(&decision.target).and_then(|bin| {
-            writer.write_field(&bin, BinFacts::on_hand(), decision.next)?;
+            writer.write_field(&bin, BinRow::COL.on_hand, decision.next)?;
             if input.probe == WRITE_LABEL {
-                writer.write_field(&bin, BinFacts::label(), "relabelled".to_owned())?;
+                writer.write_field(&bin, BinRow::COL.label, "relabelled".to_owned())?;
             }
             Ok(())
         });
         match written {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<AdjustOp> for OnHand {}
+impl worth_query_decl::facade::application_schema::OperationWrites<AdjustOp>
+    for <BinRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { ::worth_query_decl::facade::application_schema::fragment::column_member("on_hand") },
+    >>::WriteMarker
+{
+}
 // A deliberately inconsistent declaration exercises installed admission.
-impl worth_query_decl::facade::application_schema::OperationWrites<AdjustOp> for Label {}
+impl worth_query_decl::facade::application_schema::OperationWrites<AdjustOp>
+    for <BinRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { ::worth_query_decl::facade::application_schema::fragment::column_member("label") },
+    >>::WriteMarker
+{
+}

@@ -6,8 +6,11 @@ use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 #[test]
 fn an_existing_arena_file_cannot_authorize_an_allocated_range_write() {
     let root = tempfile::tempdir().unwrap();
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
+            .unwrap(),
+    )
+    .unwrap();
     let worth_proof::TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

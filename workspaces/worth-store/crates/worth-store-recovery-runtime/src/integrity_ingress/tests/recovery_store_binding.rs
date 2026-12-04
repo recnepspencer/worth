@@ -107,8 +107,14 @@ fn checksum_valid_root_bytes_cannot_relabel_their_c4_store_locator_or_offset() {
 }
 
 fn initialize_media(root: &std::path::Path) -> StableStoreIdentity {
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.to_path_buf()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.to_path_buf(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     let TransitionOutcome::Success(media) =

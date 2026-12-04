@@ -22,8 +22,11 @@ pub(super) fn coordination() -> (
     };
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.clone()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.clone())
+            .unwrap(),
+    )
+    .unwrap();
     let media = match runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

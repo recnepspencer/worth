@@ -14,7 +14,10 @@ pub(super) fn open(
     root: &Path,
     admission: FilesystemMediaAdmission,
 ) -> (ServingPhysicalRuntime, AdmittedRecordPlacementPolicy) {
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let media = match runtime.try_admit_filesystem_media(admission).into_raw() {
         TransitionOutcome::Success(media) => media,
         _ => panic!("PW source media admission failed"),

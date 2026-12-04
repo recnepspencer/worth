@@ -52,12 +52,12 @@ fn holding(role: &str) -> ApplicationAuthorizationPathBuilder<QmsSchema, Assignm
     ApplicationAuthorizationPathBuilder::from_principal(Operator::reference())
         .forward(Holds::reference())
         .where_equal(
-            AssignmentFacts::role(),
+            AssignmentRow::COL.role,
             ApplicationEncodedScalarValue::try_new(role.to_owned()).expect("role encodes"),
         )
         .expect("role is equality-queryable")
         .where_equal(
-            AssignmentFacts::active(),
+            AssignmentRow::COL.active,
             ApplicationEncodedScalarValue::try_new(true).expect("active encodes"),
         )
         .expect("active is equality-queryable")

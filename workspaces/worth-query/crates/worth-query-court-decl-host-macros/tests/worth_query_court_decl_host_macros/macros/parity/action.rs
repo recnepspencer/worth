@@ -21,10 +21,10 @@ pub const RETITLE: ApplicationIdentityNamespace = worth_query_identity_namespace
 #[worth_query(schema = Schema, context = BoardContext, namespace = RETITLE,
     input = RetitleInput, operation = RetitleTask, binding = RetitleBinding, delivery = Retitled,
     result = BodyResultBinding, decision = WorthQueryOperationBodyDecision<Schema, Task>,
-    body, program, access(read_fields: [TaskFactsValue::select_key()];), reads(Task),
+    body, program, access(read_fields: [TaskFactsValue::COL.key];), reads(Task),
     validate = titled)]
 pub struct Retitle {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     pub title: String,
 }
@@ -47,7 +47,7 @@ mod written {
         validate: titled
     });
     worth_query_operation!(pub RetitleTask for Schema, input RetitleInput;
-        access { read_fields: [TaskFactsValue::select_key()]; };
+        access { read_fields: [TaskFactsValue::COL.key]; };
         reads [Task]
     );
     pub struct RetitleBinding<const KEY: u8 = 0>;
@@ -65,7 +65,7 @@ mod written {
         type Denial = WorthQueryOperationBodyDenial;
         type DenialBinding = BodyDenialBinding;
         type Output = NoApplicationMutationOutputs;
-        type ScopeBinding = ApplicationMutationFieldScope<TaskKey>;
+        type ScopeBinding = ApplicationMutationFieldScope<<TaskFactsValue as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector>;
         type PrincipalBinding = PrincipalBinding;
         type Mapping = ExternalMapping;
         type Principal = Principal;
@@ -81,8 +81,8 @@ mod written {
         const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
             Schema,
         > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
-        fn scope_field() -> TaskKey {
-            TaskFactsValue::select_key()
+        fn scope_field() -> <TaskFactsValue as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("key") }>>::Selector{
+            TaskFactsValue::COL.key
         }
         fn principal_binding() -> ApplicationPrincipalBindingRef<
             Schema,

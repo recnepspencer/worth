@@ -33,7 +33,10 @@ pub(crate) const MAX_ADMISSION_ALLOCATION_BYTES: usize = 2_048;
 pub(crate) fn prove_invalid_admission_is_allocation_free() {
     let invalid_root = std::path::PathBuf::from("relative-store-root");
     let allocation_region = stats_alloc::Region::new(GLOBAL_ALLOCATOR);
-    let outcome = worth_store::physical_runtime::PhysicalRuntimeAdmission::new(invalid_root);
+    let outcome = worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+        worth_execution::MonotonicClock::system(),
+        invalid_root,
+    );
     let allocation = allocation_region.change();
 
     assert!(matches!(
@@ -216,8 +219,11 @@ pub(crate) enum RootSnapshot {
 }
 
 pub(crate) fn valid_admission(root: PathBuf) -> PhysicalRuntimeAdmission {
-    worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root)
-        .expect("the fixed root declaration should validate")
+    worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+        worth_execution::MonotonicClock::system(),
+        root,
+    )
+    .expect("the fixed root declaration should validate")
 }
 
 pub(crate) fn unique_absent_root() -> PathBuf {

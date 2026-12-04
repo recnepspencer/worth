@@ -106,7 +106,8 @@ fn ensure_elapsed(
     request: &OfflineIntegrityObservationRequest,
     started: Instant,
 ) -> Result<(), OfflineIntegrityReportEmissionDenial> {
-    (started.elapsed() < Duration::from_millis(request.limits().maximum_elapsed_milliseconds()))
-        .then_some(())
-        .ok_or(OfflineIntegrityReportEmissionDenial::ElapsedBoundExceeded)
+    (crate::integrity_observation::observation_clock::monotonic_now().duration_since(started)
+        < Duration::from_millis(request.limits().maximum_elapsed_milliseconds()))
+    .then_some(())
+    .ok_or(OfflineIntegrityReportEmissionDenial::ElapsedBoundExceeded)
 }

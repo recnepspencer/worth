@@ -56,8 +56,13 @@ impl MonotonicClock {
         &self.sampler
     }
 
+    /// Reads this clock's original timeline.
+    ///
+    /// Panics if the source has rebooted or the projected instant cannot be
+    /// represented. Call `now_on_timeline` when the source may change boots.
     pub fn now(&self) -> Instant {
-        self.now_on_timeline().unwrap_or(self.origin)
+        self.now_on_timeline()
+            .expect("monotonic clock left its projectable timeline")
     }
 
     /// Observe only while the sampler remains on this clock's original boot.
@@ -184,5 +189,21 @@ impl MonotonicTimeController {
         *ticks += u64::try_from(elapsed.as_nanos())
             .map_err(|_| MonotonicTimeAdvanceDenial::InstantOverflow)?;
         Ok(projected)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::time::ControlledTime;
+
+    #[test]
+    fn a_reboot_cannot_turn_monotonic_reads_into_the_original_instant() {
+        let source = Arc::new(ControlledTime::at_unix_secs(0));
+        let clock = MonotonicClock::from_sampler(Arc::new(TimeSampler::new(source.clone())));
+        source.advance(Duration::from_millis(10));
+        source.reboot_epoch();
+        assert_eq!(clock.now_on_timeline(), None);
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| clock.now())).is_err());
     }
 }

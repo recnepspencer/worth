@@ -49,6 +49,7 @@ impl ServingPhysicalRuntime {
             self.parts.record_work.clone(),
         );
         ManagedPhysicalIntegrityScrubHandle::start(
+            self.monotonic_clock().clone(),
             request,
             &self.scrub,
             read,

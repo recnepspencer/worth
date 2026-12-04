@@ -21,7 +21,7 @@ pub(super) fn admit_fresh(
 }
 
 fn runtime(root: &Path) -> Result<AdmittedPhysicalRuntime, Refusal> {
-    let admission = PhysicalRuntimeAdmission::new(root)
+    let admission = PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
         .map_err(|error| Refusal::new(Stage::RuntimeAdmission, format!("{error:?}")))?;
     PhysicalStore::admit(admission)
         .map_err(|error| Refusal::new(Stage::RuntimeAdmission, format!("{error:?}")))

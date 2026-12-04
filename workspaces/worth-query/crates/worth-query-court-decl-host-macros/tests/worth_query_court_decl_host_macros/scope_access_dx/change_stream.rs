@@ -1,4 +1,4 @@
-use super::schema::{BoardSchema, Desktop, Project, ProjectId, NS};
+use super::schema::{BoardSchema, Desktop, Project, ProjectRow, NS};
 use super::shared::{ProjectRenamed, ProjectRenamedEffect, SharedProject};
 use super::{owner, program, project, rename, PROJECT};
 use worth_query_decl::facade::WorthQuery;
@@ -9,7 +9,7 @@ use worth_query_host::facade::primary_graph::{
 #[derive(Clone, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desktop, namespace = NS, member,
-    result = SharedProject, root = Project, scope = ProjectId,
+    result = SharedProject, root = Project, scope = ProjectRow::COL.project_id,
     cardinality = ExactlyOne, limits = 1,
     live = effect(
         ProjectRenamedEffect,
@@ -108,7 +108,9 @@ fn directory_delta_overflow_is_per_reader_and_a_fresh_cursor_opens_after_reopen(
         ));
         let _ = trailing.close();
     }
-    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 
     let reopened = program::open(&path);
     let session = reopened.session(owner(&reopened));
@@ -132,5 +134,8 @@ fn directory_delta_overflow_is_per_reader_and_a_fresh_cursor_opens_after_reopen(
         fresh.close(),
         WorthQueryApplicationLiveCloseOutcome::Completed(_)
     ));
-    reopened.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    reopened
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 }

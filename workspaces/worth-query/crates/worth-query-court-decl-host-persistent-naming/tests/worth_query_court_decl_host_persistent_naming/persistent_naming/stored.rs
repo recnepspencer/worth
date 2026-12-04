@@ -17,8 +17,8 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.hold.v1" });
 worth_query_operation!(pub HoldName for Schema, input Input; access {
-    read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];
-    writes: [ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];
+    read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.held_target, ModelFactsRow::COL.held_anchor];
+    writes: [ModelFactsRow::COL.held_target, ModelFactsRow::COL.held_anchor];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -28,7 +28,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.hold-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.hold-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
+    scope ModelFactsRow::COL.modelkey, value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -39,9 +39,9 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
     {
         let result = (|| {
-            let model = reader.resolve_entity(ModelFactsRow::select_modelkey(), "a".to_owned())?;
-            reader.field(&model, ModelFactsRow::select_held_target())?;
-            reader.field(&model, ModelFactsRow::select_held_anchor())?;
+            let model = reader.resolve_entity(ModelFactsRow::COL.modelkey, "a".to_owned())?;
+            reader.field(&model, ModelFactsRow::COL.held_target)?;
+            reader.field(&model, ModelFactsRow::COL.held_anchor)?;
             reader.mutation_target(&model)
         })();
         match result {
@@ -58,10 +58,10 @@ impl OperationHandler<Schema, Binding> for Handler {
         let result = writer.projected_entity(&model).and_then(|model| {
             writer.write_optional_field(
                 &model,
-                ModelFactsRow::select_held_target(),
+                ModelFactsRow::COL.held_target,
                 Some(input.target.clone()),
             )?;
-            writer.write_optional_field(&model, ModelFactsRow::select_held_anchor(), input.anchor)
+            writer.write_optional_field(&model, ModelFactsRow::COL.held_anchor, input.anchor)
         });
         match result {
             Ok(()) => Ok(edit::Edited),
@@ -85,5 +85,5 @@ pub fn declare(
         .application_mutation_binding::<Binding>()
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<HoldName> for HeldTarget {}
-impl worth_query_decl::facade::application_schema::OperationWrites<HoldName> for HeldAnchor {}
+impl worth_query_decl::facade::application_schema::OperationWrites<HoldName> for <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("held_target") }>>::WriteMarker {}
+impl worth_query_decl::facade::application_schema::OperationWrites<HoldName> for <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("held_anchor") }>>::WriteMarker {}

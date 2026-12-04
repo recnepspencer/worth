@@ -87,14 +87,14 @@ pub struct MappingOwner;
 pub struct ModelEdges;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -103,7 +103,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ModelFacts, fragment = Records, entity = Model, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = ModelFacts, fragment = Records, entity = Model)]
 pub struct ModelRow {
     #[worth_query(equality, unique, read_only)]
     pub model_id: String,
@@ -113,7 +113,7 @@ pub struct ModelRow {
 /// A straight edge runs corner to corner of its box. An edge with a `radius`
 /// is curved: it stays within that distance of its first corner.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = EdgeFacts, fragment = Records, entity = Edge, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = EdgeFacts, fragment = Records, entity = Edge)]
 pub struct EdgeRow {
     #[worth_query(equality, unique, read_only)]
     pub edge_id: u64,
@@ -133,10 +133,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in SpatialSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Studio {
         idempotency: u64 = worth_query_identity!(SPATIAL, idempotency),
@@ -147,21 +147,21 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = SpatialSchema, root = Edge, namespace = SPATIAL, member)]
 pub struct EdgeView {
-    #[worth_query(field = EdgeId)]
+    #[worth_query(field = EdgeRow::COL.edge_id)]
     pub id: u64,
-    #[worth_query(field = MinX)]
+    #[worth_query(field = EdgeRow::COL.min_x)]
     pub min_x: CanonicalF64,
-    #[worth_query(field = MinY)]
+    #[worth_query(field = EdgeRow::COL.min_y)]
     pub min_y: CanonicalF64,
-    #[worth_query(field = MinZ)]
+    #[worth_query(field = EdgeRow::COL.min_z)]
     pub min_z: CanonicalF64,
-    #[worth_query(field = MaxX)]
+    #[worth_query(field = EdgeRow::COL.max_x)]
     pub max_x: CanonicalF64,
-    #[worth_query(field = MaxY)]
+    #[worth_query(field = EdgeRow::COL.max_y)]
     pub max_y: CanonicalF64,
-    #[worth_query(field = MaxZ)]
+    #[worth_query(field = EdgeRow::COL.max_z)]
     pub max_z: CanonicalF64,
-    #[worth_query(field = Radius)]
+    #[worth_query(field = EdgeRow::COL.radius)]
     pub radius: Option<CanonicalF64>,
 }
 
@@ -169,7 +169,7 @@ pub struct EdgeView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    result = EdgeView, root = Edge, scope = ModelId, root_path(ModelEdges),
+    result = EdgeView, root = Edge, scope = ModelRow::COL.model_id, root_path(ModelEdges),
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct ReadEdges {
@@ -203,7 +203,7 @@ impl WorthQueryManagedIndexRangeFold<SpatialSchema> for EdgeBoxes {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    scope = ModelId, managed_index = EdgeBoxes, lanes = OneShot,
+    scope = ModelRow::COL.model_id, managed_index = EdgeBoxes, lanes = OneShot,
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct FindEdges {
@@ -231,7 +231,7 @@ pub struct EdgeBounds;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    scope = ModelId, managed_index = EdgeBounds, lanes = OneShotAndLive,
+    scope = ModelRow::COL.model_id, managed_index = EdgeBounds, lanes = OneShotAndLive,
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct FindBounds {
@@ -244,7 +244,7 @@ pub struct FindBounds {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    scope = ModelId, managed_index = EdgeBounds, managed_index_refined, lanes = OneShot,
+    scope = ModelRow::COL.model_id, managed_index = EdgeBounds, managed_index_refined, lanes = OneShot,
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct FindStraight {
@@ -261,7 +261,7 @@ pub struct FindStraight {
     body, program, reads(Model), creates(Edge), links(ModelEdges)
 )]
 pub struct AddEdge {
-    #[worth_query(scope = ModelId)]
+    #[worth_query(scope = ModelRow::COL.model_id)]
     pub model: String,
     pub id: u64,
     pub min_x: CanonicalF64,
@@ -281,7 +281,7 @@ pub struct AddEdge {
     delivery = EdgeCurved, body, program, reads(Edge)
 )]
 pub struct CurveEdge {
-    #[worth_query(scope = EdgeId)]
+    #[worth_query(scope = EdgeRow::COL.edge_id)]
     pub id: u64,
     pub radius: Option<CanonicalF64>,
 }
@@ -291,14 +291,14 @@ pub fn add_edge_operation() -> ApplicationOperationDefinition<SpatialSchema, Add
         .typed_body()
         .in_scope(Model::reference())
         .create_in_scope(Edge::reference(), "edge")
-        .initialize_input(EdgeFacts::edge_id(), AddEdge::id_input())
-        .initialize_input(EdgeFacts::min_x(), AddEdge::min_x_input())
-        .initialize_input(EdgeFacts::min_y(), AddEdge::min_y_input())
-        .initialize_input(EdgeFacts::min_z(), AddEdge::min_z_input())
-        .initialize_input(EdgeFacts::max_x(), AddEdge::max_x_input())
-        .initialize_input(EdgeFacts::max_y(), AddEdge::max_y_input())
-        .initialize_input(EdgeFacts::max_z(), AddEdge::max_z_input())
-        .initialize_optional_input(EdgeFacts::radius(), AddEdge::radius_input())
+        .initialize_input(EdgeRow::COL.edge_id, AddEdge::id_input())
+        .initialize_input(EdgeRow::COL.min_x, AddEdge::min_x_input())
+        .initialize_input(EdgeRow::COL.min_y, AddEdge::min_y_input())
+        .initialize_input(EdgeRow::COL.min_z, AddEdge::min_z_input())
+        .initialize_input(EdgeRow::COL.max_x, AddEdge::max_x_input())
+        .initialize_input(EdgeRow::COL.max_y, AddEdge::max_y_input())
+        .initialize_input(EdgeRow::COL.max_z, AddEdge::max_z_input())
+        .initialize_optional_input(EdgeRow::COL.radius, AddEdge::radius_input())
         .link_from_scope(ModelEdges::reference(), "model-edge")
         .finish_pure_definition()
         .expect("add edge body admits")
@@ -308,7 +308,7 @@ pub fn curve_edge_operation(
 ) -> ApplicationOperationDefinition<SpatialSchema, CurveEdgeOp, CurveEdge> {
     CurveEdgeOp::reference()
         .typed_body()
-        .assign_optional_input(EdgeFacts::radius(), CurveEdge::radius_input())
+        .assign_optional_input(EdgeRow::COL.radius, CurveEdge::radius_input())
         .finish_pure_definition()
         .expect("curve edge body admits")
 }
@@ -326,19 +326,17 @@ pub const EDGE_BOXES: &str = EdgeBoxes::PROVIDER;
     access(
         read_entities: [Model, Edge];
         read_fields: [
-            ModelFacts::model_id(), ModelFacts::surveyed(), EdgeFacts::edge_id(), EdgeFacts::min_x(), EdgeFacts::min_y(),
-            EdgeFacts::min_z(), EdgeFacts::max_x(), EdgeFacts::max_y(), EdgeFacts::max_z(),
-            EdgeFacts::radius()
+            ModelRow::COL.model_id, ModelRow::COL.surveyed, EdgeRow::COL.edge_id, EdgeRow::COL.min_x, EdgeRow::COL.min_y,
+            EdgeRow::COL.min_z, EdgeRow::COL.max_x, EdgeRow::COL.max_y, EdgeRow::COL.max_z,
+            EdgeRow::COL.radius
         ];
-        writes: [ModelFacts::surveyed()];
+        writes: [ModelRow::COL.surveyed];
     )
 )]
 pub struct SurveyModel {
-    #[worth_query(scope = ModelId)]
+    #[worth_query(scope = ModelRow::COL.model_id)]
     pub model: String,
     /// The edge ids the range fold keeps: `first..=last`.
     pub first: u64,
     pub last: u64,
 }
-
-impl OperationWrites<SurveyModelOp> for Surveyed {}

@@ -155,9 +155,9 @@ fn seed(
                 Lot::reference(),
                 WorthQueryApplicationEntityKey::new(format!("lot-{lot}")).unwrap(),
             )
-            .field(LotFacts::lot_id(), lot)
-            .field(LotFacts::state(), state.to_owned())
-            .field(LotFacts::quantity(), quantity),
+            .field(LotRow::COL.lot_id, lot)
+            .field(LotRow::COL.state, state.to_owned())
+            .field(LotRow::COL.quantity, quantity),
         )?;
     }
     Ok(())

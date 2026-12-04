@@ -26,7 +26,11 @@ fn media_progression_preserves_identity_and_stales_the_admission_observer() {
     assert_eq!(observation.store_identity(), media.store_identity());
     assert!(matches!(
         worth_store::physical_runtime::PhysicalStore::admit(
-            worth_store::physical_runtime::PhysicalRuntimeAdmission::new(&root).unwrap()
+            worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+                worth_execution::MonotonicClock::system(),
+                &root
+            )
+            .unwrap()
         ),
         Err(worth_store::physical_runtime::AdmissionError::DeclaredRootAlreadyAdmitted(_))
     ));

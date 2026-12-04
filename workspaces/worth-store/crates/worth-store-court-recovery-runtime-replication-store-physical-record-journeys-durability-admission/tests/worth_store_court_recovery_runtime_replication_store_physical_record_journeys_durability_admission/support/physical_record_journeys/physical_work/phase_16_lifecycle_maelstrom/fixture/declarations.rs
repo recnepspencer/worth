@@ -318,7 +318,11 @@ pub(crate) fn open_with_maelstrom_faults(
     let (admission, gates) =
         faulted_admission(identified_reads_after_open, identified_writes_after_open);
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let media = match runtime.try_admit_filesystem_media(admission).into_raw() {

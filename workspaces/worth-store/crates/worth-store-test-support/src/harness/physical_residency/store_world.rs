@@ -145,7 +145,7 @@ impl PhysicalResidencyStoreWorld {
         let root = TemporaryDirectory::create(label)
             .map_err(PhysicalResidencyStoreWorldConstructionFailure::Directory)?;
         let runtime = PhysicalStore::admit(
-            PhysicalRuntimeAdmission::new(root.path())
+            PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
                 .map_err(PhysicalResidencyStoreWorldConstructionFailure::Runtime)?,
         )
         .map_err(PhysicalResidencyStoreWorldConstructionFailure::Runtime)?;

@@ -49,7 +49,10 @@ fn foreign_real_receipt_cannot_settle_candidate_residency() {
 }
 
 fn admit_store_media(root: &std::path::Path) -> MediaOwnedPhysicalRuntime {
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     match runtime.try_admit_filesystem_media(admission).into_raw() {

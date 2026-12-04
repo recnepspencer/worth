@@ -247,8 +247,11 @@ fn world_with_schedule(
     use worth_proof::TransitionOutcome;
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("store");
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.clone()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.clone())
+            .unwrap(),
+    )
+    .unwrap();
     let media = match runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

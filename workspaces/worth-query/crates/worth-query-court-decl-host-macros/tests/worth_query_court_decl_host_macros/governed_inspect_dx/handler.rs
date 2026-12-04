@@ -21,7 +21,7 @@ impl OperationHandler<BoardSchema, OpenTaskBinding> for OpenTaskHandler {
         reader: &mut DecisionReader<'_, '_, '_, BoardSchema, OpenTaskBinding>,
     ) -> Result<OpenDecision, Failure> {
         (|| {
-            let sprint = reader.resolve_entity(SprintFacts::sprint_id(), input.sprint.clone())?;
+            let sprint = reader.resolve_entity(SprintRow::COL.sprint_id, input.sprint.clone())?;
             Ok::<_, HandlerExecutionDenial>(OpenDecision(reader.mutation_target(&sprint)?))
         })()
         .map_err(HandlerFailure::Execution)
@@ -38,10 +38,10 @@ impl OperationHandler<BoardSchema, OpenTaskBinding> for OpenTaskHandler {
             let key = WorthQueryApplicationEntityKey::new(input.task.clone())
                 .map_err(HandlerExecutionDenial::new)?;
             let task = writer.create_entity(Task::reference(), key)?;
-            writer.initialize_field(&task, TaskFacts::task_id(), input.task.clone())?;
-            writer.initialize_field(&task, TaskFacts::label(), input.label.clone())?;
-            writer.initialize_field(&task, TaskFacts::hours(), 0)?;
-            writer.initialize_field(&task, TaskNotes::label(), input.label.clone())?;
+            writer.initialize_field(&task, TaskRow::COL.task_id, input.task.clone())?;
+            writer.initialize_field(&task, TaskRow::COL.label, input.label.clone())?;
+            writer.initialize_field(&task, TaskRow::COL.hours, 0)?;
+            writer.initialize_field(&task, TaskRow::COL.label, input.label.clone())?;
             let name = format!("plans-{}", input.task);
             let plan = writer.link_for_initialization(Plans::reference(), name, &sprint, &task)?;
             let points = ApplicationEncodedScalarValue::try_new(input.points)
@@ -61,8 +61,8 @@ impl OperationHandler<BoardSchema, RelabelBinding> for RelabelHandler {
         reader: &mut DecisionReader<'_, '_, '_, BoardSchema, RelabelBinding>,
     ) -> Result<RelabelDecision, Failure> {
         (|| {
-            let task = reader.resolve_entity(TaskFacts::task_id(), input.task.clone())?;
-            reader.field(&task, TaskFacts::label())?;
+            let task = reader.resolve_entity(TaskRow::COL.task_id, input.task.clone())?;
+            reader.field(&task, TaskRow::COL.label)?;
             Ok::<_, HandlerExecutionDenial>(RelabelDecision(reader.mutation_target(&task)?))
         })()
         .map_err(HandlerFailure::Execution)
@@ -76,7 +76,7 @@ impl OperationHandler<BoardSchema, RelabelBinding> for RelabelHandler {
     ) -> Result<(), Failure> {
         (|| {
             let task = writer.projected_entity(&task)?;
-            writer.write_field(&task, TaskFacts::label(), input.label.clone())?;
+            writer.write_field(&task, TaskRow::COL.label, input.label.clone())?;
             Ok::<_, HandlerExecutionDenial>(())
         })()
         .map_err(HandlerFailure::Execution)

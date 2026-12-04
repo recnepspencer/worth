@@ -15,7 +15,10 @@ fn borrowed_serving_read_denies_before_address_then_retries_with_same_media_owne
     // Relinquish the recovery mutation lease before admitting the actual
     // existing namespace through the ordinary Store media entry surface.
     drop(recovery_media);
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(&root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), &root).unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(runtime) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

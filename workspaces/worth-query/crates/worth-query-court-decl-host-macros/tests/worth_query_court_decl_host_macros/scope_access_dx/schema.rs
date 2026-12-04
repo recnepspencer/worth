@@ -66,14 +66,14 @@ pub struct ProjectDirectory;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -82,7 +82,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ProjectFacts, fragment = Records, entity = Project, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = ProjectFacts, fragment = Records, entity = Project)]
 pub struct ProjectRow {
     #[worth_query(equality, unique, read_only)]
     pub project_id: String,
@@ -97,10 +97,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in BoardSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(NS, idempotency),
@@ -111,12 +111,12 @@ worth_query_principal_binding! {
 worth_query_scope_access! {
     pub mod project_access for BoardSchema {
         context: Desktop,
-        scope: Project => ProjectId = ProjectFacts::project_id(),
-        principal: Owner => OwnerFacts::owner_id(),
+        scope: Project => ProjectRow::COL.project_id,
+        principal: Owner => OwnerRow::COL.owner_id,
         mapping: Mapping {
-            identity: MappingFacts::external_identity(),
-            status: MappingFacts::mapping_status(),
+            identity: MappingRow::COL.external_identity,
+            status: MappingRow::COL.mapping_status,
         } => MappingOwner,
-        reads: [ProjectFacts::project_id(), ProjectFacts::name(), ProjectFacts::listing()],
+        reads: [ProjectRow::COL.project_id, ProjectRow::COL.name, ProjectRow::COL.listing],
     }
 }

@@ -33,7 +33,7 @@ fn first_task_scope(_: &RetitleFirst) -> u64 {
     operation = RetitleFirstTask,
     binding = RetitleFirstBinding,
     delivery = RetitledFirst,
-    scope = TaskKey,
+    scope = TaskFactsValue::COL.key,
     scope_value = first_task_scope,
     body,
     program,
@@ -47,7 +47,7 @@ pub fn retitle_first_definition(
 ) -> ApplicationOperationDefinition<Schema, RetitleFirstTask, RetitleFirst> {
     RetitleFirstTask::reference()
         .typed_body()
-        .assign_input(TaskFacts::title(), RetitleFirst::title_input())
+        .assign_input(TaskFactsValue::COL.title, RetitleFirst::title_input())
         .finish_pure_definition()
         .expect("retitle_first body admits")
 }
@@ -56,10 +56,10 @@ pub fn retitle_first_definition(
 #[worth_query(schema = Schema, context = BoardContext, namespace = RENAME,
     input = RenameInput, operation = RenameTask, binding = RenameBinding, delivery = Renamed,
     result = BodyResultBinding, decision = WorthQueryOperationBodyDecision<Schema, Task>,
-    body, program, access(read_fields: [TaskFactsValue::select_key()];), reads(Task),
+    body, program, access(read_fields: [TaskFactsValue::COL.key];), reads(Task),
     validate = titled)]
 pub struct Rename {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     pub title: String,
 }
@@ -79,7 +79,7 @@ pub fn titled(rename: &Rename) -> Result<(), &'static str> {
     input = RescheduleInput, operation = RescheduleTask, binding = RescheduleBinding,
     delivery = Rescheduled, body, program, reads(Task))]
 pub struct Reschedule {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     pub due: Option<CanonicalDate>,
 }
@@ -96,7 +96,7 @@ worth_query_structured_value_binding!(pub CompleteInput for Complete {
     fields: [required("done", done: bool)]
 });
 worth_query_operation!(pub CompleteTask for Schema, input CompleteInput;
-    access { read_fields: [TaskFactsValue::select_key()]; };
+    access { read_fields: [TaskFactsValue::COL.key]; };
     reads [Task]
 );
 fn complete_scope(input: &Complete) -> u64 {
@@ -108,7 +108,7 @@ worth_query_mutation_binding!(pub CompleteBinding for Complete, schema Schema,
     decision WorthQueryOperationBodyDecision<Schema, Task>,
     handler identity worth_query_identity!(COMPLETE, body), program required,
     outputs NoApplicationMutationOutputs,
-    scope TaskKey, field TaskFactsValue::select_key(), value complete_scope,
+    scope TaskFactsValue::COL.key, value complete_scope,
 );
 pub struct Completed;
 impl ApplicationActionDelivery<Schema, CompleteBinding> for Completed {
@@ -119,7 +119,7 @@ impl ApplicationActionDelivery<Schema, CompleteBinding> for Completed {
 pub fn rename_definition() -> ApplicationOperationDefinition<Schema, RenameTask, Rename> {
     RenameTask::reference()
         .typed_body()
-        .assign_input(TaskFacts::title(), Rename::title_input())
+        .assign_input(TaskFactsValue::COL.title, Rename::title_input())
         .finish_pure_definition()
         .expect("the rename body belongs to its operation")
 }
@@ -128,7 +128,7 @@ pub fn reschedule_definition() -> ApplicationOperationDefinition<Schema, Resched
 {
     RescheduleTask::reference()
         .typed_body()
-        .assign_optional_input(TaskFactsValue::select_due(), Reschedule::due_input())
+        .assign_optional_input(TaskFactsValue::COL.due, Reschedule::due_input())
         .finish_pure_definition()
         .expect("the reschedule body belongs to its operation")
 }
@@ -138,7 +138,7 @@ pub fn complete_definition() -> ApplicationOperationDefinition<Schema, CompleteT
     let body = operation
         .body()
         .assign_input(
-            TaskFactsValue::select_done(),
+            TaskFactsValue::COL.done,
             worth_query_host::facade::declaration::application_schema::InputMember::required(
                 "done",
                 |input: &Complete| &input.done,

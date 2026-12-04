@@ -37,7 +37,10 @@ fn contention_observer_child() {
     let Some(root) = std::env::var_os(PROBE_ROOT) else {
         return;
     };
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let opened = runtime.try_admit_filesystem_media(FilesystemMediaAdmission::production(
         worth_store_physical_backend::FilesystemAccessPosture::CoordinatedServiceAccount,
     ));

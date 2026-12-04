@@ -41,7 +41,8 @@ pub(super) fn initialize_store(
 > {
     std::fs::create_dir(root).map_err(|error| format!("create Store root: {error}"))?;
     let runtime = PhysicalStore::admit(
-        PhysicalRuntimeAdmission::new(root).map_err(|error| format!("admit root: {error:?}"))?,
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
+            .map_err(|error| format!("admit root: {error:?}"))?,
     )
     .map_err(|error| format!("admit runtime: {error:?}"))?;
     let media = admit_media(runtime)?;

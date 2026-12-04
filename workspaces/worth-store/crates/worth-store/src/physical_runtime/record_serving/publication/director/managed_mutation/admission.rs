@@ -45,12 +45,12 @@ impl RecordPublicationDirector {
         let Some(original) = self.mutations.publication_predecessor(predecessor) else {
             return Err(conflict);
         };
-        let clock = worth_execution::MonotonicClock::system();
+        let clock = &self.clock;
         loop {
             if let Some(cause) = self.pre_seal_denial(attempt) {
                 return Err((cause, None));
             }
-            if original.terminal_visible_by(clock.now() + PREDECESSOR_POLL) {
+            if original.terminal_visible_by(clock, clock.now() + PREDECESSOR_POLL) {
                 break;
             }
         }

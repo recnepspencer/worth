@@ -139,7 +139,9 @@ pub(crate) fn identity_from_file(
     // sharing modes that deny deletion. The pathname therefore cannot be
     // replaced while this independent, high-resolution path query is made.
     let identity = file_id::get_high_res_file_id(path)?;
-    if started.elapsed() >= maximum_elapsed {
+    if crate::integrity_observation::observation_clock::monotonic_now().duration_since(started)
+        >= maximum_elapsed
+    {
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,
             "identity query timed out",

@@ -211,8 +211,11 @@ fn world() -> (
 ) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("store");
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.clone()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.clone())
+            .unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,
@@ -246,7 +249,10 @@ fn world() -> (
     // Keep the real registered pool/session; release the recovery media before
     // admitting an ordinary qualified owner of that same persisted namespace.
     drop(admitted);
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

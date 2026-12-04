@@ -14,8 +14,8 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.shape.v1" });
 worth_query_operation!(pub Shape for Schema, input Input; access {
-    read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue()];
-    writes: [ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
+    read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue];
+    writes: [ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
     creates: [Member]; links: [ModelMember];
 });
 fn scope(input: &Intent) -> String {
@@ -28,7 +28,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     coupled_outputs |visitor| { visitor.required::<super::StartPieces>(); },
     outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
+    scope ModelFactsRow::COL.modelkey, value scope,
 );
 impl WorthQueryApplicationRequiredOutputSource<Schema, super::StartPieces> for Binding {
     fn demand_from_source(
@@ -68,9 +68,8 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
     {
         let result = (|| {
-            let model =
-                reader.resolve_entity(ModelFactsRow::select_modelkey(), input.key.clone())?;
-            reader.field(&model, ModelFactsRow::select_modelvalue())?;
+            let model = reader.resolve_entity(ModelFactsRow::COL.modelkey, input.key.clone())?;
+            reader.field(&model, ModelFactsRow::COL.modelvalue)?;
             reader.mutation_target(&model)
         })();
         match result {
@@ -87,7 +86,7 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let model = writer.projected_entity(&model)?;
-            writer.write_field(&model, ModelFactsRow::select_modelvalue(), input.value)?;
+            writer.write_field(&model, ModelFactsRow::COL.modelvalue, input.value)?;
             if let Some((key, occurrence)) = borne(input.value) {
                 let member = writer.create_entity_in_context(
                     &model,
@@ -175,4 +174,4 @@ pub fn declare(
         .application_mutation_binding::<Binding>()
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<Shape> for ModelValue {}
+impl worth_query_decl::facade::application_schema::OperationWrites<Shape> for <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelvalue") }>>::WriteMarker {}

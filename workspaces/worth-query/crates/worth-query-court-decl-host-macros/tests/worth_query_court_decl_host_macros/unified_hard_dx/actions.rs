@@ -85,7 +85,7 @@ impl ApplicationBindingContext<DaymarkSchema> for ConstantKeyContext {
     reads(Task),
 )]
 pub struct ExhaustedKeyTaskState {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.task_key)]
     pub task: u64,
     pub state: String,
 }
@@ -97,7 +97,10 @@ pub fn exhausted_key_task_state_definition() -> ApplicationOperationDefinition<
 > {
     ExhaustedKeyTaskStateOperation::reference()
         .typed_body()
-        .assign_input(TaskFacts::state(), ExhaustedKeyTaskState::state_input())
+        .assign_input(
+            TaskFactsValue::COL.state,
+            ExhaustedKeyTaskState::state_input(),
+        )
         .finish_pure_definition()
         .expect("exhausted_key_task_state body admits")
 }
@@ -139,7 +142,7 @@ impl ApplicationBindingContext<DaymarkSchema> for SequencedKeyContext {
     reads(Task),
 )]
 pub struct ProbeOccupiedTaskState {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.task_key)]
     pub task: u64,
     pub state: String,
 }
@@ -151,7 +154,10 @@ pub fn probe_occupied_task_state_definition() -> ApplicationOperationDefinition<
 > {
     ProbeOccupiedTaskStateOperation::reference()
         .typed_body()
-        .assign_input(TaskFacts::state(), ProbeOccupiedTaskState::state_input())
+        .assign_input(
+            TaskFactsValue::COL.state,
+            ProbeOccupiedTaskState::state_input(),
+        )
         .finish_pure_definition()
         .expect("probe_occupied_task_state body admits")
 }
@@ -170,7 +176,7 @@ pub fn probe_occupied_task_state_definition() -> ApplicationOperationDefinition<
     reads(Task),
 )]
 pub struct SetTaskState {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.task_key)]
     pub task: u64,
     pub state: String,
 }
@@ -179,7 +185,7 @@ pub fn set_task_state_definition(
 ) -> ApplicationOperationDefinition<DaymarkSchema, SetTaskStateOperation, SetTaskState> {
     SetTaskStateOperation::reference()
         .typed_body()
-        .assign_input(TaskFacts::state(), SetTaskState::state_input())
+        .assign_input(TaskFactsValue::COL.state, SetTaskState::state_input())
         .finish_pure_definition()
         .expect("set_task_state body admits")
 }
@@ -198,7 +204,7 @@ pub fn set_task_state_definition(
     reads(Task),
 )]
 pub struct RescheduleTask {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.task_key)]
     pub task: u64,
     pub due_date: Option<CanonicalDate>,
 }
@@ -208,7 +214,7 @@ pub fn reschedule_task_definition(
     RescheduleTaskOperation::reference()
         .typed_body()
         .assign_optional_input(
-            TaskFactsValue::select_due_date(),
+            TaskFactsValue::COL.due_date,
             RescheduleTask::due_date_input(),
         )
         .finish_pure_definition()
@@ -230,7 +236,7 @@ pub fn reschedule_task_definition(
     validate = label_on_one_line,
 )]
 pub struct RenameProject {
-    #[worth_query(scope = ProjectKey)]
+    #[worth_query(scope = ProjectFactsValue::COL.project_key)]
     pub project: u64,
     pub label: String,
 }
@@ -249,7 +255,7 @@ pub fn rename_project_definition(
 ) -> ApplicationOperationDefinition<DaymarkSchema, RenameProjectOperation, RenameProject> {
     RenameProjectOperation::reference()
         .typed_body()
-        .assign_input(ProjectFacts::label(), RenameProject::label_input())
+        .assign_input(ProjectFactsValue::COL.label, RenameProject::label_input())
         .finish_pure_definition()
         .expect("rename_project body admits")
 }
@@ -271,7 +277,7 @@ pub(super) fn watcher_identity(
     schema = DaymarkSchema,
     context = DaymarkContext,
     namespace = DISABLE_MAPPING_NS,
-    scope = ExternalIdentityField,
+    scope = ExternalIdentityValue::COL.identity,
     scope_const = watcher_identity(),
     input = DisableMappingInput,
     operation = DisableMappingOperation,
@@ -288,7 +294,7 @@ pub fn disable_mapping_definition(
     DisableMappingOperation::reference()
         .typed_body()
         .assign(
-            ExternalIdentity::status(),
+            ExternalIdentityValue::COL.status,
             worth_query_decl::facade::authentication::WorthQueryPrincipalMappingStatus::Disabled,
         )
         .finish_pure_definition()

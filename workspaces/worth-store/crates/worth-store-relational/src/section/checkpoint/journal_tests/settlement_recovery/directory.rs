@@ -41,7 +41,10 @@ pub(super) fn reopen_store(root: &Path) -> Arc<ServingPhysicalRuntime> {
         panic!("Directory physical recovery refused: {outcome:?}");
     };
     let handoff = recovered.into_core().into_serving_handoff().unwrap();
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let media = handoff
         .admit_serving(
             runtime,

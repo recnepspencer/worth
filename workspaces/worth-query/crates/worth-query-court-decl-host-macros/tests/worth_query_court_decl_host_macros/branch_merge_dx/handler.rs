@@ -80,16 +80,16 @@ fn decide(
     if input.edit.stocked().is_some() {
         return Ok(decision);
     }
-    let item = reader.resolve_entity(ItemFacts::sku(), input.sku.clone())?;
+    let item = reader.resolve_entity(ItemRow::COL.sku, input.sku.clone())?;
     reader.entity(&item, Item::reference())?;
-    reader.field(&item, ItemFacts::title())?;
-    reader.field(&item, ItemFacts::shelf())?;
-    reader.field(&item, ItemFacts::notes())?;
+    reader.field(&item, ItemRow::COL.title)?;
+    reader.field(&item, ItemRow::COL.shelf)?;
+    reader.field(&item, ItemRow::COL.notes)?;
     decision.on_hand = reader
-        .field(&item, ItemFacts::on_hand())?
+        .field(&item, ItemRow::COL.on_hand)?
         .unwrap_or_default();
     decision.balance = reader
-        .field(&item, ItemFacts::balance())?
+        .field(&item, ItemRow::COL.balance)?
         .unwrap_or_default();
     match &input.edit {
         Edit::Unlabel(_) => {
@@ -110,7 +110,7 @@ fn decide(
         _ => {}
     }
     if let Some(label) = input.edit.label() {
-        let label = reader.resolve_entity(LabelFacts::label_text(), label.to_owned())?;
+        let label = reader.resolve_entity(LabelRow::COL.label_text, label.to_owned())?;
         decision.pin = match &input.edit {
             Edit::PinWeight(..) | Edit::PinTally(..) | Edit::PinCaption(..) => {
                 let edge = reader
@@ -142,7 +142,7 @@ fn decide(
         | Edit::DeleteMovement(id)
         | Edit::UnlinkMovement(id)
         | Edit::RelinkMovement(id) => {
-            let movement = reader.resolve_entity(MovementFacts::movement_id(), id.clone())?;
+            let movement = reader.resolve_entity(MovementRow::COL.movement_id, id.clone())?;
             match &input.edit {
                 Edit::UpdateMovement(..) => {
                     reader.field(&movement, MovementRow::COL.quantity)?;
@@ -175,13 +175,13 @@ fn build(
         let key = WorthQueryApplicationEntityKey::new(input.sku.clone())
             .expect("the court names its items");
         let item = writer.create_entity(Item::reference(), key)?;
-        writer.initialize_field(&item, ItemFacts::sku(), input.sku.clone())?;
-        writer.initialize_field(&item, ItemFacts::barcode(), barcode)?;
-        writer.initialize_field(&item, ItemFacts::title(), title.to_owned())?;
-        writer.initialize_field(&item, ItemFacts::shelf(), String::new())?;
-        writer.initialize_field(&item, ItemFacts::on_hand(), on_hand)?;
-        writer.initialize_field(&item, ItemFacts::balance(), 0)?;
-        return writer.initialize_field(&item, ItemFacts::notes(), String::new());
+        writer.initialize_field(&item, ItemRow::COL.sku, input.sku.clone())?;
+        writer.initialize_field(&item, ItemRow::COL.barcode, barcode)?;
+        writer.initialize_field(&item, ItemRow::COL.title, title.to_owned())?;
+        writer.initialize_field(&item, ItemRow::COL.shelf, String::new())?;
+        writer.initialize_field(&item, ItemRow::COL.on_hand, on_hand)?;
+        writer.initialize_field(&item, ItemRow::COL.balance, 0)?;
+        return writer.initialize_field(&item, ItemRow::COL.notes, String::new());
     }
     let item = decision
         .item
@@ -204,14 +204,14 @@ fn build(
     match &input.edit {
         Edit::Stock { .. } | Edit::StockUnder { .. } => Ok(()),
         Edit::Receive(amount) => {
-            writer.write_field(&item, ItemFacts::on_hand(), decision.on_hand + amount)
+            writer.write_field(&item, ItemRow::COL.on_hand, decision.on_hand + amount)
         }
         Edit::Adjust(amount) => {
-            writer.write_field(&item, ItemFacts::balance(), decision.balance + amount)
+            writer.write_field(&item, ItemRow::COL.balance, decision.balance + amount)
         }
-        Edit::Retitle(title) => writer.write_field(&item, ItemFacts::title(), title.clone()),
-        Edit::Reshelve(shelf) => writer.write_field(&item, ItemFacts::shelf(), shelf.clone()),
-        Edit::Note(notes) => writer.write_field(&item, ItemFacts::notes(), notes.clone()),
+        Edit::Retitle(title) => writer.write_field(&item, ItemRow::COL.title, title.clone()),
+        Edit::Reshelve(shelf) => writer.write_field(&item, ItemRow::COL.shelf, shelf.clone()),
+        Edit::Note(notes) => writer.write_field(&item, ItemRow::COL.notes, notes.clone()),
         Edit::Discard => writer.delete_entity(Item::reference(), &item),
         Edit::Label(_) => writer.link(Labelled::reference(), edge(), &item, label.unwrap()),
         Edit::Unlabel(_) => writer.unlink(Labelled::reference(), &item, label.unwrap()),
@@ -252,8 +252,8 @@ fn build(
             let id = format!("{}-{}", input.sku, input.by);
             let key = WorthQueryApplicationEntityKey::new(id.clone()).expect("a movement key");
             let movement = writer.create_entity(Movement::reference(), key)?;
-            writer.initialize_field(&movement, MovementFacts::movement_id(), id)?;
-            writer.initialize_field(&movement, MovementFacts::quantity(), *quantity)?;
+            writer.initialize_field(&movement, MovementRow::COL.movement_id, id)?;
+            writer.initialize_field(&movement, MovementRow::COL.quantity, *quantity)?;
             writer.link(Moves::reference(), edge(), &movement, &item)
         }
     }

@@ -124,6 +124,28 @@ fn session_resource_result_can_be_retained_and_written_back() {
         .any(|row| row.commit().identity() == &selected));
     drop(publications);
     session.resources().close_occurrence(&mut handle).unwrap();
+    {
+        use std::error::Error;
+        use worth_query_host::facade::{DenialClass, Reportable, SessionResourceCloseDenial};
+
+        let Err(denial @ SessionResourceCloseDenial::Close(_)) =
+            session.resources().close_occurrence(&mut handle)
+        else {
+            panic!("closing a released occurrence must refuse at the resource owner");
+        };
+        let SessionResourceCloseDenial::Close(cause) = &denial else {
+            unreachable!()
+        };
+        assert!(Error::source(&denial)
+            .and_then(|source| {
+                source.downcast_ref::<
+                worth_query_host::facade::primary_graph::WorthQueryResourceActionDenial,
+            >()
+            })
+            .is_some_and(|source| std::ptr::eq(source, cause.as_ref())));
+        assert_eq!(cause.denial_class(), DenialClass::NotFound);
+        assert_eq!(denial.denial_class(), DenialClass::NotFound);
+    }
 
     let (mut pending, mut sibling) = session
         .resources()

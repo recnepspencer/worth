@@ -114,14 +114,14 @@ pub struct Restricted;
 pub struct Pinned;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, unique, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -131,7 +131,7 @@ pub struct MappingRow {
 
 /// `on_hand` adds up across branches; `title` and `shelf` do not.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ItemFacts, fragment = Records, entity = Item, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = ItemFacts, fragment = Records, entity = Item)]
 pub struct ItemRow {
     #[worth_query(equality, unique, read_only)]
     pub sku: String,
@@ -148,14 +148,14 @@ pub struct ItemRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = LabelFacts, fragment = Records, entity = Label, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = LabelFacts, fragment = Records, entity = Label)]
 pub struct LabelRow {
     #[worth_query(equality, unique, read_only)]
     pub label_text: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MovementFacts, fragment = Records, entity = Movement, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MovementFacts, fragment = Records, entity = Movement)]
 pub struct MovementRow {
     #[worth_query(equality, unique, read_only)]
     pub movement_id: String,
@@ -195,10 +195,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in StockSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(STOCK, idempotency),
@@ -209,24 +209,24 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = StockSchema, root = Item, namespace = STOCK, member)]
 pub struct ItemView {
-    #[worth_query(field = Sku)]
+    #[worth_query(field = ItemRow::COL.sku)]
     pub sku: String,
-    #[worth_query(field = Title)]
+    #[worth_query(field = ItemRow::COL.title)]
     pub title: String,
-    #[worth_query(field = Shelf)]
+    #[worth_query(field = ItemRow::COL.shelf)]
     pub shelf: String,
-    #[worth_query(field = OnHand)]
+    #[worth_query(field = ItemRow::COL.on_hand)]
     pub on_hand: i64,
-    #[worth_query(field = Notes)]
+    #[worth_query(field = ItemRow::COL.notes)]
     pub notes: String,
-    #[worth_query(field = Balance)]
+    #[worth_query(field = ItemRow::COL.balance)]
     pub balance: i64,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ItemView, root = Item, scope = Sku, limits = 1, live = whole_result,
+    result = ItemView, root = Item, scope = ItemRow::COL.sku, limits = 1, live = whole_result,
 )]
 pub struct ReadItem {
     #[worth_query(scope)]
@@ -236,14 +236,14 @@ pub struct ReadItem {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = StockSchema, root = Label, namespace = STOCK, member)]
 pub struct LabelView {
-    #[worth_query(field = LabelText)]
+    #[worth_query(field = LabelRow::COL.label_text)]
     pub label: String,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LabelView, root = Label, scope = Sku, root_path(Labelled), limits = 16,
+    result = LabelView, root = Label, scope = ItemRow::COL.sku, root_path(Labelled), limits = 16,
 )]
 pub struct ReadLabels {
     #[worth_query(scope)]
@@ -253,7 +253,7 @@ pub struct ReadLabels {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LabelView, root = Label, scope = Sku, root_path(Restricted), limits = 16,
+    result = LabelView, root = Label, scope = ItemRow::COL.sku, root_path(Restricted), limits = 16,
 )]
 pub struct ReadRestrictions {
     #[worth_query(scope)]
@@ -263,7 +263,7 @@ pub struct ReadRestrictions {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LabelView, root = Label, scope = Sku, root_path(Pinned), limits = 16,
+    result = LabelView, root = Label, scope = ItemRow::COL.sku, root_path(Pinned), limits = 16,
 )]
 pub struct ReadPins {
     #[worth_query(scope)]
@@ -289,7 +289,7 @@ pub struct ItemPins {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ItemPins, root = Item, scope = Sku, limits = 16,
+    result = ItemPins, root = Item, scope = ItemRow::COL.sku, limits = 16,
 )]
 pub struct ReadPinPayloads {
     #[worth_query(scope)]
@@ -334,21 +334,21 @@ pub enum Edit {
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
     input = EditStockInput, operation = EditStockOp, binding = EditStockBinding,
-    scope = OwnerId, scope_const = super::program::OWNER,
+    scope = OwnerRow::COL.owner_id, scope_const = super::program::OWNER,
     delivery = StockEdited, result = UnitApplicationValueBinding,
     decision = super::handler::Decision, program, principal_only,
     access(
         read_entities: [Item, Label, Movement];
         read_fields: [
-            ItemFacts::sku(), ItemFacts::title(), ItemFacts::shelf(), ItemFacts::on_hand(),
-            ItemFacts::notes(), ItemFacts::balance(), LabelFacts::label_text(),
-            MovementFacts::movement_id(), MovementFacts::quantity()
+            ItemRow::COL.sku, ItemRow::COL.title, ItemRow::COL.shelf, ItemRow::COL.on_hand,
+            ItemRow::COL.notes, ItemRow::COL.balance, LabelRow::COL.label_text,
+            MovementRow::COL.movement_id, MovementRow::COL.quantity
         ];
         read_relations: [Labelled, Restricted, Pinned, Moves];
         writes: [
-            ItemFacts::sku(), ItemFacts::barcode(), ItemFacts::title(), ItemFacts::shelf(),
-            ItemFacts::on_hand(), ItemFacts::notes(), ItemFacts::balance(),
-            MovementFacts::movement_id(), MovementRow::COL.quantity
+            ItemRow::COL.sku, ItemRow::COL.barcode, ItemRow::COL.title, ItemRow::COL.shelf,
+            ItemRow::COL.on_hand, ItemRow::COL.notes, ItemRow::COL.balance,
+            MovementRow::COL.movement_id, MovementRow::COL.quantity
         ];
         creates: [Item, Movement];
         deletes: [Item, Movement];
@@ -362,9 +362,6 @@ pub struct EditStock {
     pub by: u64,
     pub edit: Edit,
 }
-
-impl OperationWrites<EditStockOp> for Title {}
-impl OperationWrites<EditStockOp> for OnHand {}
 
 impl OperationWrites<EditStockOp> for Weight {}
 impl OperationWrites<EditStockOp> for Caption {}

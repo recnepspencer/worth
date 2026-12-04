@@ -23,7 +23,7 @@ pub const CONTRACTOR: u64 = 2;
 fn member(id: u64) -> ApplicationAuthorizationPathBuilder<BoardSchema, Member, Member> {
     ApplicationAuthorizationPathBuilder::from_principal(Member::reference())
         .where_equal(
-            MemberFacts::member_id(),
+            MemberRow::COL.member_id,
             ApplicationEncodedScalarValue::try_new(id).expect("a member id encodes"),
         )
         .expect("the member id is an equality column")
@@ -74,20 +74,34 @@ impl Registration<BoardSchema> for BoardAccess {
     }
 }
 
-pub fn governs() -> WorthQueryEligibilityQuestion<BoardSchema, Desk, GovernBoard, MemberId> {
+pub fn governs() -> WorthQueryEligibilityQuestion<
+    BoardSchema,
+    Desk,
+    GovernBoard,
+    <MemberRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("member_id") },
+    >>::Selector,
+> {
     WorthQueryEligibilityQuestion::new(
         Desk,
         GovernBoard::reference(),
-        MemberFacts::member_id(),
+        MemberRow::COL.member_id,
         OWNER,
     )
 }
 
-pub fn browses() -> WorthQueryEligibilityQuestion<BoardSchema, Desk, BrowseBoard, MemberId> {
+pub fn browses() -> WorthQueryEligibilityQuestion<
+    BoardSchema,
+    Desk,
+    BrowseBoard,
+    <MemberRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("member_id") },
+    >>::Selector,
+> {
     WorthQueryEligibilityQuestion::new(
         Desk,
         BrowseBoard::reference(),
-        MemberFacts::member_id(),
+        MemberRow::COL.member_id,
         CONTRACTOR,
     )
 }
@@ -97,15 +111,15 @@ pub fn browses() -> WorthQueryEligibilityQuestion<BoardSchema, Desk, BrowseBoard
 pub fn board() -> DisclosureScope<BoardSchema> {
     DisclosureScope::new()
         .entity(Task::reference())
-        .column(TaskFacts::task_id())
-        .column(TaskFacts::label())
-        .column(TaskNotes::label())
+        .column(TaskRow::COL.task_id)
+        .column(TaskRow::COL.label)
+        .column(TaskRow::COL.label)
         .entity(Sprint::reference())
-        .column(SprintFacts::sprint_id())
+        .column(SprintRow::COL.sprint_id)
         .entity(Memo::reference())
-        .column(MemoFacts::text())
+        .column(MemoRow::COL.text)
         .entity(Budget::reference())
-        .column(BudgetFacts::budget_id())
+        .column(BudgetRow::COL.budget_id)
         .relation(Plans::reference())
         .relation(Cites::reference())
 }

@@ -41,7 +41,11 @@ fn independent_mutation_capabilities_execute_without_a_global_runtime_borrow() {
         ])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root.path()).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.path(),
+        )
+        .unwrap(),
     )
     .unwrap();
     let media = match runtime
@@ -199,7 +203,11 @@ fn close_waits_for_a_dispatched_execution_capability_before_disposal() {
         )])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root.path()).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.path(),
+        )
+        .unwrap(),
     )
     .unwrap();
     let media = match runtime

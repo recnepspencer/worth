@@ -27,8 +27,11 @@ fn indeterminate_checkpoint_append_releases_the_live_stream_but_keeps_its_record
                 NonZeroU64::new(preceding_appends + 1).unwrap(),
             );
         let schedule = authority.schedule(vec![rule]).unwrap();
-        let runtime =
-            PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
+        let runtime = PhysicalStore::admit(
+            PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
+                .unwrap(),
+        )
+        .unwrap();
         let TransitionOutcome::Success(owned) = runtime
             .try_admit_filesystem_media(admission.with_fault_schedule(schedule))
             .into_raw()

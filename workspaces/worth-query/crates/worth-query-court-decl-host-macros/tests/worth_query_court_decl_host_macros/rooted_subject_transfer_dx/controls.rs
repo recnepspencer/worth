@@ -53,7 +53,13 @@ impl ApplicationMutationBinding<TransferSchema> for PublishBinding {
     type Denial = <BodyDenial as ApplicationStructuredValueBinding>::Value;
     type DenialBinding = BodyDenial;
     type Output = NoApplicationMutationOutputs;
-    type ScopeBinding = ApplicationMutationFieldScope<SiteCode>;
+    type ScopeBinding = ApplicationMutationFieldScope<
+        <SiteRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+            {
+                ::worth_query_decl::facade::application_schema::fragment::column_member("site_code")
+            },
+        >>::Selector,
+    >;
     type PrincipalBinding = ContextBinding;
     type Mapping = ContextMapping;
     type Principal = ContextPrincipal;
@@ -66,8 +72,8 @@ impl ApplicationMutationBinding<TransferSchema> for PublishBinding {
     const IDEMPOTENCY_IDENTITY: &'static str = "rooted-subject-transfer.dx.publish.key.v1";
     const WORKFLOW_POSTURE: WorkflowPosture<TransferSchema> = WorkflowPosture::Control;
 
-    fn scope_field() -> SiteCode {
-        SiteFacts::site_code()
+    fn scope_field() -> <SiteRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("site_code") }>>::Selector{
+        SiteRow::COL.site_code
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         TransferSchema,
@@ -103,8 +109,16 @@ impl ApplicationMutationIntent<TransferSchema> for PublishIntent {
     fn input(&self) -> &SiteControl {
         &self.0
     }
-    fn scope_binding(&self) -> ApplicationMutationFieldScope<SiteCode> {
-        ApplicationMutationFieldScope::new(SiteFacts::site_code(), self.0.site.clone())
+    fn scope_binding(
+        &self,
+    ) -> ApplicationMutationFieldScope<
+        <SiteRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+            {
+                ::worth_query_decl::facade::application_schema::fragment::column_member("site_code")
+            },
+        >>::Selector,
+    > {
+        ApplicationMutationFieldScope::new(SiteRow::COL.site_code, self.0.site.clone())
     }
 }
 
@@ -122,11 +136,11 @@ impl<C: DossierAction> ApplicationCapabilityRequest<TransferSchema, C> for Dossi
         ApplicationCapabilityRequestProjectionDenial,
     > {
         let dossier = ApplicationCapabilityEntitySelector::new(
-            DossierFacts::dossier_id(),
+            DossierRow::COL.dossier_id,
             encoded(&self.dossier),
         )?;
         let site =
-            ApplicationCapabilityEntitySelector::new(SiteFacts::site_code(), encoded(&self.site))?;
+            ApplicationCapabilityEntitySelector::new(SiteRow::COL.site_code, encoded(&self.site))?;
         Ok(ApplicationCapabilityRequestProjection::new(
             dossier,
             encoded(C::ACTION),
@@ -156,7 +170,7 @@ macro_rules! dossier_control {
             type Denial = <BodyDenial as ApplicationStructuredValueBinding>::Value;
             type DenialBinding = BodyDenial;
             type Output = NoApplicationMutationOutputs;
-            type ScopeBinding = ApplicationMutationFieldScope<DossierId>;
+            type ScopeBinding = ApplicationMutationFieldScope<<DossierRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("dossier_id") }>>::Selector>;
             type PrincipalBinding = ContextBinding;
             type Mapping = ContextMapping;
             type Principal = ContextPrincipal;
@@ -172,8 +186,8 @@ macro_rules! dossier_control {
                 concat!("rooted-subject-transfer.dx.", $name, ".key.v1");
             const WORKFLOW_POSTURE: WorkflowPosture<TransferSchema> = WorkflowPosture::Control;
 
-            fn scope_field() -> DossierId {
-                DossierFacts::dossier_id()
+            fn scope_field() -> <DossierRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("dossier_id") }>>::Selector {
+                DossierRow::COL.dossier_id
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 TransferSchema,
@@ -200,9 +214,9 @@ macro_rules! dossier_control {
             fn input(&self) -> &DossierSubject {
                 &self.0
             }
-            fn scope_binding(&self) -> ApplicationMutationFieldScope<DossierId> {
+            fn scope_binding(&self) -> ApplicationMutationFieldScope<<DossierRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("dossier_id") }>>::Selector> {
                 ApplicationMutationFieldScope::new(
-                    DossierFacts::dossier_id(),
+                    DossierRow::COL.dossier_id,
                     self.0.dossier.clone(),
                 )
             }
@@ -276,9 +290,9 @@ where
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 128)
-        .operation_read_field(op, SiteFacts::site_code())
-        .operation_read_field(op, SiteFacts::active())
-        .operation_read_field(op, DossierFacts::dossier_id())
+        .operation_read_field(op, SiteRow::COL.site_code)
+        .operation_read_field(op, SiteRow::COL.active)
+        .operation_read_field(op, DossierRow::COL.dossier_id)
         .application_mutation_binding::<Binding>()
 }
 
@@ -303,8 +317,8 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(publish, 64)
-        .operation_read_field(publish, SiteFacts::site_code())
-        .operation_read_field(publish, SiteFacts::active())
+        .operation_read_field(publish, SiteRow::COL.site_code)
+        .operation_read_field(publish, SiteRow::COL.active)
         .application_mutation_binding::<PublishBinding>();
     let schema = dossier_op::<_, StartBinding>(schema, start);
     let schema = dossier_op::<_, ProposeBinding>(schema, propose);
@@ -318,9 +332,9 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(subject_read, 128)
-        .operation_read_field(subject_read, SiteFacts::site_code())
-        .operation_read_field(subject_read, SiteFacts::active())
-        .operation_read_field(subject_read, DossierFacts::dossier_id())
+        .operation_read_field(subject_read, SiteRow::COL.site_code)
+        .operation_read_field(subject_read, SiteRow::COL.active)
+        .operation_read_field(subject_read, DossierRow::COL.dossier_id)
         .operation(
             def_read
                 .definition()
@@ -329,8 +343,8 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(def_read, 64)
-        .operation_read_field(def_read, SiteFacts::site_code())
-        .operation_read_field(def_read, SiteFacts::active())
+        .operation_read_field(def_read, SiteRow::COL.site_code)
+        .operation_read_field(def_read, SiteRow::COL.active)
         .capability(site_contract::<_, _, SiteControl>(
             PublishCapability::reference(),
             publish,
