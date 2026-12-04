@@ -24,10 +24,6 @@ impl fmt::Debug for CanonicalEnvelopeControlAllocation {
     }
 }
 fn arc_bytes<T>() -> Option<u64> {
-    let layout = Layout::new::<(usize, usize)>()
-        .extend(Layout::new::<T>())
-        .ok()?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(Layout::new::<T>()).ok()?;
     u64::try_from(layout.size()).ok()
 }

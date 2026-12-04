@@ -35,7 +35,7 @@ impl CanonicalCommitEnvelopeBody {
                 self.merged_plan
                     .merged_intents
                     .iter()
-                    .map(MutationIntent::owned_allocation_capacity_bytes)
+                    .map(MutationIntent::owned_retained_bytes)
                     .sum(),
             );
         let patch_storage = vector_capacity_bytes(&self.patch.authoritative_record_patches);
@@ -49,14 +49,14 @@ impl CanonicalCommitEnvelopeBody {
                         patch
                             .semantic_changes
                             .iter()
-                            .map(|change| change.owned_allocation_capacity_bytes())
+                            .map(|change| change.owned_retained_bytes())
                             .sum(),
                     )
-                    .saturating_add(patch.authoritative_patch.owned_allocation_capacity_bytes())
-                    .saturating_add(patch.detail.owned_allocation_capacity_bytes())
+                    .saturating_add(patch.authoritative_patch.owned_retained_bytes())
+                    .saturating_add(patch.detail.owned_retained_bytes())
             })
             .sum::<u64>();
-        let authoritative_nested_bytes = (self.commit.branch_id.0.capacity() as u64)
+        let authoritative_nested_bytes = (self.commit.branch_id.owned_retained_bytes() as u64)
             .saturating_add(
                 self.caller_association
                     .as_ref()
@@ -88,7 +88,7 @@ impl CanonicalCommitEnvelopeBody {
             .saturating_add(vector_capacity_bytes(&self.record_allocations))
             .saturating_add(patch_storage)
             .saturating_add(patch_nested_storage)
-            .saturating_add(self.published_lineage().owned_allocation_capacity_bytes())
+            .saturating_add(self.published_lineage().owned_retained_bytes())
             // These optional authority records own deeply nested vectors and
             // strings across several domains. Their canonical encoding is the
             // owner-defined variable-size footprint; the fixed Option/object
@@ -102,10 +102,8 @@ impl CanonicalCommitEnvelopeBody {
             ));
         CanonicalCommitEnvelopeAllocationInventory {
             authoritative_nested_bytes,
-            diagnostic_bytes: self.diagnostics_summary.owned_allocation_capacity_bytes(),
-            optional_cache_bytes: self
-                .derived_index_artifacts
-                .owned_allocation_capacity_bytes(),
+            diagnostic_bytes: self.diagnostics_summary.owned_retained_bytes(),
+            optional_cache_bytes: self.derived_index_artifacts.owned_retained_bytes(),
         }
     }
 }

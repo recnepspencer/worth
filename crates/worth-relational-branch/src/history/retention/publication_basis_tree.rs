@@ -91,7 +91,8 @@ fn node(
         .map_err(super::publication_basis::request)?;
     let funding = execution
         .reserve_retained_memory(
-            (std::mem::size_of::<Node>() + 2 * std::mem::size_of::<usize>()) as u64,
+            (worth_foundational::allocation_layout::arc_bytes::<Node>().expect("sized Arc layout"))
+                as u64,
         )
         .map_err(super::publication_basis::request)?;
     Ok(Arc::new(Node {

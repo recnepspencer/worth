@@ -39,15 +39,12 @@ impl RelationalCheckpointManifestDraft {
         self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RelationalCheckpointManifest, contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial>{
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<ManifestBacking>())
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<ManifestBacking>())
             .map_err(|_| {
                 contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial::Request(
                     contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,
                 )
             })?
-            .0
-            .pad_to_align()
             .size();
         let memory = request
             .reserve_retained_memory(bytes as u64)

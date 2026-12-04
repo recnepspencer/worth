@@ -96,7 +96,7 @@ impl CanonicalRetainedEntitySelectionOwnerPort for CanonicalRetainedEntitySelect
                 usize,
                 worth_execution::ExecutionMemoryReservation,
             )>())
-            .and_then(|n| n.checked_add(source.branch_id().0.len()))
+            .and_then(|n| n.checked_add(source.branch_id().owned_retained_bytes()))
             .and_then(|n| {
                 target
                     .parent_commit_ids()

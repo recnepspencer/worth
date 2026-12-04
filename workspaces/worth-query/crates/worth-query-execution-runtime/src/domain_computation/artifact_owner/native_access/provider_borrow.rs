@@ -136,9 +136,7 @@ impl WorthQueryArtifactProviderFieldSlice<'_> {
             Self::TimestampTz(values) => std::mem::size_of_val(values),
             Self::EntityRef(values) => std::mem::size_of_val(values),
             Self::ContentRef(values) => std::mem::size_of_val(values),
-            Self::Struct(values) => {
-                nested_bytes(values, |value| value.owned_allocation_capacity_bytes())
-            }
+            Self::Struct(values) => nested_bytes(values, |value| value.owned_retained_bytes()),
         }
     }
 }
@@ -179,7 +177,7 @@ impl WorthQueryArtifactProviderValueView<'_> {
             Self::EntityRef(value) => std::mem::size_of_val(value),
             Self::ContentRef(value) => std::mem::size_of_val(value),
             Self::Struct(value) => {
-                std::mem::size_of_val(value).saturating_add(value.owned_allocation_capacity_bytes())
+                std::mem::size_of_val(value).saturating_add(value.owned_retained_bytes())
             }
         }
     }

@@ -42,12 +42,10 @@ impl OriginalProducingPublication {
         })? {
             return Ok(None);
         }
-        let bytes = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed publication evidence layout")
-            .0
-            .pad_to_align()
-            .size();
+        let bytes =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .expect("fixed publication evidence layout")
+                .size();
         let memory = execution.reserve_retained_memory(bytes as u64).map_err(|cause| {
             crate::domain_computation::primary_graph::output_reuse::retained_fact_denial(
                 crate::domain_computation::primary_graph::output_reuse::RetainedFactStop::Execution(cause.into()),

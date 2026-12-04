@@ -64,7 +64,7 @@ fn observe_entry(
     let derived_cache_bytes = runtime
         .indexes
         .derived_artifacts_for_commit(commit_id)
-        .owned_allocation_capacity_bytes();
+        .owned_retained_bytes();
     inventory.accounting.observe_branch_root(
         runtime.runtime_instance_id(),
         &entry.root,

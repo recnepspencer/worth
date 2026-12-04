@@ -1,6 +1,5 @@
 //! Immutable node pages; isolated editors freeze each touched page once.
 use std::{
-    alloc::Layout,
     cell::{Cell, Ref, RefCell},
     ops::Deref,
     sync::Arc,
@@ -154,11 +153,8 @@ fn header_memory<T, M: NodePageControl>(
     control: &M,
 ) -> Result<Option<ExecutionMemoryReservation>, M::Error> {
     control.checkpoint(1)?;
-    let bytes = Layout::new::<T>()
-        .extend(Layout::new::<[usize; 2]>())
+    let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
         .map_err(|_| control.refuse(NodePageDenial::CapacityOverflow))?
-        .0
-        .pad_to_align()
         .size();
     let bytes =
         u64::try_from(bytes).map_err(|_| control.refuse(NodePageDenial::CapacityOverflow))?;

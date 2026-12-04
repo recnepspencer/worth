@@ -40,7 +40,7 @@ pub fn current(
         )
     {
         work(request, 1)?;
-        q.wire = sum(q.wire, state_wire(state, request)?)?;
+        q.wire = sum(q.wire, state_wire(state, || work(request, 1))?)?;
     }
     for rows in e.metadata_history.iter() {
         work(request, 1)?;
@@ -124,17 +124,18 @@ pub fn current(
 
 fn state_wire(
     state: Option<&AuthoritativeRecordAspectState>,
-    request: &ExecutionRequest<'_, '_>,
+    mut admit_entry: impl FnMut() -> Result<()>,
 ) -> Result<u64> {
     let Some(state) = state else {
         return Ok(0);
     };
-    let mut bytes = vector::<PortableRecordAspectStateEntry>(state.aspects().len())?;
+    // The native export reserves exactly one entry per current aspect.
+    let mut bytes = array::<PortableRecordAspectStateEntry>(state.aspects().len())?;
     for (_, value) in state.aspects().entries() {
-        work(request, 1)?;
+        admit_entry()?;
         bytes = sum(
             bytes,
-            u64::try_from(value.key().owned_allocation_capacity_bytes()).map_err(|_| overflow())?,
+            u64::try_from(value.key().owned_retained_bytes()).map_err(|_| overflow())?,
         )?;
         match value.view() {
             View::Scalar(value) => {
@@ -151,8 +152,7 @@ fn state_wire(
                 // portable image keeps its reachable backing until readmission.
                 bytes = sum(
                     bytes,
-                    u64::try_from(value.owned_allocation_capacity_bytes())
-                        .map_err(|_| overflow())?,
+                    u64::try_from(value.owned_retained_bytes()).map_err(|_| overflow())?,
                 )?;
             }
         }
@@ -214,3 +214,7 @@ fn adjacency(partition: &PartitionState, request: &ExecutionRequest<'_, '_>) -> 
     }
     Ok(bytes)
 }
+
+#[cfg(test)]
+#[path = "current_image/retained_backing.rs"]
+mod retained_backing;

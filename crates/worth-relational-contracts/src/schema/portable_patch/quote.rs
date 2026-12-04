@@ -47,7 +47,7 @@ pub fn readmission_bytes(
             lookup_peak = lookup_peak.max(owned);
             // The lookup shares its contract; the independently retained patch
             // still keeps that definition alive after the lookup/source retires.
-            nested(&mut bytes, contract.owned_allocation_capacity_bytes())?;
+            nested(&mut bytes, contract.owned_retained_bytes())?;
             if matches!(operation, PortableAspectPatchOperation::SetWhole { .. }) {
                 nested(
                     &mut bytes,
@@ -61,7 +61,7 @@ pub fn readmission_bytes(
         } = operation
         {
             for key in selected_fields {
-                nested(&mut bytes, key.owned_allocation_capacity_bytes())?;
+                nested(&mut bytes, key.owned_retained_bytes())?;
             }
         }
     }
@@ -98,7 +98,7 @@ mod tests {
         let mask_keys: usize = mask
             .paths()
             .iter()
-            .map(CanonicalFieldPath::owned_allocation_capacity_bytes)
+            .map(CanonicalFieldPath::owned_retained_bytes)
             .sum();
         assert!(quoted >= bounds.retained_bytes + bounds.transient_bytes + mask_keys);
     }

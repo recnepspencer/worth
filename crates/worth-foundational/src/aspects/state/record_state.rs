@@ -41,8 +41,8 @@ impl AuthoritativeRecordAspectState {
 
     /// Owner-accounted allocation reachable from this authoritative state,
     /// excluding the state's inline wrapper.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
-        self.aspects.owned_allocation_capacity_bytes()
+    pub fn owned_retained_bytes(&self) -> usize {
+        self.aspects.owned_retained_bytes()
     }
 
     /// Visits every distinct physical heap allocation reachable from this state.
@@ -62,11 +62,8 @@ impl AuthoritativeRecordAspectState {
         ancestor_unique: bool,
         visitor: &mut dyn crate::aspects::FoundationalAllocationVisitor,
     ) {
-        self.aspects.visit_new_allocations(
-            previous.map(Self::aspects),
-            ancestor_unique,
-            visitor,
-        );
+        self.aspects
+            .visit_new_allocations(previous.map(Self::aspects), ancestor_unique, visitor);
     }
 }
 

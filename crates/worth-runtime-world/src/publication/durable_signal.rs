@@ -62,11 +62,8 @@ impl WorldDurableSignalBacking {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, worth_execution::WorkCeilingDenial> {
         fn arc_size<T>() -> u64 {
-            std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-                .extend(std::alloc::Layout::new::<T>())
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
                 .expect("fixed task layout")
-                .0
-                .pad_to_align()
                 .size() as u64
         }
         Ok(Self {

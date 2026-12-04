@@ -46,7 +46,7 @@ where
         |name, kind, value| {
             let copied = run_retained_stage(execution, memory, |context, memory| {
                 checkpoint(context, 1).map_err(MapKernelFailure::Stop)?;
-                let values = value.owned_allocation_capacity_bytes().checked_mul(2);
+                let values = value.owned_retained_bytes().checked_mul(2);
                 let bytes = name
                     .len()
                     .checked_add(kind.len())

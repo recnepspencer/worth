@@ -15,9 +15,9 @@ pub struct CanonicalBasisSequence {
 }
 
 impl CanonicalBasisSequence {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.version
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .saturating_add(
                 self.entries
                     .capacity()
@@ -26,7 +26,7 @@ impl CanonicalBasisSequence {
             .saturating_add(
                 self.entries
                     .iter()
-                    .map(CanonicalBasisEntry::owned_allocation_capacity_bytes)
+                    .map(CanonicalBasisEntry::owned_retained_bytes)
                     .sum::<usize>(),
             )
     }

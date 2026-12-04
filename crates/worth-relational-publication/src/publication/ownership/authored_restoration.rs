@@ -1,5 +1,7 @@
 //! Native-owned inverse preparation for one exact recorded cascade retirement.
-use crate::mvcc::publication::application_publication::{custody, RelationalRequiredOutputPublication};
+use crate::mvcc::publication::application_publication::{
+    custody, RelationalRequiredOutputPublication,
+};
 pub mod inverse;
 use contracts::identity::data::record_ids::EntityId;
 use contracts::identity::data::record_ids::RelationId;
@@ -71,7 +73,7 @@ impl RelationalAuthoredRestoration {
                 for intent in &self.inverse {
                     contracts::execution::request_stage::checkpoint(
                         context,
-                        intent.owned_allocation_capacity_bytes().saturating_add(1),
+                        intent.owned_retained_bytes().saturating_add(1),
                     )
                     .map_err(custody::execution_stop)?;
                     batch = batch.push(intent.clone());

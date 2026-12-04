@@ -20,10 +20,7 @@ impl MaintenanceWork<'_, '_, '_> {
                 n.checked_add(field.as_str().len())
             })
             .ok_or(Denial::WorkBudgetExceeded)?;
-        self.prepare(
-            width as u64,
-            locator.owned_allocation_capacity_bytes() as u64,
-        )
+        self.prepare(width as u64, locator.owned_retained_bytes() as u64)
     }
 
     pub(super) fn array<T>(&mut self, entries: usize) -> Result<(), Denial> {

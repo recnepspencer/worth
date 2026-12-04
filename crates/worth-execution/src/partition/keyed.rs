@@ -102,7 +102,10 @@ impl<K: Ord + Clone + ChargedBytes> KeyedPartitioner<K> {
         let group = cell_bytes::<K, Group>()
             .ok()?
             .checked_add(cell_bytes::<PartitionIdentity, K>().ok()?)?
-            .checked_add((size_of::<retained::Members>() + 2 * size_of::<usize>()) as u64)?;
+            .checked_add(
+                (worth_foundational::allocation_layout::arc_bytes::<retained::Members>()
+                    .expect("sized Arc layout")) as u64,
+            )?;
         (items as u64)
             .checked_mul(item)?
             .checked_add((keys as u64).checked_mul(group)?)?

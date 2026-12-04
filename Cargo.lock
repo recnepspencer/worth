@@ -1138,6 +1138,7 @@ name = "worth-foundational"
 version = "0.1.0"
 dependencies = [
  "im",
+ "proptest",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -1208,6 +1209,7 @@ dependencies = [
  "dashmap",
  "im",
  "indexmap",
+ "proptest",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -1226,6 +1228,7 @@ name = "worth-relational-contracts"
 version = "0.1.0"
 dependencies = [
  "im",
+ "proptest",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -1306,6 +1309,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "smallvec",
+ "stats_alloc",
  "worth-execution",
  "worth-foundational",
  "worth-harness",

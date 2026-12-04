@@ -96,7 +96,10 @@ impl<'runtime> StructuralRelationView<'runtime> {
         let (data, steps) =
             super::source::acquire(registry.registry(), definition, root, shape, &mut read)?;
         self.read_budget()
-            .claim_retained((size_of::<PreparedBody>() + 2 * size_of::<usize>()) as u64)
+            .claim_retained(
+                (worth_foundational::allocation_layout::arc_bytes::<PreparedBody>()
+                    .expect("sized Arc layout")) as u64,
+            )
             .map_err(Denial::Structural)?;
         self.read_budget()
             .check_live()

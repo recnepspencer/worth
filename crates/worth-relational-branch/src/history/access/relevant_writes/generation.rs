@@ -62,8 +62,10 @@ impl AuthoredWriteGeneration {
         self._funding = execution
             .reserve_retained_memory(
                 (std::mem::size_of::<AuthoredWriteGeneration>()
-                    + std::mem::size_of::<worth_execution::ExecutionMemoryReservation>()
-                    + 2 * std::mem::size_of::<usize>()) as u64,
+                    + worth_foundational::allocation_layout::arc_bytes::<
+                        worth_execution::ExecutionMemoryReservation,
+                    >()
+                    .expect("sized Arc layout")) as u64,
             )?
             .map(Arc::new);
         self.ordinal = self.ordinal.checked_add(1).ok_or(Denial::SizeOverflow)?;

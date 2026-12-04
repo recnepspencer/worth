@@ -37,11 +37,11 @@ impl PartitionEditionWriter<'_> {
                 >::layout_bytes())
             })
             .ok_or(TryPartitionMutationDenied::SizeOverflow)?;
-        let partition = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<PartitionState>())
+        let partition =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+                PartitionState,
+            >())
             .map_err(|_| TryPartitionMutationDenied::SizeOverflow)?
-            .0
-            .pad_to_align()
             .size() as u64;
         let bytes = paths
             .checked_add(partition)

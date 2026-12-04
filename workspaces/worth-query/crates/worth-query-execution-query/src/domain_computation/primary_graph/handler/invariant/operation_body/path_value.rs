@@ -27,8 +27,11 @@ impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> DecisionReader<'_, 
                 step.target.path.steps().iter().try_fold(
                     sum.checked_add(size_of::<WorthQueryInvariantMutationTarget<S, ()>>())?,
                     |sum, hop| {
-                        sum.checked_add(hop.child_entity().len().checked_mul(2)?)?
-                            .checked_add(2 * size_of::<usize>())
+                        sum.checked_add(hop.child_entity().len())?.checked_add(
+                            worth_foundational::allocation_layout::arc_str_bytes(
+                                hop.child_entity().len(),
+                            )?,
+                        )
                     },
                 )
             })

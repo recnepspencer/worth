@@ -1,14 +1,14 @@
 //! Physical allocation traversal for the persistent aspect entry AVL tree.
 use super::{lookup_node, option_arc_ptr_eq, AspectEntryTree, EntryNode, Link};
 use crate::aspects::allocation_visitor::{
-    arc_allocation_bytes, arc_id, FoundationalAllocationKind, FoundationalAllocationObservation,
+    arc_id, FoundationalAllocationKind, FoundationalAllocationObservation,
     FoundationalAllocationVisitor,
 };
 use std::sync::Arc;
 
 impl AspectEntryTree {
     pub(in super::super) fn checked_node_allocation_bytes() -> Option<usize> {
-        arc_allocation_bytes::<EntryNode>()
+        crate::allocation_layout::arc_bytes::<EntryNode>()
     }
 
     pub(in super::super) fn node_allocation_bytes() -> usize {
@@ -37,11 +37,7 @@ impl AspectEntryTree {
     }
 }
 
-fn visit_link(
-    link: &Link,
-    ancestor_unique: bool,
-    visitor: &mut dyn FoundationalAllocationVisitor,
-) {
+fn visit_link(link: &Link, ancestor_unique: bool, visitor: &mut dyn FoundationalAllocationVisitor) {
     let Some(node) = link else { return };
     let strong_count = Arc::strong_count(node);
     let unique = ancestor_unique && strong_count == 1;

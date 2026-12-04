@@ -23,18 +23,15 @@ where
 {
     type Encoded<S, B> =
         ApplicationEncodedInput<<Operation<S, B> as ApplicationMutationBinding<S>>::InputBinding>;
-    let layout = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<
-            <Operation<S, B> as ApplicationMutationBinding<S>>::Input,
-        >())
-        .map_err(|_| {
-            denial(
-                WorthQueryOutputDemandDenialKind::RetentionBudgetExceeded,
-                B::IDENTITY,
-            )
-        })?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        <Operation<S, B> as ApplicationMutationBinding<S>>::Input,
+    >())
+    .map_err(|_| {
+        denial(
+            WorthQueryOutputDemandDenialKind::RetentionBudgetExceeded,
+            B::IDENTITY,
+        )
+    })?;
     let bytes = layout
         .size()
         .checked_add(std::mem::size_of::<Encoded<S, B>>())

@@ -42,7 +42,7 @@ pub(crate) fn evaluate_invariant_packet_checked<'state>(
     if let Some(failure) = budget.take_failure() {
         return Err(failure);
     }
-    if !budget.ensure_result_total(envelope.owned_allocation_capacity_bytes()) {
+    if !budget.ensure_result_total(envelope.owned_retained_bytes()) {
         return Err(budget.take_failure().expect(/* Proof: A rejected result claim stores its typed budget stop before returning false; this branch follows that false result on the same meter. */ "result claim recorded stop"));
     }
     Ok(envelope)

@@ -1,6 +1,6 @@
 //! One receiver-armed interruption, with no live owner or filesystem custody.
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc,
 };
 
@@ -16,14 +16,6 @@ pub(crate) struct HomeTransitionEffectControlState {
     armed: AtomicBool,
     fired: AtomicBool,
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
-}
-
-// The concrete Arc header/payload layout is also charged to the catalog while
-// its one optional slot retains the state. It contains no indirect allocations.
-#[repr(C)]
-struct ControlAllocation {
-    _counts: [AtomicUsize; 2],
-    _state: HomeTransitionEffectControlState,
 }
 
 /// Dropping the guard disarms its original receiver's one-shot interruption.
@@ -45,7 +37,7 @@ impl Drop for WorldHomeTransitionEffectControlForTest {
 
 impl HomeTransitionEffectControlState {
     pub(crate) const fn allocation_bytes() -> usize {
-        std::mem::size_of::<ControlAllocation>()
+        worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout")
     }
 
     pub(crate) fn prepare(

@@ -89,3 +89,60 @@ pub(super) fn fields() -> AspectFieldPatch {
         ),
     ]))
 }
+
+pub(super) fn copy_footprint_inputs() -> (
+    AspectFieldPatch,
+    LoweredAspectContractPlan,
+    AspectFieldPatch,
+) {
+    let mut spare = String::with_capacity(64 * 1024);
+    spare.push_str("ok");
+    let source = AspectFieldPatch::new(BTreeMap::from([
+        (
+            AspectFieldLocator::new(
+                LocatorAuthority::Authoritative,
+                key("z.scalar"),
+                CanonicalFieldPath::single(field("value")),
+            ),
+            text(&"discarded".repeat(8192)),
+        ),
+        (
+            planned_single_field_locator(key("z.scalar"), field("value")),
+            AspectValue::String(InternedString::Raw(spare)),
+        ),
+    ]));
+    let mut plan = plan(false);
+    let mut spare_key = String::with_capacity(64 * 1024);
+    spare_key.push_str("z.scalar");
+    plan.executable_bindings[0].contract = AspectContract::scalar(
+        AspectKey::new(spare_key).unwrap(),
+        AspectIdentity(1),
+        AspectContractRevision(1),
+        ScalarAspectType::String,
+    );
+    // c65d042399/6df49ed086 share the immutable declaration. Its retained
+    // spare backing is owned; the source text/vector spare capacity is not copied.
+    let AspectShape::Struct(shape) = plan.executable_bindings[1].contract.shape() else {
+        panic!("actual struct plan")
+    };
+    let mut declarations = Vec::with_capacity(1024);
+    declarations.extend(shape.fields().iter().cloned());
+    plan.executable_bindings[1].contract = AspectContract::struct_aspect(
+        key("a.struct"),
+        AspectIdentity(2),
+        AspectContractRevision(1),
+        StructAspectShape::new(declarations).unwrap(),
+    );
+    let AspectShape::Struct(actual_shape) = plan.executable_bindings[1].contract.shape() else {
+        panic!("the constructed contract preserves struct meaning")
+    };
+    assert!(
+        actual_shape.owned_retained_bytes() > 4096,
+        "the actual constructed shape must retain spare declaration capacity"
+    );
+    let struct_fields = AspectFieldPatch::from_locator(
+        planned_single_field_locator(key("a.struct"), field("title")),
+        text("ok"),
+    );
+    (source, plan, struct_fields)
+}

@@ -30,11 +30,11 @@ impl Default for PatchFragmentBudget {
 
 /// Operations used by the Relational owners.
 pub trait PatchDetailOwnerPort: Sized {
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl PatchDetailOwnerPort for PatchDetail {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::DenseBitset(bits) => (bits.capacity() * std::mem::size_of::<u64>()) as u64,
         }

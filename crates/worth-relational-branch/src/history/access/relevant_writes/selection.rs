@@ -55,7 +55,7 @@ impl worth_execution::ChargedBytes for RelationalAuthoredWriteSelector {
                 definition, value, ..
             } => definition
                 .owned_bytes()
-                .saturating_add(value.owned_allocation_capacity_bytes()),
+                .saturating_add(value.owned_retained_bytes()),
             Self::Record {
                 scope: RelationalAuthoredWriteScope::Lifecycle,
                 ..
@@ -63,12 +63,12 @@ impl worth_execution::ChargedBytes for RelationalAuthoredWriteSelector {
             Self::Record {
                 scope: RelationalAuthoredWriteScope::WholeAspect(aspect),
                 ..
-            } => aspect.owned_allocation_capacity_bytes() as u64,
+            } => aspect.owned_retained_bytes() as u64,
             Self::Record {
                 scope: RelationalAuthoredWriteScope::Field(aspect, path),
                 ..
-            } => (aspect.owned_allocation_capacity_bytes() as u64)
-                .saturating_add(path.owned_allocation_capacity_bytes() as u64),
+            } => (aspect.owned_retained_bytes() as u64)
+                .saturating_add(path.owned_retained_bytes() as u64),
         }
     }
 }
@@ -92,12 +92,7 @@ impl RelationalAuthoredEntityIndexDefinitionOwnerPort for RelationalAuthoredEnti
 
     fn owned_bytes(&self) -> u64 {
         (self.name.capacity() as u64)
-            .saturating_add(
-                self.locator
-                    .aspect()
-                    .aspect_key()
-                    .owned_allocation_capacity_bytes() as u64,
-            )
-            .saturating_add(self.locator.field_path().owned_allocation_capacity_bytes() as u64)
+            .saturating_add(self.locator.aspect().aspect_key().owned_retained_bytes() as u64)
+            .saturating_add(self.locator.field_path().owned_retained_bytes() as u64)
     }
 }

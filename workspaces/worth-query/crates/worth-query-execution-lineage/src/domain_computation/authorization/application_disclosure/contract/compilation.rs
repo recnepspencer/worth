@@ -126,7 +126,7 @@ fn admit_rule<Schema, Query, Parameters, QueryResult, Scope, E>(
         .transpose()?;
     pay(
         admit,
-        CompilationWork::Copy(rule.disclosure_value().owned_allocation_capacity_bytes()),
+        CompilationWork::Copy(rule.disclosure_value().owned_retained_bytes()),
     )?;
     pay(
         admit,

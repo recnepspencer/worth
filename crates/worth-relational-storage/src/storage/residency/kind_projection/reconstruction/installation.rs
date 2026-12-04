@@ -100,7 +100,11 @@ pub(super) fn install_controlled(
     ] {
         let mut keys = Vec::new();
         for (&slot, _) in table.iter() {
-            checkpoint(1, 2 * size_of::<usize>() as u64)?;
+            checkpoint(
+                1,
+                worth_foundational::allocation_layout::vec_bytes::<usize>(2)
+                    .expect("two slot words") as u64,
+            )?;
             keys.push(slot);
         }
         for slot in keys {

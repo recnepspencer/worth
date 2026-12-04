@@ -110,12 +110,14 @@ impl ChargedBytes for WorthQueryDecisionReadSetFailure {
         // Each retained Arc keeps its allocation alive, including both counts.
         // The error's inline fields (including the allocation denial) are
         // already part of the result slot; neither may be charged twice.
-        let arc_header = std::mem::size_of::<[usize; 2]>() as u64;
-        let detail = arc_header + self.detail.len() as u64;
+        let detail = worth_foundational::allocation_layout::arc_str_bytes(self.detail.len())
+            .expect("live detail layout") as u64;
         let native = self.native_query_read_stop.as_ref().map_or(0, |stop| {
-            arc_header
-                + std::mem::size_of_val(stop.as_ref()) as u64
-                + stop.additional_charged_bytes()
+            (worth_foundational::allocation_layout::arc_payload_bytes(
+                std::alloc::Layout::for_value(stop.as_ref()),
+            )
+            .expect("live stop layout") as u64)
+                .saturating_add(stop.additional_charged_bytes())
         });
         detail
             + native

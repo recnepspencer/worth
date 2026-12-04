@@ -44,10 +44,7 @@ impl DurableSchemaDeclarationMemory {
 
 impl RecordedBranchSchemaImage {
     pub fn decode_control_bytes() -> Option<usize> {
-        std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::new::<SchemaImageData>())
-            .ok()
-            .map(|(layout, _)| layout.pad_to_align().size())
+        worth_foundational::allocation_layout::arc_bytes::<SchemaImageData>()
     }
     pub fn decode_relation_roster_bytes(capacity: usize) -> Option<usize> {
         std::alloc::Layout::array::<DurableRelationSchemaRegistration>(capacity)

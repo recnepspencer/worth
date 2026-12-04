@@ -68,12 +68,13 @@ impl ManagedInternerStorage<'_, '_, '_> {
     }
 
     pub fn meaning(&self) -> Result<(), Cause> {
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<WorthQueryObservedSourceMeaning>())
-            .ok()
-            .map(|(layout, _)| layout.pad_to_align().size())
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .ok_or(Cause::ChargedBytesOverflow)?;
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            WorthQueryObservedSourceMeaning,
+        >())
+        .ok()
+        .map(|layout| layout.size())
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or(Cause::ChargedBytesOverflow)?;
         self.allocation.claim(self.execution, bytes)
     }
 }
@@ -201,7 +202,7 @@ pub fn admit_footprint_comparison(
         for field in facts.relation_fields {
             work = work
                 .checked_add(size_of_val(field))
-                .and_then(|n| n.checked_add(field.locator.owned_allocation_capacity_bytes()))
+                .and_then(|n| n.checked_add(field.locator.owned_retained_bytes()))
                 .ok_or(Cause::WorkCounterOverflow)?;
         }
         for adjacency in facts.adjacencies {

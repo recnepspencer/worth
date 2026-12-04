@@ -80,8 +80,7 @@ impl FactPayload {
         let storage_bytes = original_storage_bytes(length).and_then(|bytes| {
             bytes.checked_add(
                 u64::try_from(
-                    std::mem::size_of::<CodecPayloadReservation>()
-                        .checked_add(2 * std::mem::size_of::<usize>())?
+                    worth_foundational::allocation_layout::arc_bytes::<CodecPayloadReservation>()?
                         .checked_add(std::mem::align_of::<CodecPayloadReservation>())?,
                 )
                 .ok()?,
@@ -263,8 +262,7 @@ pub fn parse_quote(length: usize, count: usize) -> Option<usize> {
 
 fn original_storage_bytes(count: usize) -> Option<u64> {
     u64::try_from(
-        std::mem::size_of::<[Fact; 0]>()
-            .checked_add(2 * std::mem::size_of::<usize>())?
+        worth_foundational::allocation_layout::arc_bytes::<[Fact; 0]>()?
             .checked_add(std::mem::align_of::<[Fact; 0]>())?,
     )
     .ok()?
@@ -272,8 +270,7 @@ fn original_storage_bytes(count: usize) -> Option<u64> {
 }
 fn array_storage_bytes<T>(count: usize) -> Option<u64> {
     u64::try_from(
-        std::mem::size_of::<worth_execution::ExecutionArray<T>>()
-            .checked_add(2 * std::mem::size_of::<usize>())?
+        worth_foundational::allocation_layout::arc_bytes::<worth_execution::ExecutionArray<T>>()?
             .checked_add(std::mem::align_of::<worth_execution::ExecutionArray<T>>())?,
     )
     .ok()?

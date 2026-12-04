@@ -158,8 +158,7 @@ impl ComputationFactAttribution {
         true
     }
     pub fn range_close_bytes(&self) -> Option<u64> {
-        (size_of::<NativeCallCarriage>() as u64)
-            .checked_add(2 * size_of::<usize>() as u64)?
+        (worth_foundational::allocation_layout::arc_bytes::<NativeCallCarriage>()? as u64)
             .checked_add(
                 u64::try_from(
                     self.fresh_calls

@@ -47,7 +47,10 @@ pub(crate) fn prepare(
         &mut after,
     )?;
     budget
-        .claim_retained((size_of::<proof::ChangeBody>() + 2 * size_of::<usize>()) as u64)
+        .claim_retained(
+            (worth_foundational::allocation_layout::arc_bytes::<proof::ChangeBody>()
+                .expect("sized Arc layout")) as u64,
+        )
         .map_err(Denial::Structural)?;
     budget.check_live().map_err(Denial::Structural)?;
     Ok(PreparedDerivedRelationChanges {

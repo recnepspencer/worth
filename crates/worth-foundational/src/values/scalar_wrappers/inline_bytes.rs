@@ -35,8 +35,8 @@ impl InlineBytes {
         self.0.len() as u32
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
-        self.0.capacity()
+    pub fn owned_retained_bytes(&self) -> usize {
+        crate::allocation_layout::live_vec_bytes::<u8>(self.0.capacity())
     }
 }
 

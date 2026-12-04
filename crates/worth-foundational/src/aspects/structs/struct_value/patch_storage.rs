@@ -22,7 +22,7 @@ impl StructAspectValue {
             }
             retained = retained.checked_add(field_extent(key, value).0)?;
             copied_payload = copied_payload
-                .checked_add(key.as_str().len())?
+                .checked_add(key.clone_allocation_bytes())?
                 .checked_add(value.clone_allocation_bytes()?)?;
         }
         let operations = clears.len().checked_add(sets.len().checked_mul(2)?)?;

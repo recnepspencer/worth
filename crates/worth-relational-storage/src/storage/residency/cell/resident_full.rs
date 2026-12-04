@@ -4,11 +4,8 @@ use crate::storage::residency::RegionContentFailure;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 
 fn arc_bytes<T>() -> Option<u64> {
-    let layout = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(std::alloc::Layout::new::<T>())
-        .ok()?
-        .0
-        .pad_to_align();
+    let layout =
+        worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>()).ok()?;
     u64::try_from(layout.size()).ok()
 }
 

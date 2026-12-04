@@ -95,7 +95,8 @@ impl WorthQueryObservedRootSelection {
             derived: _derived,
             allocation: _,
         } = &self.facts;
-        let base = std::mem::size_of::<Self>().saturating_add(2 * std::mem::size_of::<usize>());
+        let base =
+            worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout");
         let entities = entities
             .capacity()
             .saturating_mul(std::mem::size_of::<EntityId>());

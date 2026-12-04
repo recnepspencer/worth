@@ -78,7 +78,7 @@ fn prepare_delta(
             context.poll()?;
             bytes = bytes
                 .checked_add(std::mem::size_of_val(definition.as_ref()) as u64)
-                .and_then(|n| n.checked_add(definition.owned_allocation_capacity_bytes()))
+                .and_then(|n| n.checked_add(definition.owned_retained_bytes()))
                 .ok_or(MapKernelStop::WorkCounterOverflow)?;
             count = count
                 .checked_add(1)

@@ -76,14 +76,7 @@ impl CheckpointBranchMetadata {
 }
 
 pub(super) fn control_bytes() -> Option<usize> {
-    Some(
-        std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::new::<CheckpointBranchMetadataFields>())
-            .ok()?
-            .0
-            .pad_to_align()
-            .size(),
-    )
+    worth_foundational::allocation_layout::arc_bytes::<CheckpointBranchMetadataFields>()
 }
 
 impl PartialEq for CheckpointBranchMetadataFields {

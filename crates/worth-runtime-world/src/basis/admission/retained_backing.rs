@@ -17,18 +17,14 @@ pub(crate) fn admit_validated_for_request(
 ) -> Result<AdmittedCompositeRuntimeWorldBasis, CompositeBasisBackingDenial> {
     use CompositeBasisBackingDenial as Denial;
     request.consult().map_err(Denial::Request)?;
-    let inner = Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-        .extend(Layout::new::<AdmittedCompositeRuntimeWorldBasisInner>())
-        .map_err(|_| Denial::CapacityOverflow)?
-        .0
-        .pad_to_align();
-    let witness = Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-        .extend(Layout::new::<
-            AuthorityWitness<CompositeBasisAdmissionAuthorityMarker>,
-        >())
-        .map_err(|_| Denial::CapacityOverflow)?
-        .0
-        .pad_to_align();
+    let inner = worth_foundational::allocation_layout::arc_layout(Layout::new::<
+        AdmittedCompositeRuntimeWorldBasisInner,
+    >())
+    .map_err(|_| Denial::CapacityOverflow)?;
+    let witness = worth_foundational::allocation_layout::arc_layout(Layout::new::<
+        AuthorityWitness<CompositeBasisAdmissionAuthorityMarker>,
+    >())
+    .map_err(|_| Denial::CapacityOverflow)?;
     let bytes = inner
         .size()
         .checked_add(witness.size())

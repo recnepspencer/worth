@@ -43,7 +43,7 @@ impl AspectExclusionGroupDeclaration {
                 .checked_add(group.group_id.capacity())?
                 .checked_add(Self::member_tree_bytes(group.aspects.len())?)?;
             for key in &group.aspects {
-                bytes = bytes.checked_add(key.owned_allocation_capacity_bytes())?;
+                bytes = bytes.checked_add(key.owned_retained_bytes())?;
             }
         }
         Some(bytes)

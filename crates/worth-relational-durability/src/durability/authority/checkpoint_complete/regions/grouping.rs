@@ -138,9 +138,9 @@ impl<'a> Grouped<'a> {
         for (_, (descriptor, _)) in self.empty.iter() {
             contracts::execution::request_custody::check_request(request).map_err(request_stop)?;
             bytes = bytes
-                .checked_add(descriptor.branch_id().0.len())
+                .checked_add(descriptor.branch_id().owned_retained_bytes())
                 .and_then(|bytes| {
-                    bytes.checked_add(descriptor.reference().branch_id().as_str().len())
+                    bytes.checked_add(descriptor.reference().branch_id().owned_retained_bytes())
                 })
                 .ok_or_else(overflow)?;
         }

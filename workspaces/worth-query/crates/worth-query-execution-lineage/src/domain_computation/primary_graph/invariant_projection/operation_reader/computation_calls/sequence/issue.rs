@@ -91,7 +91,12 @@ impl ComputationCallSequence {
         drop(memory);
         let memory = execution
             .has_accounting()
-            .then(|| execution.reserve((size_of::<Self>() + 2 * size_of::<usize>()) as u64))
+            .then(|| {
+                execution.reserve(
+                    (worth_foundational::allocation_layout::arc_bytes::<Self>()
+                        .expect("sized Arc layout")) as u64,
+                )
+            })
             .transpose()?;
         let bytes = memory.as_ref().and_then(|memory| {
             memory

@@ -32,7 +32,7 @@ impl SourceBranchSlot {
             )?;
         allocation
             .claim_tree::<(worth_relational::facade::history::BranchId, Self)>(execution, count)?;
-        allocation.claim(execution, branch.0.len() as u64)?;
+        allocation.claim(execution, branch.clone_allocation_bytes() as u64)?;
         Ok(Self { slot, allocation })
     }
 }

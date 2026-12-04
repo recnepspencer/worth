@@ -7,8 +7,7 @@ pub(in crate::conditional_execution) fn sum(parts: &[u64]) -> Result<u64, Denial
 }
 
 pub(in crate::conditional_execution) fn array_charge<T>(count: usize) -> Result<u64, Denial> {
-    count
-        .checked_mul(std::mem::size_of::<T>())
+    worth_foundational::allocation_layout::vec_bytes::<T>(count)
         .and_then(|bytes| u64::try_from(bytes).ok())
         .ok_or(Denial::BytesExhausted)
 }
@@ -28,11 +27,9 @@ pub(in crate::conditional_execution) fn arc_value_charge<T: ?Sized>(
 }
 
 fn arc_layout(value: std::alloc::Layout) -> Result<u64, Denial> {
-    // ArcInner contains the two atomic reference counts followed by the value.
-    let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-        .extend(value)
+    let layout = worth_foundational::allocation_layout::arc_layout(value)
         .map_err(|_| Denial::BytesExhausted)?;
-    u64::try_from(layout.pad_to_align().size()).map_err(|_| Denial::BytesExhausted)
+    u64::try_from(layout.size()).map_err(|_| Denial::BytesExhausted)
 }
 
 /// Conservative Rust 1.94 BTreeMap representation bound, excluding allocator

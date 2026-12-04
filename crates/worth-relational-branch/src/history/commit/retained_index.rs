@@ -47,13 +47,10 @@ impl RetainedCanonicalIndex {
         request.reserve_retained_memory(bytes).map_err(Into::into)
     }
     pub fn allocation_bytes(receipt: &RelationalCommitReceipt) -> Option<u64> {
-        let control = Layout::new::<(usize, usize)>()
-            .extend(Layout::new::<Backing>())
+        let control = worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>())
             .ok()?
-            .0
-            .pad_to_align()
             .size();
-        u64::try_from(control.checked_add(receipt.branch_id.0.len())?).ok()
+        u64::try_from(control.checked_add(receipt.branch_id.clone_allocation_bytes())?).ok()
     }
     pub fn from_publication(
         commit: &PositionedCanonicalCommit,

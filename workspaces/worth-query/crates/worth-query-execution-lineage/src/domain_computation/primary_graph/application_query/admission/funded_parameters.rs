@@ -34,7 +34,10 @@ impl CapturedApplicationQueryParameters {
         let bytes = parameters
             .retained_owned_capacity_bytes()
             .and_then(|bytes| {
-                bytes.checked_add(std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>())
+                bytes.checked_add(
+                    worth_foundational::allocation_layout::arc_bytes::<Self>()
+                        .expect("sized Arc layout"),
+                )
             })
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or_else(overflow)?;

@@ -133,7 +133,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             let parameters = capture_parameters::<Schema, Binding::Access>(
                 execution,
                 self.runtime.inner(),
-                std::mem::size_of::<OriginalResourceAccess>() + 2 * std::mem::size_of::<usize>(),
+                worth_foundational::allocation_layout::arc_bytes::<OriginalResourceAccess>().expect("sized Arc layout"),
                 || Ok(Binding::parameters(input)),
             )
             .map_err(ResourceCause::ParameterCapture)?;

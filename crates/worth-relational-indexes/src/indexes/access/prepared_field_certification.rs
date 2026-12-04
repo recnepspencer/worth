@@ -84,7 +84,7 @@ fn certify_with_memory<E: ChargedBytes>(
         .resize(expected_bytes)
         .map_err(|denial| memory_stop(prepared, denial))?;
     let expected = AuthoritativeFieldComparisonKey::from_aspect_value(value);
-    let retained = Cell::new(expected.owned_allocation_capacity_bytes());
+    let retained = Cell::new(expected.owned_retained_bytes());
     let temporary = Cell::new(0_u64);
     let memory = RefCell::new(memory);
     let context = RefCell::new(context);
@@ -102,7 +102,10 @@ fn certify_with_memory<E: ChargedBytes>(
                     units - read_prices::EXAMINE_SLOT
                 };
                 context.borrow_mut().checkpoint(units).map_err(|stop| {
-                    native(prepared, crate::contracts::execution::denial::kernel_stop(stop))
+                    native(
+                        prepared,
+                        crate::contracts::execution::denial::kernel_stop(stop),
+                    )
                 })?;
                 if units != 0 {
                     super::prepared_lookup_admission::admit(
@@ -140,15 +143,15 @@ fn certify_with_memory<E: ChargedBytes>(
                     .resize(live)
                     .map_err(|denial| memory_stop(prepared, denial))?;
                 if matches {
-                    let old = record_memory::vector_bytes::<crate::contracts::identity::data::record_ids::EntityId>(
-                        storage_ids.capacity(),
-                    )
+                    let old = record_memory::vector_bytes::<
+                        crate::contracts::identity::data::record_ids::EntityId,
+                    >(storage_ids.capacity())
                     .map_err(|cause| native(prepared, cause))?;
                     record_memory::grow(&mut memory.borrow_mut(), &mut storage_ids, 1)
                         .map_err(|cause| native(prepared, cause))?;
-                    let new = record_memory::vector_bytes::<crate::contracts::identity::data::record_ids::EntityId>(
-                        storage_ids.capacity(),
-                    )
+                    let new = record_memory::vector_bytes::<
+                        crate::contracts::identity::data::record_ids::EntityId,
+                    >(storage_ids.capacity())
                     .map_err(|cause| native(prepared, cause))?;
                     retained.set(add(prepared, retained.get() - old, new)?);
                     storage_ids.push(record.entity_id);
@@ -156,13 +159,15 @@ fn certify_with_memory<E: ChargedBytes>(
                 Ok(())
             },
         )
-        .map_err(|stop| match stop {
+        .map_err(|stop| {
+            match stop {
             worth_relational_contracts::internal_port::execution::request_or::RequestOr::Inner(
                 error,
             ) => error,
             worth_relational_contracts::internal_port::execution::request_or::RequestOr::Request(
                 cause,
             ) => native(prepared, cause),
+        }
         })?;
     storage_ids.sort_unstable();
     super::prepared_lookup_admission::admit(execution, prepared.index_id(), admission)?;

@@ -158,7 +158,7 @@ pub(super) fn validate_member(
     )?;
     charge(
         context,
-        payload.map_or(0, |payload| payload.owned_allocation_capacity_bytes()),
+        payload.map_or(0, |payload| payload.owned_retained_bytes()),
     )?;
     if member.posture != crate::mvcc::publication::application_publication::output_meaning::RequiredOutputRolePosture::Retire
         && reconstructed

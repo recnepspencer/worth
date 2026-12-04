@@ -25,7 +25,7 @@ struct Projected<Query>(ApplicationQueryParameterSet<Query>);
 impl<Query> ChargedBytes for Projected<Query> {
     fn additional_charged_bytes(&self) -> u64 {
         self.0
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .and_then(|bytes| u64::try_from(bytes).ok())
             .unwrap_or(u64::MAX)
     }
@@ -67,13 +67,12 @@ where
         checkpoint(context, 1)?;
         project().map(Projected).map_err(MapKernelFailure::Domain)
     })?;
-    let framework = framework_bytes
-        .checked_add(std::mem::size_of::<
-            WorthQueryAdmittedApplicationQueryParameters,
-        >())
-        .and_then(|bytes| bytes.checked_add(2 * std::mem::size_of::<usize>()))
-        .and_then(|bytes| u64::try_from(bytes).ok())
-        .ok_or_else(overflow)?;
+    let framework = worth_foundational::allocation_layout::arc_bytes::<
+        WorthQueryAdmittedApplicationQueryParameters,
+    >()
+    .and_then(|bytes| framework_bytes.checked_add(bytes))
+    .and_then(|bytes| u64::try_from(bytes).ok())
+    .ok_or_else(overflow)?;
     let (Prepared { parameters, .. }, memory) =
         run_stage(execution, framework, |context, mut retained| {
             let parameters =

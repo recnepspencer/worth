@@ -50,8 +50,8 @@ impl OwnedDirectRun {
         ),
     > {
         let bytes = (size_of::<Self>()
-            + size_of::<Mutex<ReturnedRunState>>()
-            + 2 * size_of::<usize>()) as u64;
+            + worth_foundational::allocation_layout::arc_bytes::<Mutex<ReturnedRunState>>()
+                .expect("sized Arc layout")) as u64;
         let memory = match execution.allocation_policy().reserve_memory(bytes) {
             Ok(memory) => memory,
             Err(cause) => return Err((run, cause)),

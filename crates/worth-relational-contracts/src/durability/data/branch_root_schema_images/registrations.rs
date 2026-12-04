@@ -109,18 +109,18 @@ impl DurableEntitySchemaRegistration {
             )?;
         for aspect in &declarations.aspects {
             bytes = bytes
-                .checked_add(aspect.binding.owned_allocation_capacity_bytes())?
-                .checked_add(aspect.contract.owned_allocation_capacity_bytes())?;
+                .checked_add(aspect.binding.owned_retained_bytes())?
+                .checked_add(aspect.contract.owned_retained_bytes())?;
         }
         for policy in &declarations.merge_policy_declarations {
-            bytes = bytes.checked_add(policy.aspect_key.owned_allocation_capacity_bytes())?;
+            bytes = bytes.checked_add(policy.aspect_key.owned_retained_bytes())?;
             if let AspectMergePolicyKind::Custom(identity) = &policy.policy {
                 bytes = bytes.checked_add(identity.name.len())?;
             }
         }
         for identity in &declarations.identity_declarations {
             if let IdentityBasisScope::AspectKey(key) = &identity.scope {
-                bytes = bytes.checked_add(key.owned_allocation_capacity_bytes())?;
+                bytes = bytes.checked_add(key.owned_retained_bytes())?;
             }
             match &identity.basis {
                 IdentityBasisKind::DeclaredKeySet(keys) => {
@@ -130,7 +130,7 @@ impl DurableEntitySchemaRegistration {
                         >())?,
                     )?;
                     for key in keys.iter() {
-                        bytes = bytes.checked_add(key.owned_allocation_capacity_bytes())?;
+                        bytes = bytes.checked_add(key.owned_retained_bytes())?;
                     }
                 }
                 IdentityBasisKind::Custom(identity) => {

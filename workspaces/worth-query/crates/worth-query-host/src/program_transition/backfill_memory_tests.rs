@@ -53,3 +53,23 @@ fn entity_backfill_bytes_covers_struct_tree_backing_containers_and_payloads() {
     let batch_bytes = batch_allocation_bytes(128, 16).unwrap();
     assert!(batch_bytes >= 128 + (16 * size_of::<MutationIntent>()) as u64);
 }
+
+#[test]
+fn planned_locator_quotes_both_keys_and_keeps_its_single_path_inline() {
+    use std::alloc::Layout;
+    for length in [1, 7, 8, 15, 16, 24, 32, 8193] {
+        let aspect = "a".repeat(length);
+        let field = "b".repeat(length + 1);
+        let key_layout = |text: &str| {
+            Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+                .extend(Layout::for_value(text))
+                .unwrap()
+                .0
+                .pad_to_align()
+                .size()
+        };
+        let quote =
+            planned_locator_and_value_bytes(&aspect, &field, &AspectValue::Bool(true)).unwrap();
+        assert_eq!(quote, (key_layout(&aspect) + key_layout(&field)) as u64);
+    }
+}

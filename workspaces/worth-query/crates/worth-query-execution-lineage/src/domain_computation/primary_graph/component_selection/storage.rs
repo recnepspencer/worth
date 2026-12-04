@@ -37,6 +37,7 @@ pub fn body(
 ) -> Result<(), Cause> {
     allocation.claim(
         execution,
-        (size_of::<ComponentSelection>() + 2 * size_of::<usize>()) as u64,
+        (worth_foundational::allocation_layout::arc_bytes::<ComponentSelection>()
+            .expect("sized Arc layout")) as u64,
     )
 }

@@ -91,7 +91,7 @@ pub fn collect(
     if children.is_empty() {
         return Ok(None);
     }
-    let mut bytes = scope.key_locator.owned_allocation_capacity_bytes() as u64;
+    let mut bytes = scope.key_locator.owned_retained_bytes() as u64;
     for child in children.keys() {
         for view in [before, after] {
             if let Some(value) = child_key(view, scope, *child) {
@@ -114,7 +114,11 @@ pub fn collect(
         }
         for (owner, value) in new {
             let change = change_for(execution, &mut keys, owner, value)?;
-            if change.writer.as_ref().is_some_and(|(held, _)| *held != child) {
+            if change
+                .writer
+                .as_ref()
+                .is_some_and(|(held, _)| *held != child)
+            {
                 return Err(collision(scope, owner, value.clone()).into());
             }
             change.writer = Some((child, value.clone()));

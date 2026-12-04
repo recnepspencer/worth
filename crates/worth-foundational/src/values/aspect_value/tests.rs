@@ -14,10 +14,10 @@ fn owned_capacity_counts_every_variable_width_scalar_family() {
     );
     let string = AspectValue::String(InternedString::Raw(retained("text", 192)));
 
-    assert_eq!(decimal.owned_allocation_capacity_bytes(), 64);
-    assert_eq!(big_int.owned_allocation_capacity_bytes(), 96);
-    assert_eq!(rational.owned_allocation_capacity_bytes(), 288);
-    assert_eq!(string.owned_allocation_capacity_bytes(), 192);
+    assert_eq!(decimal.owned_retained_bytes(), 64);
+    assert_eq!(big_int.owned_retained_bytes(), 96);
+    assert_eq!(rational.owned_retained_bytes(), 288);
+    assert_eq!(string.owned_retained_bytes(), 192);
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn inline_scalar_families_report_no_owned_allocation() {
         AspectValue::Uuid([0; 16]),
         AspectValue::String(InternedString::Symbol(Symbol(3))),
     ] {
-        assert_eq!(value.owned_allocation_capacity_bytes(), 0);
+        assert_eq!(value.owned_retained_bytes(), 0);
     }
 }
 
@@ -48,8 +48,8 @@ mod cost {
         let mut bytes = Vec::with_capacity(2 * length);
         bytes.resize(length, 0x51);
         let value = AspectValue::InlineBytes(crate::values::InlineBytes::try_new(bytes).unwrap());
-        assert_eq!(value.owned_allocation_capacity_bytes(), 2 * length);
+        assert_eq!(value.owned_retained_bytes(), 2 * length);
         assert_eq!(value.clone_allocation_bytes(), Some(length));
-        assert_eq!(value.clone().owned_allocation_capacity_bytes(), length);
+        assert_eq!(value.clone().owned_retained_bytes(), length);
     }
 }

@@ -32,7 +32,7 @@ pub(super) fn prepare(
                     })?;
                 } else {
                     let total = if extent.get()==0 {
-                        total.saturating_add((std::mem::size_of::<worth_execution::ExecutionMemoryReservation>() + 2 * std::mem::size_of::<usize>()) as u64)
+                        total.saturating_add((worth_foundational::allocation_layout::arc_bytes::<worth_execution::ExecutionMemoryReservation>().expect("sized Arc layout")) as u64)
                     } else {total};
                     *memory = execution.reserve_retained_memory(total)
                         .map_err(|cause| TransactionCommitError::execution(cause.into()))?;

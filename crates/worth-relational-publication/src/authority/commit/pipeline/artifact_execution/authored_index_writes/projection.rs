@@ -204,16 +204,10 @@ impl Projection<'_, '_, '_, '_, '_> {
                     work(context, field_locator.field_path().fields().len() as u64)?;
                     let bytes = (definition.name.capacity() as u64)
                         .checked_add(
-                            field_locator
-                                .aspect()
-                                .aspect_key()
-                                .owned_allocation_capacity_bytes()
-                                as u64,
+                            field_locator.aspect().aspect_key().owned_retained_bytes() as u64
                         )
                         .and_then(|n| {
-                            n.checked_add(
-                                field_locator.field_path().owned_allocation_capacity_bytes() as u64,
-                            )
+                            n.checked_add(field_locator.field_path().owned_retained_bytes() as u64)
                         })
                         .and_then(|n| n.checked_add(keys))
                         .ok_or(Denial::SizeOverflow)?;

@@ -76,12 +76,13 @@ impl SourceText {
         }
         // Fund inline String/backing before invoking the registered codec. Its
         // separately retained parse grant lives in the original decode state.
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<TextBacking>())
-            .ok()
-            .map(|(layout, _)| layout.pad_to_align().size())
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .ok_or_else(|| control.refuse(Stop::CapacityOverflow))?;
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            TextBacking,
+        >())
+        .ok()
+        .map(|layout| layout.size())
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(|| control.refuse(Stop::CapacityOverflow))?;
         let memory = execution
             .reserve_retained_memory(bytes)
             .map_err(|cause| control.refuse(Stop::Request(cause)))?;

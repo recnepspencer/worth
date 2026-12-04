@@ -116,16 +116,10 @@ fn projection_scope_clones_share_one_canonically_ordered_requirement_set() {
         std::ptr::eq(clone.requirements(), scope.requirements()),
         "a clone shares the requirement set instead of copying it"
     );
-    assert_eq!(
-        clone.owned_allocation_capacity_bytes(),
-        scope.owned_allocation_capacity_bytes()
-    );
+    assert_eq!(clone.owned_retained_bytes(), scope.owned_retained_bytes());
     assert_eq!(
         ProjectionAspectScope::from_requirements([]),
         ProjectionAspectScope::empty()
     );
-    assert_eq!(
-        ProjectionAspectScope::empty().owned_allocation_capacity_bytes(),
-        0
-    );
+    assert_eq!(ProjectionAspectScope::empty().owned_retained_bytes(), 0);
 }

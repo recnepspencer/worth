@@ -349,10 +349,9 @@ impl RecordIdentitySubsystem {
 }
 
 fn arc_layout_size<T>() -> Option<usize> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
+    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
         .ok()
-        .map(|(layout, _)| layout.pad_to_align().size())
+        .map(|layout| layout.size())
 }
 
 fn btree_map_bytes<K, V>(len: usize) -> Option<usize> {

@@ -14,12 +14,11 @@ pub(super) fn origin_retention_bytes(
         .as_basis()
         .map_or(0, |target| target.parent_commit_ids().len())
         .checked_mul(std::mem::size_of::<u64>());
-    let bytes = std::mem::size_of::<CanonicalRequiredOutputOrigin>()
-        .checked_add(2 * std::mem::size_of::<usize>())
+    let bytes = worth_foundational::allocation_layout::arc_bytes::<CanonicalRequiredOutputOrigin>()
         .and_then(|bytes| bytes.checked_add(producer_bytes))
-        .and_then(|bytes| bytes.checked_add(basis.descriptor().branch_id().0.len()))
-        .and_then(|bytes| bytes.checked_add(basis.reference().branch_id().as_str().len()))
-        .and_then(|bytes| bytes.checked_add(envelope.commit.branch_id.0.len()))
+        .and_then(|bytes| bytes.checked_add(basis.descriptor().branch_id().owned_retained_bytes()))
+        .and_then(|bytes| bytes.checked_add(basis.reference().branch_id().owned_retained_bytes()))
+        .and_then(|bytes| bytes.checked_add(envelope.commit.branch_id.owned_retained_bytes()))
         .and_then(|bytes| {
             bytes.checked_add(
                 envelope

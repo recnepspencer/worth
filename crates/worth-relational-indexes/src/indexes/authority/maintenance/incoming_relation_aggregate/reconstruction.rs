@@ -61,7 +61,7 @@ pub(in super::super::super) fn packet(
             MapKernelFailure::Domain(PacketBudgetDenial::ReadRequest(cause(denial)))
         })
     })?;
-    context.claim_result(entries.owned_allocation_capacity_bytes())?;
+    context.claim_result(entries.owned_retained_bytes())?;
     Ok(entries)
 }
 

@@ -37,14 +37,14 @@ impl StructAspectShape {
             .map(|index| &self.fields[index])
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.fields
             .capacity()
             .saturating_mul(std::mem::size_of::<FieldDeclaration>())
             .saturating_add(
                 self.fields
                     .iter()
-                    .map(|field| field.key().owned_allocation_capacity_bytes())
+                    .map(|field| field.key().owned_retained_bytes())
                     .sum(),
             )
     }
@@ -157,7 +157,7 @@ impl StructAspectValue {
     pub fn get(&self, key: &FieldKey) -> Option<&AspectValue> {
         self.fields.get(key).map(std::sync::Arc::as_ref)
     }
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.allocation_bytes.min(usize::MAX as u128) as usize
     }
     /// Checked reachable immutable backing for an independent retained holder.
@@ -216,8 +216,8 @@ impl StructAspectValue {
 }
 fn field_extent(key: &FieldKey, value: &AspectValue) -> (u128, u128) {
     let allocation = super::field_tree::StructFields::allocation_bytes_per_field() as u128
-        + key.owned_allocation_capacity_bytes() as u128
-        + value.owned_allocation_capacity_bytes() as u128;
+        + key.owned_retained_bytes() as u128
+        + value.owned_retained_bytes() as u128;
     (
         allocation,
         key.as_str().len() as u128 + value.semantic_byte_width() as u128,

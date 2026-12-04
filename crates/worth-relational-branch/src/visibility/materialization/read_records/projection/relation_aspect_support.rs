@@ -99,13 +99,18 @@ impl VisibilityProjectionView {
                 let after = target
                     .lookup_relation_aspect_binding(kind, aspect, |work| admit(context, work))?
                     .ok_or(Denial::SourceUnavailable)?;
+                let target_width = match &before.target {
+                    worth_foundational::AspectBinding::EntityField { field }
+                    | worth_foundational::AspectBinding::RelationField { field } => {
+                        field.as_str().len()
+                    }
+                    _ => 0,
+                };
                 admit(
                     context,
                     (before.contract.semantic_byte_width() as u64)
                         .checked_add(after.contract.semantic_byte_width() as u64)
-                        .and_then(|work| {
-                            work.checked_add(before.target.clone_allocation_bytes() as u64)
-                        })
+                        .and_then(|work| work.checked_add(target_width as u64))
                         .ok_or(Denial::Execution(Cause::WorkCounterOverflow))?,
                 )?;
                 if before != after {

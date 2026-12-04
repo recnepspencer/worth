@@ -114,7 +114,7 @@ impl ChargedBytes for PreparedValue {
                     .saturating_add(self.facts.iter().map(TouchedAggregatePartitionFact::retained_bytes).sum::<u64>())
                     .saturating_add(self.facts.capacity() as u64 * super::retention_extent::vector_entry::<TouchedAggregatePartitionFact>())
                     .saturating_add(self.controls),
-                |bytes, intent| bytes.saturating_add(intent.owned_allocation_capacity_bytes()),
+                |bytes, intent| bytes.saturating_add(intent.owned_retained_bytes()),
             )
     }
 }
@@ -243,13 +243,13 @@ pub(super) fn prepare(
             .try_reserve_exact(count)
             .map_err(|_| worth_execution::MapKernelFailure::ResultCapacityExceeded)?;
         for intent in business.intents() {
-            let bytes = intent.owned_allocation_capacity_bytes();
+            let bytes = intent.owned_retained_bytes();
             work.checkpoint(bytes.saturating_add(1))?;
             work.retain(bytes)?;
             admission.merged_intents.push(intent.clone());
         }
         for intent in &plan.intents {
-            work.retain(intent.owned_allocation_capacity_bytes())?;
+            work.retain(intent.owned_retained_bytes())?;
             admission.merged_intents.push(intent.clone());
         }
         Ok(PreparedValue {

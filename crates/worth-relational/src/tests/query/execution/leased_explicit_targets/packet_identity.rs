@@ -119,7 +119,7 @@ fn packet_stop(width: usize, stopped_ordinal: usize) {
             .authoritative_aspect_state
             .as_ref()
             .unwrap()
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             >= 32_000
     );
     assert!(oversized_record.additional_charged_bytes() < CEILING);
@@ -218,7 +218,7 @@ fn shared_record_keeps_its_identity_through_encoding_memory_stop() {
             .authoritative_aspect_state
             .as_ref()
             .unwrap()
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             >= 32_000
     );
     // The packet shares immutable backing. Encoding the same payload still

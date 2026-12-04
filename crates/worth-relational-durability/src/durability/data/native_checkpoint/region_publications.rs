@@ -34,10 +34,10 @@ impl CapturedRegionPublications {
                 .map_err(|cause| Denial::Request(cause.into()))?;
             return Ok(Self::default());
         }
-        let control = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Backing>())
-            .ok()
-            .map(|(layout, _)| layout.pad_to_align().size());
+        let control =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Backing>())
+                .ok()
+                .map(|layout| layout.size());
         let bytes = control
             .and_then(|control| {
                 std::alloc::Layout::array::<RelationalCheckpointRegionPublication>(count)

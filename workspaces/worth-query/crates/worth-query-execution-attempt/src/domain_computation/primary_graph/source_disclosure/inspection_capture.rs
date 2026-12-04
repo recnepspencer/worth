@@ -93,8 +93,9 @@ impl<Schema: ApplicationSchema, Source: ApplicationMutationBinding<Schema>>
         let disclosure = capture_parameters::<Schema, Binding::Disclosure>(
             self.execution,
             self.installed_schema,
-            std::mem::size_of::<OriginalSourceInspectionDisclosure>()
-                + 2 * std::mem::size_of::<usize>(),
+            worth_foundational::allocation_layout::arc_bytes::<OriginalSourceInspectionDisclosure>(
+            )
+            .expect("sized Arc layout"),
             || {
                 Binding::disclosure_parameters(self.original)
                     .map_err(|_| denied("source inspection parameter projection was refused"))

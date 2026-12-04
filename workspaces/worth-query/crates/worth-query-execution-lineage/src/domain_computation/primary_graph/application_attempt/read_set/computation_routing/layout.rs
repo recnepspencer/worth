@@ -145,9 +145,10 @@ impl CheckedReadLayout {
         use super::reattribution::storage_denial;
         control.check_live()?;
         let memory = if control.policy().uses_accounting() {
-            control
-                .policy()
-                .reserve_memory((size_of::<Self>() + 2 * size_of::<usize>()) as u64)
+            control.policy().reserve_memory(
+                (worth_foundational::allocation_layout::arc_bytes::<Self>()
+                    .expect("sized Arc layout")) as u64,
+            )
         } else {
             Ok(None)
         };

@@ -175,20 +175,14 @@ fn declarations(
         control.checkpoint().map_err(Denial::Request)?;
         // These are already allocated, adopted leaves. Growth/Clone elsewhere
         // uses the separate checked clone quote, never this capacity observer.
-        add(
-            &mut bytes,
-            size(aspect.binding.owned_allocation_capacity_bytes())?,
-        )?;
-        add(
-            &mut bytes,
-            size(aspect.contract.owned_allocation_capacity_bytes())?,
-        )?;
+        add(&mut bytes, size(aspect.binding.owned_retained_bytes())?)?;
+        add(&mut bytes, size(aspect.contract.owned_retained_bytes())?)?;
     }
     for identity in &value.identity_declarations {
         control.checkpoint().map_err(Denial::Request)?;
         use crate::schema::data::identity_declarations::{IdentityBasisKind, IdentityBasisScope};
         if let IdentityBasisScope::AspectKey(key) = &identity.scope {
-            add(&mut bytes, size(key.owned_allocation_capacity_bytes())?)?;
+            add(&mut bytes, size(key.owned_retained_bytes())?)?;
         }
         match &identity.basis {
             IdentityBasisKind::StorageIdentity
@@ -200,10 +194,7 @@ fn declarations(
     }
     for policy in &value.merge_policy_declarations {
         control.checkpoint().map_err(Denial::Request)?;
-        add(
-            &mut bytes,
-            size(policy.aspect_key.owned_allocation_capacity_bytes())?,
-        )?;
+        add(&mut bytes, size(policy.aspect_key.owned_retained_bytes())?)?;
     }
     Ok(bytes)
 }

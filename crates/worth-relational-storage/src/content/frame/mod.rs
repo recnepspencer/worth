@@ -225,13 +225,17 @@ impl RelationalContentFrame {
 }
 
 fn metadata_bytes(format: &ContentFormat) -> u64 {
-    (size_of::<AdmittedFrame>() + 2 * size_of::<usize>() + format.name().len()) as u64
+    (worth_foundational::allocation_layout::arc_bytes::<AdmittedFrame>().expect("sized Arc layout")
+        + format.name().len()) as u64
 }
 
 fn backing_bytes(length: usize, format: &ContentFormat) -> u64 {
     length as u64
         + metadata_bytes(format)
-        + (size_of::<FrameBacking>() + 2 * size_of::<usize>() + 24 + format.name().len()) as u64
+        + (worth_foundational::allocation_layout::arc_bytes::<FrameBacking>()
+            .expect("sized Arc layout")
+            + 24
+            + format.name().len()) as u64
 }
 
 // The paid caller supplies exact body chunks; digest agreement never replaces this check.

@@ -3,7 +3,7 @@ use super::{GenerationCatalog, GenerationScope};
 use crate::contracts::history::data::coordinates::BranchId;
 use crate::contracts::indexes::data::definition::DerivedIndexId;
 use crate::contracts::indexes::data::maintenance::SelectedIndexGenerationAdmissionStop;
-use std::{collections::BTreeMap, mem::size_of};
+use std::collections::BTreeMap;
 use worth_relational_branch::internal_port::indexes::data::DerivedIndexGeneration;
 
 impl GenerationCatalog {
@@ -117,8 +117,11 @@ impl GenerationCatalog {
                 .and_then(|n| n.checked_add(copies as u64))
                 .and_then(|n| {
                     n.checked_add(
-                        (size_of::<DerivedIndexGeneration>() + 2 * size_of::<usize>()) as u64,
-                    )
+                            (worth_foundational::allocation_layout::arc_bytes::<
+                                DerivedIndexGeneration,
+                            >()
+                            .expect("sized Arc layout")) as u64,
+                        )
                 })
                 .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
             prepare(visits, bytes).map_err(SelectedIndexGenerationAdmissionStop::Admission)?;

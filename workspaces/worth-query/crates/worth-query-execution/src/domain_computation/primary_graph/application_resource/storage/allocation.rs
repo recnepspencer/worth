@@ -33,8 +33,7 @@ impl ResourceStorage {
         {
             return Err(Denial::Overflow);
         }
-        let bytes = std::mem::size_of::<Self>()
-            .checked_add(2 * std::mem::size_of::<usize>())
+        let bytes = worth_foundational::allocation_layout::arc_bytes::<Self>()
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or(Denial::Overflow)?;
         let funding = (*execution)

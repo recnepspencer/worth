@@ -41,8 +41,8 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         if let Some(issuance) = self.input_issuance.borrow().as_ref() {
             return Ok(Arc::clone(issuance));
         }
-        let bytes =
-            (2 * std::mem::size_of::<usize>() + std::mem::size_of::<InputIssuance>()) as u64;
+        let bytes = (worth_foundational::allocation_layout::arc_bytes::<InputIssuance>()
+            .expect("sized Arc layout")) as u64;
         let memory = execution
             .reserve_retained_memory(bytes)
             .map_err(custody::execution_stop)?;

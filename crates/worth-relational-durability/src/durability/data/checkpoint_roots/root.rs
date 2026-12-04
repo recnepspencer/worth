@@ -112,9 +112,11 @@ impl PreparedCheckpointRoot {
                 .as_basis()
                 .map_or(0, |target| target.parent_commit_ids().len());
             bytes = bytes
-                .checked_add(component.branch_id().0.len() as u64)
+                .checked_add(component.branch_id().owned_retained_bytes() as u64)
                 .and_then(|bytes| {
-                    bytes.checked_add(component.reference().branch_id().as_str().len() as u64)
+                    bytes.checked_add(
+                            component.reference().branch_id().owned_retained_bytes() as u64
+                        )
                 })
                 .and_then(|bytes| bytes.checked_add(array_bytes::<u64>(parents).ok()?))
                 .ok_or(Cause::ChargedBytesOverflow)?;
@@ -167,10 +169,9 @@ impl PreparedCheckpointRoot {
     }
 }
 pub(super) fn control_bytes<T>() -> Result<u64, Cause> {
-    Layout::new::<[usize; 2]>()
-        .extend(Layout::new::<T>())
+    worth_foundational::allocation_layout::arc_layout(Layout::new::<T>())
         .ok()
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+        .and_then(|layout| u64::try_from(layout.size()).ok())
         .ok_or(Cause::ChargedBytesOverflow)
 }
 pub(super) fn array_bytes<T>(count: usize) -> Result<u64, Cause> {

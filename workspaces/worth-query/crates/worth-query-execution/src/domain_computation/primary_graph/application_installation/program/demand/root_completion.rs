@@ -15,11 +15,9 @@ impl OriginalProgramRootCompletion {
     pub(in crate::domain_computation::primary_graph) fn reserve(
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<Arc<Self>, WorthQueryOutputDemandDenial> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed original root association layout")
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .expect("fixed original root association layout");
         let memory = memory::reserve(execution, execution.has_accounting(), layout.size() as u64)
             .map_err(|cause| {
             read_denial(cause).with_subject("original history root association")

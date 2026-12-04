@@ -132,7 +132,7 @@ fn reserve_basis_copy(
     allocation: ExecutionAllocationPolicy<'_, '_>,
     meter: &mut MapKernelContext<'_, '_>,
 ) -> Result<Option<worth_execution::ExecutionMemoryReservation>, Denial> {
-    let bytes = read.basis().branch_id().0.len() as u64;
+    let bytes = read.basis().branch_id().owned_retained_bytes() as u64;
     charge(meter, bytes + 1)?;
     match allocation {
         worth_execution::ExecutionAllocationPolicy::Execution(lease) => lease

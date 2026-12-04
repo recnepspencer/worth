@@ -77,7 +77,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                 .body_scalar_observe(&evidence, &locator, |raw| {
                     let raw = raw.ok_or_else(invalid)?;
                     let bytes = raw
-                        .owned_allocation_capacity_bytes()
+                        .owned_retained_bytes()
                         .checked_mul(8)
                         .and_then(|bytes| u64::try_from(bytes).ok())
                         .ok_or_else(invalid)?;

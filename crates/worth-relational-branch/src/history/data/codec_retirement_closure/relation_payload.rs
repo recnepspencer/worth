@@ -82,7 +82,7 @@ pub(super) fn validate(
     let payload = row.extra().authoritative_aspect_state();
     charge(
         context,
-        payload.map_or(0, |payload| payload.owned_allocation_capacity_bytes()),
+        payload.map_or(0, |payload| payload.owned_retained_bytes()),
     )?;
     if state.as_ref().and_then(|state| state.state.as_ref()) != payload {
         return Err("incident relation payload differs from native producer succession".into());

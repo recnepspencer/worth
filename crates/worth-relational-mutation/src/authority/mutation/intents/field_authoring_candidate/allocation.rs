@@ -19,10 +19,7 @@ pub(super) fn input(
     for group in selection::groups(rows) {
         nested(
             &mut retained,
-            group[0]
-                .binding
-                .aspect_key()
-                .owned_allocation_capacity_bytes(),
+            group[0].binding.aspect_key().owned_retained_bytes(),
         )?;
         if !group[0].scalar {
             if purpose == PortablePatchReadmissionPurpose::RecordCreation {
@@ -57,9 +54,9 @@ pub(super) fn input(
                 )?;
             }
             if !row.scalar {
-                nested(&mut retained, row.field.owned_allocation_capacity_bytes())?;
+                nested(&mut retained, row.field.owned_retained_bytes())?;
                 if purpose != PortablePatchReadmissionPurpose::RecordCreation {
-                    nested(&mut retained, row.field.owned_allocation_capacity_bytes())?;
+                    nested(&mut retained, row.field.owned_retained_bytes())?;
                 }
             }
         }
@@ -74,10 +71,7 @@ pub(super) fn whole_clear_input<'a>(
     for clear in clears {
         let binding = clear?;
         add(&mut bytes, backing::<PortableAspectPatchOperation>(1)?)?;
-        nested(
-            &mut bytes,
-            binding.aspect_key().owned_allocation_capacity_bytes(),
-        )?;
+        nested(&mut bytes, binding.aspect_key().owned_retained_bytes())?;
     }
     Ok(bytes)
 }
@@ -132,17 +126,14 @@ pub(in crate::internal_port::authority::mutation::intents) fn retained_patch_byt
         backing::<FieldLevelAspectPatch>(patch.field_patches().count())?,
     )?;
     for (_, value) in patch.whole_aspect_sets() {
-        nested(&mut bytes, value.owned_allocation_capacity_bytes())?;
+        nested(&mut bytes, value.owned_retained_bytes())?;
     }
     for (_, contract) in patch.whole_aspect_clear_contracts() {
-        nested(&mut bytes, contract.owned_allocation_capacity_bytes())?;
+        nested(&mut bytes, contract.owned_retained_bytes())?;
     }
     for (_, field) in patch.field_patches() {
-        nested(
-            &mut bytes,
-            field.contract().owned_allocation_capacity_bytes(),
-        )?;
-        nested(&mut bytes, field.mask().owned_allocation_capacity_bytes())?;
+        nested(&mut bytes, field.contract().owned_retained_bytes())?;
+        nested(&mut bytes, field.mask().owned_retained_bytes())?;
         add(
             &mut bytes,
             backing::<(FieldKey, AspectValue)>(field.field_sets().count())?,
@@ -152,11 +143,11 @@ pub(in crate::internal_port::authority::mutation::intents) fn retained_patch_byt
             backing::<FieldKey>(field.field_clears().count())?,
         )?;
         for (key, value) in field.field_sets() {
-            nested(&mut bytes, key.owned_allocation_capacity_bytes())?;
-            nested(&mut bytes, value.owned_allocation_capacity_bytes())?;
+            nested(&mut bytes, key.owned_retained_bytes())?;
+            nested(&mut bytes, value.owned_retained_bytes())?;
         }
         for key in field.field_clears() {
-            nested(&mut bytes, key.owned_allocation_capacity_bytes())?;
+            nested(&mut bytes, key.owned_retained_bytes())?;
         }
     }
     Ok(bytes)

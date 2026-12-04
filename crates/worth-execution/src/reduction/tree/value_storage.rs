@@ -23,11 +23,8 @@ pub(super) struct CanonicalBytes {
 }
 impl CanonicalBytes {
     pub(super) fn object_layout() -> Layout {
-        Layout::new::<[usize; 2]>()
-            .extend(Layout::new::<Self>())
+        worth_foundational::allocation_layout::arc_layout(Layout::new::<Self>())
             .expect("canonical proof object layout is representable")
-            .0
-            .pad_to_align()
     }
     pub(super) fn retained_bytes(&self) -> u64 {
         self.bytes.capacity() as u64 + Self::object_layout().size() as u64
@@ -191,11 +188,8 @@ impl<T: CanonicalBits> ValueStorage<T> for NativeValues<'_, '_> {
         left: &Link<T>,
         right: &Link<T>,
     ) -> Result<(Option<u64>, Option<ExecutionMemoryReservation>), ReductionRunStop<E>> {
-        let layout = Layout::new::<[usize; 2]>()
-            .extend(Layout::new::<Node<T>>())
-            .map_err(|_| physical(crate::ExecutionPhysicalAllocationDenialKind::Layout))?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(Layout::new::<Node<T>>())
+            .map_err(|_| physical(crate::ExecutionPhysicalAllocationDenialKind::Layout))?;
         let Some(memory) = <Self as ValueStorage<T>>::backing(self, layout)? else {
             return Ok((None, None));
         };

@@ -20,17 +20,14 @@ impl ReadmittedSourceSchemaCatalog {
         request: &ExecutionRequest<'_, '_>,
         directory_copies: usize,
     ) -> Result<Arc<Self>, RelationalRecoveryStop> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
+        let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
             .map_err(|_| {
                 RelationalRecoveryStop::Request(
                     contracts::execution::denial_cause::RelationalExecutionDenialCause::ChargedBytesOverflow,
                 )
-            })?
-            .0
-            .pad_to_align();
-        let directory = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<
+            })?;
+        let directory =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
                 crate::durability::data::RelationalCheckpointDirectory,
             >())
             .map_err(|_| {
@@ -38,8 +35,6 @@ impl ReadmittedSourceSchemaCatalog {
                     "directory binding layout overflow",
                 )
             })?
-            .0
-            .pad_to_align()
             .size();
         let bytes = directory
             .checked_mul(directory_copies)

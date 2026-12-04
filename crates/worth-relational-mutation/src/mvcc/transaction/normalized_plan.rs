@@ -74,11 +74,11 @@ impl OwnedNormalizedPlan {
         plan: &MergedCommitPlan,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<std::sync::Arc<Self>, TransactionCommitError> {
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .ok()
-            .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
-            .ok_or_else(copy_overflow)?;
+        let bytes =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .ok()
+                .and_then(|layout| u64::try_from(layout.size()).ok())
+                .ok_or_else(copy_overflow)?;
         let backing = request
             .reserve_retained_memory(bytes)
             .map_err(request_denial)?;

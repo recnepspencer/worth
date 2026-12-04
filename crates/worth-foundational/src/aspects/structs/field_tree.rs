@@ -141,10 +141,8 @@ impl StructFields {
     }
 }
 fn arc_storage<T>() -> Option<usize> {
-    let (layout, _) = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .ok()?;
-    Some(layout.pad_to_align().size())
+    let layout = crate::allocation_layout::arc_layout(std::alloc::Layout::new::<T>()).ok()?;
+    Some(layout.size())
 }
 
 fn sorted_node(fields: &mut std::vec::IntoIter<(FieldKey, AspectValue)>, count: usize) -> Link {

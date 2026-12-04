@@ -17,7 +17,7 @@ pub struct InvariantProofBoundarySummary {
 }
 
 impl InvariantProofBoundarySummary {
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         (self.widened_causes.capacity() as u64)
             .saturating_mul(std::mem::size_of::<InvariantScopeWideningCause>() as u64)
     }

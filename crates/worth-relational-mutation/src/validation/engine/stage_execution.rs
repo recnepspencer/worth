@@ -85,7 +85,7 @@ pub(super) fn execute_stage<'state>(
                     lease.status(),
                 )
             },
-            crate::validation::execution::InvariantWorkerEnvelope::owned_allocation_capacity_bytes,
+            crate::validation::execution::InvariantWorkerEnvelope::owned_retained_bytes,
         )
     } else {
         crate::contracts::execution::unleased_read_only_packets::execute_unleased_read_only_packets(

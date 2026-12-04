@@ -51,10 +51,9 @@ impl PreparedRelationalHomeProgramContracts {
 }
 
 fn arc_bytes<T>() -> Result<u64, RelationalHomeProgramContractDenial> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
+    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
         .ok()
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+        .and_then(|layout| u64::try_from(layout.size()).ok())
         .ok_or(RelationalHomeProgramContractDenial::CapacityOverflow)
 }
 

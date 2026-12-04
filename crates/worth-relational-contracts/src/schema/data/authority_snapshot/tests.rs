@@ -254,13 +254,13 @@ fn projection_mutation_detaches_cached_digest_and_owned_storage() {
     let original = crate::schema::data::RelationalSchemaRegistry::new().authority_snapshot();
     let mut changed = (*original).clone();
     let digest = original.digest();
-    let bytes = original.owned_allocation_capacity_bytes();
+    let bytes = original.owned_retained_bytes();
     changed.primary_schema_id = Some(SchemaId("transition".into()));
     changed.entity_kinds.push(kind(17, "new-kind"));
     let changed: SchemaAuthoritySnapshot = changed.into();
     assert_ne!(changed.digest(), digest);
     assert_eq!(original.digest(), digest);
-    assert_eq!(original.owned_allocation_capacity_bytes(), bytes);
+    assert_eq!(original.owned_retained_bytes(), bytes);
     assert!(original.entity_kinds.is_empty());
     let restored: SchemaAuthoritySnapshot =
         rmp_serde::from_slice(&rmp_serde::to_vec(&changed).unwrap()).unwrap();

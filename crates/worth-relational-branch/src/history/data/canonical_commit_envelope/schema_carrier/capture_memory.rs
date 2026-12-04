@@ -42,11 +42,9 @@ pub(super) fn quote(
     source: SchemaImageSource<'_>,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<usize, RelationalRecoveryStop> {
-    let layout = Layout::new::<(usize, usize)>()
-        .extend(Layout::new::<SchemaImageData>())
-        .map_err(|_| overflow())?
-        .0
-        .pad_to_align();
+    let layout =
+        worth_foundational::allocation_layout::arc_layout(Layout::new::<SchemaImageData>())
+            .map_err(|_| overflow())?;
     let mut quote = Quote {
         execution,
         bytes: layout.size(),

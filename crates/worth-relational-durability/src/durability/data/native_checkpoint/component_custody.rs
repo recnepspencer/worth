@@ -49,10 +49,9 @@ impl ComponentCaptureCustody {
         original_read: Option<OriginalCheckpointRead>,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, contracts::execution::denial_cause::RelationalExecutionDenialCause> {
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Backing>())
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Backing>())
             .ok()
-            .map(|(layout, _)| layout.pad_to_align().size())
+            .map(|layout| layout.size())
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or(contracts::execution::denial_cause::RelationalExecutionDenialCause::ChargedBytesOverflow)?;
         let memory = request

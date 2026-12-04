@@ -101,11 +101,10 @@ impl SelectedManagedSourceHistory {
 }
 
 pub fn backing_bytes() -> Option<u64> {
-    let layout = std::alloc::Layout::new::<BoundHistory>()
-        .extend(std::alloc::Layout::new::<[usize; 2]>())
-        .ok()?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        BoundHistory,
+    >())
+    .ok()?;
     Some(layout.size() as u64)
 }
 

@@ -39,8 +39,16 @@ impl KeyText {
     }
 
     /// Bytes of the shared text allocation, counts and padding included.
-    pub(crate) fn allocation_bytes(&self) -> usize {
-        super::allocation_visitor::arc_slice_allocation_bytes::<u8>(self.0.len())
+    pub(crate) fn owned_retained_bytes(&self) -> usize {
+        Self::decoded_retained_bytes(self.0.len()).expect("live Arc text layout")
+    }
+
+    pub(crate) fn decoded_retained_bytes(text_length: usize) -> Option<usize> {
+        crate::allocation_layout::arc_str_bytes(text_length)
+    }
+
+    pub(crate) fn clone_allocation_bytes(&self) -> usize {
+        0 // Cloning the Arc retains its existing text allocation.
     }
 
     /// Whether both keys hold the same text allocation.
@@ -62,7 +70,7 @@ impl KeyText {
         let strong_count = Arc::strong_count(&self.0);
         visitor.visit(FoundationalAllocationObservation {
             id: super::allocation_visitor::ptr_id(Arc::as_ptr(&self.0)),
-            bytes: self.allocation_bytes() as u64,
+            bytes: self.owned_retained_bytes() as u64,
             unique: unique && strong_count == 1,
             strong_count,
             birth_seq: (strong_count == 1).then_some(owner_birth_seq).flatten(),

@@ -9,13 +9,13 @@ use worth_query_admission::facade::graph_obligation::{
 use worth_query_declaration::facade::application_schema::{
     ApplicationValueEncodeDenial, ApplicationValueValidationDenial,
 };
-use worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenial;
-use worth_query_execution_runtime::facade::request_execution::WorthQueryForeignAdvancementPhase;
 use worth_query_execution_runtime::facade::provider_session::WorthQueryManagedGraphWorkSessionStartDenial;
-use worth_relational::facade::indexes::DerivedIndexMaintenanceDenial;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryForeignAdvancementPhase;
+use worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenial;
 use worth_relational::facade::authorization::{
     RelationalAuthorizationObservationDenial, RelationalAuthorizationPlanDenial,
 };
+use worth_relational::facade::indexes::DerivedIndexMaintenanceDenial;
 use worth_runtime_bridge::facade::BridgeAuthorizationDenial;
 
 #[derive(Eq, PartialEq)]
@@ -34,7 +34,9 @@ pub(super) enum NativeAuthorizationCause {
     ProductSelection(crate::basis::WorthQueryProductBranchAdmissionDenial),
     ForeignPhase(WorthQueryForeignAdvancementPhase),
     EntityResolution(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
-    DurableDependencies(worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial),
+    DurableDependencies(
+        worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial,
+    ),
     GrantLookup(worth_relational::facade::indexes::BoundedRelationJoinLookupDenial),
 }
 
@@ -48,11 +50,17 @@ impl fmt::Debug for NativeAuthorizationCause {
                 .field(&format_args!("{cause}"))
                 .finish(),
             Self::Plan(cause) => f.debug_tuple("Plan").field(cause).finish(),
-            Self::GraphSelection(cause) => f.debug_tuple("GraphSelection").field(&cause.kind()).finish(),
+            Self::GraphSelection(cause) => f
+                .debug_tuple("GraphSelection")
+                .field(&cause.kind())
+                .finish(),
             Self::GraphAdmission(_) => f.write_str("GraphAdmission"),
             Self::GraphSession(cause) => f.debug_tuple("GraphSession").field(cause).finish(),
             Self::SelectorIndex(_) => f.write_str("SelectorIndex"),
-            Self::OperationInstallation(cause) => f.debug_tuple("OperationInstallation").field(&cause.kind()).finish(),
+            Self::OperationInstallation(cause) => f
+                .debug_tuple("OperationInstallation")
+                .field(&cause.kind())
+                .finish(),
             Self::InputEncoding(_) => f.write_str("InputEncoding"),
             Self::InputValidation(_) => f.write_str("InputValidation"),
             Self::ProductSelection(_) => f.write_str("ProductSelection"),
@@ -95,8 +103,8 @@ impl ChargedBytes for NativeAuthorizationCause {
             Self::GraphAdmission(cause) => cause.additional_charged_bytes(),
             _ => 0,
         };
-        (std::mem::size_of::<Self>() as u64)
-            .saturating_add((2 * std::mem::size_of::<usize>()) as u64)
+        (worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout")
+            as u64)
             .saturating_add(detail)
     }
 }
@@ -153,7 +161,10 @@ impl Denial {
         )
     }
 
-    pub fn graph_session_denied(subject: &str, cause: WorthQueryManagedGraphWorkSessionStartDenial) -> Self {
+    pub fn graph_session_denied(
+        subject: &str,
+        cause: WorthQueryManagedGraphWorkSessionStartDenial,
+    ) -> Self {
         Self::retaining(
             AuthorizationRefusal::GraphWorkAdmissionUnavailable,
             subject,
@@ -161,7 +172,10 @@ impl Denial {
         )
     }
 
-    pub fn graph_admission_denied(subject: &str, cause: WorthQueryGraphWorkAdmissionDenial) -> Self {
+    pub fn graph_admission_denied(
+        subject: &str,
+        cause: WorthQueryGraphWorkAdmissionDenial,
+    ) -> Self {
         Self::retaining(
             AuthorizationRefusal::GraphWorkAdmissionUnavailable,
             subject,
@@ -169,7 +183,10 @@ impl Denial {
         )
     }
 
-    pub fn graph_selection_denied(subject: &str, cause: WorthQueryGraphObligationSelectionDenial) -> Self {
+    pub fn graph_selection_denied(
+        subject: &str,
+        cause: WorthQueryGraphObligationSelectionDenial,
+    ) -> Self {
         Self::retaining(
             AuthorizationRefusal::GraphWorkAdmissionUnavailable,
             subject,
@@ -177,7 +194,10 @@ impl Denial {
         )
     }
 
-    pub fn installed_operation_rejected(subject: &str, cause: WorthQueryApplicationOperationInstallationDenial) -> Self {
+    pub fn installed_operation_rejected(
+        subject: &str,
+        cause: WorthQueryApplicationOperationInstallationDenial,
+    ) -> Self {
         Self::retaining(
             AuthorizationRefusal::StaleInstalledOperation,
             subject,
@@ -193,7 +213,10 @@ impl Denial {
         )
     }
 
-    pub fn input_validation_rejected(subject: &str, cause: ApplicationValueValidationDenial) -> Self {
+    pub fn input_validation_rejected(
+        subject: &str,
+        cause: ApplicationValueValidationDenial,
+    ) -> Self {
         Self::retaining(
             AuthorizationRefusal::InvalidOperationInput,
             subject,
@@ -201,7 +224,10 @@ impl Denial {
         )
     }
 
-    pub fn product_selection_rejected(subject: &str, cause: crate::basis::WorthQueryProductBranchAdmissionDenial) -> Self {
+    pub fn product_selection_rejected(
+        subject: &str,
+        cause: crate::basis::WorthQueryProductBranchAdmissionDenial,
+    ) -> Self {
         Self::retaining(
             AuthorizationRefusal::GraphWorkAdmissionUnavailable,
             subject,
@@ -218,7 +244,11 @@ impl Denial {
     }
 
     pub fn principal_encoding_rejected(subject: &str, cause: ApplicationValueEncodeDenial) -> Self {
-        Self::retaining(AuthorizationRefusal::StalePrincipal, subject, NativeAuthorizationCause::InputEncoding(cause))
+        Self::retaining(
+            AuthorizationRefusal::StalePrincipal,
+            subject,
+            NativeAuthorizationCause::InputEncoding(cause),
+        )
     }
 
     pub fn capability_resolution_rejected(
@@ -230,21 +260,33 @@ impl Denial {
             denial.native_cause = Some(Arc::new(NativeAuthorizationCause::EntityResolution(cause)));
             return denial;
         }
-        Self::retaining(AuthorizationRefusal::CapabilityProjectionRejected, subject, NativeAuthorizationCause::EntityResolution(cause))
+        Self::retaining(
+            AuthorizationRefusal::CapabilityProjectionRejected,
+            subject,
+            NativeAuthorizationCause::EntityResolution(cause),
+        )
     }
 
     pub fn grant_lookup_rejected(
         subject: &str,
         cause: worth_relational::facade::indexes::BoundedRelationJoinLookupDenial,
     ) -> Self {
-        Self::retaining(AuthorizationRefusal::InvalidInstalledPolicy, subject, NativeAuthorizationCause::GrantLookup(cause))
+        Self::retaining(
+            AuthorizationRefusal::InvalidInstalledPolicy,
+            subject,
+            NativeAuthorizationCause::GrantLookup(cause),
+        )
     }
 
     pub fn durable_dependencies_rejected(
         subject: &str,
         cause: worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial,
     ) -> Self {
-        Self::retaining(AuthorizationRefusal::InconsistentDecision, subject, NativeAuthorizationCause::DurableDependencies(cause))
+        Self::retaining(
+            AuthorizationRefusal::InconsistentDecision,
+            subject,
+            NativeAuthorizationCause::DurableDependencies(cause),
+        )
     }
 
     fn retaining(

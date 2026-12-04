@@ -24,7 +24,8 @@ impl MapAllocation {
             if self.prepaid {
                 0
             } else {
-                (size_of::<K>() + 2 * size_of::<usize>()) as u64
+                (worth_foundational::allocation_layout::arc_bytes::<K>().expect("sized Arc layout"))
+                    as u64
             },
         )
     }
@@ -95,7 +96,7 @@ impl RowAllocation {
             .max(self.bytes);
         let bytes = (next - self.bytes)
             .checked_add(if insert {
-                size_of::<R>() + 2 * size_of::<usize>()
+                worth_foundational::allocation_layout::arc_bytes::<R>().expect("sized Arc layout")
             } else {
                 0
             })
@@ -121,7 +122,8 @@ pub fn row_copy_bounds<R>(length: usize, inline: bool) -> Result<(usize, usize),
     if inline && length <= capacity {
         return Ok((0, 0));
     }
-    let leaf = size_of::<sized_chunks::Chunk<Arc<R>>>() + 2 * size_of::<usize>();
+    let leaf = worth_foundational::allocation_layout::arc_bytes::<sized_chunks::Chunk<Arc<R>>>()
+        .expect("sized Arc layout");
     if length <= 64 {
         return Ok((leaf, leaf));
     }
@@ -220,10 +222,18 @@ pub(super) fn prepare_cold_grouped<K: Ord + Clone, R: Clone>(
         let (_, row_bytes) = row_copy_bounds::<R>(rows, true)?;
         let addition = Some(row_bytes)
             .and_then(|n| {
-                rows.checked_mul(size_of::<R>() + 2 * size_of::<usize>())
-                    .and_then(|payload| n.checked_add(payload))
+                rows.checked_mul(
+                    worth_foundational::allocation_layout::arc_bytes::<R>()
+                        .expect("sized Arc layout"),
+                )
+                .and_then(|payload| n.checked_add(payload))
             })
-            .and_then(|n| n.checked_add(size_of::<K>() + 2 * size_of::<usize>()))
+            .and_then(|n| {
+                n.checked_add(
+                    worth_foundational::allocation_layout::arc_bytes::<K>()
+                        .expect("sized Arc layout"),
+                )
+            })
             .ok_or(Denial::WorkBudgetExceeded)?;
         bytes = bytes
             .checked_add(addition)

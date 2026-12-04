@@ -10,6 +10,7 @@ use crate::contracts::schema::data::aspect_contracts::lowered_plan::{
 use crate::contracts::schema::data::aspect_contracts::revision::AspectContractPlanRevision;
 use crate::contracts::transactions::data::aspect_field_patch::planned_single_field_locator;
 use crate::contracts::transactions::data::outcomes::conflict_class::record_aspect_patch_denial::RecordAspectPatchTarget;
+use proptest::prelude::*;
 use std::collections::BTreeMap;
 use worth_execution::{CancellationSource, SerialMemoryBudget, SerialRequest};
 use worth_foundational::facade::AspectBinding;
@@ -214,55 +215,7 @@ fn mutation_patch_retains_moved_values_through_real_consumer_and_refunds() {
 }
 #[test]
 fn controlled_field_lowering_releases_scratch_before_retaining_small_patch() {
-    let mut spare = String::with_capacity(64 * 1024);
-    spare.push_str("ok");
-    let source = AspectFieldPatch::new(BTreeMap::from([
-        (
-            AspectFieldLocator::new(
-                LocatorAuthority::Authoritative,
-                key("z.scalar"),
-                CanonicalFieldPath::single(field("value")),
-            ),
-            text(&"discarded".repeat(8192)),
-        ),
-        (
-            planned_single_field_locator(key("z.scalar"), field("value")),
-            AspectValue::String(InternedString::Raw(spare)),
-        ),
-    ]));
-    let mut plan = plan(false);
-    let mut spare_key = String::with_capacity(64 * 1024);
-    spare_key.push_str("z.scalar");
-    plan.executable_bindings[0].contract = AspectContract::scalar(
-        AspectKey::new(spare_key).unwrap(),
-        AspectIdentity(1),
-        AspectContractRevision(1),
-        ScalarAspectType::String,
-    );
-    // c65d042399/6df49ed086 share the immutable declaration. Its retained
-    // spare backing is owned; the source text/vector spare capacity is not copied.
-    let AspectShape::Struct(shape) = plan.executable_bindings[1].contract.shape() else {
-        panic!("actual struct plan")
-    };
-    let mut declarations = Vec::with_capacity(1024);
-    declarations.extend(shape.fields().iter().cloned());
-    plan.executable_bindings[1].contract = AspectContract::struct_aspect(
-        key("a.struct"),
-        AspectIdentity(2),
-        AspectContractRevision(1),
-        StructAspectShape::new(declarations).unwrap(),
-    );
-    let AspectShape::Struct(actual_shape) = plan.executable_bindings[1].contract.shape() else {
-        panic!("the constructed contract preserves struct meaning")
-    };
-    assert!(
-        actual_shape.owned_allocation_capacity_bytes() > 4096,
-        "the actual constructed shape must retain spare declaration capacity"
-    );
-    let struct_fields = AspectFieldPatch::from_locator(
-        planned_single_field_locator(key("a.struct"), field("title")),
-        text("ok"),
-    );
+    let (source, plan, struct_fields) = copy_footprint_inputs();
     let peak = storage_footprint::full_peak(&source, &plan)
         .max(storage_footprint::full_peak(&struct_fields, &plan));
     let budget = SerialMemoryBudget::new(Some(peak));
@@ -278,15 +231,11 @@ fn controlled_field_lowering_releases_scratch_before_retaining_small_patch() {
     )
     .unwrap();
     let (_, value) = patch.as_patch().whole_aspect_sets().next().unwrap();
-    let independent = (std::mem::size_of::<ContractValidatedAspectValue>()
-        + value.owned_allocation_capacity_bytes()) as u64;
+    let independent =
+        (std::mem::size_of::<ContractValidatedAspectValue>() + value.owned_retained_bytes()) as u64;
     assert_eq!(budget.charged_memory_bytes(), independent);
     assert!(
-        independent
-            - (plan.executable_bindings[0]
-                .contract
-                .owned_allocation_capacity_bytes() as u64)
-            < 1024,
+        independent - (plan.executable_bindings[0].contract.owned_retained_bytes() as u64) < 1024,
         "only the shared definition is large; discarded/source scalar backing is not copied"
     );
     assert_eq!(
@@ -307,9 +256,7 @@ fn controlled_field_lowering_releases_scratch_before_retaining_small_patch() {
     .unwrap();
     assert!(
         budget.charged_memory_bytes()
-            - (plan.executable_bindings[1]
-                .contract
-                .owned_allocation_capacity_bytes() as u64)
+            - (plan.executable_bindings[1].contract.owned_retained_bytes() as u64)
             < 2048,
         "tree/cell output stays small beyond its shared definition"
     );
@@ -323,7 +270,7 @@ fn controlled_field_lowering_releases_scratch_before_retaining_small_patch() {
         value: ContractValidationInput::Scalar(text("ok")),
     });
     let original = PortableRecordAspectPatch::new(operations);
-    assert!(original.owned_allocation_capacity_bytes() > 4096);
+    assert!(original.owned_retained_bytes() > 4096);
     let copied = FieldCandidate::copy_portable(&request, &original).unwrap();
     assert_eq!(
         rmp_serde::to_vec(&copied.operations).unwrap(),
@@ -368,12 +315,46 @@ fn portable_entity_intent_copy_funds_patch_and_clear_key_backing() {
             funding,
         } = copied;
         let retained_patch = PortableRecordAspectPatch::new(operations);
-        assert!(
-            budget.charged_memory_bytes() as usize
-                >= retained_patch.owned_allocation_capacity_bytes()
-        );
+        assert!(budget.charged_memory_bytes() as usize >= retained_patch.owned_retained_bytes());
         drop(retained_patch);
         drop(funding);
         assert_eq!(budget.charged_memory_bytes(), 0);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+    #[test]
+    fn structured_creations_and_updates_fund_the_lowered_candidate(
+        length in prop_oneof![Just(0), Just(1), Just(7), Just(8), Just(15), Just(16), Just(24), Just(32), 0usize..8194],
+        creation in any::<bool>(),
+    ) {
+        let budget = SerialMemoryBudget::new(Some(128 * 1024));
+        let host = host(&budget);
+        let request = ExecutionRequest::serial(&host);
+        let plan = plan(false);
+        let fields = AspectFieldPatch::new(BTreeMap::from([(
+            planned_single_field_locator(key("a.struct"), field("title")),
+            text(&"x".repeat(length)),
+        )]));
+        let purpose = if creation {
+            PortablePatchReadmissionPurpose::RecordCreation
+        } else {
+            PortablePatchReadmissionPurpose::RecordMutation
+        };
+        let FieldCandidate { operations, funding } = lower(
+            &request, &fields, purpose, Some(&plan), KindId(1), FieldAuthoringDomain::Entity,
+        ).unwrap();
+        let quote = funding.as_ref().unwrap().bytes() as usize;
+        drop((fields, plan, funding));
+        prop_assert_eq!(operations.len(), 1);
+        let region = stats_alloc::Region::new(crate::TEST_ALLOCATOR);
+        drop(operations);
+        let actual = region.change().bytes_deallocated;
+        // Updates keep the selected-field and set holders for the same text.
+        const MAX_EXACT_SLACK: usize = 64;
+        prop_assert!(quote >= actual, "{quote} < {actual}");
+        prop_assert!(quote <= actual + MAX_EXACT_SLACK, "{quote} > {actual}");
+        prop_assert_eq!(budget.charged_memory_bytes(), 0);
     }
 }

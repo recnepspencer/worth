@@ -91,8 +91,8 @@ impl ManagedIndexSourceScope<'_> {
         }
         budget
             .claim_retained(
-                (size_of::<OrderedStepSupport>()
-                    + 2 * size_of::<usize>()
+                (worth_foundational::allocation_layout::arc_bytes::<OrderedStepSupport>()
+                    .expect("sized Arc layout")
                     + members.len() * size_of::<EntityId>() * 5) as u64,
             )
             .map_err(ReadDenial::Structural)?;

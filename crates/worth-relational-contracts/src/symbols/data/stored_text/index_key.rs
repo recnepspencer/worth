@@ -9,7 +9,7 @@ pub struct SymbolTextLookupKey {
 }
 // The dictionary's recursive nodes carry a byte handle, never a second text carrier.
 const _: () =
-    assert!(std::mem::size_of::<SymbolTextLookupKey>() <= 2 * std::mem::size_of::<usize>());
+    assert!(std::mem::size_of::<SymbolTextLookupKey>().div_ceil(std::mem::size_of::<usize>()) <= 2);
 
 impl SymbolTextLookupKey {
     pub fn from_owned(text: StoredSymbolText) -> Self {

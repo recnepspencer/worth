@@ -65,8 +65,8 @@ fn compare_bindings(
             charge_pair(
                 context,
                 1,
-                previous.binding.owned_allocation_capacity_bytes(),
-                candidate.binding.owned_allocation_capacity_bytes(),
+                previous.binding.owned_retained_bytes(),
+                candidate.binding.owned_retained_bytes(),
             )?;
             if previous.binding == candidate.binding
                 && old.key() == candidate.contract.key()

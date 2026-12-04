@@ -71,7 +71,7 @@ fn field_application_merges_canonical_streams_with_sets_after_clears() {
     );
     assert_eq!(result.get(&key("b")), Some(&text("new-b")));
     assert_eq!(result.get(&key("c")), Some(&text("keep-c")));
-    assert!(bound >= result.owned_allocation_capacity_bytes());
+    assert!(bound >= result.owned_retained_bytes());
     let validated = crate::aspects::validate_aspect_value(
         field_patch.contract(),
         crate::aspects::ContractValidationInput::Struct(current),

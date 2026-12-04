@@ -21,16 +21,8 @@ pub struct AspectMask<Mode> {
 }
 
 impl<Mode> AspectMask<Mode> {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
-        crate::aspects::allocation_visitor::arc_slice_allocation_bytes::<CanonicalFieldPath>(
-            self.paths.len(),
-        )
-        .saturating_add(
-            self.paths
-                .iter()
-                .map(CanonicalFieldPath::owned_allocation_capacity_bytes)
-                .sum::<usize>(),
-        )
+    pub fn owned_retained_bytes(&self) -> usize {
+        mask_paths_retained_bytes(&self.paths)
     }
 
     pub fn new(paths: impl IntoIterator<Item = CanonicalFieldPath>) -> Self {
@@ -71,4 +63,11 @@ impl<Mode> AspectMask<Mode> {
 fn no_paths() -> Arc<[CanonicalFieldPath]> {
     static NO_PATHS: LazyLock<Arc<[CanonicalFieldPath]>> = LazyLock::new(|| Arc::from([]));
     Arc::clone(&NO_PATHS)
+}
+
+pub(crate) fn mask_paths_retained_bytes(paths: &Arc<[CanonicalFieldPath]>) -> usize {
+    paths.iter().fold(
+        crate::allocation_layout::live_arc_slice_bytes::<CanonicalFieldPath>(paths.len()),
+        |bytes, path| bytes.saturating_add(path.owned_retained_bytes()),
+    )
 }

@@ -15,9 +15,8 @@ fn tree<K, V>(entries: usize) -> Result<u64, Denial> {
         .map_err(|_| Denial::CapacityOverflow)
 }
 fn arc<T>() -> Result<u64, Denial> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map(|(layout, _)| layout.pad_to_align().size() as u64)
+    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+        .map(|layout| layout.size() as u64)
         .map_err(|_| Denial::CapacityOverflow)
 }
 fn retain(
@@ -60,7 +59,7 @@ pub(super) fn copy_catalog(
     )?;
     for (aspect, fields) in &original.field_definitions {
         request.consult().map_err(Denial::Request)?;
-        add(&mut bytes, aspect.as_str().len() as u64)?;
+        add(&mut bytes, aspect.owned_retained_bytes() as u64)?;
         add(
             &mut bytes,
             tree::<
@@ -70,7 +69,7 @@ pub(super) fn copy_catalog(
         )?;
         for (field, definitions) in fields {
             request.consult().map_err(Denial::Request)?;
-            add(&mut bytes, field.as_str().len() as u64)?;
+            add(&mut bytes, field.owned_retained_bytes() as u64)?;
             add(
                 &mut bytes,
                 std::alloc::Layout::array::<
@@ -109,7 +108,7 @@ pub(super) fn prepare_insert(
     add(&mut bytes, arc::<RetainedIndexDefinitionMeaning>()?)?;
     // This definition is moved, not copied. Retain the original caller backing
     // under this request before adopting it into the runtime catalog.
-    add(&mut bytes, definition.owned_allocation_capacity_bytes())?;
+    add(&mut bytes, definition.owned_retained_bytes())?;
     if let Some((aspect, field)) = field_index_locator(&definition.kind) {
         add(
             &mut bytes,
@@ -128,8 +127,8 @@ pub(super) fn prepare_insert(
                 Vec<worth_relational_branch::internal_port::indexes::retained_definition::RetainedDerivedIndexDefinition>,
             >(1)?,
         )?;
-        add(&mut bytes, aspect.as_str().len() as u64)?;
-        add(&mut bytes, field.as_str().len() as u64)?;
+        add(&mut bytes, aspect.owned_retained_bytes() as u64)?;
+        add(&mut bytes, field.owned_retained_bytes() as u64)?;
         let previous = catalog
             .field_definitions
             .get(&aspect)

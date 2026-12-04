@@ -110,8 +110,8 @@ fn mixed_field_deltas_equal_fresh_admission_without_copying_untouched_values() {
         let oracle = state(admitted(&contract, expected.clone()));
         assert_eq!(current, oracle);
         assert_eq!(
-            current.owned_allocation_capacity_bytes(),
-            oracle.owned_allocation_capacity_bytes()
+            current.owned_retained_bytes(),
+            oracle.owned_retained_bytes()
         );
         assert_eq!(
             struct_value(&current).semantic_byte_width(),
@@ -130,8 +130,8 @@ fn mixed_field_deltas_equal_fresh_admission_without_copying_untouched_values() {
         let reopened: StructAspectValue = serde_json::from_value(wire).unwrap();
         assert_eq!(&reopened, struct_value(&current));
         assert_eq!(
-            reopened.owned_allocation_capacity_bytes(),
-            struct_value(&current).owned_allocation_capacity_bytes()
+            reopened.owned_retained_bytes(),
+            struct_value(&current).owned_retained_bytes()
         );
     }
     assert_eq!(

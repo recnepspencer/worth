@@ -1,5 +1,5 @@
 //! Read-only physical allocation traversal for persistent aspect state.
-use std::alloc::Layout;
+use crate::allocation_layout::live_vec_bytes;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -68,30 +68,6 @@ pub trait FoundationalAllocationVisitor {
     fn visit(&mut self, allocation: FoundationalAllocationObservation) -> bool;
 }
 
-pub(crate) fn arc_allocation_bytes<T>() -> Option<usize> {
-    let (layout, _) = Layout::new::<[usize; 2]>()
-        .extend(Layout::new::<T>())
-        .ok()?;
-    Some(layout.pad_to_align().size())
-}
-
-/// Bytes of one `Arc<[T]>` (or `Arc<str>` for `u8`) allocation holding
-/// `len` elements, reference counts and padding included.
-pub(crate) fn arc_slice_allocation_bytes<T>(len: usize) -> usize {
-    checked_arc_slice_allocation_bytes::<T>(len).expect("a live Arc slice has a valid layout")
-}
-
-pub(crate) fn checked_arc_slice_allocation_bytes<T>(len: usize) -> Option<usize> {
-    Some(
-        Layout::new::<[usize; 2]>()
-            .extend(Layout::array::<T>(len).ok()?)
-            .ok()?
-            .0
-            .pad_to_align()
-            .size(),
-    )
-}
-
 pub(crate) fn arc_id<T>(arc: &Arc<T>) -> u64 {
     Arc::as_ptr(arc) as usize as u64
 }
@@ -111,7 +87,7 @@ pub(crate) fn visit_string_buffer(
     }
     visitor.visit(FoundationalAllocationObservation {
         id: ptr_id(text.as_ptr()),
-        bytes: text.capacity() as u64,
+        bytes: live_vec_bytes::<u8>(text.capacity()) as u64,
         unique,
         strong_count: 1,
         birth_seq: owner_birth_seq,
@@ -121,17 +97,17 @@ pub(crate) fn visit_string_buffer(
 
 pub(crate) fn visit_bytes_buffer(
     bytes: &[u8],
-    capacity: usize,
+    retained_bytes: usize,
     unique: bool,
     owner_birth_seq: Option<u64>,
     visitor: &mut dyn FoundationalAllocationVisitor,
 ) {
-    if capacity == 0 {
+    if retained_bytes == 0 {
         return;
     }
     visitor.visit(FoundationalAllocationObservation {
         id: ptr_id(bytes.as_ptr()),
-        bytes: capacity as u64,
+        bytes: retained_bytes as u64,
         unique,
         strong_count: 1,
         birth_seq: owner_birth_seq,

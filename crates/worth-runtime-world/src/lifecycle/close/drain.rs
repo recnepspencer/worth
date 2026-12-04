@@ -29,11 +29,12 @@ impl CloseProgress {
         history: &crate::history::CompositeHistoryCatalog,
         component_custody: super::component_custody::HandedBackCustody,
     ) -> Result<std::sync::Arc<std::sync::Mutex<Self>>, Denial> {
-        let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<std::sync::Mutex<Self>>())
-            .expect("fixed World close task layout fits");
+        let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            std::sync::Mutex<Self>,
+        >())
+        .expect("fixed World close task layout fits");
         let funding = request
-            .reserve_retained_memory(layout.pad_to_align().size() as u64)
+            .reserve_retained_memory(layout.size() as u64)
             .map_err(Denial::Execution)?;
         let (recovered, recovered_funding) = recovery.prepare_close_reports(request)?;
         let (retired_recovered, retired_recovered_funding) =

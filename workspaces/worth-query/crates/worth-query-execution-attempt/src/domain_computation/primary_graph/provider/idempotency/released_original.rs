@@ -90,12 +90,12 @@ pub fn read<'source>(
         }
         let row = row(created.assigned)?.ok_or(Denial::Unavailable)?;
         let bytes = row
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .checked_mul(2)
             .and_then(|n| {
                 n.checked_add(
-                    (std::mem::size_of::<OriginalBinding>() + 2 * std::mem::size_of::<usize>())
-                        as u64,
+                    (worth_foundational::allocation_layout::arc_bytes::<OriginalBinding>()
+                        .expect("sized Arc layout")) as u64,
                 )
             })
             .ok_or(Denial::Unavailable)?;

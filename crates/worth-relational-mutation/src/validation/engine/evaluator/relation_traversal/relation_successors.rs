@@ -89,9 +89,7 @@ impl PreparedSuccessorTraversal<'_> {
             }
             let bytes = match target {
                 EntityReference::Existing(_) => 0,
-                EntityReference::Created(created) => {
-                    created.client_key.owned_allocation_capacity_bytes()
-                }
+                EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
             };
             if !context.claim_scratch(
                 (std::mem::size_of::<EntityReference>() + 3 * std::mem::size_of::<usize>()) as u64

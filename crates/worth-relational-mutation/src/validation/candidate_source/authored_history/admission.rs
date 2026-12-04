@@ -50,10 +50,9 @@ pub(super) fn header<T>(
     execution: ExecutionRequest<'_, '_>,
     variable: usize,
 ) -> Result<Option<worth_execution::ExecutionMemoryReservation>, Denial> {
-    let bytes = std::alloc::Layout::new::<T>()
-        .extend(std::alloc::Layout::new::<[usize; 2]>())
+    let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
         .ok()
-        .and_then(|(layout, _)| layout.pad_to_align().size().checked_add(variable))
+        .and_then(|layout| layout.size().checked_add(variable))
         .and_then(|n| u64::try_from(n).ok())
         .ok_or_else(|| storage(Cause::ChargedBytesOverflow))?;
     execution

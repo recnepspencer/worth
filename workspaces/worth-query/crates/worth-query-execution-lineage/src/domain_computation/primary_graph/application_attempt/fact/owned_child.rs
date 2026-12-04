@@ -140,8 +140,8 @@ impl OwnedChildObservation {
     /// Payload the observation owns beside its shared native generation.
     pub fn charged_bytes(&self) -> u64 {
         (size_of::<Self>() as u64)
-            .saturating_add(self.point.locator.owned_allocation_capacity_bytes() as u64)
-            .saturating_add(self.point.key.owned_allocation_capacity_bytes() as u64)
+            .saturating_add(self.point.locator.owned_retained_bytes() as u64)
+            .saturating_add(self.point.key.owned_retained_bytes() as u64)
     }
 
     /// Identifies the point, independent of what it held.

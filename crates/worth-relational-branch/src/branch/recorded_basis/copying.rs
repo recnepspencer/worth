@@ -24,14 +24,12 @@ pub(super) fn reserve(
         .map_err(|cause| RelationalRecordedComponentRefusal::Request(cause.into()))
 }
 pub(super) fn fixed_bytes() -> Result<usize, RelationalRecordedComponentRefusal> {
-    let arc_branch = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<crate::history::data::BranchId>())
-        .map_err(|_| malformed())?
-        .0
-        .pad_to_align()
-        .size();
-    std::mem::size_of::<RecordedComponentMeaning>()
-        .checked_add(2 * std::mem::size_of::<usize>())
+    let arc_branch = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        crate::history::data::BranchId,
+    >())
+    .map_err(|_| malformed())?
+    .size();
+    worth_foundational::allocation_layout::arc_bytes::<RecordedComponentMeaning>()
         .and_then(|bytes| bytes.checked_add(arc_branch))
         .ok_or_else(malformed)
 }
@@ -59,7 +57,7 @@ impl RecordedRelationalComponentReference {
             .as_basis()
             .map_or(0, |target| target.parent_commit_ids().len());
         let mut bytes = fixed_bytes()?
-            .checked_add(descriptor.branch_id().0.len())
+            .checked_add(descriptor.branch_id().owned_retained_bytes())
             .and_then(|bytes| bytes.checked_add(reference_name))
             .and_then(|bytes| {
                 parents
@@ -69,7 +67,7 @@ impl RecordedRelationalComponentReference {
             .ok_or_else(malformed)?;
         if let Some(target) = &target {
             bytes = bytes
-                .checked_add(target.receipt.branch_id.0.len())
+                .checked_add(target.receipt.branch_id.clone_allocation_bytes())
                 .ok_or_else(malformed)?;
         }
         let funding = reserve(execution, bytes)?;

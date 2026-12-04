@@ -10,12 +10,10 @@ impl RelationalCommitArtifact {
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Self, crate::execution::denial_cause::RelationalExecutionDenialCause> {
         use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
-        let control = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .map_err(|_| Cause::ChargedBytesOverflow)?
-            .0
-            .pad_to_align()
-            .size();
+        let control =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .map_err(|_| Cause::ChargedBytesOverflow)?
+                .size();
         let bytes = control
             .checked_add(self.identity.authoring_branch().0.len())
             .ok_or(Cause::ChargedBytesOverflow)?;

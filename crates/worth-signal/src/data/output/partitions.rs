@@ -15,6 +15,13 @@ use super::{OutputChange, ScopeCoverage, ScopePath, ScopePathError};
 pub struct PartitionToken(pub String);
 
 impl PartitionToken {
+    pub fn owned_retained_bytes(&self) -> usize {
+        worth_foundational::allocation_layout::vec_bytes::<u8>(self.0.capacity())
+            .expect("live partition token layout")
+    }
+}
+
+impl PartitionToken {
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }

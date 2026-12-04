@@ -170,7 +170,7 @@ impl<Lane: GraphExecutionLane> ActiveGraphExecution<Lane> {
         material: WorthQueryGraphReadMaterial,
     ) -> GraphStep<Lane> {
         let width = u64::try_from(material.rows().len()).unwrap_or(u64::MAX);
-        let retained_bytes = material.owned_allocation_capacity_bytes();
+        let retained_bytes = material.owned_retained_bytes();
         if !self.execution.projection_chunk_fits_ceiling() {
             drop(material);
             let _ = self.release_pending_chunk(retained_bytes);
@@ -316,7 +316,7 @@ impl<Lane: GraphExecutionLane> ActiveGraphExecution<Lane> {
         let Some(material) = report.take_projection() else {
             return true;
         };
-        let retained_bytes = material.owned_allocation_capacity_bytes();
+        let retained_bytes = material.owned_retained_bytes();
         drop(material);
         self.release_pending_chunk(retained_bytes)
     }

@@ -25,11 +25,8 @@ pub(super) fn vector<T>(count: usize) -> Result<u64, Refusal> {
         .ok_or_else(malformed)
 }
 pub(super) fn shared<T>() -> Result<u64, Refusal> {
-    let layout = Layout::new::<[usize; 2]>()
-        .extend(Layout::new::<T>())
-        .map_err(|_| malformed())?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(Layout::new::<T>())
+        .map_err(|_| malformed())?;
     u64::try_from(layout.size()).map_err(|_| malformed())
 }
 pub(super) fn roster(count: usize) -> Result<u64, Refusal> {

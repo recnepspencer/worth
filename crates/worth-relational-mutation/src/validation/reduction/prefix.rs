@@ -129,7 +129,7 @@ impl ReducedInvariantPrefix {
             .find_map(|stage| stage.output.envelopes.last())
             .and_then(|envelope| envelope.results.last())
             .map(|worker| &worker.result_identity);
-        let before_summary = self.summary.owned_allocation_capacity_bytes();
+        let before_summary = self.summary.owned_retained_bytes();
         let mut conflicts = Vec::new();
         for envelope in &output.envelopes {
             for worker in &envelope.results {
@@ -167,7 +167,7 @@ impl ReducedInvariantPrefix {
         self.stages[self.stage_count] = Some(ReducedStage {
             output: input.output,
             conflicts,
-            summary_bytes: self.summary.owned_allocation_capacity_bytes() - before_summary,
+            summary_bytes: self.summary.owned_retained_bytes() - before_summary,
             input_memory: input.memory,
             auxiliary_memory: None,
         });

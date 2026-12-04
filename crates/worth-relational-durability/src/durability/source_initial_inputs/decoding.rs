@@ -71,12 +71,11 @@ impl RelationalSourceInitialInputsArtifact {
 }
 
 pub(super) fn layout(entries: usize, schemas: usize, main: usize) -> Option<u64> {
-    let control = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(std::alloc::Layout::new::<InitialInputsImage>())
-        .ok()?
-        .0
-        .pad_to_align()
-        .size();
+    let control = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        InitialInputsImage,
+    >())
+    .ok()?
+    .size();
     let entries = std::alloc::Layout::array::<InitialInputEntry>(entries)
         .ok()?
         .size();

@@ -24,8 +24,7 @@ impl ManagedIndexBranchImage {
         // Each entry funds two full ordered nodes. This dominates both leaf and
         // internal backing through deletion/merging, independent of insertion order.
         let node = 11 * size_of::<(u64, Arc<PublicCacheEntry>)>() + 14 * size_of::<usize>();
-        let bytes = size_of::<PublicCacheEntry>()
-            .checked_add(2 * size_of::<usize>())
+        let bytes = worth_foundational::allocation_layout::arc_bytes::<PublicCacheEntry>()
             .and_then(|bytes| bytes.checked_add(2 * node))
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or(Denial::Publication(Stop::PreparationMemoryCounterOverflow))?;

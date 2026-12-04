@@ -107,7 +107,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
                     ))
                 })?;
                 let bytes = raw
-                    .owned_allocation_capacity_bytes()
+                    .owned_retained_bytes()
                     .checked_add(size_of::<AspectValue>())
                     .and_then(|bytes| u64::try_from(bytes).ok())
                     .ok_or_else(|| {

@@ -50,11 +50,7 @@ impl WorthQueryAdmittedApplicationQueryParameters {
             .and_then(|n| n.checked_add(field.2.len()))
             .ok_or(AccountingOverflow)?;
         let bytes = names
-            .checked_add(
-                scope
-                    .as_ref()
-                    .map_or(0, AspectValue::owned_allocation_capacity_bytes),
-            )
+            .checked_add(scope.as_ref().map_or(0, AspectValue::owned_retained_bytes))
             .ok_or(AccountingOverflow)?;
         let work = names
             .checked_add(scope.as_ref().map_or(0, AspectValue::semantic_byte_width))

@@ -2,37 +2,12 @@
 use crate::execution::RelationalExecutionDenialCause as Cause;
 use worth_foundational::facade::AspectContract;
 
-pub fn contract_clone_bytes(
+pub fn retained_contract_bytes(
     contract: &AspectContract,
     request: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<u64, Cause> {
-    use worth_foundational::facade::{AspectShape, FieldDeclaration};
     charge_contract_work(request, 1)?;
-    let mut bytes = contract.key().as_str().len() as u64;
-    match contract.shape() {
-        AspectShape::Struct(shape) => {
-            // The field count is available without walking the declarations.
-            // Admit that traversal before touching any field, including when
-            // this quote is used only to find a catalog's largest contract.
-            charge_contract_work(request, shape.fields().len() as u64)?;
-            bytes = bytes
-                .checked_add(
-                    std::alloc::Layout::array::<FieldDeclaration>(shape.fields().len())
-                        .ok()
-                        .and_then(|layout| u64::try_from(layout.size()).ok())
-                        .ok_or(Cause::ChargedBytesOverflow)?,
-                )
-                .ok_or(Cause::ChargedBytesOverflow)?;
-            for field in shape.fields() {
-                request.consult()?;
-                bytes = bytes
-                    .checked_add(field.key().as_str().len() as u64)
-                    .ok_or(Cause::ChargedBytesOverflow)?;
-            }
-        }
-        AspectShape::Scalar(_) | AspectShape::Opaque(_) | AspectShape::Reference(_) => {}
-    }
-    Ok(bytes)
+    u64::try_from(contract.owned_retained_bytes()).map_err(|_| Cause::ChargedBytesOverflow)
 }
 
 fn charge_contract_work(

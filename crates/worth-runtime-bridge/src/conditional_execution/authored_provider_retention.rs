@@ -65,7 +65,7 @@ impl BridgeConditionalProviderSet {
                 bytes = retention::sum(&[
                     bytes,
                     retention::arc_value_charge(source.protocol())?,
-                    source.protocol().owned_allocation_capacity_bytes() as u64,
+                    source.protocol().owned_retained_bytes() as u64,
                 ])?;
             }
             if !self

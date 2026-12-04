@@ -10,26 +10,26 @@ use super::{
 };
 
 impl DerivedIndexArtifacts {
-    pub(super) fn recursive_owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(super) fn recursive_owned_retained_bytes(&self) -> u64 {
         vector_capacity_bytes::<DerivedIndexGeneration>(&self.generations).saturating_add(
             self.generations
                 .iter()
-                .map(DerivedIndexGeneration::owned_allocation_capacity_bytes)
+                .map(DerivedIndexGeneration::owned_retained_bytes)
                 .sum::<u64>(),
         )
     }
 }
 
 impl DerivedIndexGeneration {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
-        (self.source_branch_id.0.capacity() as u64)
-            .saturating_add(self.applicability.branch_id.0.capacity() as u64)
-            .saturating_add(self.entries.owned_allocation_capacity_bytes())
+    fn owned_retained_bytes(&self) -> u64 {
+        (self.source_branch_id.owned_retained_bytes() as u64)
+            .saturating_add(self.applicability.branch_id.owned_retained_bytes() as u64)
+            .saturating_add(self.entries.owned_retained_bytes())
     }
 }
 
 impl DerivedIndexEntries {
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::IncomingRelationFieldAggregate(index) => map_payload_bytes(&index.totals)
                 .saturating_add(index.totals.values().map(row_payload_bytes).sum())
@@ -51,7 +51,7 @@ fn comparison_entries_bytes<RecordId: Clone>(
         .saturating_add(
             entries
                 .keys()
-                .map(AuthoritativeFieldComparisonKey::owned_allocation_capacity_bytes)
+                .map(AuthoritativeFieldComparisonKey::owned_retained_bytes)
                 .sum(),
         )
         .saturating_add(entries.values().map(row_payload_bytes::<RecordId>).sum())
@@ -67,7 +67,7 @@ fn ordering_entries_bytes(
                 row_payload_bytes::<RelatedEntityOrderingEntry>(values).saturating_add(
                     values
                         .iter()
-                        .map(RelatedEntityOrderingEntry::owned_allocation_capacity_bytes)
+                        .map(RelatedEntityOrderingEntry::owned_retained_bytes)
                         .sum(),
                 )
             })
@@ -91,21 +91,23 @@ fn map_payload_bytes<Key: Ord + Clone, Value: Clone>(
     // headers and map handles. This is an estimate, not unique physical bytes:
     // im tree-node capacity and allocator overhead are not exposed here.
     let per_key = std::mem::size_of::<(std::sync::Arc<Key>, DerivedIndexRows<Value>)>()
-        .saturating_add(std::mem::size_of::<Key>())
-        .saturating_add(2 * std::mem::size_of::<usize>());
+        .saturating_add(
+            worth_foundational::allocation_layout::arc_bytes::<Key>().expect("sized Arc layout"),
+        );
     (entries.len() as u64).saturating_mul(per_key as u64)
 }
 
 fn vector_capacity_bytes<Value>(values: &Vec<Value>) -> u64 {
-    (values.capacity() as u64).saturating_mul(std::mem::size_of::<Value>() as u64)
+    worth_foundational::allocation_layout::vec_bytes::<Value>(values.capacity())
+        .expect("live Vec layout") as u64
 }
 
 fn row_payload_bytes<Value>(values: &DerivedIndexRows<Value>) -> u64 {
     // Each row has an Arc allocation plus a vector handle; im node capacity is
     // deliberately excluded from this logical reachable-payload estimate.
-    let per_row = std::mem::size_of::<Value>()
-        .saturating_add(std::mem::size_of::<std::sync::Arc<Value>>())
-        .saturating_add(2 * std::mem::size_of::<usize>());
+    let per_row = worth_foundational::allocation_layout::arc_bytes::<Value>()
+        .expect("sized Arc layout")
+        .saturating_add(std::mem::size_of::<std::sync::Arc<Value>>());
     (values.len() as u64).saturating_mul(per_row as u64)
 }
 
@@ -120,8 +122,13 @@ impl DerivedIndexArtifacts {
             .iter()
             .try_fold(u64::try_from(roster).ok()?, |total, generation| {
                 total
-                    .checked_add(u64::try_from(generation.source_branch_id.0.len()).ok()?)?
-                    .checked_add(u64::try_from(generation.applicability.branch_id.0.len()).ok()?)
+                    .checked_add(
+                        u64::try_from(generation.source_branch_id.clone_allocation_bytes()).ok()?,
+                    )?
+                    .checked_add(
+                        u64::try_from(generation.applicability.branch_id.clone_allocation_bytes())
+                            .ok()?,
+                    )
             })
     }
 }
@@ -140,11 +147,11 @@ impl DerivedIndexArtifactsFixturePort for DerivedIndexArtifacts {
 
 #[doc(hidden)]
 pub trait DerivedIndexEntriesOwnerPort: Sized {
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl DerivedIndexEntriesOwnerPort for DerivedIndexEntries {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
-        self.owned_allocation_capacity_bytes()
+    fn owned_retained_bytes(&self) -> u64 {
+        self.owned_retained_bytes()
     }
 }

@@ -37,7 +37,8 @@ impl InstalledIndexRouting {
         let (mut routing, memory) = funding::run(execution, |pay| {
             pay(
                 1,
-                (std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>()) as u64,
+                (worth_foundational::allocation_layout::arc_bytes::<Self>()
+                    .expect("sized Arc layout")) as u64,
             )?;
             compilation::compile(definitions, plans, pay)
         })?;

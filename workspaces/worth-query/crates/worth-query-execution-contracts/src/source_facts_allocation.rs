@@ -46,12 +46,12 @@ impl SourceFactsAllocation {
         }
     }
     pub fn claim_arc<T>(&self, execution: &ExecutionRequest<'_, '_>) -> Result<(), Cause> {
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<T>())
-            .ok()
-            .map(|(layout, _)| layout.pad_to_align().size())
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .ok_or(Cause::ChargedBytesOverflow)?;
+        let bytes =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+                .ok()
+                .map(|layout| layout.size())
+                .and_then(|bytes| u64::try_from(bytes).ok())
+                .ok_or(Cause::ChargedBytesOverflow)?;
         self.claim(execution, bytes)
     }
     pub fn has_payment(&self) -> bool {
@@ -63,7 +63,8 @@ impl SourceFactsAllocation {
     }
 
     pub fn open(execution: &ExecutionRequest<'_, '_>) -> Result<Arc<Self>, Cause> {
-        let bytes = (size_of::<Self>() + 2 * size_of::<usize>()) as u64;
+        let bytes = (worth_foundational::allocation_layout::arc_bytes::<Self>()
+            .expect("sized Arc layout")) as u64;
         let result = execution.run_native_with_checkpoint(|context| {
             memory::reserve(execution, context.has_accounting(), bytes)
         });

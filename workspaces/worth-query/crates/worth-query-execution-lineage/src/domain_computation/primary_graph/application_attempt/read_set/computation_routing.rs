@@ -229,7 +229,9 @@ impl ComputationFactAttribution {
     /// root and key vector. Key clones reserve their declared nested payload.
     pub fn index_bytes(&self) -> Option<u64> {
         use worth_execution::ChargedBytes;
-        let mut bytes = (size_of::<index::ComputationFactIndex>() + 2 * size_of::<usize>()) as u64;
+        let mut bytes =
+            (worth_foundational::allocation_layout::arc_bytes::<index::ComputationFactIndex>()
+                .expect("sized Arc layout")) as u64;
         bytes = bytes
             .checked_add(
                 (self
@@ -241,7 +243,8 @@ impl ComputationFactAttribution {
             .checked_add((self.readers.len().checked_mul(size_of::<usize>())?) as u64)?;
         if let Some(handler) = &self.handler {
             bytes = bytes.checked_add(
-                (size_of::<layout::CheckedReadLayout>() + 2 * size_of::<usize>()) as u64,
+                (worth_foundational::allocation_layout::arc_bytes::<layout::CheckedReadLayout>()
+                    .expect("sized Arc layout")) as u64,
             )?;
             for key in handler.iter() {
                 bytes = bytes

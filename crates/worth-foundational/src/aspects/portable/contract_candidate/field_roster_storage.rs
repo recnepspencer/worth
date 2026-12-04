@@ -1,13 +1,40 @@
 //! Concrete portable declaration backing; nested FieldKey storage is separate.
-use super::PortableFieldDeclaration;
-use std::alloc::Layout;
+use super::{PortableAspectContract, PortableAspectShape, PortableFieldDeclaration};
+use crate::allocation_layout::{live_vec_bytes, vec_bytes};
+use crate::aspects::{AspectContract, AspectShape};
 
 pub(super) fn bytes(capacity: usize) -> Option<usize> {
-    Some(
-        Layout::array::<PortableFieldDeclaration>(capacity)
-            .ok()?
-            .size(),
-    )
+    vec_bytes::<PortableFieldDeclaration>(capacity)
+}
+
+impl PortableAspectContract {
+    /// Retained backing of a new portable capture of this live definition.
+    pub fn capture_retained_bytes(contract: &AspectContract) -> Option<usize> {
+        let key = contract.key().owned_retained_bytes();
+        let AspectShape::Struct(shape) = contract.shape() else {
+            return Some(key);
+        };
+        let fields = Self::decode_field_roster_storage_bytes(shape.fields().len())?;
+        shape
+            .fields()
+            .iter()
+            .try_fold(key.checked_add(fields)?, |bytes, field| {
+                bytes.checked_add(field.key().owned_retained_bytes())
+            })
+    }
+
+    pub fn owned_retained_bytes(&self) -> usize {
+        let key = self.key.owned_retained_bytes();
+        let PortableAspectShape::Struct(fields) = &self.shape else {
+            return key;
+        };
+        fields.iter().fold(
+            key.saturating_add(live_vec_bytes::<PortableFieldDeclaration>(
+                fields.capacity(),
+            )),
+            |bytes, field| bytes.saturating_add(field.key.owned_retained_bytes()),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -58,7 +85,7 @@ mod tests {
             codec: None,
         });
         let capacity = fields.capacity();
-        assert!(fields[0].key.owned_allocation_capacity_bytes() >= 512);
+        assert!(fields[0].key.owned_retained_bytes() >= 512);
         candidate.shape = PortableAspectShape::Struct(fields);
         assert_eq!(candidate.struct_field_count(), 1);
         assert_eq!(

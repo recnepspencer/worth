@@ -1,6 +1,7 @@
 use crate::data::conditional_execution::InstalledSignalConditionalContract;
 use crate::data::retained_storage::{
-    arc_allocation_charge, RetainedStorageCharge as Charge, RetainedStoragePreparationDenial,
+    arc_allocation_charge, arc_charge, RetainedStorageCharge as Charge,
+    RetainedStoragePreparationDenial,
 };
 
 pub(super) fn evaluation_admission_charge(
@@ -12,10 +13,8 @@ pub(super) fn evaluation_admission_charge(
         .checked_add(Charge::capacity::<u8>(
             source.retained_representation_bytes(),
         )?)?
-        .checked_add(Charge::capacity::<u8>(
-            execution_identity
-                .len()
-                .saturating_add(4 * std::mem::size_of::<usize>()),
+        .checked_add(arc_charge(
+            worth_foundational::allocation_layout::arc_str_bytes(execution_identity.len()),
         )?)?
         .checked_add(arc_allocation_charge::<
             super::SignalConditionalEvaluationSourceEvidence,
@@ -66,11 +65,14 @@ mod tests {
             .unwrap()
     }
 
-    fn outer_evidence_arc_bytes() -> u64 {
-        let word = std::mem::size_of::<usize>();
-        let evidence = std::mem::size_of::<SourceEvidence>();
-        let alignment = std::mem::align_of::<SourceEvidence>().max(word);
-        (2 * word + evidence + 2 * alignment) as u64
+    fn arc_layout_bytes(payload: std::alloc::Layout) -> u64 {
+        use std::alloc::Layout;
+        Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
+            .extend(payload)
+            .unwrap()
+            .0
+            .pad_to_align()
+            .size() as u64
     }
 
     fn assert_one_byte_capacity_boundary(source: SourceEvidence, source_bytes: usize) {
@@ -80,9 +82,8 @@ mod tests {
             .expect("finite retained representation");
         let independently_derived = contract.service_retained_bytes() as u64
             + source_bytes as u64
-            + execution_identity.len() as u64
-            + (4 * std::mem::size_of::<usize>()) as u64
-            + outer_evidence_arc_bytes();
+            + arc_layout_bytes(std::alloc::Layout::for_value(&*execution_identity))
+            + arc_layout_bytes(std::alloc::Layout::new::<SourceEvidence>());
         assert_eq!(charge.bytes(), independently_derived);
 
         let handle_bytes = std::mem::size_of::<SignalConditionalRetentionReservation>() as u64;
@@ -114,7 +115,8 @@ mod tests {
     fn source_variants_have_independent_one_byte_capacity_boundaries() {
         let word_headers = 4 * std::mem::size_of::<usize>();
         let source_free_projection: Arc<str> = Arc::from("source-free-boundary");
-        let source_free_bytes = word_headers + source_free_projection.len();
+        let source_free_bytes =
+            arc_layout_bytes(std::alloc::Layout::for_value(&*source_free_projection)) as usize;
         assert_one_byte_capacity_boundary(
             SourceEvidence::no_relational_source(source_free_projection),
             source_free_bytes,

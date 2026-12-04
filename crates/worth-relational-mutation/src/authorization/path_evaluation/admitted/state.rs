@@ -126,7 +126,7 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
             self.admission,
             self.dependencies.fields.len(),
             width,
-            field.owned_allocation_capacity_bytes(),
+            field.owned_retained_bytes(),
         )?;
         admission::prepare(self.admission, width as u64, 0)?;
         self.dependencies.fields.insert((entity, field.clone()));

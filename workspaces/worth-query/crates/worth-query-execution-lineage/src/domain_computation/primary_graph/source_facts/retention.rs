@@ -32,7 +32,11 @@ impl SourceFacts {
 
     pub fn admit_container<T>(&self, execution: &ExecutionRequest<'_, '_>) -> Result<(), Cause> {
         if let Some(allocation) = &self.allocation {
-            allocation.claim(execution, (size_of::<T>() + 2 * size_of::<usize>()) as u64)?;
+            allocation.claim(
+                execution,
+                (worth_foundational::allocation_layout::arc_bytes::<T>().expect("sized Arc layout"))
+                    as u64,
+            )?;
         }
         Ok(())
     }

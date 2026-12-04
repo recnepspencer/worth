@@ -49,7 +49,7 @@ pub fn validate<'basis, 'restoration>(
         checkpoint(
             context,
             (restoration.entities.len() + restoration.relations.len()) as u64
-                * intent.owned_allocation_capacity_bytes().saturating_add(1),
+                * intent.owned_retained_bytes().saturating_add(1),
         )
         .map_err(origin_request)?;
         let subject = match intent {
@@ -81,11 +81,8 @@ pub fn validate<'basis, 'restoration>(
                 .anchor,
         ));
         let refused = || incomplete(subject.clone());
-        checkpoint(
-            context,
-            intent.owned_allocation_capacity_bytes().saturating_add(1),
-        )
-        .map_err(origin_request)?;
+        checkpoint(context, intent.owned_retained_bytes().saturating_add(1))
+            .map_err(origin_request)?;
         match intent {
             MutationIntent::Create(CreateIntent::EntityAspects(spec)) => {
                 let target = CreatedEntityRef {

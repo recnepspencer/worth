@@ -29,7 +29,7 @@ pub fn ensure_historical_state<'a>(
         |context, memory| {
             crate::visibility::materialization::read_records::read_work::record_memory::claim(
                 memory,
-                basis.branch_id().0.len() as u64,
+                basis.branch_id().owned_retained_bytes() as u64,
             )?;
             crate::visibility::snapshot_states::build_historical_visibility_state(
                 inputs.records,
@@ -87,7 +87,7 @@ pub fn materialize_historical_visibility<'a>(
         |context, memory| {
             crate::visibility::materialization::read_records::read_work::record_memory::claim(
                 memory,
-                basis.branch_id().0.len() as u64,
+                basis.branch_id().owned_retained_bytes() as u64,
             )?;
             crate::visibility::snapshot_states::build_historical_visibility_state(
                 inputs.records,
@@ -136,6 +136,6 @@ fn historical_pin_bytes(state: &SnapshotState) -> u64 {
     bytes
         .0
         .saturating_add(entries.saturating_mul(2).saturating_mul(node_bytes))
-        .saturating_add(state.handle.branch_id.0.capacity() as u64)
-        .saturating_add(state.basis.branch_id().0.capacity() as u64)
+        .saturating_add(state.handle.branch_id.owned_retained_bytes() as u64)
+        .saturating_add(state.basis.branch_id().owned_retained_bytes() as u64)
 }

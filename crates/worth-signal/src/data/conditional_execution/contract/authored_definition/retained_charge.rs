@@ -40,9 +40,7 @@ fn value_charge(value: &AspectValue, work: &mut Preparation) -> Result<Charge, D
             .ok_or(Denial::ChargeOverflow)?;
             Charge::capacity::<u8>(bytes)
         }
-        AspectValue::InlineBytes(value) => {
-            Charge::capacity::<u8>(value.owned_allocation_capacity_bytes())
-        }
+        AspectValue::InlineBytes(value) => Charge::capacity::<u8>(value.owned_retained_bytes()),
         AspectValue::Null
         | AspectValue::Bool(_)
         | AspectValue::Int8(_)

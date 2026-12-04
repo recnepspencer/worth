@@ -15,6 +15,15 @@ impl PortableRecordAspectState {
         }
     }
 
+    pub fn owned_retained_bytes(&self) -> usize {
+        self.entries.iter().fold(
+            crate::allocation_layout::live_vec_bytes::<PortableRecordAspectStateEntry>(
+                self.entries.capacity(),
+            ),
+            |bytes, entry| bytes.saturating_add(entry.owned_retained_bytes()),
+        )
+    }
+
     pub fn entries(&self) -> &[PortableRecordAspectStateEntry] {
         &self.entries
     }
@@ -41,6 +50,12 @@ impl PortableRecordAspectStateEntry {
 
     pub fn basis(&self) -> &PortableAspectContractBasis {
         &self.basis
+    }
+
+    pub fn owned_retained_bytes(&self) -> usize {
+        self.basis
+            .owned_retained_bytes()
+            .saturating_add(self.value.owned_retained_bytes())
     }
 
     pub fn value(&self) -> &ContractValidationInput {

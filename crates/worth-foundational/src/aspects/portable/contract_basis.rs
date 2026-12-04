@@ -38,8 +38,8 @@ impl PortableAspectContractBasis {
         self.revision
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
-        self.key.owned_allocation_capacity_bytes()
+    pub fn owned_retained_bytes(&self) -> usize {
+        self.key.owned_retained_bytes()
     }
 }
 

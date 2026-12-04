@@ -73,7 +73,10 @@ impl CanonicalCauseSetStore {
             return Err(SignalError::EvaluationStorageCapacityExhausted);
         }
         let admitted_payload = projected_root
-            .checked_add(Charge::capacity::<usize>(2).map_err(map_accounting)?)
+            .checked_add(
+                SignalConditionalRetentionReservation::shared_handle_overhead()
+                    .map_err(map_accounting)?,
+            )
             .map_err(map_accounting)?;
         let mut custody = ledger.reserve(0, admitted_payload).map_err(map_retention)?;
         let mut store = self.fork_reserved(&mut custody);
@@ -198,7 +201,10 @@ impl RetainedCauseStorePublicationDraft {
             return Err(SignalError::EvaluationStorageCapacityExhausted);
         }
         let exact_payload = exact_root
-            .checked_add(Charge::capacity::<usize>(2).map_err(map_accounting)?)
+            .checked_add(
+                SignalConditionalRetentionReservation::shared_handle_overhead()
+                    .map_err(map_accounting)?,
+            )
             .map_err(map_accounting)?;
         self.custody
             .shrink_payload_to(
@@ -311,7 +317,10 @@ fn admit_root_peak(
         return Err(SignalError::EvaluationStorageCapacityExhausted);
     }
     let required_payload = required_root
-        .checked_add(Charge::capacity::<usize>(2).map_err(map_accounting)?)
+        .checked_add(
+            SignalConditionalRetentionReservation::shared_handle_overhead()
+                .map_err(map_accounting)?,
+        )
         .map_err(map_accounting)?;
     if required_payload > *admitted_payload {
         let growth = required_payload

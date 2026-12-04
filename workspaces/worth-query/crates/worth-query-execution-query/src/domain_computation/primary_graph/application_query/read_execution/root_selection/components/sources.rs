@@ -192,7 +192,8 @@ pub(super) fn retain_meaning(
     ]
     .iter()
     .try_fold(
-        size_of::<ApplicationQueryComponentMeaning>() + 2 * size_of::<usize>(),
+        worth_foundational::allocation_layout::arc_bytes::<ApplicationQueryComponentMeaning>()
+            .expect("sized Arc layout"),
         |n, text| n.checked_add(text.len()),
     )
     .and_then(|n| u64::try_from(n).ok())

@@ -15,7 +15,6 @@ use crate::contracts::publication::patch::data::record_structural_change::Record
 use crate::contracts::transactions::data::primitives::RecordRef;
 
 mod changed_bindings;
-use changed_bindings::authoritative_patch_filtered_to_changed_bindings;
 use super::data::{
     CanonicalAspectDeltaEvidence, CanonicalDeltaError, CanonicalRecordAspectDelta,
     EvaluatedAspectBinding, LifecycleTransitionClass,
@@ -25,6 +24,7 @@ use super::semantic_change_projection::semantic_changes;
 use crate::contracts::transactions::data::outcomes::aspect_delta_failure_fields::{
     AspectDeltaPatchConstructionDenial, AspectDeltaPatchValueDenial,
 };
+use changed_bindings::authoritative_patch_filtered_to_changed_bindings;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundationalPatchFragment {
@@ -131,8 +131,8 @@ impl FoundationalPatchFragment {
         self.published
     }
 
-    pub fn published_record_owned_allocation_capacity_bytes(&self) -> u64 {
-        self.published.owned_allocation_capacity_bytes()
+    pub fn published_record_owned_retained_bytes(&self) -> u64 {
+        self.published.owned_retained_bytes()
     }
 
     pub fn published_record(&self) -> PublishedAuthoritativeRecordPatch {

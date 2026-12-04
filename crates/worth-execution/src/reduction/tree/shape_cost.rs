@@ -103,11 +103,12 @@ impl<'a, T> ShapeEngine<'a, '_, '_, T> {
             .max(right.span())
             .checked_add(4)
             .ok_or(ReductionShapeCostDenial::CapacityOverflow)?;
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<ShapeNode<'_, T>>())
-            .ok()
-            .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
-            .ok_or(ReductionShapeCostDenial::CapacityOverflow)?;
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            ShapeNode<'_, T>,
+        >())
+        .ok()
+        .and_then(|layout| u64::try_from(layout.size()).ok())
+        .ok_or(ReductionShapeCostDenial::CapacityOverflow)?;
         let memory = self.policy.reserve_memory(bytes)?;
         self.policy.check_live()?;
         Ok(ShapeLink::Edited(Arc::new(ShapeNode {

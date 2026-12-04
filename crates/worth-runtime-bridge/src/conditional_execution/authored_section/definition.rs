@@ -260,7 +260,7 @@ impl<'a> DefinitionView<'a> {
         let threshold = match &definition.condition {
             SignalConditionalCondition::DeltaThreshold(value) => value
                 .threshold()
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .checked_add(value.unit_identity().len())
                 .and_then(|bytes| u64::try_from(bytes).ok())
                 .ok_or(D::SizeLimit)?,

@@ -82,9 +82,7 @@ impl EdgeFieldSelection {
             .ok_or(Cause::ChargedBytesOverflow)?;
             let retained = bytes
                 .checked_add(slice_bytes::<QueryRelationFieldWitness>(1)?)
-                .and_then(|n| {
-                    n.checked_add(predicate.locator.owned_allocation_capacity_bytes() as u64)
-                })
+                .and_then(|n| n.checked_add(predicate.locator.owned_retained_bytes() as u64))
                 .ok_or(Cause::ChargedBytesOverflow)?;
             let mut memory = funding.reserve(retained)?;
             funding.work(1 + bytes / 64)?;
@@ -132,8 +130,12 @@ impl EdgeFieldSelection {
                     continue;
                 }
                 let (anchor, target) = match predicate.direction {
-                    RelationDirection::Forward => (matched.relation.source, matched.relation.target),
-                    RelationDirection::Reverse => (matched.relation.target, matched.relation.source),
+                    RelationDirection::Forward => {
+                        (matched.relation.source, matched.relation.target)
+                    }
+                    RelationDirection::Reverse => {
+                        (matched.relation.target, matched.relation.source)
+                    }
                 };
                 if let Some(cap) = predicate.max_related {
                     funding.work(lookup_work(accepted.len()) + lookup_work(examined.len()))?;
@@ -149,9 +151,15 @@ impl EdgeFieldSelection {
                     }
                     *count += 1;
                 }
-                if has_target_predicate && !read.matches(
-                    target, predicate.target_kind, &predicate.target, &mut constants, funding,
-                )? {
+                if has_target_predicate
+                    && !read.matches(
+                        target,
+                        predicate.target_kind,
+                        &predicate.target,
+                        &mut constants,
+                        funding,
+                    )?
+                {
                     continue;
                 }
                 insert(&mut accepted, anchor, funding, &mut scratch)?;

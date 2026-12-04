@@ -7,7 +7,7 @@ use super::super::CustomInvariantWorkMeter;
 fn reference_bytes(reference: &EntityReference) -> u64 {
     match reference {
         EntityReference::Existing(_) => 0,
-        EntityReference::Created(created) => created.client_key.owned_allocation_capacity_bytes(),
+        EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
     }
 }
 
@@ -31,21 +31,22 @@ pub(super) fn claim_restricted_clones(
     ]
     .into_iter()
     .fold(
-        (std::mem::size_of::<TouchedStructuralSet>() + 2 * std::mem::size_of::<usize>()) as u64,
+        (worth_foundational::allocation_layout::arc_bytes::<TouchedStructuralSet>()
+            .expect("sized Arc layout")) as u64,
         u64::saturating_add,
     );
     if !work.try_claim_bytes(arrays) {
         return false;
     }
     for create in touched.planned_entity_creates() {
-        if !work.try_claim_bytes(create.client_key().owned_allocation_capacity_bytes()) {
+        if !work.try_claim_bytes(create.client_key().owned_retained_bytes()) {
             return false;
         }
     }
     for create in touched.planned_relation_creates() {
         let bytes = create
             .client_key()
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .saturating_add(reference_bytes(create.source()))
             .saturating_add(reference_bytes(create.target()));
         if !work.try_claim_bytes(bytes) {
@@ -63,10 +64,11 @@ pub(super) fn claim_restricted_clones(
 }
 
 fn array_bytes<T>(rows: &[T]) -> u64 {
-    (rows.len() as u64)
-        .saturating_mul(std::mem::size_of::<T>() as u64)
-        .saturating_mul(2)
-        .saturating_add((2 * std::mem::size_of::<usize>()) as u64)
+    (worth_foundational::allocation_layout::vec_bytes::<T>(rows.len()).unwrap_or(usize::MAX) as u64)
+        .saturating_add(
+            worth_foundational::allocation_layout::arc_slice_bytes::<T>(rows.len())
+                .unwrap_or(usize::MAX) as u64,
+        )
 }
 
 pub(super) fn retain_rows<T>(rows: impl Iterator<Item = T>) -> std::sync::Arc<[T]> {

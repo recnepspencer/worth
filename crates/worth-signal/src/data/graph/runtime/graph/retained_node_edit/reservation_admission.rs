@@ -44,10 +44,11 @@ pub(super) fn reserve_staged_roots(
     ledger: &Arc<SignalConditionalRetentionLedger>,
     charge: Charge,
 ) -> Result<Arc<SignalConditionalRetentionReservation>, RetainedNodeEditDenial> {
-    // reserve charges the reservation value itself. Its shared allocation also
-    // owns the two Arc counters; admit those before constructing the Arc.
     let charge = charge
-        .checked_add(Charge::capacity::<usize>(2).map_err(RetainedNodeEditDenial::Accounting)?)
+        .checked_add(
+            SignalConditionalRetentionReservation::shared_handle_overhead()
+                .map_err(RetainedNodeEditDenial::Accounting)?,
+        )
         .map_err(RetainedNodeEditDenial::Accounting)?;
     let reservation = ledger
         .reserve(0, charge)

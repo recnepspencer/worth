@@ -217,9 +217,7 @@ impl<S: ApplicationSchema, M> WorthQueryInvariantGraphMember<S, M> {
             .entity_name(kind)
             .ok_or_else(|| Denial::new(Kind::EndpointUnavailable, "derived carrier"))?;
         if let Some(allocation) = allocation {
-            let bytes = name
-                .len()
-                .checked_add(2 * size_of::<usize>())
+            let bytes = worth_foundational::allocation_layout::arc_str_bytes(name.len())
                 .and_then(|bytes| u64::try_from(bytes).ok())
                 .ok_or_else(|| reader.walk_stop(worth_relational::facade::transactions::RelationalExecutionDenialCause::ChargedBytesOverflow, "derived carrier"))?;
             allocation

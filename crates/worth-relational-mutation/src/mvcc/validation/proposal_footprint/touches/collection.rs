@@ -55,7 +55,7 @@ impl<'p> TouchCollection<'p, '_> {
         }
     }
     pub fn field(&mut self, kind: KindId, locator: &AspectFieldLocator) {
-        if self.reach(locator.owned_allocation_capacity_bytes(), false)
+        if self.reach(locator.owned_retained_bytes(), false)
             && let Some(backing) = &mut self.backing
         {
             backing
@@ -97,8 +97,8 @@ impl<'p> TouchCollection<'p, '_> {
     ) {
         let bytes = basis
             .key()
-            .owned_allocation_capacity_bytes()
-            .checked_add(field.owned_allocation_capacity_bytes())
+            .owned_retained_bytes()
+            .checked_add(field.owned_retained_bytes())
             .and_then(|n| n.checked_add(size_of::<FieldKey>()));
         let Some(bytes) = bytes else {
             self.failure = Some(capacity());
@@ -116,7 +116,7 @@ impl<'p> TouchCollection<'p, '_> {
         }
     }
     pub fn initialized_relation_field(&mut self, kind: KindId, locator: &AspectFieldLocator) {
-        if self.reach(locator.owned_allocation_capacity_bytes(), false)
+        if self.reach(locator.owned_retained_bytes(), false)
             && let Some(backing) = &mut self.backing
         {
             backing
@@ -166,7 +166,12 @@ impl Extent {
                     .and_then(|s| n.checked_add(s))
             })
             .and_then(|n| n.checked_add(self.nested))
-            .and_then(|n| n.checked_add(size_of::<TouchBacking<'_>>() + 2 * size_of::<usize>()))
+            .and_then(|n| {
+                n.checked_add(
+                    worth_foundational::allocation_layout::arc_bytes::<TouchBacking<'_>>()
+                        .expect("sized Arc layout"),
+                )
+            })
             .and_then(|n| u64::try_from(n).ok())
             .ok_or_else(capacity)
     }

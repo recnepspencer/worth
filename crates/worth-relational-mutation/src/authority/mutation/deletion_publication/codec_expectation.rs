@@ -77,14 +77,14 @@ fn reserve(
     lease: Option<&ExecutionResourceLease<'_>>,
 ) -> Result<worth_execution::ExecutionMemoryReservation, Stop> {
     let mut bytes = state
-        .map_or(0, |state| state.owned_allocation_capacity_bytes())
-        .checked_add(patch.authoritative_patch.owned_allocation_capacity_bytes() as usize)
-        .and_then(|n| n.checked_add(patch.detail.owned_allocation_capacity_bytes() as usize))
+        .map_or(0, |state| state.owned_retained_bytes())
+        .checked_add(patch.authoritative_patch.owned_retained_bytes() as usize)
+        .and_then(|n| n.checked_add(patch.detail.owned_retained_bytes() as usize))
         .ok_or_else(memory_overflow)?;
     for binding in &plan.executable_bindings {
         charge(context, 1)?;
         bytes = bytes
-            .checked_add(binding.contract.owned_allocation_capacity_bytes())
+            .checked_add(binding.contract.owned_retained_bytes())
             .and_then(|n| {
                 n.checked_add(
                     std::mem::size_of::<

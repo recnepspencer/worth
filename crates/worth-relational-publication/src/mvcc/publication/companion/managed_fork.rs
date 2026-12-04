@@ -1,5 +1,4 @@
 //! A genuine fork's target association is prepared before its durable transition.
-use worth_relational_branch::internal_port::validation::candidate_source::image::ManagedIndexBranchImageOwnerPort as _;
 use super::cell::publication_admission::PreparedManagedSourceCell;
 use super::CompanionBranchCell;
 use super::CompanionBranchCellSlot;
@@ -11,6 +10,7 @@ use worth_relational_branch::internal_port::branch::projection_view::companion_s
 use worth_relational_branch::internal_port::branch::root::identity::RelationalBranchRootIdentityIssuer;
 use worth_relational_branch::internal_port::branch::root::RelationalBranchRoot;
 use worth_relational_branch::internal_port::validation::candidate_source::image::ManagedIndexBranchImage;
+use worth_relational_branch::internal_port::validation::candidate_source::image::ManagedIndexBranchImageOwnerPort as _;
 use worth_relational_contracts::internal_port::history::data::coordinates::BranchId;
 use worth_relational_contracts::internal_port::mvcc::publication::companion::preflight_stop::CompanionPreflightStop as Stop;
 
@@ -138,15 +138,15 @@ impl PreparedManagedIndexSourceFork {
 
 fn metadata_bytes(branch: &BranchId) -> Option<u64> {
     let fixed = [
-        std::mem::size_of::<RelationalBranchRoot>(),
-        std::mem::size_of::<CompanionBranchCellCore>(),
-        std::mem::size_of::<CompanionRootImage>(),
+        worth_foundational::allocation_layout::arc_bytes::<RelationalBranchRoot>(),
+        worth_foundational::allocation_layout::arc_bytes::<CompanionBranchCellCore>(),
+        worth_foundational::allocation_layout::arc_bytes::<CompanionRootImage>(),
+        worth_foundational::allocation_layout::arc_bytes::<
+            worth_execution::ExecutionMemoryReservation,
+        >(),
         PreparedManagedSourceCell::metadata_bytes(),
-        std::mem::size_of::<worth_execution::ExecutionMemoryReservation>(),
     ]
     .into_iter()
-    .try_fold(0_usize, |total, bytes| {
-        total.checked_add(bytes.checked_add(2 * std::mem::size_of::<usize>())?)
-    })?;
-    u64::try_from(fixed.checked_add(branch.0.len().checked_mul(4)?)?).ok()
+    .try_fold(0usize, |total, bytes| total.checked_add(bytes?))?;
+    u64::try_from(fixed.checked_add(branch.clone_allocation_bytes().checked_mul(4)?)?).ok()
 }

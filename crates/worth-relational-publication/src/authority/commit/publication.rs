@@ -168,8 +168,8 @@ fn prepare_patch_fragments(
             checked_fragments::diff_fragment_slice_stream(*floor, records, context)
         },
         |stream| {
-            stream.owned_allocation_capacity_bytes(|_, record| {
-                record.owned_allocation_capacity_bytes()
+            stream.owned_retained_bytes(|_, record| {
+                record.owned_retained_bytes()
             })
         },
     )
@@ -178,7 +178,7 @@ fn prepare_patch_fragments(
         streams,
         lease,
         work_budget,
-        |_, record| record.owned_allocation_capacity_bytes(),
+        |_, record| record.owned_retained_bytes(),
         |_| 0,
     )
     .map_err(Into::into)
@@ -284,7 +284,7 @@ fn diff_slice_stream(
         )?;
         context.claim_result(
             (std::mem::size_of::<(DiffReductionKey, PublishedAuthoritativeRecordPatch)>() as u64)
-                .saturating_add(record.owned_allocation_capacity_bytes()),
+                .saturating_add(record.owned_retained_bytes()),
         )?;
         stream
             .try_reserve_exact(1)

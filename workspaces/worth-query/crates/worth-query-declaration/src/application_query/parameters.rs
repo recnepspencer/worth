@@ -218,12 +218,12 @@ impl<Query> ApplicationQueryParameters<Query> {
     }
 
     /// Actual owned backing, for an owner admitting an opaque parameter producer.
-    pub fn owned_allocation_capacity_bytes(&self) -> Option<usize> {
+    pub fn owned_retained_bytes(&self) -> Option<usize> {
         self.bindings.iter().try_fold(
             self.bindings
                 .capacity()
                 .checked_mul(std::mem::size_of::<ApplicationQueryParameterValue>())?,
-            |bytes, binding| bytes.checked_add(binding.value().owned_allocation_capacity_bytes()),
+            |bytes, binding| bytes.checked_add(binding.value().owned_retained_bytes()),
         )
     }
 }

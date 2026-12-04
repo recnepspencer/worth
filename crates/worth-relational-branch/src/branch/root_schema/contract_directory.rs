@@ -61,7 +61,7 @@ impl RetainedContracts {
             + self
                 .contracts
                 .iter()
-                .map(|c| c.owned_allocation_capacity_bytes() as u64)
+                .map(|c| c.owned_retained_bytes() as u64)
                 .sum::<u64>()
     }
 }

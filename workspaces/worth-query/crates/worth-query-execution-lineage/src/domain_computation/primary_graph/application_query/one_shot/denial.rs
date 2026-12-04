@@ -261,8 +261,8 @@ impl worth_execution::ChargedBytes for WorthQueryApplicationOneShotDenial {
             custody: _,
         } = &*self.payload;
         // The Arc allocation contains the payload and its two reference counters.
-        (std::mem::size_of::<OneShotDenialPayload>() as u64)
-            .saturating_add((2 * std::mem::size_of::<usize>()) as u64)
+        (worth_foundational::allocation_layout::arc_bytes::<OneShotDenialPayload>()
+            .expect("sized Arc layout") as u64)
             .saturating_add(query.capacity() as u64)
             .saturating_add(subject.capacity() as u64)
             .saturating_add(

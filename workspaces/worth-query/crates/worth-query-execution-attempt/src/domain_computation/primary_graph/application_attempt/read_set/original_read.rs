@@ -28,7 +28,8 @@ impl CompletedOriginalRead {
             return Ok((lease, None));
         }
         let memory = control.policy().reserve_memory(
-            (std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>()) as u64,
+            (worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout"))
+                as u64,
         );
         control.check_live()?;
         let memory = memory?;

@@ -60,7 +60,7 @@ pub fn plan_index_packets_checked(
             bytes.checked_add(
                 indexes
                     .definition(*id)
-                    .map_or(0, |definition| definition.owned_allocation_capacity_bytes()),
+                    .map_or(0, |definition| definition.owned_retained_bytes()),
             )
         })
         .ok_or(PacketExecutionStop::Admission(
@@ -99,7 +99,7 @@ pub fn plan_index_packets_checked(
                 for index_id in index_ids.iter().copied() {
                     context.checkpoint(1).map_err(MapKernelFailure::Stop)?;
                     if let Some(definition) = indexes.definition(index_id) {
-                        let owned = definition.owned_allocation_capacity_bytes();
+                        let owned = definition.owned_retained_bytes();
                         claimed = claimed
                             .checked_add(owned)
                             .filter(|total| *total <= ceiling)

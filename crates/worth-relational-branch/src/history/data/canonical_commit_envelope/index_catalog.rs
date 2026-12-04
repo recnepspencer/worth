@@ -57,11 +57,8 @@ impl CanonicalIndexDefinitionDelta {
 
     pub fn root_bytes() -> Option<u64> {
         Some(
-            std::alloc::Layout::new::<(usize, usize)>()
-                .extend(std::alloc::Layout::new::<Backing>())
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Backing>())
                 .ok()?
-                .0
-                .pad_to_align()
                 .size() as u64,
         )
     }
@@ -97,7 +94,7 @@ impl CanonicalIndexDefinitionDelta {
                     backing
                         .definitions
                         .iter()
-                        .map(DerivedIndexDefinition::owned_allocation_capacity_bytes)
+                        .map(DerivedIndexDefinition::owned_retained_bytes)
                         .fold(0u64, u64::saturating_add),
                 )
         })

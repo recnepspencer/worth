@@ -1,5 +1,6 @@
 //! Install the exact applied route pins into the selected branch's retained route image.
 use std::sync::Arc;
+use worth_foundational::allocation_layout::{arc_bytes, arc_str_bytes, vec_bytes};
 use worth_relational_branch::internal_port::branch::basis::{
     AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _,
     AdmittedRelationalBranchBasisOwnerPort as _,
@@ -45,8 +46,8 @@ impl BoundLivePublicationInputs {
                 .leading_zeros() as usize;
         let funding = execution
             .reserve_retained_memory(
-                (std::mem::size_of::<PublicationBasisImage>() + 2 * std::mem::size_of::<usize>())
-                    as u64,
+                (worth_foundational::allocation_layout::arc_bytes::<PublicationBasisImage>()
+                    .expect("sized Arc layout")) as u64,
             )
             .map_err(request)?;
         let mut routes = previous.routes().clone();
@@ -91,16 +92,16 @@ impl BoundLivePublicationInputs {
                                 "publication basis has no registered branch cell",
                             )
                         })?;
-                        let parent_bytes = basis.reference().target().as_basis()
-                            .map_or(0, |target| target.parent_commit_ids().len())
-                            .checked_mul(std::mem::size_of::<u64>());
-                        let bytes = parent_bytes.and_then(|parents| {
-                            [std::mem::size_of::<RetainedPublicationBasis>(),
-                                4 * std::mem::size_of::<usize>(), parents,
-                                origin.meaning.family.len(), origin.basis.branch_id().0.len(),
-                                origin.basis.reference().branch_id().as_str().len()]
+                        let bytes = (|| {
+                            let parents = basis.reference().target().as_basis()
+                                .map_or(0, |target| target.parent_commit_ids().len());
+                            [arc_bytes::<RetainedPublicationBasis>()?,
+                                arc_str_bytes(origin.meaning.family.len())?,
+                                vec_bytes::<u64>(parents)?,
+                                basis.descriptor().branch_id().owned_retained_bytes(),
+                                basis.reference().branch_id().owned_retained_bytes()]
                                 .into_iter().try_fold(0usize, usize::checked_add)
-                        }).ok_or_else(|| request(contracts::execution::denial_cause::RelationalExecutionDenialCause::ChargedBytesOverflow))?;
+                        })().ok_or_else(|| request(contracts::execution::denial_cause::RelationalExecutionDenialCause::ChargedBytesOverflow))?;
                         let funding = execution
                             .reserve_retained_memory(bytes as u64)
                             .map_err(request)?;

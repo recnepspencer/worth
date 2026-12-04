@@ -74,11 +74,10 @@ impl InstalledOutputComparison {
                 compared_now: false,
             });
         }
-        let header = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<ProducerOutputEvaluation>())
-            .expect("fixed evaluation header")
-            .0
-            .pad_to_align();
+        let header = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            ProducerOutputEvaluation,
+        >())
+        .expect("fixed evaluation header");
         let memory = execution
             .reserve_retained_memory(header.size() as u64)
             .map_err(|cause| {

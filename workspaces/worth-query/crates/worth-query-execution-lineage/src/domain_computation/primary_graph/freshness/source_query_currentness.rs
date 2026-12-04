@@ -19,7 +19,7 @@ impl WorthQueryPrincipalFreshnessEvidence {
             .ok_or(CompanionPreflightStop::PreparationMemoryCounterOverflow)?;
         for locator in locators {
             bytes = bytes
-                .checked_add(locator.owned_allocation_capacity_bytes())
+                .checked_add(locator.owned_retained_bytes())
                 .ok_or(CompanionPreflightStop::PreparationMemoryCounterOverflow)?;
         }
 

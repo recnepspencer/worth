@@ -29,7 +29,8 @@ impl<S: ApplicationSchema> Reader<'_, S> {
         allocation
             .claim(
                 self.execution,
-                (size_of::<PinnedDerivedRelationRead>() + 2 * size_of::<usize>()) as u64,
+                (worth_foundational::allocation_layout::arc_bytes::<PinnedDerivedRelationRead>()
+                    .expect("sized Arc layout")) as u64,
             )
             .map_err(|cause| self.walk_stop(cause, relation.name()))?;
         let native = {

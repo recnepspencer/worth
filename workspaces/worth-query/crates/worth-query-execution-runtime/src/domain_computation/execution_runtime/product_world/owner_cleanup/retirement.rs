@@ -69,7 +69,7 @@ impl OwnerCleanupRetirements {
             .reserve_retained_memory(bytes)
             .map_err(request_stop)?;
         let receipt_memory = execution
-            .reserve_retained_memory(identity.branch_id().0.len() as u64)
+            .reserve_retained_memory(identity.branch_id().clone_allocation_bytes() as u64)
             .map_err(request_stop)?;
         let mut entries = Vec::new();
         entries.try_reserve_exact(count).map_err(|_| {

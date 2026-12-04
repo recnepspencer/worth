@@ -10,12 +10,12 @@ use super::super::CustomInvariantWorkMeter;
 fn reference_bytes(reference: &EntityReference) -> u64 {
     match reference {
         EntityReference::Existing(_) => 0,
-        EntityReference::Created(created) => created.client_key.owned_allocation_capacity_bytes(),
+        EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
     }
 }
 
 fn claim_key(key: &ClientKey, work: &CustomInvariantWorkMeter) -> bool {
-    work.try_charge(0) && work.try_claim_bytes(key.owned_allocation_capacity_bytes())
+    work.try_charge(0) && work.try_claim_bytes(key.owned_retained_bytes())
 }
 
 fn claim_references(

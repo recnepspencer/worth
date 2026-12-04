@@ -97,7 +97,8 @@ pub(super) fn refresh(
     }
     work.prepare(
         1,
-        (std::mem::size_of::<JoinLegsState>() + 2 * std::mem::size_of::<usize>()) as u64,
+        (worth_foundational::allocation_layout::arc_bytes::<JoinLegsState>()
+            .expect("sized Arc layout")) as u64,
     )?;
     index.install_legs(next);
     Ok(true)

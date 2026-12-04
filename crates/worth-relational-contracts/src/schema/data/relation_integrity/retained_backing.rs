@@ -31,44 +31,38 @@ impl RelationIntegrityDeclarations {
         for contract in &self.endpoint_kind_contracts {
             checkpoint()?;
             bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?
+                .checked_add(contract.contract_id.owned_retained_bytes() as usize)?
                 .checked_add(vector(&contract.allowed_source_kinds)?)?
                 .checked_add(vector(&contract.allowed_target_kinds)?)?;
         }
         for contract in &self.cardinality_contracts {
             checkpoint()?;
-            bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?;
+            bytes = bytes.checked_add(contract.contract_id.owned_retained_bytes() as usize)?;
         }
         for contract in &self.uniqueness_contracts {
             checkpoint()?;
-            bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?;
+            bytes = bytes.checked_add(contract.contract_id.owned_retained_bytes() as usize)?;
         }
         for contract in &self.symmetry_contracts {
             checkpoint()?;
-            bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?;
+            bytes = bytes.checked_add(contract.contract_id.owned_retained_bytes() as usize)?;
         }
         for contract in &self.endpoint_deletion_integrity_contracts {
             checkpoint()?;
-            bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?;
+            bytes = bytes.checked_add(contract.contract_id.owned_retained_bytes() as usize)?;
         }
         for contract in &self.acyclicity_contracts {
             checkpoint()?;
-            bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?;
+            bytes = bytes.checked_add(contract.contract_id.owned_retained_bytes() as usize)?;
         }
         for contract in &self.partition_isolation_contracts {
             checkpoint()?;
-            bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?;
+            bytes = bytes.checked_add(contract.contract_id.owned_retained_bytes() as usize)?;
         }
         for contract in &self.connectivity_minimum_contracts {
             checkpoint()?;
             bytes = bytes
-                .checked_add(contract.contract_id.owned_allocation_capacity_bytes() as usize)?
+                .checked_add(contract.contract_id.owned_retained_bytes() as usize)?
                 .checked_add(vector(&contract.source_kind_ids)?)?
                 .checked_add(vector(&contract.target_kind_ids)?)?;
         }

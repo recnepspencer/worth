@@ -24,7 +24,11 @@ impl SourceInitializationIssuer {
     ) -> Result<(Self, SourceInitializationAuthority), RelationalExecutionDenialCause> {
         let allocation = SourceFactsAllocation::open(execution)?;
         // One shared Arc<()> proof brand; no charge is repeated for its clones.
-        allocation.claim(execution, size_of::<[usize; 2]>() as u64)?;
+        allocation.claim(
+            execution,
+            worth_foundational::allocation_layout::arc_bytes::<()>().expect("sized Arc layout")
+                as u64,
+        )?;
         let issuer = Issuer::fresh();
         let authority = SourceInitializationAuthority {
             authority: issuer.authority(),

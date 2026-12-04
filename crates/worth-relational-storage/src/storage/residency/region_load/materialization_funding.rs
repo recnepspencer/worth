@@ -49,16 +49,14 @@ pub(in crate::internal_port::storage::residency) fn times(a: u64, b: usize) -> R
     a.checked_mul(b as u64).ok_or_else(overflow)
 }
 pub(in crate::internal_port::storage::residency) fn array<T>(count: usize) -> Result<u64> {
-    Layout::array::<T>(count)
-        .ok()
-        .and_then(|layout| u64::try_from(layout.size()).ok())
+    worth_foundational::allocation_layout::vec_bytes::<T>(count)
+        .and_then(|size| u64::try_from(size).ok())
         .ok_or_else(overflow)
 }
 pub fn shared<T>() -> Result<u64> {
-    Layout::new::<[usize; 2]>()
-        .extend(Layout::new::<T>())
+    worth_foundational::allocation_layout::arc_layout(Layout::new::<T>())
         .ok()
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+        .and_then(|layout| u64::try_from(layout.size()).ok())
         .ok_or_else(overflow)
 }
 pub fn vector<T>(count: usize) -> Result<u64> {

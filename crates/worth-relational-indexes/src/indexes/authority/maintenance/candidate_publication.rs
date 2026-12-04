@@ -160,8 +160,7 @@ impl CandidateIndexPreparation {
                 work.prepare(
                     width as u64 + 1,
                     (width
-                        + std::mem::size_of::<DerivedIndexGeneration>()
-                        + 2 * std::mem::size_of::<usize>()) as u64,
+                        + worth_foundational::allocation_layout::arc_bytes::<DerivedIndexGeneration>().expect("sized Arc layout")) as u64,
                 )?;
                 basis.replace_admitted(Arc::new(generation.clone()), &mut |units, bytes| {
                     work.prepare(units, bytes)

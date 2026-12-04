@@ -45,7 +45,7 @@ pub(in crate::application_query) fn prepare_parameter_basis_admitted<Name: AsRef
     })?;
     admit(basis.payload().entries().len(), 0).map_err(Admission)?;
     // The digest consumes a copy while the admitted parameter retains its basis.
-    let bytes = basis.payload().owned_allocation_capacity_bytes();
+    let bytes = basis.payload().owned_retained_bytes();
     admit(bytes, bytes).map_err(Admission)?;
     let ready = canonicalization()
         .digest()

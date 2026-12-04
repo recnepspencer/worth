@@ -97,14 +97,11 @@ pub(super) fn locator(
         .fields()
         .iter()
         .try_fold(
-            locator.aspect().aspect_key().as_str().len() + 1,
-            |n, field| n.checked_add(field.as_str().len() + 1),
+            str::len(locator.aspect().aspect_key().as_str()) + 1,
+            |n, field| n.checked_add(str::len(field.as_str()) + 1),
         )
         .ok_or(Denial::WorkBudgetExceeded)?;
-    pay(
-        width as u64,
-        locator.owned_allocation_capacity_bytes() as u64,
-    )?;
+    pay(width as u64, locator.owned_retained_bytes() as u64)?;
     Ok(width)
 }
 pub(super) fn scope(
@@ -112,7 +109,7 @@ pub(super) fn scope(
     locator: &AspectFieldLocator,
     pay: &mut Payment<'_>,
 ) -> Result<(), Denial> {
-    let width = locator.aspect().aspect_key().as_str().len() + 1;
+    let width = str::len(locator.aspect().aspect_key().as_str()) + 1;
     pay(
         (plan.executable_bindings.len() as u64)
             .checked_mul(width as u64)
@@ -123,7 +120,7 @@ pub(super) fn scope(
         .field_path()
         .fields()
         .first()
-        .map_or(1, |field| field.as_str().len() + 1);
+        .map_or(1, |field| str::len(field.as_str()) + 1);
     for binding in &plan.executable_bindings {
         pay(width as u64, 0)?;
         if let worth_foundational::AspectShape::Struct(shape) = binding.contract.shape() {

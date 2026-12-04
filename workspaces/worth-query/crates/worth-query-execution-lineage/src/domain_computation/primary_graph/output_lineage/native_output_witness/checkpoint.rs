@@ -137,7 +137,8 @@ impl SealedNativeOutputWitness {
             .and_then(|bytes| bytes.checked_add(names_bytes))
             .and_then(|bytes| {
                 bytes.checked_add(
-                    std::mem::size_of::<OnceLock<Self>>() + 2 * std::mem::size_of::<usize>(),
+                    worth_foundational::allocation_layout::arc_bytes::<OnceLock<Self>>()
+                        .expect("sized Arc layout"),
                 )
             })
             .and_then(|bytes| u64::try_from(bytes).ok())

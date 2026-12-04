@@ -32,9 +32,9 @@ pub struct SignalDeltaThresholdContract {
 
 impl SignalDeltaThresholdContract {
     /// Backing storage retained by this authored threshold, excluding its inline value.
-    pub fn owned_allocation_capacity_bytes(&self) -> Option<usize> {
+    pub fn owned_retained_bytes(&self) -> Option<usize> {
         self.threshold
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .checked_add(self.unit_identity.capacity())
     }
     pub fn new(

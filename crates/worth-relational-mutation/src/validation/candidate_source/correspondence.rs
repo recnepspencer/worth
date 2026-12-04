@@ -74,11 +74,12 @@ pub fn prepare<'a>(
         return Ok(None);
     }
     let identity = basis.identity();
-    let branch_bytes = identity.branch_id().0.len();
-    let bytes = branch_bytes
-        .checked_add(2 * size_of::<usize>())
-        .and_then(|bytes| u64::try_from(bytes).ok())
-        .ok_or_else(overflow)?;
+    let bytes = worth_foundational::allocation_layout::arc_bytes::<
+        crate::contracts::history::data::coordinates::BranchId,
+    >()
+    .and_then(|header| header.checked_add(identity.branch_id().clone_allocation_bytes()))
+    .and_then(|bytes| u64::try_from(bytes).ok())
+    .ok_or_else(overflow)?;
     let memory = execution
         .reserve_retained_memory(bytes)
         .map_err(|cause| ReadDenial::Request(cause.into()))?;

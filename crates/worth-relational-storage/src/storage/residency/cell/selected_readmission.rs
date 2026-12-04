@@ -66,9 +66,8 @@ fn control_memory(
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<Option<Arc<ExecutionMemoryReservation>>, Stop> {
     let arc = |payload| {
-        std::alloc::Layout::new::<[usize; 2]>()
-            .extend(payload)
-            .map(|value| value.0.pad_to_align().size())
+        worth_foundational::allocation_layout::arc_layout(payload)
+            .map(|value| value.size())
             .map_err(|_| directory_error("region control layout overflow"))
     };
     let bytes = arc(std::alloc::Layout::new::<RelationalRegionResidency>())?

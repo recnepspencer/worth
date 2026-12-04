@@ -226,7 +226,7 @@ pub(super) fn original_copy_scale(
                 .created_entity(execution, created.assigned)
                 .unwrap()
                 .unwrap()
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
         })
         .max()
         .expect("the genuine original includes its keyed row")

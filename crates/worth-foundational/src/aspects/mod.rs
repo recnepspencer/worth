@@ -39,6 +39,7 @@ pub use front_doors::{
 };
 pub use identity::{AspectContractRevision, AspectIdentity};
 pub use keys::AspectKey;
+pub(crate) use masks::mask_paths_retained_bytes;
 pub use masks::{
     AspectMask, AspectMaskContract, DiagnosticMask, MaskAdmissibilityDenial, MutationMask,
     ProjectionMask,

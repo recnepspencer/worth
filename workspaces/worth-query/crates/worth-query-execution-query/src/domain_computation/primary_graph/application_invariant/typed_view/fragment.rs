@@ -170,7 +170,7 @@ impl<S, E: Entity> InvariantRecordRead<'_, '_, S, E> {
                 .and_then(|key| fields.get(key))
             {
                 let bytes = value
-                    .owned_allocation_capacity_bytes()
+                    .owned_retained_bytes()
                     .checked_add(authored.path().len())
                     .and_then(|bytes| {
                         bytes.checked_add(

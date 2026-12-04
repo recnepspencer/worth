@@ -10,8 +10,7 @@ impl CompanionBranchCellCore {
         if let Some(affinity) = self.source_affinity.get() {
             return Ok(Arc::clone(affinity));
         }
-        let bytes = size_of::<ManagedSourceCellAffinity>()
-            .checked_add(2 * size_of::<usize>())
+        let bytes = worth_foundational::allocation_layout::arc_bytes::<ManagedSourceCellAffinity>()
             .and_then(|bytes| bytes.checked_add(self.branch_id.0.len()))
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or(CompanionPreflightStop::PreparationMemoryCounterOverflow)?;

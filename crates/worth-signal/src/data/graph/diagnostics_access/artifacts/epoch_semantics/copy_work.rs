@@ -1,6 +1,8 @@
 //! Work for semantic copies and an Arc copy-on-write lineage stamp.
 use super::{RetainedStoragePreparation, RuntimeArtifactState, SignalError};
-use crate::data::retained_storage::{RetainedStorageCharge as Charge, RetainedStorageMeasurement};
+use crate::data::retained_storage::{
+    arc_allocation_charge, RetainedStorageCharge as Charge, RetainedStorageMeasurement,
+};
 use std::sync::Arc;
 
 pub(super) fn checkpoint_copy(
@@ -25,8 +27,7 @@ pub(super) fn checkpoint_runtime_detach(
     if !shared && Arc::weak_count(runtime) == 0 {
         return Ok(());
     }
-    let cell = Charge::capacity::<RuntimeArtifactState>(1)
-        .and_then(|charge| charge.checked_add(Charge::capacity::<usize>(2)?))
+    let cell = arc_allocation_charge::<RuntimeArtifactState>()
         .map_err(crate::data::graph::runtime::graph::map_node_edit_accounting)?;
     let heap = if shared {
         runtime

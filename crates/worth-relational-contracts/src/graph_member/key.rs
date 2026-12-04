@@ -37,7 +37,8 @@ impl NativeMemberKey {
     ) -> Option<u64> {
         use projected_storage::ProjectedMemberStorageOwnerPort as _;
         let coordinate =
-            std::mem::size_of::<ProjectedMemberCoordinate>() + 2 * std::mem::size_of::<usize>();
+            worth_foundational::allocation_layout::arc_bytes::<ProjectedMemberCoordinate>()
+                .expect("sized Arc layout");
         let bytes = domain
             .owned_bytes()
             .checked_add(case.len())?

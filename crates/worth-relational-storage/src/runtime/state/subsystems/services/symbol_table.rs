@@ -107,10 +107,9 @@ impl RuntimeSymbolTable {
         use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
         crate::execution::request_custody::check_request(request)?;
         let arc_size = |layout: std::alloc::Layout| {
-            std::alloc::Layout::new::<[usize; 2]>()
-                .extend(layout)
+            worth_foundational::allocation_layout::arc_layout(layout)
                 .ok()
-                .map(|(combined, _)| combined.pad_to_align().size())
+                .map(|combined| combined.size())
         };
         let bytes = arc_size(std::alloc::Layout::new::<RwLock<RuntimeSymbolState>>())
             .and_then(|n| {

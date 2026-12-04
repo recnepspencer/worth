@@ -22,7 +22,8 @@ pub struct RelationalCanonicalRecordHistoryCursor {
 impl RelationalCanonicalRecordHistoryCursor {
     /// The new cursor source wrapper shares its canonical envelope and sealed selection.
     pub const fn owned_source_backing_bytes() -> usize {
-        size_of::<RetainedCanonicalRecordHistory>() + 2 * size_of::<usize>()
+        worth_foundational::allocation_layout::arc_bytes::<RetainedCanonicalRecordHistory>()
+            .expect("sized Arc layout")
     }
 
     /// Canonical record patches are the source-visit granule. Selected-aspect

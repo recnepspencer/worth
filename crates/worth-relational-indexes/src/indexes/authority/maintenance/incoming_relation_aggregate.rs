@@ -126,7 +126,9 @@ fn edit(
         let (path, _) = row_copy_bounds::<State>(1, rows.is_inline())?;
         work.prepare(
             1,
-            (path + std::mem::size_of::<State>() + 2 * std::mem::size_of::<usize>()) as u64,
+            (path
+                + worth_foundational::allocation_layout::arc_bytes::<State>()
+                    .expect("sized Arc layout")) as u64,
         )?;
         rows.insert(0, next);
     }

@@ -26,11 +26,8 @@ impl SelectedCheckpointRead {
         source: Arc<dyn RelationalDurableColdSource>,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, Refusal> {
-        let bytes = Layout::new::<(usize, usize)>()
-            .extend(Layout::new::<Backing>())
+        let bytes = worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>())
             .map_err(|_| Refusal::Bounds)?
-            .0
-            .pad_to_align()
             .size();
         let memory = request.reserve_retained_memory(bytes as u64)?;
         let original =

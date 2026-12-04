@@ -66,8 +66,8 @@ impl AuthoredPublicationReads<'_> {
                     for (known, created) in targets.elements() {
                         let work = created
                             .client_key
-                            .owned_allocation_capacity_bytes()
-                            .checked_add(target.client_key.owned_allocation_capacity_bytes())
+                            .owned_retained_bytes()
+                            .checked_add(target.client_key.owned_retained_bytes())
                             .and_then(|bytes| bytes.checked_add(4))
                             .ok_or_else(refuse)?;
                         checkpoint(context, work).map_err(custody::execution_stop)?;
@@ -115,8 +115,8 @@ impl AuthoredPublicationReads<'_> {
                         let work = known
                             .1
                             .client_key
-                            .owned_allocation_capacity_bytes()
-                            .checked_add(supplied.1.client_key.owned_allocation_capacity_bytes())
+                            .owned_retained_bytes()
+                            .checked_add(supplied.1.client_key.owned_retained_bytes())
                             .and_then(|bytes| bytes.checked_add(4))
                             .ok_or_else(refuse)?;
                         checkpoint(context, work).map_err(custody::execution_stop)?;
