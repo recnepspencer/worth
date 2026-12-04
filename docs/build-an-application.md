@@ -9961,9 +9961,9 @@ Memory or Directory Home with `WorthQueryHomeConfig::with_initial_state_rows`
 to declare its initial entity and relation count alongside `with_initial_state`.
 The opener adds 65,536 work units per declared row to its opening allowance.
 This sizes work for ordinary scalar rows. Installed invariants, indexes and
-large field values can use more work. Increase the declared opening allowance
-via the row estimate for expensive rows, or pass a separately funded opening
-request to `with_bootstrap_advancement_from_request`. The serving policy still
+large field values can use more work. For those imports, pass a separately
+funded opening request to `with_bootstrap_advancement_from_request`. The serving
+policy still
 uses its installed work ceiling, which defaults to 2^32 units. The opening
 allowance does not change memory admission.
 
