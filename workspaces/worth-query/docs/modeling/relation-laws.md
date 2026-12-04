@@ -700,7 +700,8 @@ pub struct Contains;
 - A write that makes a shortest path longer than `max_depth`, or the
   closure larger than `max_pairs`, still commits (a revocation always
   lands): the closure goes over budget, holding its edges and no pairs, and
-  authorization over the relation walks it live with the same answers. The
+  authorization over the relation walks it live with the same answers
+  (within the live walk's execution budget). The
   work ledger counts these fallbacks (`authorization_index_fallbacks`) and
   `home.diagnostics().reachability_closures()` names the exceeded limit;
   the first commit whose graph fits again re-derives the closure.
