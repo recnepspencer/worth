@@ -17,7 +17,9 @@ use super::ENTITY_KIND;
 
 /// Subject reach with `deny` subtracted from the live allow path, once with
 /// the closure-answered deny path and once with the same path walked live:
-/// the scopes, or the refusal, agree.
+/// the scopes, or the refusal, agree. Returns whether a comparison ran (a
+/// path shape a deny path may not take is refused by plan validation in
+/// both forms, and there is nothing to compare).
 pub(super) fn assert_deny_paths_agree(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
@@ -26,7 +28,7 @@ pub(super) fn assert_deny_paths_agree(
     live: &RelationalAuthorizationPathPlan,
     indexed: &RelationalAuthorizationPathPlan,
     case: &dyn std::fmt::Debug,
-) {
+) -> bool {
     let reach = |deny: &RelationalAuthorizationPathPlan| {
         let plan = RelationalAuthorizationSubjectReachPlan::try_new(
             snapshot.clone(),
@@ -43,5 +45,7 @@ pub(super) fn assert_deny_paths_agree(
                 .map(|reach| reach.scopes().clone()),
         )
     };
-    assert_eq!(reach(indexed), reach(live), "deny differential: {case:?}");
+    let (indexed, live) = (reach(indexed), reach(live));
+    assert_eq!(indexed, live, "deny differential: {case:?}");
+    indexed.is_some()
 }

@@ -193,7 +193,7 @@ fn an_inclusive_closure_deny_read_ignores_a_cycle_back_to_its_root() {
     case.scope = 1;
     case.crowd = None;
     case.indexed = true;
-    check(&case);
+    assert!(run(&case).1, "the deny differential compared this case");
 }
 
 proptest! {
@@ -216,6 +216,11 @@ proptest! {
 
 /// Evaluate `case` against both oracles; returns the graph edges inspected.
 fn check(case: &Case) -> usize {
+    run(case).0
+}
+
+/// `check`, also reporting whether the deny-path differential compared.
+fn run(case: &Case) -> (usize, bool) {
     let host_request = serial_request();
     let execution = &ExecutionRequest::serial(&host_request);
     let runtime: RelationalRuntime = memory_runtime();
@@ -307,10 +312,12 @@ fn check(case: &Case) -> usize {
         );
     }
 
+    let mut deny_compared = false;
     if closure.is_some() {
         let live_path = path_for(case, &entities, &names, None);
         let at = &snapshot;
-        assert_deny_paths_agree(execution, &runtime, at, principal, &live_path, &path, case);
+        deny_compared =
+            assert_deny_paths_agree(execution, &runtime, at, principal, &live_path, &path, case);
     }
     let reach = runtime
         .observe_subject_reach(
@@ -327,7 +334,7 @@ fn check(case: &Case) -> usize {
         )
         .expect("subject reach is observable");
     assert_eq!(reach.contains(scope), expected.is_some(), "case {case:?}");
-    evidence.counters().adjacency_edges_inspected
+    (evidence.counters().adjacency_edges_inspected, deny_compared)
 }
 
 fn path_for(
