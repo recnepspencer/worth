@@ -49,7 +49,7 @@ same descent.
     its root reference (admission checks sibling order, not nesting).
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/route_descent.rs:22-97 sha256:59cc886f8d95d769311925e65712731a1b0a54a480ce9d3c054195c14e7edeaa
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/route_descent.rs:22-98 sha256:68daedc417d74de69c378c759c8016998ac1f3edb27317391d976dd93c28418c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:90-102 sha256:5553af450aa71128fb68204c918884ade475e17e69d8e691530fce6174d1edea
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:232-253 sha256:e296192ff6673e06f5597abe2ce573909aa69dfdca76bb965c304b2f89f50f61
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader/selected_inline_route.rs:34-89 sha256:12a72408681ef9efefdc75dc405fe9f73fc8c4ae6723303586fa5ed8f1ebe019

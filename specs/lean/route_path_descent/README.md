@@ -20,8 +20,9 @@ so the answers cannot drift. The two maintenance rewrites that copied pages
 the same way (`rewrite_pages`, `selected_segment_rewrite`) use the cursor too.
 
 The cursor compares whole references at every level instead of answering from
-the cached leaf whenever its range holds the record: admission checks that
-sibling ranges are ordered, not that a child's range nests in its parent's.
+the cached leaf whenever its range holds the record: format-level branch
+validation checks sibling order rather than parent-child nesting, and
+`locate_through` does not rely on nesting assumptions.
 
 ## Run
 

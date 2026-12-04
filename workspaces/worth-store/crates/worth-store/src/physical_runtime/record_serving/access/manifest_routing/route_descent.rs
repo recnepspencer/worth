@@ -70,7 +70,7 @@ pub(super) fn locate_through<Blocks: RouteBlocks>(
 
 /// The decoded blocks of the last descent, one per level from the root.
 #[derive(Default)]
-pub(in crate::physical_runtime::record_serving) struct RoutePath {
+pub(super) struct RoutePath {
     levels: Vec<(ManifestBlockReference, PhysicalRootRoutingBlock)>,
 }
 
@@ -83,6 +83,7 @@ impl RoutePath {
         reference: ManifestBlockReference,
         load: impl FnOnce() -> Result<PhysicalRootRoutingBlock, Failure>,
     ) -> Result<&PhysicalRootRoutingBlock, Failure> {
+        debug_assert!(depth <= self.levels.len());
         let held = self
             .levels
             .get(depth)

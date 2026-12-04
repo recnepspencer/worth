@@ -168,9 +168,11 @@ fn a_kept_path_answers_every_record_exactly_as_a_fresh_descent() {
 /// `specs/lean/route_path_descent/RoutePathDescent.lean`.
 #[test]
 fn a_leaf_wider_than_its_root_reference_routes_only_what_the_descent_reaches() {
-    // Admission checks sibling order, not that a child's range nests in its
-    // parent's. A cursor that answered from the cached leaf whenever the leaf
-    // range holds the record would route 8 and 9 here; the descent does not.
+    // Format-level branch validation checks sibling order (not that every
+    // child's range nests inside its parent's); resident admission matches
+    // each block's endpoints against its own reference. A cursor that answered
+    // from the cached leaf whenever the leaf range holds the record would
+    // route 8 and 9 here; `locate_through` does not assume nesting.
     let mut tree = Tree::new(&[&[2, 3], &[6, 8, 9]], Some((2, 7)));
     let mut path = RoutePath::default();
     assert_eq!(tree.through(&mut path, 6), Ok(Some(route(6))));
@@ -212,4 +214,54 @@ fn a_failed_load_refuses_as_a_fresh_descent_does_and_keeps_the_path_sound() {
     tree.failing = None;
     assert_eq!(tree.through(&mut path, 7), Ok(Some(route(7))));
     assert_path_matches_fresh(&mut tree, &(1..=8).collect::<Vec<_>>());
+}
+
+#[test]
+fn replacing_a_mid_level_branch_truncates_deeper_levels_across_load_failure() {
+    let mut blocks = BTreeMap::new();
+    let leaf = |block: u64, ordinals: &[u64]| {
+        let entries = ordinals.iter().copied().map(route).collect();
+        let ref_ = ManifestBlockReference::new(
+            1,
+            block,
+            0,
+            0,
+            id(ordinals[0]),
+            id(ordinals[ordinals.len() - 1]),
+        )
+        .unwrap();
+        (
+            ref_,
+            PhysicalRootRoutingBlock::leaf(TREE, 1, block, entries, CAPACITY).unwrap(),
+        )
+    };
+    let (l1_ref, l1) = leaf(4, &[1, 2]);
+    let (l2_ref, l2) = leaf(5, &[4, 5]);
+    let (l3_ref, l3) = leaf(6, &[10, 11]);
+    blocks.extend([(4, l1), (5, l2), (6, l3)]);
+    let b1 = PhysicalRootRoutingBlock::branch(TREE, 1, 2, 1, vec![l1_ref, l2_ref], CAPACITY)
+        .unwrap();
+    let b2 =
+        PhysicalRootRoutingBlock::branch(TREE, 1, 3, 1, vec![l3_ref], CAPACITY).unwrap();
+    let b1_ref = ManifestBlockReference::new(1, 2, 1, 0, id(1), id(5)).unwrap();
+    let b2_ref = ManifestBlockReference::new(1, 3, 1, 0, id(10), id(11)).unwrap();
+    let root_block =
+        PhysicalRootRoutingBlock::branch(TREE, 1, 1, 2, vec![b1_ref, b2_ref], CAPACITY).unwrap();
+    blocks.extend([(2, b1), (3, b2), (1, root_block)]);
+    let mut tree = Tree {
+        blocks,
+        root: ManifestBlockReference::new(1, 1, 2, 0, id(1), id(11)).unwrap(),
+        failing: None,
+        loads: 0,
+    };
+    let mut path = RoutePath::default();
+    assert_eq!(tree.through(&mut path, 2), Ok(Some(route(2))));
+    assert_eq!(path.levels.len(), 3);
+    tree.failing = Some(6);
+    assert_eq!(tree.through(&mut path, 10), Err(6));
+    assert_eq!(path.levels.len(), 2, "mid-level replacement truncated depth 2");
+    tree.failing = None;
+    assert_eq!(tree.through(&mut path, 10), Ok(Some(route(10))));
+    assert_eq!(path.levels.len(), 3);
+    assert_path_matches_fresh(&mut tree, &(1..=12).collect::<Vec<_>>());
 }
