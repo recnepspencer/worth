@@ -29,10 +29,13 @@ fn additive_foreign_edge_denies_exact_adjacency_and_stales_prior_observation() {
     let current = observe_exact_adjacency(execution, &mut fixture);
 
     assert!(!current.paths()[0].matched());
-    assert_eq!(current.paths()[0].adjacency_lists().len(), 2);
-    assert_eq!(current.counters().adjacency_lists_read, 2);
-    assert_eq!(current.counters().adjacency_edges_inspected, 3);
-    assert_eq!(current.counters().relation_records_inspected, 3);
+    // The point check anchors on the scope: it reads the scope's and the
+    // role's inverse lists, then the role's forward list for the exact
+    // adjacency constraint, which now holds the foreign edge too.
+    assert_eq!(current.paths()[0].adjacency_lists().len(), 3);
+    assert_eq!(current.counters().adjacency_lists_read, 3);
+    assert_eq!(current.counters().adjacency_edges_inspected, 4);
+    assert_eq!(current.counters().relation_records_inspected, 4);
     let current_snapshot = fixture
         .runtime
         .visibility_authority()

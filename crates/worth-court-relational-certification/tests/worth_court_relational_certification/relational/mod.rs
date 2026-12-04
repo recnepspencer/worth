@@ -3,6 +3,7 @@ mod authored_retirement;
 mod authorization_deny_paths;
 mod authorization_reachability;
 mod authorization_reachability_oracle;
+mod point_check;
 
 mod authored_write_history;
 mod branch_basis_admission;

@@ -18,6 +18,26 @@ impl RelationalRuntime {
         admission: &mut A,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RelationalAuthorizationObservationFreshness, Stop<A::Stop>> {
+        if let Some(freshness) = expected.freshness_at(snapshot) {
+            admission.prepare(1, 0).map_err(Stop::Admission)?;
+            execution.record_work(
+                worth_execution::WorkLedgerEvent::AuthorizationVerdictReused,
+                super::runtime_observation::AUTHORIZATION_WORK_IDENTITY,
+            );
+            return Ok(freshness);
+        }
+        let freshness = self.compare_unremembered(expected, snapshot, admission, execution)?;
+        expected.remember_freshness(snapshot, freshness);
+        Ok(freshness)
+    }
+
+    fn compare_unremembered<A: RelationalAuthorizationObservationAdmission>(
+        &self,
+        expected: &RelationalAuthorizationObservationEvidence,
+        snapshot: &SnapshotHandle,
+        admission: &mut A,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<RelationalAuthorizationObservationFreshness, Stop<A::Stop>> {
         let plan = match expected
             .comparison_plan_admitted(snapshot, |work, bytes| admission.prepare(work, bytes))
         {

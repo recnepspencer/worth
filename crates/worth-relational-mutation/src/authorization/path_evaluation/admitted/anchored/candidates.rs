@@ -47,11 +47,17 @@ impl RecordedStep {
         let edge = std::mem::size_of::<(EntityId, RelationId)>() as u64;
         admission::ordered_insert::<A, EntityId>(state.admission, self.outgoing.len(), 1, 0)?;
         admission::prepare(state.admission, 1, edge)?;
-        self.outgoing.entry(source).or_default().push((target, relation));
+        self.outgoing
+            .entry(source)
+            .or_default()
+            .push((target, relation));
         if incoming {
             admission::ordered_insert::<A, EntityId>(state.admission, self.incoming.len(), 1, 0)?;
             admission::prepare(state.admission, 1, edge)?;
-            self.incoming.entry(target).or_default().push((source, relation));
+            self.incoming
+                .entry(target)
+                .or_default()
+                .push((source, relation));
         }
         Ok(())
     }
@@ -86,7 +92,10 @@ pub(super) fn discover<A: RelationalAuthorizationObservationAdmission>(
     let mut backward = vec![anchored(path, length, BTreeSet::from([scope]), state)?];
     let mut steps = Vec::new();
     loop {
-        let backward_layer = backward.last().expect(/* Proof: `backward` starts with the scope layer and only grows. */ "the scope layer is present");
+        let backward_layer = backward.last().expect(
+            /* Proof: `backward` starts with the scope layer and only grows. */
+            "the scope layer is present",
+        );
         if forward.is_empty() || backward_layer.is_empty() {
             return Ok(None);
         }
@@ -98,9 +107,14 @@ pub(super) fn discover<A: RelationalAuthorizationObservationAdmission>(
         loop {
             let traversal = &path.traversals()[backward_ordinal - 1];
             let mut remaining = budget;
-            if let Some((layer, step)) =
-                grow_backward(execution, context, traversal, backward_layer, &mut remaining, state)?
-            {
+            if let Some((layer, step)) = grow_backward(
+                execution,
+                context,
+                traversal,
+                backward_layer,
+                &mut remaining,
+                state,
+            )? {
                 let layer = anchored(path, backward_ordinal - 1, layer, state)?;
                 backward.push(layer);
                 steps.push(step);
@@ -108,9 +122,14 @@ pub(super) fn discover<A: RelationalAuthorizationObservationAdmission>(
             }
             let traversal = &path.traversals()[forward_ordinal];
             let mut remaining = budget;
-            if let Some(layer) =
-                grow_forward(execution, context, traversal, &forward, &mut remaining, state)?
-            {
+            if let Some(layer) = grow_forward(
+                execution,
+                context,
+                traversal,
+                &forward,
+                &mut remaining,
+                state,
+            )? {
                 forward = anchored(path, forward_ordinal + 1, layer, state)?;
                 forward_ordinal += 1;
                 break;
@@ -170,7 +189,8 @@ fn edges<A: RelationalAuthorizationObservationAdmission>(
     budget: &mut usize,
     state: &mut State<'_, A>,
 ) -> ObservationResult<Option<Vec<RelationEdge>>, A> {
-    let Some(edges) = relations::collect_edges(execution, context, entity, traversal, budget, state)?
+    let Some(edges) =
+        relations::collect_edges(execution, context, entity, traversal, budget, state)?
     else {
         return Ok(None);
     };
@@ -192,9 +212,8 @@ fn grow_forward<A: RelationalAuthorizationObservationAdmission>(
 ) -> ObservationResult<Option<BTreeSet<EntityId>>, A> {
     let mut next = BTreeSet::new();
     let (include_self, max_depth) = match traversal.mode() {
-        RelationalAuthorizationTraversalMode::Single | RelationalAuthorizationTraversalMode::All => {
-            (false, 1)
-        }
+        RelationalAuthorizationTraversalMode::Single
+        | RelationalAuthorizationTraversalMode::All => (false, 1),
         RelationalAuthorizationTraversalMode::Transitive {
             include_self,
             max_depth,
@@ -209,7 +228,11 @@ fn grow_forward<A: RelationalAuthorizationObservationAdmission>(
     let mut queue = VecDeque::new();
     for &entity in layer {
         insert(&mut expanded, entity, state)?;
-        admission::prepare(state.admission, 1, std::mem::size_of::<(EntityId, u32)>() as u64)?;
+        admission::prepare(
+            state.admission,
+            1,
+            std::mem::size_of::<(EntityId, u32)>() as u64,
+        )?;
         queue.push_back((entity, 0_u32));
     }
     while let Some((current, depth)) = queue.pop_front() {
@@ -223,7 +246,11 @@ fn grow_forward<A: RelationalAuthorizationObservationAdmission>(
         for edge in edges {
             insert(&mut next, edge.other, state)?;
             if depth + 1 < max_depth && insert(&mut expanded, edge.other, state)? {
-                admission::prepare(state.admission, 1, std::mem::size_of::<(EntityId, u32)>() as u64)?;
+                admission::prepare(
+                    state.admission,
+                    1,
+                    std::mem::size_of::<(EntityId, u32)>() as u64,
+                )?;
                 queue.push_back((edge.other, depth + 1));
             }
         }
@@ -250,9 +277,8 @@ fn grow_backward<A: RelationalAuthorizationObservationAdmission>(
     let mut previous = BTreeSet::new();
     let mut step = RecordedStep::default();
     let (include_self, max_depth, incoming) = match traversal.mode() {
-        RelationalAuthorizationTraversalMode::Single | RelationalAuthorizationTraversalMode::All => {
-            (false, 1, true)
-        }
+        RelationalAuthorizationTraversalMode::Single
+        | RelationalAuthorizationTraversalMode::All => (false, 1, true),
         RelationalAuthorizationTraversalMode::Transitive {
             include_self,
             max_depth,
@@ -267,7 +293,11 @@ fn grow_backward<A: RelationalAuthorizationObservationAdmission>(
     let mut queue = VecDeque::new();
     for &entity in layer {
         insert(&mut expanded, entity, state)?;
-        admission::prepare(state.admission, 1, std::mem::size_of::<(EntityId, u32)>() as u64)?;
+        admission::prepare(
+            state.admission,
+            1,
+            std::mem::size_of::<(EntityId, u32)>() as u64,
+        )?;
         queue.push_back((entity, 0_u32));
     }
     while let Some((current, depth)) = queue.pop_front() {
@@ -282,7 +312,11 @@ fn grow_backward<A: RelationalAuthorizationObservationAdmission>(
             step.record(edge.other, current, edge.relation, incoming, state)?;
             insert(&mut previous, edge.other, state)?;
             if depth + 1 < max_depth && insert(&mut expanded, edge.other, state)? {
-                admission::prepare(state.admission, 1, std::mem::size_of::<(EntityId, u32)>() as u64)?;
+                admission::prepare(
+                    state.admission,
+                    1,
+                    std::mem::size_of::<(EntityId, u32)>() as u64,
+                )?;
                 queue.push_back((edge.other, depth + 1));
             }
         }

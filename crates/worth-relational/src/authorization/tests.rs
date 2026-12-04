@@ -153,7 +153,9 @@ fn revocation_changes_only_new_snapshot_authority() {
     assert_eq!(historical_evidence.counters(), before_evidence.counters());
     assert_eq!(historical_evidence.paths()[0].relations().len(), 2);
     assert!(!after_evidence.paths()[0].matched());
-    assert_eq!(after_evidence.paths()[0].adjacency_lists().len(), 2);
+    // The denial rests on the scope's empty inverse list alone: any new path
+    // must add an edge into the scope, which moves that list.
+    assert_eq!(after_evidence.paths()[0].adjacency_lists().len(), 1);
 }
 
 #[test]

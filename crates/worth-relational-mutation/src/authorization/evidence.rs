@@ -188,6 +188,12 @@ pub struct RelationalAuthorizationObservationEvidence {
     observation_identity: RelationalAuthorizationObservationIdentity,
     paths: Vec<RelationalAuthorizationPathObservation>,
     counters: RelationalAuthorizationObservationCounters,
+    /// The last freshness verdict, keyed by the exact snapshot it compared.
+    /// A snapshot's contents never change and the comparison is a pure
+    /// function of this evidence and that snapshot, so a repeat comparison
+    /// against an equal handle reuses the verdict.
+    freshness:
+        std::sync::Mutex<Option<(SnapshotHandle, RelationalAuthorizationObservationFreshness)>>,
 }
 
 impl RelationalAuthorizationObservationEvidence {
@@ -205,6 +211,41 @@ impl RelationalAuthorizationObservationEvidence {
             observation_identity,
             paths,
             counters,
+            freshness: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// The verdict a previous comparison reached against `snapshot`, if any.
+    pub fn freshness_at(
+        &self,
+        snapshot: &SnapshotHandle,
+    ) -> Option<RelationalAuthorizationObservationFreshness> {
+        let memo = self
+            .freshness
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        memo.as_ref()
+            .filter(|(compared, _)| compared == snapshot)
+            .map(|(_, freshness)| *freshness)
+    }
+
+    /// Remember a completed comparison. Execution stops are never retained:
+    /// they describe the request, not the snapshot.
+    pub fn remember_freshness(
+        &self,
+        snapshot: &SnapshotHandle,
+        freshness: RelationalAuthorizationObservationFreshness,
+    ) {
+        if matches!(
+            freshness,
+            RelationalAuthorizationObservationFreshness::Fresh
+                | RelationalAuthorizationObservationFreshness::Stale
+        ) {
+            *self
+                .freshness
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some((snapshot.clone(), freshness));
         }
     }
 

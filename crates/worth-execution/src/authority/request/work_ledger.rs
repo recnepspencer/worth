@@ -18,4 +18,14 @@ impl<'request> ExecutionRequest<'request, '_> {
             ledger.record(event, identity);
         }
     }
+
+    /// Counts `amount` occurrences of one event when the host call asked for
+    /// a ledger.
+    ///
+    /// Complexity: O(1) without a ledger, O(log identities) with one.
+    pub fn record_work_many(self, event: WorkLedgerEvent, identity: &str, amount: u64) {
+        if let Some(ledger) = self.work_ledger() {
+            ledger.record_many(event, identity, amount);
+        }
+    }
 }

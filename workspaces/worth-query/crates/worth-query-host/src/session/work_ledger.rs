@@ -91,6 +91,33 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
         self.sink.count(Event::ManagedIndexUpdated, Index::NAME)
     }
 
+    /// Authorization paths evaluated against a snapshot, initial checks and
+    /// currentness re-checks alike.
+    pub fn authorization_paths_evaluated(&self) -> u64 {
+        self.authorization(Event::AuthorizationPathEvaluated)
+    }
+
+    /// Adjacency edges authorization evaluations inspected. A point check is
+    /// bounded by its path, not by what the principal can reach.
+    pub fn authorization_edges_inspected(&self) -> u64 {
+        self.authorization(Event::AuthorizationEdgeInspected)
+    }
+
+    /// Authorization currentness verdicts reused because the snapshot had
+    /// already been compared.
+    pub fn authorization_verdicts_reused(&self) -> u64 {
+        self.authorization(Event::AuthorizationVerdictReused)
+    }
+
+    fn authorization(&self, event: Event) -> u64 {
+        self.sink
+            .snapshot()
+            .entries()
+            .filter(|(recorded, _, _)| *recorded == event)
+            .map(|(_, _, count)| count)
+            .sum()
+    }
+
     /// Computations of the Signal node declared at `Node`'s location.
     pub fn signal_node_evals<Node: WorthQueryConditionalNodeMarker<Schema>>(&self) -> u64 {
         let location = Node::node_location();

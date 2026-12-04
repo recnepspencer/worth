@@ -1,16 +1,12 @@
 use crate::authorization::admission::{self, ObservationResult};
 use crate::authorization::{
-    RelationalAuthorizationObservationAdmission,
-    RelationalAuthorizationObservationCounters, RelationalAuthorizationObservationPlan,
-    RelationalAuthorizationPathObservation, RelationalAuthorizationPathPlan,
-    RelationalAuthorizationPathWitness, RelationalAuthorizationTraversal,
-    RelationalAuthorizationTraversalMode,
+    RelationalAuthorizationObservationAdmission, RelationalAuthorizationPathPlan,
+    RelationalAuthorizationTraversal, RelationalAuthorizationTraversalMode,
 };
-use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
-use worth_relational_contracts::internal_port::schema::data::aspect_contracts::lowered_plan::AspectContractPlanCatalog;
-use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
 use std::collections::BTreeSet;
+use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
 
+mod anchored;
 pub mod constraints;
 pub mod field;
 mod modes;
@@ -19,42 +15,11 @@ mod resource_path;
 pub mod state;
 use state::{Context, State, Witness};
 
-pub(in crate::internal_port::authorization) fn evaluate_path<
-    A: RelationalAuthorizationObservationAdmission,
->(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    aspect_plans: &AspectContractPlanCatalog,
-    view: &VisibilityProjectionView,
-    plan: &RelationalAuthorizationObservationPlan,
-    path: &RelationalAuthorizationPathPlan,
-    counters: &mut RelationalAuthorizationObservationCounters,
-    admission: &mut A,
-) -> ObservationResult<RelationalAuthorizationPathObservation, A> {
-    let context = Context { aspect_plans, view };
-    let mut state = State::new(plan.principal(), counters, admission)?;
-    let frontier = reach(execution, &context, plan.principal(), path, &mut state)?;
-    let mut witness = None;
-    for candidate in &frontier {
-        admission::prepare(state.admission, 1, 0)?;
-        if candidate.current() == plan.scope() {
-            admission::array::<A, EntityId>(state.admission, candidate.entities.len())?;
-            witness = Some(RelationalAuthorizationPathWitness::new(
-                candidate.entities.clone(),
-            ));
-            break;
-        }
-    }
-    let dependencies = state.finish()?;
-    Ok(RelationalAuthorizationPathObservation::new(
-        witness.is_some(),
-        witness,
-        dependencies,
-        true,
-    ))
-}
+pub(in crate::internal_port::authorization) use anchored::evaluate_path;
 
 /// Every witness `path` reaches from `principal`, with each step's
-/// constraints applied. Point checks and subject reach share this walk.
+/// constraints applied. Subject reach enumerates with this walk; point
+/// checks anchor on their scope instead (`anchored`).
 pub(in crate::internal_port::authorization) fn reach<
     A: RelationalAuthorizationObservationAdmission,
 >(

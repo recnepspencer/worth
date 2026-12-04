@@ -117,12 +117,35 @@ impl RelationalRuntime {
             .ok_or(Stop::Native(
                 RelationalAuthorizationObservationDenial::SnapshotUnavailable,
             ))?;
-        super::evaluation::evaluate(
+        let evaluation = super::evaluation::evaluate(
             execution,
             self.aspect_plan_catalog(),
             &view,
             plan,
             admission,
-        )
+        )?;
+        record_authorization_work(execution, &evaluation);
+        Ok(evaluation)
     }
+}
+
+/// The work-ledger identity every Relational authorization evaluation files under.
+pub(super) const AUTHORIZATION_WORK_IDENTITY: &str = "relational-authorization";
+
+/// File one evaluation's graph work on the host call's ledger, if it keeps one.
+fn record_authorization_work(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    evaluation: &RelationalAuthorizationEvaluation,
+) {
+    use worth_execution::WorkLedgerEvent as Event;
+    execution.record_work_many(
+        Event::AuthorizationPathEvaluated,
+        AUTHORIZATION_WORK_IDENTITY,
+        evaluation.counters.paths_evaluated as u64,
+    );
+    execution.record_work_many(
+        Event::AuthorizationEdgeInspected,
+        AUTHORIZATION_WORK_IDENTITY,
+        evaluation.counters.adjacency_edges_inspected as u64,
+    );
 }
