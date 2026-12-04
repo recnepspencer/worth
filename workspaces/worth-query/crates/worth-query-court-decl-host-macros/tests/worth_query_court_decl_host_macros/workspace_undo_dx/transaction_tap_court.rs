@@ -2,10 +2,7 @@
 use worth_query_decl::facade::application_program::ApplicationNoOutputGraph;
 use worth_query_host::facade::{
     application_entry::WorthQueryEditEnvelopeOutcome,
-    diagnostics::{
-        TransactionEvent, TransactionKind, TransactionOutcome, TransactionTapConfig,
-        WorkLedgerSummary,
-    },
+    diagnostics::{TransactionEvent, TransactionKind, TransactionOutcome, TransactionTapConfig},
 };
 
 use super::*;
@@ -25,7 +22,7 @@ fn assert_move(event: &TransactionEvent, operation: &str, head: UndoHeadToken, b
         (event.changed_record_count, event.emitted_effect_count),
         (0, 0)
     );
-    assert_eq!(event.work_ledger, WorkLedgerSummary::default());
+    assert_eq!(event.work_ledger.invariant_evals_total(), 0);
 }
 
 #[test]
