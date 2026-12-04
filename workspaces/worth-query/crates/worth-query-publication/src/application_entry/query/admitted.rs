@@ -251,15 +251,29 @@ where
             .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityAdmission)?;
         let (scope_field, scope_value) =
             scope_binding.into_field_parts(principal.principal_identity());
-        let scope = selected
-            .resolve_entity(
-                phase,
-                scope_field,
-                scope_value,
-                self.scope,
-                WorthQueryPrincipalResolutionMode::Ordinary,
-            )
-            .map_err(WorthQueryApplicationRequestQueryDenial::ScopeResolution)?;
+        let (scope, mut scope_read) = if retained.is_none()
+            && binding
+                .query()
+                .read_graph()
+                .managed_index_selection()
+                .is_none()
+        {
+            let (scope, read) = selected
+                .resolve_query_read_scope(phase, scope_field, scope_value, self.scope)
+                .map_err(WorthQueryApplicationRequestQueryDenial::ScopeResolution)?;
+            (scope, Some(read))
+        } else {
+            let scope = selected
+                .resolve_entity(
+                    phase,
+                    scope_field,
+                    scope_value,
+                    self.scope,
+                    WorthQueryPrincipalResolutionMode::Ordinary,
+                )
+                .map_err(WorthQueryApplicationRequestQueryDenial::ScopeResolution)?;
+            (scope, None)
+        };
         let access = WorthQueryApplicationQueryAccessContext::new(&principal, &scope);
         let query_maximum = NonZeroUsize::new(binding.query().read_graph().maximum_result_count())
             .unwrap_or(NonZeroUsize::MAX);
@@ -278,6 +292,11 @@ where
             authority,
         )
         .map_err(WorthQueryApplicationRequestQueryDenial::Admission)?;
+        let plan = if scope_read.is_some() {
+            plan.with_scope_read_custody(&mut scope_read)
+        } else {
+            plan
+        };
         let plan = if self.retain_expression_context {
             plan.retain_expression_context()
         } else {

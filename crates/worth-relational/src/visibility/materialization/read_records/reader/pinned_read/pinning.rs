@@ -37,7 +37,58 @@ impl VisibilityReadContext<'_> {
             .map_err(|stop| denied(Denial::Request(stop.into())))?;
         let (snapshot, basis) = resolve_snapshot_binding(self.runtime, handle)
             .ok_or_else(|| denied(Denial::SnapshotUnavailable))?;
-        let schema_version = basis.projection_root().schema_authority().schema_version();
+        self.pin_snapshot(
+            snapshot,
+            SnapshotReadBasis::New(basis),
+            selected_indexes,
+            request,
+            validate,
+            denied,
+        )
+    }
+
+    /// Continue one read with the Native residency and isolated dictionary
+    /// already admitted for its handle. The installed indexes, naming posture
+    /// and request liveness are observed again for this stage.
+    pub fn continue_snapshot_read(
+        &self,
+        earlier: &RelationalPinnedRead,
+        selected_indexes: &[DerivedIndexId],
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<RelationalPinnedRead, RelationalPinnedReadAdmissionDenial> {
+        use RelationalPinnedReadAdmissionDenial as Denial;
+        request
+            .check_live()
+            .map_err(|stop| Denial::Request(stop.into()))?;
+        let snapshot = earlier.snapshot();
+        if !self.snapshot_is_readable(snapshot) {
+            return Err(Denial::SnapshotUnavailable);
+        }
+        self.pin_snapshot(
+            snapshot.clone(),
+            SnapshotReadBasis::Admitted(earlier.resident_basis()),
+            selected_indexes,
+            request,
+            |_| Ok(()),
+            std::convert::identity,
+        )
+    }
+
+    fn pin_snapshot<E>(
+        &self,
+        snapshot: SnapshotHandle,
+        basis: SnapshotReadBasis<'_>,
+        selected_indexes: &[DerivedIndexId],
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        validate: impl Fn(&crate::indexes::data::DerivedIndexDefinition) -> Result<(), E>,
+        denied: impl Fn(RelationalPinnedReadAdmissionDenial) -> E,
+    ) -> Result<RelationalPinnedRead, E> {
+        use RelationalPinnedReadAdmissionDenial as Denial;
+        let schema_version = basis
+            .selected()
+            .projection_root()
+            .schema_authority()
+            .schema_version();
         let (basis, indexes) = self.pin_indexes(
             basis,
             schema_version,
@@ -116,7 +167,7 @@ impl VisibilityReadContext<'_> {
             evidence_basis,
         };
         let (basis, indexes) = self.pin_indexes(
-            basis,
+            SnapshotReadBasis::New(basis),
             schema_version,
             selected_indexes,
             request,
@@ -166,7 +217,7 @@ impl VisibilityReadContext<'_> {
 
     fn pin_indexes<E>(
         &self,
-        basis: VisibilitySnapshotBasis,
+        basis: SnapshotReadBasis<'_>,
         schema: crate::schema::data::SchemaVersionId,
         selected_indexes: &[DerivedIndexId],
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -184,9 +235,19 @@ impl VisibilityReadContext<'_> {
             validate(&definition)?;
             definitions.push((index, definition));
         }
-        let basis =
-            ResidentVisibilitySnapshotBasis::admit(basis, request, &self.runtime.services.symbols)
-                .map_err(|cause| denied(Denial::Request(cause)))?;
+        let basis = match basis {
+            SnapshotReadBasis::New(basis) => ResidentVisibilitySnapshotBasis::admit(
+                basis,
+                request,
+                &self.runtime.services.symbols,
+            )
+            .map_err(|cause| denied(Denial::Request(cause)))?,
+            SnapshotReadBasis::Admitted(basis) => {
+                crate::execution::check_request(request)
+                    .map_err(|cause| denied(Denial::Request(cause)))?;
+                basis.clone()
+            }
+        };
         if !definitions.is_empty() {
             self.runtime
                 .indexes
@@ -206,6 +267,20 @@ impl VisibilityReadContext<'_> {
                 .map(Into::into)
         });
         Ok((basis, indexes))
+    }
+}
+
+enum SnapshotReadBasis<'a> {
+    New(VisibilitySnapshotBasis),
+    Admitted(&'a ResidentVisibilitySnapshotBasis),
+}
+
+impl SnapshotReadBasis<'_> {
+    fn selected(&self) -> &VisibilitySnapshotBasis {
+        match self {
+            Self::New(basis) => basis,
+            Self::Admitted(resident) => resident.basis(),
+        }
     }
 }
 

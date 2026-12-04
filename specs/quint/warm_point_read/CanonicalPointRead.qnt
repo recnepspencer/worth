@@ -5,6 +5,7 @@ module CanonicalPointRead {
   const CHECK_INCARNATION: bool
   const APPLY_CURRENT_DISCLOSURE: bool
   const CHECK_PRINCIPAL_REVISION: bool
+  const CHECK_SCOPE_SNAPSHOT: bool
 
   type Coordinate = { lifecycleIncarnation: int, commitId: int }
   // The native root's principal revision stands for the exact component basis.
@@ -82,8 +83,16 @@ module CanonicalPointRead {
                  else ""
     if (denial != "") refusal(denial)
     else {
-      denial: "", commitId: coordinate.commitId, value: w.values.get(coordinate.commitId),
-      secret: if (disclose) w.disclosure else true,
+      // Offer the scope resolver's current root even to a historical caller
+      // in this model. The operational handle match must reject a pinned
+      // coordinate from another Native selection.
+      val scopePin = { lifecycleIncarnation: w.lifecycleIncarnation, commitId: w.head }
+      val selected = if (not(CHECK_SCOPE_SNAPSHOT) or scopePin == coordinate)
+                       scopePin else coordinate
+      {
+        denial: "", commitId: selected.commitId, value: w.values.get(selected.commitId),
+        secret: if (disclose) w.disclosure else true,
+      }
     }
   }
 
@@ -154,18 +163,22 @@ module CanonicalPointRead {
 }
 
 module CanonicalPointReadSafety {
-  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true, CHECK_SCOPE_SNAPSHOT = true).* from "./CanonicalPointRead"
 }
 
 module ReusesRetiredIncarnation {
-  import CanonicalPointRead(CHECK_INCARNATION = false, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = false, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true, CHECK_SCOPE_SNAPSHOT = true).* from "./CanonicalPointRead"
 }
 
 module ReusesStaleDisclosure {
-  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = false, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = false, CHECK_PRINCIPAL_REVISION = true, CHECK_SCOPE_SNAPSHOT = true).* from "./CanonicalPointRead"
 }
 
 
 module ReusesRevokedPrincipal {
-  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = false).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = false, CHECK_SCOPE_SNAPSHOT = true).* from "./CanonicalPointRead"
+}
+
+module SubstitutesScopeSnapshotForPinnedRead {
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true, CHECK_SCOPE_SNAPSHOT = false).* from "./CanonicalPointRead"
 }

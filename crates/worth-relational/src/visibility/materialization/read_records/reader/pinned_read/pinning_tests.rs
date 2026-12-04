@@ -100,6 +100,34 @@ fn pinned_read_shares_native_custody_and_outlives_the_runtime() {
             .expect("symbol fixture has identity capacity");
     });
     assert_eq!(read.symbols().symbol("after-pin"), None);
+    let continued = runtime
+        .read_truth()
+        .continue_snapshot_read(&read, &[index], &request)
+        .expect("the scope pin still names the selected Native snapshot");
+    assert_eq!(continued.snapshot(), &snapshot);
+    assert_eq!(
+        continued.index_generation(index),
+        read.index_generation(index)
+    );
+    assert!(std::ptr::eq(
+        &**continued.resident_basis().symbols(),
+        &**read.resident_basis().symbols(),
+    ));
+    assert!(std::ptr::eq(
+        continued.resident_basis().basis().residency(),
+        read.resident_basis().basis().residency(),
+    ));
+    drop(continued);
+    runtime
+        .visibility_authority()
+        .release_snapshot(&snapshot)
+        .unwrap();
+    assert!(matches!(
+        runtime
+            .read_truth()
+            .continue_snapshot_read(&read, &[index], &request),
+        Err(RelationalPinnedReadAdmissionDenial::SnapshotUnavailable),
+    ));
     assert_eq!(projection.retain_pinning_metadata().2, read.symbols());
     assert_eq!(
         read.project_read().retain_pinning_metadata().2,

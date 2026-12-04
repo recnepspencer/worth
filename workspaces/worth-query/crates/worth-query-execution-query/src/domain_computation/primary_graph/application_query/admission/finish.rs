@@ -176,6 +176,7 @@ where
             query,
             principal: access.principal(),
             scope: access.scope(),
+            scope_read: None,
             parameters,
             controls,
             canonical_work: prepared.canonical_work,

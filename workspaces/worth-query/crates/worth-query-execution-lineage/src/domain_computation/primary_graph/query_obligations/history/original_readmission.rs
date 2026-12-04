@@ -35,7 +35,9 @@ impl QueryObligationHistory {
         Ok(WorthQueryProgramSupportInterpretation {
             state: Arc::clone(&self.state),
             revision: *revision,
-            membership: Arc::new(Mutex::new(InterpretationMembership::Durable(identity))),
+            membership: std::sync::OnceLock::from(Arc::new(Mutex::new(
+                InterpretationMembership::Durable(identity),
+            ))),
         })
     }
 }

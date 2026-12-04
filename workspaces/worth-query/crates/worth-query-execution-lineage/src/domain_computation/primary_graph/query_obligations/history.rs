@@ -202,7 +202,7 @@ impl QueryObligationHistory {
         Some(WorthQueryProgramSupportInterpretation {
             state: Arc::clone(&self.state),
             revision: *revision,
-            membership: Arc::new(Mutex::new(InterpretationMembership::Local)),
+            membership: std::sync::OnceLock::new(),
         })
     }
 
@@ -323,7 +323,7 @@ enum SupportUse {
 }
 
 pub struct WorthQueryProgramSupportInterpretation {
-    membership: Arc<Mutex<InterpretationMembership>>,
+    membership: std::sync::OnceLock<Arc<Mutex<InterpretationMembership>>>,
     state: Arc<Mutex<QueryObligationState>>,
     revision: ApplicationProgramRevision,
 }
@@ -347,10 +347,14 @@ impl Drop for WorthQueryProgramSupportInterpretation {
             .entries
             .get_mut(&self.revision)
             .expect("issued interpretation entry");
-        self.membership
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .abandon(&mut entry.retained_interpretations);
+        if let Some(membership) = self.membership.get() {
+            membership
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .abandon(&mut entry.retained_interpretations);
+        } else {
+            InterpretationMembership::Local.abandon(&mut entry.retained_interpretations);
+        }
     }
 }
 
