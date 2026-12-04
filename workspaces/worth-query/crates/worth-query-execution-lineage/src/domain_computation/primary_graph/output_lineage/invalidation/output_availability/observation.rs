@@ -29,6 +29,15 @@ pub trait SourcePublicationReader: Send + Sync {
         at: &PositionedRelationalSnapshot,
     ) -> Result<Option<Arc<MarkState>>, CompanionPreflightStop>;
 
+    fn excludes_current_candidate(
+        &self,
+        candidate: &super::super::super::WorthQueryCurrentOutputCandidate,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &RelationalRuntime,
+        snapshot: &SnapshotHandle,
+        selected: &PositionedRelationalSnapshot,
+    ) -> Result<bool, Stop>;
+
     fn compare(
         &self,
         observed: &ObservedSourcePublication,
@@ -221,6 +230,17 @@ impl SourcePublicationReader for SourceInvalidationOwner {
         at: &PositionedRelationalSnapshot,
     ) -> Result<Option<Arc<MarkState>>, CompanionPreflightStop> {
         self.selection_publication_image(at)
+    }
+
+    fn excludes_current_candidate(
+        &self,
+        candidate: &super::super::super::WorthQueryCurrentOutputCandidate,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &RelationalRuntime,
+        snapshot: &SnapshotHandle,
+        selected: &PositionedRelationalSnapshot,
+    ) -> Result<bool, Stop> {
+        candidate.still_excluded_at(execution, runtime, snapshot, self, selected)
     }
 
     fn compare(

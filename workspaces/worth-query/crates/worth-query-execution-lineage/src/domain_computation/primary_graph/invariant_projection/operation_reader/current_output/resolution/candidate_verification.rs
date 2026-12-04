@@ -148,7 +148,8 @@ impl WorthQueryCurrentOutputCandidate {
     pub(crate) fn still_excluded_at(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        image: &crate::domain_computation::primary_graph::application_attempt::fact::image::FactReadImage<'_>,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
         owner: &SourceInvalidationOwner,
         selected: &PositionedRelationalSnapshot,
     ) -> Result<bool, crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure>{
@@ -180,7 +181,7 @@ impl WorthQueryCurrentOutputCandidate {
             _ => Stop::Unavailable,
         };
         let verifier = owner
-            .capture_full_verification(image.runtime, image.before, selected)
+            .capture_full_verification(runtime, snapshot, selected)
             .map_err(comparison_stop)?;
         Ok(verifier
             .verify_source_view(execution, evidence)

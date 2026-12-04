@@ -9,7 +9,7 @@ use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::invalidation::output_availability::observation::{
-    publication_admission_stop, SourcePublicationReader,
+    bind_owner, publication_admission_stop, SourcePublicationReader,
 };
 use super::invalidation::selection_publication::{publication, SelectionPublication};
 use super::invalidation::SourceInvalidationOwner;
@@ -68,7 +68,7 @@ pub(crate) struct SelectedFamilyFrontier {
     publications: Vec<(SemanticSource, Option<Arc<SelectionPublication>>)>,
     candidates: Frontier,
     excluded: Vec<usize>,
-    owner: Weak<SourceInvalidationOwner>,
+    owner: Weak<dyn SourcePublicationReader>,
     lineage: WeakOutputLineage,
 }
 
@@ -106,7 +106,7 @@ impl SelectedFamilyFrontier {
             publications,
             candidates,
             excluded,
-            owner: Arc::downgrade(owner),
+            owner: bind_owner(owner),
             lineage: lineage.downgrade(),
         })
     }
@@ -191,9 +191,13 @@ impl SelectedFamilyFrontier {
             return Ok(false);
         }
         for &ordinal in &self.excluded {
-            if !resolved.candidates[ordinal]
-                .still_excluded_at(execution, image, &owner, &selected)?
-            {
+            if !owner.excludes_current_candidate(
+                &resolved.candidates[ordinal],
+                execution,
+                image.runtime,
+                image.before,
+                &selected,
+            )? {
                 return Ok(false);
             }
         }
