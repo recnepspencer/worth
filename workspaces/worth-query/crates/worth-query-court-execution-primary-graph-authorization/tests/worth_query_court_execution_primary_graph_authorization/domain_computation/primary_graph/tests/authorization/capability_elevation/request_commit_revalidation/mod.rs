@@ -57,7 +57,7 @@ fn governed_upper_bound_support_is_revalidated_at_request_commit() {
 
     let WorthQueryElevationRequestOutcome::Denied(denial) = world
         .application
-        .compare_and_commit_elevation_request(program, idempotency(74, 74))
+        .compare_and_commit_governance(program, idempotency(74, 74))
     else {
         panic!("revoked upper-bound support must deny before lifecycle effects");
     };
@@ -104,7 +104,7 @@ fn provider_time_rejects_a_request_program_after_its_exact_window_expires() {
         .script(std::iter::repeat_n(time(106), 4));
     let WorthQueryElevationRequestOutcome::Denied(denial) = world
         .application
-        .compare_and_commit_elevation_request(program, idempotency(75, 75))
+        .compare_and_commit_governance(program, idempotency(75, 75))
     else {
         panic!("provider time must deny an expired request program without minting a receipt");
     };

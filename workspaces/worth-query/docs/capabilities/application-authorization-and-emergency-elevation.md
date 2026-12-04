@@ -41,10 +41,8 @@ The stable runtime entry points are methods on
 - `authorize_elevation_approval(...)`
 - `authorize_elevation_close(...)`
 - `authorize_mandatory_review(...)`
-- `compare_and_commit_elevation_request(...)`
-- `compare_and_commit_elevation_approval(...)`
-- `compare_and_commit_elevation_close(...)`
-- `compare_and_commit_mandatory_review(...)`
+- `compare_and_commit_governance(...)` in the appropriate installed program lane.
+  The typed program selects the lifecycle outcome.
 
 Most product code should call a domain-native wrapper over that progression.
 For example, Bank exposes `request_estate_emergency_access(...)` and
@@ -234,6 +232,28 @@ legal review obligation.
 
 Every commit method returns a typed outcome enum. The enum is the next-action
 contract. Do not assume success or flatten it into a boolean.
+
+### Governance commit custody and currentness
+
+Materialization takes the admitted lifecycle binding once, checks the installed
+contract and decision facts, and derives the ordered effects. The sealed
+program owns that binding until settlement. Commit readmits the installation
+and checks live authority, currentness and basis. It consumes the carried proof
+of program exactness.
+
+| Kind | Commit-time currentness | Direct commit refusal |
+| --- | --- | --- |
+| Elevation request | Provider time is in the half-open request window | Direct runtime entry checks publication posture before advancement readmission. A denial carries no predecessor. |
+| Elevation approval | Provider time is in the same half-open window | A direct refusal follows advancement readmission and returns the requested elevation. |
+| Elevation close | Revocation requires provider time before expiry. Expiry closure requires provider time at or after expiry. | A direct refusal follows advancement readmission and returns the approved elevation. |
+| Mandatory review | Explicitly none. The review settles the obligation issued by closure, including after expiry. | A direct refusal follows advancement readmission and returns the review obligation. |
+| Capability revocation | Explicitly none. Live authority and basis comparison govern the transition. | Direct runtime entry checks publication posture before advancement readmission. The command carries no lifecycle predecessor. |
+| Delegation activation | Explicitly none. Live authority and basis comparison govern the transition. | Direct runtime entry checks publication posture before advancement readmission. The command carries no lifecycle predecessor. |
+
+For a windowed commit, the advancement fixes the provider's trusted instant
+before proposing a new commit. Replay resolves retained original meaning
+before this check. Installed program entry uses the program-operation
+authority established by installation.
 
 ## Small Example
 

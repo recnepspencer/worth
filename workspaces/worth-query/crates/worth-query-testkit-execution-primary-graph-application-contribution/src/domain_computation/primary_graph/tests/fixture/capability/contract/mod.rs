@@ -114,7 +114,7 @@ pub fn capability_contract() -> ApplicationCapabilityContract<
     )
     .target(capability_target())
     .constraints(capability_constraints())
-    .delegation(capability_delegation())
+    .delegation(super::governance_commands::activation_delegation())
     .composition(capability_composition())
     .elevation(ApplicationCapabilityElevationRule::not_applicable())
     .build()

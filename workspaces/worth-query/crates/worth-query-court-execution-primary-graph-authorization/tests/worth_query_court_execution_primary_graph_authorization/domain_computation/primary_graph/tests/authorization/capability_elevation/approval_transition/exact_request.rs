@@ -20,7 +20,7 @@ fn exact_request_approval_reobserves_lifecycle_and_commits_two_derived_effects()
 
     let WorthQueryElevationApprovalOutcome::Approved(approved) = world
         .application
-        .compare_and_commit_elevation_approval(program, idempotency(172, 172))
+        .compare_and_commit_governance(program, idempotency(172, 172))
     else {
         panic!("the exact approval transition must commit");
     };

@@ -38,7 +38,7 @@ fn exact_request_commits_query_derived_state_and_returns_one_requested_receipt()
 
         let outcome = world
             .application
-            .compare_and_commit_elevation_request(program, idempotency(71, 71));
+            .compare_and_commit_governance(program, idempotency(71, 71));
         let WorthQueryElevationRequestOutcome::Requested(receipt) = outcome else {
             panic!("the exact request transition must commit: {outcome:?}");
         };

@@ -148,6 +148,7 @@ impl fragment::Record<CapabilityFactsValue> for GrantBindings {
             row.capability_identity.clone()
         })
         .equality_queryable(true)
+        .unique()
         .read_only()
         .and("CapabilityActionField", |row: &CapabilityFactsValue| {
             row.capability_action_field

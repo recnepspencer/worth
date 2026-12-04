@@ -80,7 +80,7 @@ fn lifecycle_replay_resolvers_have_no_replay_for_an_ordinary_admission() {
         .application
         .with_host_advancement(|phase| {
             assert!(matches!(
-                application.resolve_admitted_elevation_close_replay(
+                application.resolve_admitted_governance_replay::<worth_query_execution::facade::primary_graph::governance::ElevationClose, _, _, _>(
                     &phase,
                     &mut admission,
                     idempotency(12, 12)
@@ -93,7 +93,7 @@ fn lifecycle_replay_resolvers_have_no_replay_for_an_ordinary_admission() {
         .application
         .with_host_advancement(|phase| {
             assert!(matches!(
-                application.resolve_admitted_elevation_approval_replay(
+                application.resolve_admitted_governance_replay::<worth_query_execution::facade::primary_graph::governance::ElevationApproval, _, _, _>(
                     &phase,
                     &mut admission,
                     idempotency(12, 12)
@@ -106,7 +106,7 @@ fn lifecycle_replay_resolvers_have_no_replay_for_an_ordinary_admission() {
         .application
         .with_host_advancement(|phase| {
             assert!(matches!(
-                application.resolve_admitted_mandatory_review_replay(
+                application.resolve_admitted_governance_replay::<worth_query_execution::facade::primary_graph::governance::MandatoryReview, _, _, _>(
                     &phase,
                     &mut admission,
                     idempotency(12, 12)

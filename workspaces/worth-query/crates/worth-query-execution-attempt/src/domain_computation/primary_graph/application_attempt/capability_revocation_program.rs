@@ -7,28 +7,52 @@ use worth_query_installation::facade::{
 };
 
 use super::effect_program::WorthQueryApplicationRealizedEffect;
-use super::{
-    WorthQueryApplicationEffectProgram, WorthQueryApplicationObservedFact,
-    WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
-};
+use super::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
-super::governance_materialization::governance_program! {
-    /// Exact `Active -> Revoked` effect minted only from Query-owned transition authority.
-    WorthQueryCapabilityRevocationProgram
+use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};
+use super::provider_execution::elevation_currentness::WorthQueryElevationCommitCurrentness;
+use super::WorthQueryApplicationCommitOutcome;
+use crate::domain_computation::authorization::{
+    WorthQueryAdmittedApplicationOperation, WorthQueryCapabilityRevocationBinding,
+};
+
+super::governance_kind_declaration::governance_kind! {
+    /// Selects the capability revocation lifecycle contract.
+    ///
+    /// The sealed program takes the binding at materialization. Live authority
+    /// and basis comparison govern commit. Direct denial carries no predecessor.
+    CapabilityRevocation => WorthQueryCapabilityRevocationProgram,
+    binding: WorthQueryCapabilityRevocationBinding => take_capability_revocation_binding,
+    target: Entity,
+    required: CapabilityRevocationRequired,
+    mismatch: CapabilityRevocationProgramMismatch,
+    direct_denial: DirectOnly,
+    currentness: None,
+    effects: expected_effects,
+    outcome: WorthQueryApplicationCommitOutcome,
 }
 
-impl<Schema, Operation, Input, Scope>
-    WorthQueryCompleteApplicationReadSet<
-        Schema,
-        Operation,
-        Input,
-        Scope,
-        WorthQueryProjectedApplicationMutation,
-    >
-{
+fn expected_effects<'binding, 'a, S: 'a, O, I, E, Entity: 'a>(
+    binding: &'binding WorthQueryCapabilityRevocationBinding,
+    read_set: &GovernanceReadSet<S, O, I, E>,
+    target: &'a WorthQueryApplicationEntityIdentity<S, Entity>,
+) -> Result<GovernanceEffects<'binding>, WorthQueryApplicationAttemptDenial> {
+    let contracts = read_set.admission.allowed_graph_contract();
+    validate_installed_program(binding.required_field_touch(), contracts)?;
+    validate_target(binding, target, &read_set.core.facts, &read_set.admission)?;
+    let effect = WorthQueryApplicationRealizedEffect::UpdateEntity {
+        entity: binding.target_entity().to_owned(),
+        entity_id: target.entity_id(),
+        fields: BTreeMap::from([(binding.status().clone(), binding.revoked().clone())]),
+    };
+    let effects = vec![effect];
+    Ok(GovernanceEffects::new(effects, 1, None))
+}
+
+impl<Schema, Operation, Input, Scope> GovernanceReadSet<Schema, Operation, Input, Scope> {
     pub fn materialize_capability_revocation_program<Entity>(
         self,
         target: &WorthQueryApplicationEntityIdentity<Schema, Entity>,
@@ -36,23 +60,7 @@ impl<Schema, Operation, Input, Scope>
         WorthQueryCapabilityRevocationProgram<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
     > {
-        let binding = self
-            .admission
-            .capability_revocation_binding()
-            .ok_or_else(|| transition_required(self.admission.operation()))?;
-        validate_installed_program(
-            binding.required_field_touch(),
-            self.admission.allowed_graph_contract(),
-        )?;
-        validate_target(binding, target, &self.core.facts, &self.admission)?;
-        let effect = WorthQueryApplicationRealizedEffect::UpdateEntity {
-            entity: binding.target_entity().to_owned(),
-            entity_id: target.entity_id(),
-            fields: BTreeMap::from([(binding.status().clone(), binding.revoked().clone())]),
-        };
-        Ok(WorthQueryCapabilityRevocationProgram {
-            program: self.materialize_governance_program(vec![effect]),
-        })
+        self.materialize_governance::<CapabilityRevocation, Entity>(target)
     }
 }
 
@@ -123,13 +131,6 @@ fn validate_target<Schema, Entity, Operation, Input, Scope>(
     } else {
         Err(program_mismatch("capability revocation target"))
     }
-}
-
-fn transition_required(subject: impl Into<String>) -> WorthQueryApplicationAttemptDenial {
-    WorthQueryApplicationAttemptDenial::new(
-        WorthQueryApplicationAttemptDenialKind::CapabilityRevocationRequired,
-        subject,
-    )
 }
 
 fn program_mismatch(subject: impl Into<String>) -> WorthQueryApplicationAttemptDenial {

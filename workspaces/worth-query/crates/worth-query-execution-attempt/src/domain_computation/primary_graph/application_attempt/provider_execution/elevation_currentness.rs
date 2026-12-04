@@ -10,6 +10,7 @@ use super::super::super::super::authorization::{
 use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 
 pub enum WorthQueryElevationCommitCurrentness {
+    None,
     Window {
         timeline: ApplicationCapabilityValidityTimeline,
         issued_at: AspectValue,
@@ -23,15 +24,21 @@ pub enum WorthQueryElevationCommitCurrentness {
 }
 
 impl WorthQueryElevationCommitCurrentness {
-    pub fn request(binding: &WorthQueryElevationRequestBinding) -> Self {
+    pub(in crate::domain_computation::primary_graph::application_attempt) fn request(
+        binding: &WorthQueryElevationRequestBinding,
+    ) -> Self {
         Self::new(binding)
     }
 
-    pub fn approval(binding: &WorthQueryElevationApprovalBinding) -> Self {
+    pub(in crate::domain_computation::primary_graph::application_attempt) fn approval(
+        binding: &WorthQueryElevationApprovalBinding,
+    ) -> Self {
         Self::new(binding.requested())
     }
 
-    pub fn close(binding: &WorthQueryElevationCloseBinding) -> Self {
+    pub(in crate::domain_computation::primary_graph::application_attempt) fn close(
+        binding: &WorthQueryElevationCloseBinding,
+    ) -> Self {
         Self::Close {
             timeline: binding.approved().request_binding().supporting().timeline(),
             expires_at: binding.approved().expires_at().clone(),
@@ -49,6 +56,7 @@ impl WorthQueryElevationCommitCurrentness {
 
     pub fn remains_current_at(&self, admitted_at: CanonicalTimestamp) -> bool {
         let timeline = match self {
+            Self::None => return true,
             Self::Window { timeline, .. } | Self::Close { timeline, .. } => *timeline,
         };
         let micros_per_unit = match timeline {
@@ -62,6 +70,7 @@ impl WorthQueryElevationCommitCurrentness {
         };
         let now = micros / micros_per_unit;
         match self {
+            Self::None => true,
             Self::Window {
                 issued_at,
                 expires_at,

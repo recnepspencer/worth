@@ -8,7 +8,7 @@ pub fn install(
 ) -> worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder<
     crate::domain_computation::primary_graph::tests::fixture::IdentityExecutionSchema,
 > {
-    crate::domain_computation::primary_graph::tests::fixture::capability::elevated::contract::install(crate::domain_computation::primary_graph::tests::fixture::capability::contract::install(schema))
+    governance_commands::install(elevated::contract::install(contract::install(schema)))
 }
 
 #[path = "contract/mod.rs"]
@@ -19,3 +19,5 @@ pub mod declaration;
 pub mod elevated;
 #[path = "touch_input_encoding/mod.rs"]
 pub mod touch_input_encoding;
+
+pub mod governance_commands;

@@ -18,6 +18,7 @@ worth-proof = { path = "../../../../crates/worth-proof" }
 worth-query-admission = { path = "../worth-query-admission" }
 worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-execution = { path = "../worth-query-execution" }
+worth-query-execution-contracts = { path = "../worth-query-execution-contracts" }
 worth-query-installation = { path = "../worth-query-installation" }
 worth-query-package-archive = { path = "../worth-query-package-archive" }
 worth-query-testkit-execution-primary-graph-application-attempt = { path = "../worth-query-testkit-execution-primary-graph-application-attempt" }

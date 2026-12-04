@@ -58,6 +58,14 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
 }
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    /// Mark an operation as installed-program-only on the court's owned runtime.
+    #[doc(hidden)]
+    pub fn require_governance_program_for_test<Operation: 'static>(&mut self) {
+        self.inner
+            .program_required_operations
+            .insert(TypeId::of::<Operation>());
+    }
+
     #[doc(hidden)]
     pub fn program_required_operations_for_test(&self) -> &std::collections::HashSet<TypeId> {
         &self.inner.program_required_operations

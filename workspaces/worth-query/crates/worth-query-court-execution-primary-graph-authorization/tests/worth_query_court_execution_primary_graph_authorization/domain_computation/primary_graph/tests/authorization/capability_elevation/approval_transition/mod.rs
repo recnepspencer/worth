@@ -71,7 +71,7 @@ fn exact_request_approval_reobserves_lifecycle_and_commits_two_derived_effects()
 
     let WorthQueryElevationApprovalOutcome::Approved(approved) = world
         .application
-        .compare_and_commit_elevation_approval(program, idempotency(172, 172))
+        .compare_and_commit_governance(program, idempotency(172, 172))
     else {
         panic!("the exact approval transition must commit");
     };
@@ -324,7 +324,7 @@ pub fn approve_exact_request(
         .expect("the approval materialization owns its host call");
     match world
         .application
-        .compare_and_commit_elevation_approval(program, idempotency(172, 172))
+        .compare_and_commit_governance(program, idempotency(172, 172))
     {
         WorthQueryElevationApprovalOutcome::Approved(approved) => approved,
         unexpected => panic!("the canonical approval prerequisite must commit: {unexpected:?}"),

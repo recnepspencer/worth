@@ -163,7 +163,7 @@ fn lifecycle_drift_before_approval_commit_is_stale_and_returns_request_authority
 
     let outcome = world
         .application
-        .compare_and_commit_elevation_approval(program, idempotency(174, 174));
+        .compare_and_commit_governance(program, idempotency(174, 174));
     let WorthQueryElevationApprovalOutcome::Denied(denial, requested) = outcome else {
         panic!("the prior-product approval must deny before effects: {outcome:?}");
     };

@@ -1,11 +1,7 @@
 use worth_foundational::facade::AspectValue;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
-use worth_relational::facade::identity::EntityId;
 
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationStaleAttempt,
-};
+use super::WorthQueryApplicationCommitReceipt;
 use crate::domain_computation::authorization::{
     WorthQueryElevationApprovalBindingPermit, WorthQueryElevationRequestBinding,
 };
@@ -45,37 +41,11 @@ impl WorthQueryRequestedElevation {
         self.binding.capability_authority_identity()
     }
 
-    pub const fn requester(&self) -> EntityId {
-        self.binding.requester()
-    }
-
-    pub const fn resource(&self) -> EntityId {
-        self.binding.resource()
-    }
-
-    pub const fn grant(&self) -> EntityId {
-        self.binding.grant()
-    }
-
-    pub fn action(&self) -> &AspectValue {
-        self.binding.upper_bound().action()
-    }
-
-    pub fn purpose(&self) -> &AspectValue {
-        self.binding.upper_bound().purpose()
-    }
-
-    pub fn field(&self) -> Option<&AspectValue> {
-        self.binding.upper_bound().field()
-    }
-
-    pub fn magnitude(&self) -> Option<&AspectValue> {
-        self.binding.upper_bound().magnitude()
-    }
-
-    pub fn cardinality(&self) -> u32 {
-        self.binding.upper_bound().cardinality()
-    }
+    super::elevation_receipt_subject::elevation_receipt_subject!(
+        self,
+        self.binding,
+        self.binding.upper_bound()
+    );
 
     pub fn elevation_key(&self) -> &str {
         self.binding.elevation_key()
@@ -85,20 +55,8 @@ impl WorthQueryRequestedElevation {
         self.binding.elevation_identity()
     }
 
-    pub const fn reason(&self) -> &AspectValue {
-        self.binding.reason()
-    }
-
     pub const fn requested_status(&self) -> &AspectValue {
         self.binding.requested_status()
-    }
-
-    pub const fn issued_at(&self) -> &AspectValue {
-        self.binding.issued_at()
-    }
-
-    pub const fn expires_at(&self) -> &AspectValue {
-        self.binding.expires_at()
     }
 
     pub fn review_key(&self) -> &str {
@@ -155,96 +113,13 @@ impl WorthQueryRequestedElevation {
     }
 }
 
-/// Every way committing an elevation request can end.
-///
-/// This mirrors the application commit outcome. `Requested` carries the move-only requested-elevation receipt.
-#[derive(Debug)]
-pub enum WorthQueryElevationRequestOutcome {
-    RecoveredCommitted(crate::domain_computation::primary_graph::provider::WorthQueryRecoveredApplicationCommitReceipt),
-    CleanupRequired(Box<super::WorthQueryApplicationCleanupRequired>),
-    /// The product branch moved after the basis. Nothing was committed.
-    ProductStale(crate::domain_computation::WorthQueryProductStaleApplication),
-    /// Some owners moved, but the product head did not. Recover publication.
-    ProductUnpublished(crate::domain_computation::WorthQueryProductUnpublishedApplication),
-    ProductPreparationPending(crate::domain_computation::WorthQueryProductPreparationPending),
-    ProductPreparationRefused(crate::domain_computation::WorthQueryProductPreparationRefused),
-
-    /// Nothing was written; the cause says why.
-    NoEffect(super::WorthQueryApplicationNoEffect),
-    /// This attempt committed the request.
-    Requested(WorthQueryRequestedElevation),
-    /// The basis was stale at compare. Nothing was committed; re-read and retry.
-    Stale(WorthQueryApplicationStaleAttempt),
-    /// The attempt was cancelled before it landed.
-    Cancelled,
-    /// The attempt reached its deadline before it landed.
-    TimedOut,
-    /// The commit was refused before publication.
-    Denied(WorthQueryApplicationCommitDenial),
-    /// The commit's answer was lost, and a re-read found it never landed.
-    Aborted,
-    /// A capacity or lifetime limit stopped the attempt. Retry later.
-    Deferred(super::WorthQueryApplicationCommitDeferred),
-    /// Whether the commit landed is unresolved. Do not retry blindly.
-    Indeterminate,
-}
-
-pub fn requested_outcome(
-    outcome: WorthQueryApplicationCommitOutcome,
-    binding: WorthQueryElevationRequestBinding,
-) -> WorthQueryElevationRequestOutcome {
-    match outcome {
-        WorthQueryApplicationCommitOutcome::OutputAdopted(_) => {
-            WorthQueryElevationRequestOutcome::Denied(
-                WorthQueryApplicationCommitDenial::provider_rejected_with_detail(
-                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderCommit,
-                    "producer output adoption cannot fulfill this authored transition",
-                ),
-            )
-        }
-
-        WorthQueryApplicationCommitOutcome::RecoveredCommitted(receipt) => {
-            WorthQueryElevationRequestOutcome::RecoveredCommitted(receipt)
-        }
-        WorthQueryApplicationCommitOutcome::Committed(commit) => {
-            WorthQueryElevationRequestOutcome::Requested(WorthQueryRequestedElevation::new(
-                binding, commit,
-            ))
-        }
-        WorthQueryApplicationCommitOutcome::Stale(stale) => {
-            WorthQueryElevationRequestOutcome::Stale(stale)
-        }
-        WorthQueryApplicationCommitOutcome::ProductStale(stale) => {
-            WorthQueryElevationRequestOutcome::ProductStale(stale)
-        }
-        WorthQueryApplicationCommitOutcome::Cancelled => {
-            WorthQueryElevationRequestOutcome::Cancelled
-        }
-        WorthQueryApplicationCommitOutcome::TimedOut => WorthQueryElevationRequestOutcome::TimedOut,
-        WorthQueryApplicationCommitOutcome::Denied(denial) => {
-            WorthQueryElevationRequestOutcome::Denied(denial)
-        }
-        WorthQueryApplicationCommitOutcome::Aborted => WorthQueryElevationRequestOutcome::Aborted,
-        WorthQueryApplicationCommitOutcome::Deferred(deferred) => {
-            WorthQueryElevationRequestOutcome::Deferred(deferred)
-        }
-        WorthQueryApplicationCommitOutcome::ProductUnpublished(unpublished) => {
-            WorthQueryElevationRequestOutcome::ProductUnpublished(unpublished)
-        }
-        WorthQueryApplicationCommitOutcome::ProductPreparationPending(owner) => {
-            WorthQueryElevationRequestOutcome::ProductPreparationPending(owner)
-        }
-        WorthQueryApplicationCommitOutcome::ProductPreparationRefused(owner) => {
-            WorthQueryElevationRequestOutcome::ProductPreparationRefused(owner)
-        }
-        WorthQueryApplicationCommitOutcome::NoEffect(no_effect) => {
-            WorthQueryElevationRequestOutcome::NoEffect(no_effect)
-        }
-        WorthQueryApplicationCommitOutcome::CleanupRequired(cleanup) => {
-            WorthQueryElevationRequestOutcome::CleanupRequired(cleanup)
-        }
-        WorthQueryApplicationCommitOutcome::Indeterminate(_) => {
-            WorthQueryElevationRequestOutcome::Indeterminate
-        }
-    }
+super::governance_transition_outcome::governance_transition_outcome! {
+    /// Request commit takes the binding at materialization.
+    /// Provider time must be inside the request window. Direct entry checks
+    /// publication posture before advancement readmission. A denial carries
+    /// no predecessor. Installed entry has no separate direct-denial input.
+    WorthQueryElevationRequestOutcome,
+    Requested(WorthQueryRequestedElevation) = WorthQueryRequestedElevation::new,
+    requested_outcome(WorthQueryElevationRequestBinding),
+    recovered (super::governance_transition_outcome::WorthQueryRecoveredApplicationCommitReceipt),
 }

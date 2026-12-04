@@ -180,17 +180,17 @@ impl<Schema, Operation, Input, Scope>
     }
 
     #[inline]
-    pub(crate) fn delegation_activation_binding(
-        &self,
-    ) -> Option<&WorthQueryDelegationActivationBinding> {
-        self.core.delegation_activation_binding()
+    pub(crate) fn take_delegation_activation_binding(
+        &mut self,
+    ) -> Option<WorthQueryDelegationActivationBinding> {
+        self.core.take_delegation_activation_binding()
     }
 
     #[inline]
-    pub(crate) fn capability_revocation_binding(
-        &self,
-    ) -> Option<&WorthQueryCapabilityRevocationBinding> {
-        self.core.capability_revocation_binding()
+    pub(crate) fn take_capability_revocation_binding(
+        &mut self,
+    ) -> Option<WorthQueryCapabilityRevocationBinding> {
+        self.core.take_capability_revocation_binding()
     }
 
     #[inline]

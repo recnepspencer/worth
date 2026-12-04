@@ -9,7 +9,7 @@ use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_co
 use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::bootstrap_publication::execution_refusals::request;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::inbound_completion::preparation_denial::preparation_denial as completion_preparation_denial;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::inbound_completion::preparation_denial::validation_denial as completion_validation_denial;
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::inbound_completion::WorthQueryInboundCompletionPreparationDenial as Preparation;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Preparation;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenialStage as Stage;
 use worth_query_execution::facade::domain_computation::WorthQueryInboundAdmissionDenial as Retry;
 use worth_query_execution::facade::domain_computation::WorthQueryInboundPendingReason as ReceiptPending;

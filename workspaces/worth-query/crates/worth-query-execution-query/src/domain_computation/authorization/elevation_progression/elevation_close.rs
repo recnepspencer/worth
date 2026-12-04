@@ -32,98 +32,10 @@ use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
-impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
-where
-    Schema: ApplicationSchema,
-{
-    pub fn authorize_elevation_close<Capability, Operation, Input>(
-        &self,
-        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-        approved: WorthQueryApprovedElevation,
-        access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
-        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        preconditions: TypedMutationPreconditions<
-            Schema,
-            Operation,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-    ) -> Result<
-        WorthQueryAdmittedApplicationOperation<
-            Schema,
-            Operation,
-            Input,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-        WorthQueryElevationCloseAuthorizationDenial,
-    >
-    where
-        Operation: ApplicationOperationMarkerIdentity<Schema>,
-        Input: ApplicationCapabilityRequest<Schema, Capability>,
-        Input: 'static,
-    {
-        if let Err(denial) = access.refuse_stale_incarnation(self) {
-            return Err(close_denial(approved, denial));
-        }
-        let execution = match phase.execution_request_for(&self.runtime.product_runtime) {
-            Ok(execution) => execution,
-            Err(_) => return Err(close_denial(approved, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
-        };
-        self.authorize_elevation_close_with_request(
-            &execution,
-            approved,
-            access,
-            operation,
-            preconditions,
-        )
-    }
-
-    pub fn authorize_elevation_close_with_request<Capability, Operation, Input>(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        approved: WorthQueryApprovedElevation,
-        access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
-        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        preconditions: TypedMutationPreconditions<
-            Schema,
-            Operation,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-    ) -> Result<
-        WorthQueryAdmittedApplicationOperation<
-            Schema,
-            Operation,
-            Input,
-            <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-        >,
-        WorthQueryElevationCloseAuthorizationDenial,
-    >
-    where
-        Operation: ApplicationOperationMarkerIdentity<Schema>,
-        Input: ApplicationCapabilityRequest<Schema, Capability>,
-        Input: 'static,
-    {
-        if let Err(denial) = access.refuse_stale_incarnation(self) {
-            return Err(close_denial(approved, denial));
-        }
-        let draft = match bind_close(self, &approved, &access, operation) {
-            Ok(draft) => draft,
-            Err(denial) => return Err(close_denial(approved, denial)),
-        };
-        let admission = match progress_capability_operation(
-            execution,
-            self,
-            access,
-            operation,
-            preconditions,
-            WorthQueryCapabilityOperationProgression::ElevationLifecycle,
-        ) {
-            Ok(admission) => admission,
-            Err(denial) => return Err(close_denial(approved, denial)),
-        };
-        admission
-            .bind_elevation_close(execution, draft.bind(approved))
-            .map_err(|(denial, binding)| close_denial(binding.into_approved(), denial))
-    }
+super::terminal_admission::terminal_admission! {
+    authorize_elevation_close, authorize_elevation_close_with_request,
+    WorthQueryApprovedElevation, WorthQueryElevationCloseAuthorizationDenial, close_denial,
+    bind_close, bind_elevation_close, into_approved,
 }
 
 fn bind_close<Schema, Capability, Operation, Input>(

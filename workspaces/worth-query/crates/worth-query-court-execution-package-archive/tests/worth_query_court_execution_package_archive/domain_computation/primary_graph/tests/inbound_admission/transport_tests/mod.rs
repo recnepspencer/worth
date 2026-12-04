@@ -152,7 +152,7 @@ fn transport_candidate_rejects_another_owner_and_terminal_matches_later_attempt(
         (*(*world.application.runtime_for_test()).primary_provider_for_test()).prepare_installed_transport_completion_candidate_for_test(&host_custody.borrowed_request_for_test(),
             lease.relational_basis_for_test(), &other_owner, &completed, &other_binding,
         ),
-        Err(worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::inbound_completion::WorthQueryInboundCompletionPreparationDenial::DispatchOwnerMismatch)
+        Err(worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial::DispatchOwnerMismatch)
     )) }).expect("the fixture read owns its installed host call");
 
     let evidence = InstalledTransportCompletion::from_observed_dispatch_for_test(

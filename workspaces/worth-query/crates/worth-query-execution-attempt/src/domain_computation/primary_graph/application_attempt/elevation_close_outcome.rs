@@ -2,11 +2,7 @@ use worth_foundational::facade::AspectValue;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
 use worth_relational::facade::identity::EntityId;
 
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationStaleAttempt,
-    WorthQueryApprovedElevation,
-};
+use super::{WorthQueryApplicationCommitReceipt, WorthQueryApprovedElevation};
 use crate::domain_computation::authorization::WorthQueryElevationCloseBinding;
 
 /// Move-only obligation produced only after the approved elevation is closed.
@@ -41,61 +37,12 @@ impl WorthQueryMandatoryReview {
         self.close_commit.canonical_work()
     }
 
-    pub const fn requester(&self) -> EntityId {
-        self.binding.approved().requester()
-    }
-
-    pub const fn approver(&self) -> EntityId {
-        self.binding.approved().approver()
-    }
-
-    pub const fn resource(&self) -> EntityId {
-        self.binding.approved().resource()
-    }
-
-    pub const fn grant(&self) -> EntityId {
-        self.binding.approved().grant()
-    }
-
-    pub const fn elevation(&self) -> EntityId {
-        self.binding.approved().elevation()
-    }
-
-    pub const fn review(&self) -> EntityId {
-        self.binding.approved().review()
-    }
-
-    pub fn action(&self) -> &AspectValue {
-        self.binding.approved().action()
-    }
-
-    pub fn purpose(&self) -> &AspectValue {
-        self.binding.approved().purpose()
-    }
-
-    pub fn field(&self) -> Option<&AspectValue> {
-        self.binding.approved().field()
-    }
-
-    pub fn magnitude(&self) -> Option<&AspectValue> {
-        self.binding.approved().magnitude()
-    }
-
-    pub fn cardinality(&self) -> u32 {
-        self.binding.approved().cardinality()
-    }
-
-    pub const fn reason(&self) -> &AspectValue {
-        self.binding.approved().reason()
-    }
-
-    pub const fn issued_at(&self) -> &AspectValue {
-        self.binding.approved().issued_at()
-    }
-
-    pub const fn expires_at(&self) -> &AspectValue {
-        self.binding.approved().expires_at()
-    }
+    super::elevation_receipt_subject::elevation_receipt_subject!(
+        self,
+        self.binding.approved(),
+        self.binding.approved()
+    );
+    super::elevation_receipt_subject::elevation_receipt_entities!(self, self.binding.approved());
 
     pub const fn approved(&self) -> &WorthQueryApprovedElevation {
         self.binding.approved()
@@ -123,121 +70,20 @@ impl WorthQueryMandatoryReview {
     }
 }
 
-/// Every way committing an elevation close can end.
-///
-/// This mirrors the application commit outcome. `Closed`
-/// carry the move-only mandatory-review obligation. Most variants that did not
-/// land hand the consumed approved elevation back, so it can be committed
-/// again.
-#[derive(Debug)]
-pub enum WorthQueryElevationCloseOutcome {
-    /// Immutable original meaning plus the exact predecessor supplied by this call.
-    RecoveredCommitted {
-        receipt: crate::domain_computation::primary_graph::provider::WorthQueryRecoveredApplicationCommitReceipt,
+super::governance_transition_outcome::governance_transition_outcome! {
+    /// Closing an approved elevation.
+    ///
+    /// The sealed program takes the binding at materialization.
+    /// Provider time must agree with the closure classification. Revocation is
+    /// before expiry and expiry closure is at or after expiry. A direct denial
+    /// returns the approved elevation after advancement readmission.
+    WorthQueryElevationCloseOutcome,
+    Closed(WorthQueryMandatoryReview) = closed,
+    closed_outcome(WorthQueryElevationCloseBinding) => into_approved: WorthQueryApprovedElevation,
+    recovered {
+        receipt: super::governance_transition_outcome::WorthQueryRecoveredApplicationCommitReceipt,
         approved: WorthQueryApprovedElevation,
-    },
-    CleanupRequired(Box<super::WorthQueryApplicationCleanupRequired>),
-    /// The product branch moved after the basis. Nothing was committed.
-    ProductStale(
-        crate::domain_computation::WorthQueryProductStaleApplication,
-        WorthQueryApprovedElevation,
-    ),
-    /// Some owners moved, but the product head did not. Recover publication.
-    ProductUnpublished(crate::domain_computation::WorthQueryProductUnpublishedApplication),
-    ProductPreparationPending(crate::domain_computation::WorthQueryProductPreparationPending),
-    ProductPreparationRefused(crate::domain_computation::WorthQueryProductPreparationRefused),
-
-    /// Nothing was written; the cause says why.
-    NoEffect(
-        super::WorthQueryApplicationNoEffect,
-        WorthQueryApprovedElevation,
-    ),
-    /// This attempt committed the close.
-    Closed(WorthQueryMandatoryReview),
-    /// The basis was stale at compare. Nothing was committed; re-read and retry.
-    Stale(
-        WorthQueryApplicationStaleAttempt,
-        WorthQueryApprovedElevation,
-    ),
-    /// The attempt was cancelled before it landed.
-    Cancelled(WorthQueryApprovedElevation),
-    /// The attempt reached its deadline before it landed.
-    TimedOut,
-    /// The commit was refused before publication.
-    Denied(
-        WorthQueryApplicationCommitDenial,
-        WorthQueryApprovedElevation,
-    ),
-    /// The commit's answer was lost, and a re-read found it never landed.
-    Aborted(WorthQueryApprovedElevation),
-    /// A capacity or lifetime limit stopped the attempt. Retry later.
-    Deferred(super::WorthQueryApplicationCommitDeferred),
-    /// Whether the commit landed is unresolved. Do not retry blindly.
-    Indeterminate,
-}
-
-pub fn closed_outcome(
-    outcome: WorthQueryApplicationCommitOutcome,
-    binding: WorthQueryElevationCloseBinding,
-) -> WorthQueryElevationCloseOutcome {
-    match outcome {
-        WorthQueryApplicationCommitOutcome::OutputAdopted(_) => {
-            WorthQueryElevationCloseOutcome::Denied(
-                WorthQueryApplicationCommitDenial::provider_rejected_with_detail(
-                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderCommit,
-                    "producer output adoption cannot fulfill this authored transition",
-                ),
-                binding.into_approved(),
-            )
-        }
-
-        WorthQueryApplicationCommitOutcome::RecoveredCommitted(receipt) => {
-            WorthQueryElevationCloseOutcome::RecoveredCommitted {
-                receipt,
-                approved: binding.into_approved(),
-            }
-        }
-        WorthQueryApplicationCommitOutcome::Committed(commit) => {
-            WorthQueryElevationCloseOutcome::Closed(closed(binding, commit))
-        }
-        WorthQueryApplicationCommitOutcome::Stale(stale) => {
-            WorthQueryElevationCloseOutcome::Stale(stale, binding.into_approved())
-        }
-        WorthQueryApplicationCommitOutcome::ProductStale(stale) => {
-            WorthQueryElevationCloseOutcome::ProductStale(stale, binding.into_approved())
-        }
-        WorthQueryApplicationCommitOutcome::Cancelled => {
-            WorthQueryElevationCloseOutcome::Cancelled(binding.into_approved())
-        }
-        WorthQueryApplicationCommitOutcome::TimedOut => WorthQueryElevationCloseOutcome::TimedOut,
-        WorthQueryApplicationCommitOutcome::Denied(denial) => {
-            WorthQueryElevationCloseOutcome::Denied(denial, binding.into_approved())
-        }
-        WorthQueryApplicationCommitOutcome::Aborted => {
-            WorthQueryElevationCloseOutcome::Aborted(binding.into_approved())
-        }
-        WorthQueryApplicationCommitOutcome::Deferred(deferred) => {
-            WorthQueryElevationCloseOutcome::Deferred(deferred)
-        }
-        WorthQueryApplicationCommitOutcome::ProductUnpublished(unpublished) => {
-            WorthQueryElevationCloseOutcome::ProductUnpublished(unpublished)
-        }
-        WorthQueryApplicationCommitOutcome::ProductPreparationPending(owner) => {
-            WorthQueryElevationCloseOutcome::ProductPreparationPending(owner)
-        }
-        WorthQueryApplicationCommitOutcome::ProductPreparationRefused(owner) => {
-            WorthQueryElevationCloseOutcome::ProductPreparationRefused(owner)
-        }
-        WorthQueryApplicationCommitOutcome::NoEffect(no_effect) => {
-            WorthQueryElevationCloseOutcome::NoEffect(no_effect, binding.into_approved())
-        }
-        WorthQueryApplicationCommitOutcome::CleanupRequired(cleanup) => {
-            WorthQueryElevationCloseOutcome::CleanupRequired(cleanup)
-        }
-        WorthQueryApplicationCommitOutcome::Indeterminate(_) => {
-            WorthQueryElevationCloseOutcome::Indeterminate
-        }
-    }
+    } using approved,
 }
 
 fn closed(

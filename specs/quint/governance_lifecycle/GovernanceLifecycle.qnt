@@ -1,0 +1,138 @@
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/governance_materialization.rs:1-200 sha256:bdb54e1b35b4840c0981a61b0e473bec0df30696d024b781b443e239ad219b32
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/provider_execution/elevation_currentness.rs:1-107 sha256:d66cdd336bc3dd7f5a4c9d426f20d0985f4a3a35c7abb560e4b644fee7add5b5
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/governance.rs:1-181 sha256:ecfa4dd7ba31d250c7db6e5a3cf1909a880b078291bc6df45a15890e52763961
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/forwarding.rs:1-160 sha256:4fdeb549b3b8df42b8a28db4bfda96eceb6bdc75439de1dee0d68b63cbfced15
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/preparation.rs:151-176 sha256:bb23324e1edcf90178d2c36f448ef90c17b1c72ca520ef31f609c38090555601
+// -*- mode: Bluespec; -*-
+// A single request and its successors, plus independent capability commands.
+// The input record describes what the candidate actually read and will write.
+// Each attempt can present the expected sequence, a wrong subject, or an
+// extra write.
+module LifecycleRules {
+  const CHECKS_EXACT_EFFECTS: bool
+  const CHECKS_EXACT_FACTS: bool
+  const CHECKS_CURRENTNESS: bool
+  const HANDS_BACK_PREDECESSOR: bool
+  const REFUSES_PLAIN_COMMIT: bool
+  const SINGLE_USE_AUTHORITY: bool
+
+  type Candidate = {
+    kind: str,
+    effects: List[str],
+    facts: Set[str],
+    now: int,
+    issued: int,
+    expires: int,
+    closure: str,
+    entrance: str,
+  }
+
+  type Terminal = { kind: str, outcome: str, predecessorReturned: bool }
+  var landed: List[Candidate]
+  var available: Set[str]
+  var last: Terminal
+
+  pure val KINDS = Set("request", "approval", "close", "review", "revocation", "delegation")
+
+  pure def predecessor(kind: str): bool =
+    Set("approval", "close", "review").contains(kind)
+
+  pure def nextKind(kind: str): Set[str] =
+    if (kind == "request") Set("approval")
+    else if (kind == "approval") Set("close")
+    else if (kind == "close") Set("review")
+    else Set()
+
+  pure def exactEffects(kind: str): List[str] =
+    if (kind == "request") List("elevation", "review", "requester", "grant", "obligation", "scope")
+    else if (kind == "approval") List("approve", "approver")
+    else if (kind == "close") List("close")
+    else if (kind == "review") List("complete", "reviewer")
+    else if (kind == "revocation") List("revoke")
+    else List("child", "parent", "grantor", "grantee", "resource")
+
+  pure def exactFacts(kind: str): Set[str] =
+    if (kind == "approval") Set("requested", "support", "review owed", "no approver")
+    else if (kind == "close") Set("approved", "support", "review owed", "no closed at")
+    else if (kind == "review") Set("closed", "review owed", "no reviewer", "no reviewed at")
+    else if (kind == "revocation") Set("active grant", "resource")
+    else Set()
+
+  pure def current(c: Candidate): bool =
+    if (Set("request", "approval").contains(c.kind)) c.issued <= c.now and c.now < c.expires
+    else if (c.kind == "close" and c.closure == "revoked") c.now < c.expires
+    else if (c.kind == "close") c.now >= c.expires
+    // Review settles the recorded obligation after closure, even after expiry.
+    else true
+
+  pure def classify(c: Candidate): str =
+    if (c.entrance == "plain" and REFUSES_PLAIN_COMMIT) "plain refused"
+    else if (c.entrance == "foreign installation") "program mismatch"
+    else if (c.entrance == "direct denied") "direct denied"
+    else if (CHECKS_EXACT_FACTS and c.facts != exactFacts(c.kind)) "program mismatch"
+    else if (CHECKS_EXACT_EFFECTS and c.effects != exactEffects(c.kind)) "program mismatch"
+    else if (CHECKS_CURRENTNESS and not(current(c))) "currentness denied"
+    else if (c.entrance == "stale") "stale"
+    else if (c.entrance == "unresolved") "indeterminate"
+    else "landed"
+
+  action init = all {
+    landed' = List(),
+    available' = Set("request", "revocation", "delegation"),
+    last' = { kind: "", outcome: "", predecessorReturned: false },
+  }
+
+  def records(kind: str): List[Candidate] = landed.select(c => c.kind == kind)
+
+  action submit(c: Candidate): bool = {
+    val prior = records(c.kind).length() > 0
+    val outcome = classify(c)
+    val returned = predecessor(c.kind)
+      and outcome != "landed" and outcome != "indeterminate" and HANDS_BACK_PREDECESSOR
+    val advanced = if (outcome == "landed") nextKind(c.kind) else Set()
+    val consumes = outcome == "landed" or outcome == "indeterminate"
+      or (predecessor(c.kind) and not(returned))
+    all {
+      available.contains(c.kind) or (not(SINGLE_USE_AUTHORITY) and prior),
+      landed' = if (outcome == "landed") landed.append(c) else landed,
+      available' = (if (consumes) available.exclude(Set(c.kind)) else available).union(advanced),
+      last' = { kind: c.kind, outcome: outcome, predecessorReturned: returned },
+    }
+  }
+
+  action step = {
+    nondet kind = oneOf(KINDS)
+    nondet effects = oneOf(Set(exactEffects(kind), exactEffects(kind).append("extra write")))
+    nondet facts = oneOf(Set(exactFacts(kind), exactFacts(kind).union(Set("wrong subject"))))
+    nondet now = oneOf(Set(0, 1, 2))
+    nondet closure = oneOf(Set("revoked", "expired"))
+    nondet entrance = oneOf(Set("installed", "plain", "foreign installation",
+      "direct denied", "stale", "unresolved"))
+    submit({ kind: kind, effects: effects, facts: facts, now: now, issued: 1,
+      expires: 2, closure: closure, entrance: entrance })
+  }
+
+  val ExactMeaning = landed.foldl(true, (ok, c) => ok
+    and c.effects == exactEffects(c.kind) and c.facts == exactFacts(c.kind))
+
+  val DeclaredCurrentness = and {
+    landed.foldl(true, (ok, c) => ok and current(c)),
+    // On a valid closed obligation, expiry alone never produces a refusal.
+    last.kind != "review" or last.outcome != "currentness denied",
+  }
+
+  val SingleUseCustody = and {
+    KINDS.forall(kind => records(kind).length() <= 1),
+    KINDS.forall(kind => records(kind).length() > 0 implies not(available.contains(kind))),
+    (predecessor(last.kind) and last.outcome != "landed" and last.outcome != "indeterminate")
+      implies (last.predecessorReturned and available.contains(last.kind)),
+  }
+
+  val PlainCommitRefused = landed.foldl(true, (ok, c) => ok and c.entrance != "plain")
+}
+
+module GovernanceLifecycle {
+  import LifecycleRules(CHECKS_EXACT_EFFECTS = true, CHECKS_EXACT_FACTS = true,
+    CHECKS_CURRENTNESS = true, HANDS_BACK_PREDECESSOR = true,
+    REFUSES_PLAIN_COMMIT = true, SINGLE_USE_AUTHORITY = true).*
+}

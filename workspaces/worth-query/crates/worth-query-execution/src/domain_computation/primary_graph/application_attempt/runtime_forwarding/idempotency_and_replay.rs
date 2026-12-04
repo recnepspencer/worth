@@ -1,78 +1,6 @@
 //! Thin forwarding shims for `application_attempt` methods onto `worth-query-execution-query`.
 
 #[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_attempt_elevation_approval_replay {
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryElevationApprovalOutcome;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryRequestedElevation;
-    use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub fn resolve_admitted_elevation_approval_replay<Operation, Input, Scope>(
-            &self,
-            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-            admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-        ) -> Result<
-            Option<WorthQueryElevationApprovalOutcome>,
-            (
-                WorthQueryApplicationIdempotencyResolutionDenial,
-                WorthQueryRequestedElevation,
-            ),
-        >
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .resolve_admitted_elevation_approval_replay::<Operation, Input, Scope>(
-                    phase,
-                    admission,
-                    idempotency,
-                )
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_attempt_elevation_close_replay {
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApprovedElevation;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryElevationCloseOutcome;
-    use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub fn resolve_admitted_elevation_close_replay<Operation, Input, Scope>(
-            &self,
-            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-            admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-        ) -> Result<
-            Option<WorthQueryElevationCloseOutcome>,
-            (
-                WorthQueryApplicationIdempotencyResolutionDenial,
-                WorthQueryApprovedElevation,
-            ),
-        >
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .resolve_admitted_elevation_close_replay::<Operation, Input, Scope>(
-                    phase,
-                    admission,
-                    idempotency,
-                )
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_idempotency_resolution {
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
@@ -125,42 +53,6 @@ mod domain_computation_primary_graph_application_attempt_idempotency_resolution 
             self.inner
                 .resolve_admitted_application_idempotency::<Operation, Input, Scope>(
                     phase, admission, binding,
-                )
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_attempt_mandatory_review_replay {
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryMandatoryReview;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryMandatoryReviewOutcome;
-    use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub fn resolve_admitted_mandatory_review_replay<Operation, Input, Scope>(
-            &self,
-            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-            admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-            idempotency: WorthQueryApplicationIdempotencyBinding,
-        ) -> Result<
-            Option<WorthQueryMandatoryReviewOutcome>,
-            (
-                WorthQueryApplicationIdempotencyResolutionDenial,
-                WorthQueryMandatoryReview,
-            ),
-        >
-        where
-            Input: Clone + Send + Sync + 'static,
-        {
-            self.inner
-                .resolve_admitted_mandatory_review_replay::<Operation, Input, Scope>(
-                    phase,
-                    admission,
-                    idempotency,
                 )
         }
     }

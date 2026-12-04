@@ -48,3 +48,5 @@ pub mod structured_input_validation;
 pub mod workflow_approval_revalidation;
 
 mod environment_ceiling;
+
+mod governance_lifecycle;

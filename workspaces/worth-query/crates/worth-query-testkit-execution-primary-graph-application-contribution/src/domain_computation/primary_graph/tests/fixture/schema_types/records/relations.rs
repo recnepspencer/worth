@@ -167,6 +167,8 @@ impl CapabilityReviewer {
 pub struct CapabilityGrantee;
 impl fragment::Relation for CapabilityGrantee {
     const NAME: &'static str = "CapabilityGrantee";
+    const CROSS_CONTEXT: ApplicationRelationCrossContextPolicy =
+        ApplicationRelationCrossContextPolicy::AllowExplicit;
     type To = CapabilityGrant;
 }
 impl CapabilityGrantee {
@@ -178,6 +180,8 @@ impl CapabilityGrantee {
 pub struct CapabilityGrantor;
 impl fragment::Relation for CapabilityGrantor {
     const NAME: &'static str = "CapabilityGrantor";
+    const CROSS_CONTEXT: ApplicationRelationCrossContextPolicy =
+        ApplicationRelationCrossContextPolicy::AllowExplicit;
     type To = CapabilityGrant;
 }
 impl CapabilityGrantor {
@@ -200,6 +204,8 @@ impl CapabilityCustodian {
 pub struct CapabilityResource;
 impl fragment::Relation for CapabilityResource {
     const NAME: &'static str = "CapabilityResource";
+    const CROSS_CONTEXT: ApplicationRelationCrossContextPolicy =
+        ApplicationRelationCrossContextPolicy::AllowExplicit;
     type To = Account;
 }
 impl CapabilityResource {
@@ -211,6 +217,8 @@ impl CapabilityResource {
 pub struct CapabilityRelated;
 impl fragment::Relation for CapabilityRelated {
     const NAME: &'static str = "CapabilityRelated";
+    const CROSS_CONTEXT: ApplicationRelationCrossContextPolicy =
+        ApplicationRelationCrossContextPolicy::AllowExplicit;
     type To = Account;
 }
 impl CapabilityRelated {
@@ -222,6 +230,8 @@ impl CapabilityRelated {
 pub struct CapabilityParent;
 impl fragment::Relation for CapabilityParent {
     const NAME: &'static str = "CapabilityParent";
+    const CROSS_CONTEXT: ApplicationRelationCrossContextPolicy =
+        ApplicationRelationCrossContextPolicy::AllowExplicit;
     type To = CapabilityGrant;
 }
 impl CapabilityParent {
