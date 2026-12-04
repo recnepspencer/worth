@@ -8,6 +8,7 @@ mod committed_snapshot_reader;
 mod dirty_frame_ceiling;
 mod exact_retry;
 mod inline_chain_recovery;
+mod published_selection_tail;
 mod seam_kill_sweep;
 mod torn_wal_tail;
 

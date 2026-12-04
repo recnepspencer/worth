@@ -1,6 +1,9 @@
-//! WAL-first foreground staging: a WAL-durable member's data frames and its
-//! successor-root frames become committed resident bytes. Nothing is written,
-//! synchronized or renamed; checkpoint publishes them later.
+//! WAL-first foreground staging: a WAL-durable member's data frames and the
+//! frames readers of its successor root reach become committed resident
+//! bytes. Nothing is written, synchronized or renamed; checkpoint publishes
+//! them later. The successor's root-selection tail is not staged: only the
+//! root a checkpoint publishes writes one, so the commit keeps its
+//! descriptor.
 
 use std::num::{NonZeroU64, NonZeroUsize};
 
@@ -9,14 +12,16 @@ use worth_store_physical_format::RecordArtifactFile;
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::PhysicalDataEffectSettlement;
-use crate::physical_runtime::record_serving::publication::StagedRootPublicationCandidate;
+use crate::physical_runtime::record_serving::publication::{
+    RootSelectionTail, StagedRootPublicationCandidate,
+};
 use crate::physical_runtime::record_serving::{
-    StagedCandidateFrame,
     publication::PublicationPlan,
     residency::frame_ports::{
         CandidateFrame, CandidateFrameCoordinate, CandidateFrameRole,
         StoreCandidateFramePublicationSession,
     },
+    StagedCandidateFrame,
 };
 use crate::physical_runtime::{
     DataDispatchedPhysicalMutation, DataSettledPhysicalMutation,
@@ -37,6 +42,7 @@ pub(super) enum StagingFailure {
 pub(super) struct StagedCommit {
     pub(super) root: StagedRootPublicationCandidate,
     pub(super) frames: Vec<StagedCandidateFrame>,
+    pub(super) tail: RootSelectionTail,
 }
 
 impl RecordPublicationDirector {
@@ -54,9 +60,13 @@ impl RecordPublicationDirector {
             Err(_) => return Err(discard(frames, StagingFailure::Data)),
         };
         match self.stage_settled_root(settled) {
-            Ok((root, root_frames)) => {
+            Ok(StagedRoot {
+                root,
+                frames: root_frames,
+                tail,
+            }) => {
                 frames.extend(root_frames);
-                Ok(StagedCommit { root, frames })
+                Ok(StagedCommit { root, frames, tail })
             }
             Err(()) => Err(discard(frames, StagingFailure::RootPreparation)),
         }
@@ -102,7 +112,7 @@ impl RecordPublicationDirector {
                     effects.push(PhysicalDataEffectSettlement::staged(
                         basis,
                         staged.coordinate(),
-                        staged.payload_digest(),
+                        staged.digest_resident_payload(),
                     ));
                     frames.push(staged);
                 }
@@ -125,7 +135,7 @@ impl RecordPublicationDirector {
     fn stage_settled_root(
         &self,
         settled: DataSettledPhysicalMutationMembers,
-    ) -> Result<(StagedRootPublicationCandidate, Vec<StagedCandidateFrame>), ()> {
+    ) -> Result<StagedRoot, ()> {
         let (current_root, current_free_space) = self.root_owner.snapshot();
         if settled
             .members()
@@ -150,13 +160,20 @@ impl RecordPublicationDirector {
         &self,
         candidate: RootPublicationCandidatePlan,
         allocation: &ForegroundWriteAllocationGrant,
-    ) -> Result<(StagedRootPublicationCandidate, Vec<StagedCandidateFrame>), ()> {
-        let declaration = candidate.frame_set().map_err(|_| ())?;
+    ) -> Result<StagedRoot, ()> {
+        let declaration = candidate.committed_frame_set().map_err(|_| ())?;
+        let (basis, mut plan) = candidate.into_write_parts();
+        let tail = RootSelectionTail::new(
+            self.durability.store_identity(),
+            self.format.declaration(),
+            plan.candidate,
+            plan.generation,
+        )
+        .ok_or(())?;
         let mut residency = self
             .residency
             .begin_candidate_publication(allocation, declaration)
             .map_err(|_| ())?;
-        let (basis, mut plan) = candidate.into_write_parts();
         let frames = stage_root_frames(&mut plan, &mut residency)?;
         if residency.require_complete().is_err() {
             return Err(discard(frames, ()));
@@ -167,20 +184,27 @@ impl RecordPublicationDirector {
             .collect::<Vec<_>>();
         artifacts.sort_unstable();
         artifacts.dedup();
-        Ok((
-            basis.complete_stage(plan, artifacts.into_boxed_slice()),
+        Ok(StagedRoot {
+            root: basis.complete_stage(plan, artifacts.into_boxed_slice()),
             frames,
-        ))
+            tail,
+        })
     }
 }
 
-/// Stages manifests, the root manifest, both selector candidates and the
-/// catalog candidate in the order a root publication writes them.
+struct StagedRoot {
+    root: StagedRootPublicationCandidate,
+    frames: Vec<StagedCandidateFrame>,
+    tail: RootSelectionTail,
+}
+
+/// Stages manifests and the root manifest in the order a root publication
+/// writes them.
 fn stage_root_frames(
     plan: &mut PublicationPlan,
     residency: &mut StoreCandidateFramePublicationSession<'_>,
 ) -> Result<Vec<StagedCandidateFrame>, ()> {
-    let mut targets = Vec::with_capacity(plan.manifests.len() + 4);
+    let mut targets = Vec::with_capacity(plan.manifests.len() + 1);
     for (target, bytes) in &mut plan.manifests {
         let role = if matches!(target.artifact(), RecordArtifactFile::ExtentArena { .. }) {
             CandidateFrameRole::ExtentManifest
@@ -197,21 +221,6 @@ fn stage_root_frames(
         CandidateFrameRole::RootManifest,
         CandidateFrameCoordinate::new(plan.root, 0),
         std::mem::take(&mut plan.root_bytes),
-    ));
-    targets.push((
-        CandidateFrameRole::RootSelectorCandidate,
-        CandidateFrameCoordinate::new(plan.previous_selector_candidate, 0),
-        std::mem::take(&mut plan.previous_selector_bytes),
-    ));
-    targets.push((
-        CandidateFrameRole::RootSelectorCandidate,
-        CandidateFrameCoordinate::new(plan.current_selector_candidate, 0),
-        std::mem::take(&mut plan.current_selector_bytes),
-    ));
-    targets.push((
-        CandidateFrameRole::CatalogCandidate,
-        CandidateFrameCoordinate::new(plan.candidate, 0),
-        std::mem::take(&mut plan.catalog_bytes),
     ));
     let mut frames = Vec::with_capacity(targets.len());
     for (role, coordinate, bytes) in targets {

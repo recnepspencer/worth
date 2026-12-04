@@ -60,7 +60,8 @@ pub(in crate::physical_runtime::record_serving) use plan::{
     CandidateDataArtifact, PublicationPlan,
 };
 pub(in crate::physical_runtime) use root_candidate::{
-    PreparedPhysicalRootCandidate, StagedRootPublicationCandidate, WrittenRootPublicationCandidate,
+    PreparedPhysicalRootCandidate, RootSelectionTail, StagedRootPublicationCandidate,
+    WrittenRootPublicationCandidate,
 };
 pub use root_candidate::{RootPublicationCandidatePlan, RootPublicationPlanningMembers};
 pub(in crate::physical_runtime::record_serving) use root_candidate_writes::{

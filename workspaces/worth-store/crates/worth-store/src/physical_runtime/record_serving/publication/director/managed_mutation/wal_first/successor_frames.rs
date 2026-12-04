@@ -47,8 +47,9 @@ pub(super) fn bound(
         capacity,
     ));
 
-    // Root, free-space header, two selectors and catalog are always staged.
-    5_u64
+    // The root and free-space header are always staged; the root-selection
+    // tail never is (checkpoint writes only the published root's).
+    2_u64
         .saturating_add(planned.payload_manifests.len() as u64)
         .saturating_add(routing)
         .saturating_add(membership)

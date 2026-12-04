@@ -13,7 +13,7 @@ use crate::physical_runtime::durability::{
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
 };
 use crate::physical_runtime::record_serving::{
-    RecordAppendDenial, residency::frame_ports::CandidateFrameSet,
+    residency::frame_ports::CandidateFrameSet, RecordAppendDenial,
 };
 use crate::physical_runtime::{
     PhysicalDurabilityGroupBasis, PhysicalRootPublicationMemberIdentity,
@@ -98,6 +98,12 @@ impl RootPublicationCandidatePlan {
         &self,
     ) -> Result<CandidateFrameSet, RecordAppendDenial> {
         self.plan[0].root_candidate_frame_set()
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn committed_frame_set(
+        &self,
+    ) -> Result<CandidateFrameSet, RecordAppendDenial> {
+        self.plan[0].committed_root_frame_set()
     }
 
     pub(in crate::physical_runtime::record_serving) fn into_write_parts(
