@@ -3,9 +3,9 @@
 
 use worth_foundational::facade::{ExecutionBudget, ExecutionRequestPolicy};
 
-// Includes the per-row allowance for graph admission, index creation and
-// the byte work of serializing canonical records with small scalar fields.
-const INITIAL_STATE_WORK_PER_ROW: u64 = 1 << 16;
+// An opening allowance covers graph admission, index and invariant work,
+// and byte work across canonical preparation and publication.
+const INITIAL_STATE_WORK_PER_ROW: u64 = 1 << 22;
 
 pub(super) fn opening_policy(
     policy: ExecutionRequestPolicy,

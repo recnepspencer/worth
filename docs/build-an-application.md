@@ -9959,7 +9959,7 @@ Each seed batch, and the final bootstrap publication, is one canonical commit
 whose artifact encodes exactly the rows that batch installs. Open a desktop
 Memory or Directory Home with `WorthQueryHomeConfig::with_initial_state_rows`
 to declare its initial entity and relation count alongside `with_initial_state`.
-The opener adds 65,536 work units per declared row to its opening allowance.
+The opener adds 4,194,304 work units per declared row to its opening allowance.
 This sizes work for ordinary scalar rows. Installed invariants, indexes and
 large field values can use more work. For those imports, pass a separately
 funded opening request to `with_bootstrap_advancement_from_request`. The serving
