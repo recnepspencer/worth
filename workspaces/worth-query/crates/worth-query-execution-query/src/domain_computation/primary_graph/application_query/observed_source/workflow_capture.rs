@@ -68,7 +68,7 @@ impl<S: worth_query_installation::facade::ApplicationSchema>
             ));
         }
         source.validate_affinity(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             self.request_basis()
                 .application_basis()

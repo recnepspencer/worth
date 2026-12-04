@@ -28,13 +28,13 @@ impl WorthQueryAdmittedApplicationConditionalDefinitionRuntimeExt
         successor: AdmittedSuccessor,
     ) -> Self {
         Self::from_admitted_parts(
-            application.runtime.authority_identity(),
+            application.authority_identity(),
             application.installed_schema().binding_identity(),
             product.observation().clone(),
             identity,
             successor,
-            application.runtime.bridge.conditional_operations(),
-            Arc::clone(&application.runtime.product_runtime.activations_ref()),
+            application.bridge.conditional_operations(),
+            Arc::clone(&application.product_runtime.activations_ref()),
         )
     }
 }

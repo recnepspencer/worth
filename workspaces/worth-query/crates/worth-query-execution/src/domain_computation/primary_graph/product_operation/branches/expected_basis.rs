@@ -4,7 +4,7 @@ use crate::basis::{
     WorthQueryExpectedProductBasisDescription, WorthQueryProductBranchAdmissionDenial,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -44,13 +44,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
         use WorthQueryExpectedProductBasisSelectionDenial as Denial;
         let application = self.application;
         let execution =
-            execution_request_for(phase, application.inner.runtime.product_runtime_ref()).map_err(
-                |_| {
-                    Denial::Admission(WorthQueryProductBranchAdmissionDenial::Refused(
-                        crate::basis::WorthQueryProductBranchAdmissionRefusalKind::ForeignPhase,
-                    ))
-                },
-            )?;
+            execution_request_for(phase, &application.inner.product_runtime).map_err(|_| {
+                Denial::Admission(WorthQueryProductBranchAdmissionDenial::Refused(
+                    crate::basis::WorthQueryProductBranchAdmissionRefusalKind::ForeignPhase,
+                ))
+            })?;
         check_live(&execution)?;
         let (supported, actual) = description.version();
         if actual != supported {
@@ -58,11 +56,12 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
         }
         let product = application
             .inner
+            .outputs
+            .output_demands
             .admit_with_observation_room(|| {
                 application
                     .inner
-                    .runtime
-                    .product_runtime_ref()
+                    .product_runtime
                     .readmit_product_reference(description.world())
             })
             .map_err(Denial::Admission)?;
@@ -76,8 +75,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
             }
             application
                 .inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .graph_ref()
                 .with_runtime(&execution, |runtime| {
                     runtime
@@ -95,8 +93,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
         // therefore be checked by that same owner before composing the selection.
         let (native, currentness) = application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {
                 let port = runtime.owner_component_services().basis_port();

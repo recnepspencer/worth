@@ -5,7 +5,7 @@ use super::import_vocabulary::{
 use super::undo::{HomeRedoTip, HomeUndoStep};
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
-    HomePromotionIntent, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
+    HomePromotionIntent, HomeReviewChoice, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
 };
 use super::wire::Frame;
 use sha2::{Digest, Sha256};
@@ -13,7 +13,7 @@ use worth_foundational::facade::HomeIdentity;
 use worth_runtime_world::facade::PinId;
 
 pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
-pub(super) const VERSION: u16 = 6;
+pub(super) const VERSION: u16 = 7;
 const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8 + 8;
 pub(super) const CHECKSUM_BYTES: usize = 32;
 
@@ -22,7 +22,7 @@ pub(super) const CHECKSUM_BYTES: usize = 32;
 pub(super) const MAXIMUM_FRAME_BYTES: u64 = (HEADER_BYTES
     + CHECKSUM_BYTES
     + 7 * (4 + MAXIMUM_TEXT_BYTES)
-    + 5 * MAXIMUM_IMPORTED_RESOLUTIONS
+    + (6 + HomeReviewChoice::MAX_BYTES) * MAXIMUM_IMPORTED_RESOLUTIONS
     + 8 * MAXIMUM_IMPORTED_COMMITS
     + 512) as u64;
 
@@ -45,7 +45,7 @@ pub(super) enum CustodyRecord {
         review: HomeReviewId,
         revision: u64,
         conflict: u32,
-        choice: u8,
+        choice: HomeReviewChoice,
         author: HomeCustodyPrincipal,
     },
     ReviewSealed {
@@ -214,7 +214,7 @@ fn emit(
         } => {
             out.review(1, *review, *revision);
             out.bytes(&conflict.to_le_bytes());
-            out.tag(*choice);
+            out.choice(choice);
             out.principal(author);
         }
         CustodyRecord::ReviewSealed {
@@ -352,7 +352,7 @@ pub(super) fn encode_import(import: &HomeReviewImport, out: &mut Frame<'_>) {
     out.bytes(&(import.resolutions.len() as u32).to_le_bytes());
     for (conflict, side) in &import.resolutions {
         out.bytes(&conflict.to_le_bytes());
-        out.tag(*side);
+        out.choice(side);
     }
 }
 

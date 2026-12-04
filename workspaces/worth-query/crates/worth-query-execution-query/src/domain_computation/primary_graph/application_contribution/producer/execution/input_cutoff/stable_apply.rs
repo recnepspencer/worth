@@ -18,10 +18,9 @@ where
     Binding: WorthQueryApplicationProducerBinding<Schema>,
 {
     let scope = operation.operation_scope_binding();
-    let handle = &runtime.runtime.primary_provider.graph_ref();
+    let handle = &runtime.primary_provider.graph_ref();
     let source_owner = &handle.source_owner_ref().invalidation_owner;
     let lane = runtime
-        .runtime
         .primary_provider
         .application_branch_commit_lane(observation);
 
@@ -57,7 +56,7 @@ where
             ),
         })?;
     let displaced = publication.displaced_settlement();
-    let published = publication.publish(&operation.retain_admitted_request(), operation.operation(), observation, &runtime.runtime.product_runtime.owner_ref().observation_port(), registration, execution).map_err(|stop| match stop {
+    let published = publication.publish(&operation.retain_admitted_request(), operation.operation(), observation, &runtime.product_runtime.owner_ref().observation_port(), registration, execution).map_err(|stop| match stop {
         crate::domain_computation::primary_graph::output_lineage::StablePublicationStop::Demand(stop) => ProducerExecutionStop::ExecutionStopped(stop),
         crate::domain_computation::primary_graph::output_lineage::StablePublicationStop::RequestAuthority(stop) => super::denial::request_authority_denied(Binding::IDENTITY, stop),
     })?;

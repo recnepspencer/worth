@@ -55,7 +55,6 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             .map_err(|stop| self.record_control_refusal(Stop::Basis(stop)))?;
         if let Some(head_security) = self.head_security {
             let security = application
-                .runtime
                 .product_runtime
                 .security_observation_for(execution, head_security.product())
                 .map_err(|stop| {

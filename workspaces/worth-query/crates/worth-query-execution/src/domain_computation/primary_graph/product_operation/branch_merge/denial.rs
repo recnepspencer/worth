@@ -13,6 +13,8 @@ use worth_runtime_world::facade::{
 
 #[derive(Debug)]
 pub enum WorthQueryBranchMergeDenial {
+    /// The resolution would leave an owned child without its selected parent.
+    OwnedParentMissing,
     /// The required canonical naming history could not be read.
     NamingHistoryUnavailable,
     /// The naming index will reach this basis once its publication settles.
@@ -259,6 +261,7 @@ impl From<NoEffectCause> for WorthQueryBranchMergeDenial {
 worth_query_admission::query_denial_report!(
     WorthQueryBranchMergeDenial, "query.execution.branch_merge", "The merge was refused.",
     match {
+        Self::OwnedParentMissing => (code "query.merge.owned_parent_missing", Conflict),
         Self::NamingHistoryUnavailable => (code "query.execution.branch_merge.naming_history_unavailable", InvalidInput),
         Self::SettlementInFlight { .. } => (code "query.execution.branch_merge.settlement_in_flight", Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::DerivedOutputMergeNotYetAdmitted => (code "query.execution.branch_merge.derived_output_merge_not_yet_admitted", InvalidInput),

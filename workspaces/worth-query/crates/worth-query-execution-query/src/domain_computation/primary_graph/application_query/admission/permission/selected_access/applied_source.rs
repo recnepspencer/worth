@@ -52,7 +52,7 @@ impl<'a, S: ApplicationSchema, P, I, E> SelectedIssuedAccessRoot<'a, S, P, I, E>
         let Some(truth) = &self.applied_source else {
             return Ok(());
         };
-        let graph = runtime.runtime.primary_graph().ok_or_else(|| {
+        let graph = runtime.primary_graph().ok_or_else(|| {
             super::super::denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::RuntimeSupportUnavailable,
                 subject,

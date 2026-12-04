@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::application_contribution::advancem
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -119,10 +119,10 @@ where
         Producer: WorthQueryApplicationProducerBinding<Schema>,
     {
         let (application, product, application_basis) = self.into_parts();
-        let execution_request =
-            execution_request_for(phase, application.inner.runtime.product_runtime_ref()).map_err(
-                |cause| WorthQueryGeneratedOutputSuspensionFailure::ExecutionDenied(cause.into()),
-            )?;
+        let execution_request = execution_request_for(phase, &application.inner.product_runtime)
+            .map_err(|cause| {
+                WorthQueryGeneratedOutputSuspensionFailure::ExecutionDenied(cause.into())
+            })?;
         let execution = &execution_request;
         drop(application_basis);
         if application
@@ -138,8 +138,7 @@ where
         let branch = product.product_branch();
         let gate = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .activations_ref()
             .gate(product.branch_identity())
             .map_err(|_| {
@@ -160,8 +159,7 @@ where
         let output_generation = observation.reference_generation().get();
         let lineage = application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .output_lineage_ref()
             .lock()
@@ -188,7 +186,7 @@ where
                 WorthQueryGeneratedOutputSuspensionFailure::Qualification(denial)
             })?;
         drop(lineage);
-        if exact.runtime_authority != application.inner.runtime.authority_identity().as_u64() {
+        if exact.runtime_authority != application.inner.execution().authority_identity().as_u64() {
             return Err(WorthQueryGeneratedOutputSuspensionFailure::Qualification(
                 WorthQueryGeneratedOutputSuspensionDenial::ForeignRuntime,
             ));
@@ -234,8 +232,7 @@ where
         };
         let pending_suspension = application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .with_runtime(execution, |runtime| {
                 runtime
@@ -259,8 +256,7 @@ where
             super::durable_publication::DurableMaterializationOpen::Memory => {
                 let candidate = application
                     .inner
-                    .runtime
-                    .primary_provider_ref()
+                    .primary_provider
                     .graph_ref()
                     .with_runtime(execution, |runtime| {
                         runtime
@@ -296,9 +292,8 @@ where
                 )
             }
             super::durable_publication::DurableMaterializationOpen::Opened { opened, control } => {
-                let pub_exec =
-                    execution_request_for(phase, application.inner.runtime.product_runtime_ref())
-                        .map_err(|cause| {
+                let pub_exec = execution_request_for(phase, &application.inner.product_runtime)
+                    .map_err(|cause| {
                         WorthQueryGeneratedOutputSuspensionFailure::ExecutionDenied(cause.into())
                     })?;
                 match super::durable_publication::prepare_and_execute_opened(
@@ -355,9 +350,9 @@ fn execute_suspension_publication<Schema: ApplicationSchema>(
     completion: RelationalMaterializationSuspensionCompletion,
 ) -> Result<WorthQuerySuspendedGeneratedOutput, WorthQueryGeneratedOutputSuspensionFailure> {
     let outcome = prepared.execute(
-        execution_request_for(phase, application.inner.runtime.product_runtime_ref()).map_err(
-            |cause| WorthQueryGeneratedOutputSuspensionFailure::ExecutionDenied(cause.into()),
-        )?,
+        execution_request_for(phase, &application.inner.product_runtime).map_err(|cause| {
+            WorthQueryGeneratedOutputSuspensionFailure::ExecutionDenied(cause.into())
+        })?,
     );
     super::durable_publication::finish_suspension_outcome(
         application,

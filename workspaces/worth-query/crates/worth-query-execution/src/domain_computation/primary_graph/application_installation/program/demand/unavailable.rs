@@ -4,7 +4,7 @@ use crate::equality_type_id::EqualityTypeId as TypeId;
 use worth_query_declaration::facade::application_program::{
     ApplicationOutputLeaf, ApplicationRequiredOutputRoot,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 impl<Schema: ApplicationSchema + 'static, Program: ApplicationProgramDefinition<Schema>>
@@ -37,7 +37,7 @@ impl<Schema: ApplicationSchema + 'static, Program: ApplicationProgramDefinition<
     {
         let phase_request = admit_unavailable_completion(
             phase,
-            &self.backing.runtime().inner.runtime.product_runtime_ref(),
+            &&self.backing.runtime().inner.product_runtime,
             || {
                 self.contains_output_root::<Root>()
                     && demand.target_feature
@@ -49,7 +49,7 @@ impl<Schema: ApplicationSchema + 'static, Program: ApplicationProgramDefinition<
             },
         )?;
         let execution = &phase_request;
-        self.backing.runtime().inner.runtime.output_demands_ref().validate_owned_root_kind(prepared,
+        (&self.backing.runtime().inner.outputs.output_demands).validate_owned_root_kind(prepared,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Required(TypeId::of::<Root>()))?;
         self.backing
             .runtime()

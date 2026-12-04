@@ -128,12 +128,28 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         target: &ProductBranchObservation,
         source: &ProductBranchObservation,
     ) -> Result<MergeAuthority, BranchDenial> {
+        self.review_merge_authority(target, source, false)
+    }
+
+    /// A resolved review can change records from either side, so approval
+    /// under reach must cover both sides of its pinned draft.
+    pub(super) fn review_merge_authority(
+        &self,
+        target: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+        resolved: bool,
+    ) -> Result<MergeAuthority, BranchDenial> {
         let whole = self.admit_reading()?;
         if self.reach_keys().is_empty() || self.granted(BranchAbility::Merge)? {
             self.require(BranchAbility::Merge)?;
             return Ok(MergeAuthority::Ability);
         }
-        let touched = self.touched(&whole, (target, source), WorthQueryTouchingSides::Source)?;
+        let sides = if resolved {
+            WorthQueryTouchingSides::Both
+        } else {
+            WorthQueryTouchingSides::Source
+        };
+        let touched = self.touched(&whole, (target, source), sides)?;
         self.require_reach(&touched, self.graph.current_world())?;
         Ok(MergeAuthority::Reach(touched))
     }

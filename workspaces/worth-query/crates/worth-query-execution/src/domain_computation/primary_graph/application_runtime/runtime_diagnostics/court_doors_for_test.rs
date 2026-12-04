@@ -1,7 +1,7 @@
 //! Qualify Home diagnostics with an exact route on the original installed owners.
 use super::*;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_relational::facade::transactions::RecordRef;
@@ -22,10 +22,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 let selected = self.on_branch(self.current_world()).select(&phase).unwrap();
                 let observation = selected.product().relational_basis().observation();
                 let commit = observation.commit_id().unwrap();
-                let runtime = &self.inner.runtime;
-                let execution =
-                    execution_request_for(&phase, runtime.product_runtime_ref()).unwrap();
-                let bridge = runtime.bridge_ref().ordinary();
+                let runtime = &self.inner;
+                let execution = execution_request_for(&phase, &runtime.product_runtime).unwrap();
+                let bridge = &runtime.bridge.ordinary();
                 let request = TruthCommitIdentity::relational(commit);
                 let patch = bridge
                     .ingest_committed_patch(request.clone().into(), execution)

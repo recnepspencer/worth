@@ -131,7 +131,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<ProductBranchIncarnation, Denial> {
         let original = owner.committed_product_publication();
         let runtime_instance = self
-            .runtime
             .product_runtime
             .source()
             .authoritative_source_profile()
@@ -140,7 +139,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Err(Denial::ForeignRelationalRuntime);
         }
         if original.product_branch().owner_identity()
-            != self.runtime.product_runtime.owner_ref().owner_identity()
+            != self.product_runtime.owner_ref().owner_identity()
         {
             return Err(Denial::ForeignProductWorld);
         }
@@ -159,12 +158,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
     ) -> CompletionProgress<'_> {
         use CompletionProgress as Progress;
-        let publication_execution =
-            match execution_request_for(phase, &self.runtime.product_runtime) {
-                Ok(execution) => execution,
-                Err(cause) => return Progress::Denied(Denial::ExecutionDenied(cause.into())),
-            };
-        let provider = &self.runtime.primary_provider;
+        let publication_execution = match execution_request_for(phase, &self.product_runtime) {
+            Ok(execution) => execution,
+            Err(cause) => return Progress::Denied(Denial::ExecutionDenied(cause.into())),
+        };
+        let provider = &self.primary_provider;
         let correlation = *evidence.original().record().correlation();
         let lane = provider.application_branch_commit_lane_for_occurrence(incarnation);
         let coordination = lane.enter();
@@ -216,11 +214,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             CompletionEvidence::Signed(..) => None,
         };
-        let lease = match self
-            .runtime
-            .product_runtime
-            .admit_product_occurrence(incarnation)
-        {
+        let lease = match self.product_runtime.admit_product_occurrence(incarnation) {
             Ok(lease) => lease,
             Err(_) => return Progress::Denied(Denial::ProductAdmission),
         };

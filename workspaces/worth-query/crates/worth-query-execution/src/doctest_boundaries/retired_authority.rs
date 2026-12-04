@@ -69,11 +69,9 @@ pub struct RecoveryAuthorityBoundaries;
 /// ```
 /// use worth_query_execution_attempt::facade::authorization::WorthQueryWorkflowApprovalAuthorityBasis;
 /// use worth_query_execution_attempt::facade::authorization::WorthQueryInstalledAuthorizationRegistry;
-/// use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::WorthQueryApplicationRuntimeCore;
 ///
 /// let _: Option<WorthQueryWorkflowApprovalAuthorityBasis> = None;
 /// let _: Option<WorthQueryInstalledAuthorizationRegistry> = None;
-/// let _: Option<WorthQueryApplicationRuntimeCore> = None;
 /// ```
 ///
 /// ```compile_fail,E0599
@@ -86,10 +84,6 @@ pub struct RecoveryAuthorityBoundaries;
 /// let _ = WorthQueryInstalledAuthorizationRegistry::bridge_for_test;
 /// ```
 ///
-/// ```compile_fail,E0599
-/// use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::WorthQueryApplicationRuntimeCore;
-/// let _ = WorthQueryApplicationRuntimeCore::bridge_for_test;
-/// ```
 pub struct WorkflowAndBridgeAuthorityBoundaries;
 
 /// Entity identities come from projection, and execution requests come from checked advancement.

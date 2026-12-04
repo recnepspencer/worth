@@ -1,7 +1,7 @@
 //! A released result keeps its exact Signal wake and borrows ingress only at refresh.
 use super::super::occurrence::ResourceLifecycle;
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchLeaseInternalPort as _, ProductRuntimeBranchLifecycleInternalPort as _,
 };
@@ -45,14 +45,12 @@ where
     };
     let next = runtime
         .inner
-        .runtime
-        .bridge_ref()
+        .bridge
         .conditional()
         .with_view(selected.observation().basis().signal_basis(), |bridge| {
             runtime
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .advance_released_owned_async_stale_after(
                     &bridge,
                     &source.declaration,
@@ -106,8 +104,7 @@ pub(super) fn dispose<Schema: ApplicationSchema>(
     }
     runtime
         .inner
-        .runtime
-        .bridge_ref()
+        .bridge
         .conditional()
         .with_view(
             occurrence

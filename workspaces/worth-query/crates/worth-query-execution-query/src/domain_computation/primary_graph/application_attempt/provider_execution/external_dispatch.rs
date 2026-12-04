@@ -33,7 +33,7 @@ where
         &self,
         transport: Arc<dyn WorthQueryExternalEffectTransport>,
     ) -> Result<(), WorthQueryExternalTransportInstallationDenial> {
-        self.runtime
+        self.aftermath
             .external_effect_transport
             .set(transport)
             .map_err(|_| WorthQueryExternalTransportInstallationDenial::AlreadyInstalled)
@@ -41,7 +41,7 @@ where
 
     /// True when this runtime can carry a declared effect out to its rail.
     pub fn has_external_effect_transport(&self) -> bool {
-        self.runtime.external_effect_transport.get().is_some()
+        self.aftermath.external_effect_transport.get().is_some()
     }
 
     /// Re-dispatch the handle binding's co-committed outbox through the transport.
@@ -58,14 +58,13 @@ where
         authority: &WorthQueryRecoveryEffectAuthority,
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
     ) -> Result<WorthQueryPerformedExternalRedispatch, WorthQueryExternalRedispatchDenial> {
-        match self.runtime.product_runtime.owner_ref().owner_identity().admit_incarnation(handle.home_owner()) {
+        match self.product_runtime.owner_ref().owner_identity().admit_incarnation(handle.home_owner()) {
             Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(WorthQueryExternalRedispatchDenial::FreshAuthority(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation)),
             Err(worth_proof::HomeIncarnationDenial::ForeignHome) | Ok(()) => {}
         }
-        let request =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                WorthQueryExternalRedispatchDenial::CompletionExecutionRequest(cause.into())
-            })?;
+        let request = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryExternalRedispatchDenial::CompletionExecutionRequest(cause.into())
+        })?;
         let execution = &request;
 
         require_fresh_effect_authority(handle, authority)
@@ -77,18 +76,18 @@ where
             return Err(WorthQueryExternalRedispatchDenial::RecoveryNotAdmitted);
         }
         if !admission.belongs_to(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             &self.installed_schema.binding_identity(),
         ) {
             return Err(WorthQueryExternalRedispatchDenial::ForeignAdmission);
         }
         admission
-            .validate_installed_operation(&self.runtime.installed_operations)
+            .validate_installed_operation(&self.installed_operations)
             .map_err(WorthQueryExternalRedispatchDenial::from_admission_authorization)?;
         handle
-            .admit_home_owner(self.runtime.product_runtime.owner_ref().owner_identity())
+            .admit_home_owner(self.product_runtime.owner_ref().owner_identity())
             .map_err(|denial| WorthQueryExternalRedispatchDenial::FreshAuthority(denial.kind()))?;
-        admission.refuse_stale_home_authority(self.runtime.product_runtime.owner_ref().owner_identity())
+        admission.refuse_stale_home_authority(self.product_runtime.owner_ref().owner_identity())
             .map_err(|_| WorthQueryExternalRedispatchDenial::FreshAuthority(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation))?;
         if let Some(lapse) = admission.current_authority_lapse() {
             return Err(match lapse {
@@ -118,18 +117,17 @@ where
                 }
             })?;
         let committed = self
-            .runtime
             .primary_provider
             .committed_dispatch_outbox_for_binding(
                 execution,
                 handle.binding(),
-                &self.runtime.product_runtime.owner_ref().observation_port(),
-                &self.runtime.product_runtime.owner_ref().inspection_port(),
+                &self.product_runtime.owner_ref().observation_port(),
+                &self.product_runtime.owner_ref().inspection_port(),
             )
             .map_err(WorthQueryExternalRedispatchDenial::OwnerReadDenied)?;
         self.require_environment_dispatch(admission.graph_work_branch(), &committed)
             .map_err(WorthQueryExternalDispatchPreparationDenial::redispatch_denial)?;
-        let Some(transport) = self.runtime.external_effect_transport.get() else {
+        let Some(transport) = self.aftermath.external_effect_transport.get() else {
             return Err(WorthQueryExternalRedispatchDenial::TransportNotInstalled);
         };
         let dispatch = self
@@ -166,11 +164,10 @@ where
             return WorthQueryApplicationCommitOutcome::Committed(receipt);
         }
         let isolated = self
-            .runtime
             .product_runtime
             .environment_of_relational(&receipt.commit_reference().branch_id.0)
             .is_some();
-        let transport = self.runtime.external_effect_transport.get();
+        let transport = self.aftermath.external_effect_transport.get();
         if transport.is_none() && !isolated {
             return WorthQueryApplicationCommitOutcome::Committed(receipt);
         }

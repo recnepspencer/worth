@@ -1,0 +1,99 @@
+//! Bind optional physical Signal pages to the selected World head.
+use super::WorldReadmittedApplicationHome;
+use worth_execution::ExecutionRequest;
+use worth_foundational::facade::CanonicalDigestId;
+use worth_proof::AdmittedBranchProgramSource;
+use worth_runtime_world::facade::{
+    world_branch_program_source_commitment, ProductBranchObservation,
+};
+use worth_signal::facade::durability::{
+    DisclosureScopeKey, OverlayEntryKey, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
+};
+use worth_store::physical_runtime::ServingPhysicalRuntime;
+
+/// A discardable sidecar for an admitted branch and program. The retained
+/// observation remains the authority for recomputing on a cache miss.
+pub struct DirectorySignalOverlay<'home> {
+    serving: &'home ServingPhysicalRuntime,
+    basis: SignalOverlayBasis,
+    branch: &'home ProductBranchObservation,
+}
+
+impl<D, I, E, Ctx, T> WorldReadmittedApplicationHome<D, I, E, Ctx, T>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    E: Send + Sync + 'static,
+    Ctx: Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
+    pub fn signal_overlay<'home>(
+        &'home self,
+        branch: &'home ProductBranchObservation,
+        program: &AdmittedBranchProgramSource,
+    ) -> Option<DirectorySignalOverlay<'home>> {
+        self.home
+            .incarnation()
+            .fence()
+            .admit(branch.owner_identity().home_incarnation_fence()?)
+            .ok()?;
+        let revision = CanonicalDigestId::new(program.program_revision());
+        self.binding().program(revision)?;
+        let commitment = world_branch_program_source_commitment(branch, *revision.bytes()).ok()?;
+        self.program_source_owner
+            .authority()
+            .admit(program, &commitment)
+            .ok()?;
+        let reference = branch.durable_product_reference().ok()??;
+        let root = branch.basis().relational_basis().root_read();
+        let native_schema = CanonicalDigestId::new(root.schema_authority().authority_digest());
+        let schema = SchemaVersionDigest::from_program(native_schema, revision);
+        let basis =
+            SignalOverlayBasis::new(reference.incarnation(), reference.selected_commit(), schema)?;
+        Some(DirectorySignalOverlay {
+            serving: &self.home.context.serving,
+            basis,
+            branch,
+        })
+    }
+}
+
+impl DirectorySignalOverlay<'_> {
+    pub const fn schema_version(&self) -> SchemaVersionDigest {
+        self.basis.schema_version()
+    }
+
+    /// An unavailable, corrupt or incompatible page goes through the exact
+    /// same retained branch source as a cold computation.
+    pub fn lookup_or_recompute<R, E>(
+        &self,
+        slot: u32,
+        key: OverlayEntryKey,
+        request: &ExecutionRequest<'_, '_>,
+        decode: impl FnOnce(&[u8]) -> Option<R>,
+        recompute: impl FnOnce(&ProductBranchObservation) -> Result<R, E>,
+    ) -> Result<R, E> {
+        if let Some(value) = self.serving.inspect_signal_overlay_page(
+            self.basis,
+            key.disclosure_scope_key,
+            slot,
+            request,
+            |page| decode(page.lookup(key)?),
+        ) {
+            return Ok(value);
+        }
+        recompute(self.branch)
+    }
+
+    pub fn persist(
+        &self,
+        slot: u32,
+        scope: DisclosureScopeKey,
+        request: &ExecutionRequest<'_, '_>,
+        entries: &[(OverlayEntryKey, &[u8])],
+    ) -> Option<()> {
+        let page = SignalOverlayPage::encode(self.basis, scope, entries, request).ok()?;
+        self.serving
+            .persist_signal_overlay_page(slot, request, &page)
+    }
+}

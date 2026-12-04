@@ -61,7 +61,7 @@ where
     Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
 {
     crate::domain_computation::authorization::admission::validate_admission_clock(
-        &runtime.runtime,
+        runtime.authorization_clock.admission_clock(),
         principal.clock(),
         request,
         capability.contract().operation(),
@@ -113,7 +113,7 @@ where
 {
     let runtime = runtime.runtime_inner();
     crate::domain_computation::authorization::admission::validate_admission_clock(
-        &runtime.runtime,
+        runtime.authorization_clock.admission_clock(),
         principal.clock(),
         request,
         capability.contract().operation(),

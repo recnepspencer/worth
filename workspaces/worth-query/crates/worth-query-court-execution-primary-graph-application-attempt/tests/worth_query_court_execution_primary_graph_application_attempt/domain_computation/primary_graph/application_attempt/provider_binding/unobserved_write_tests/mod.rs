@@ -39,9 +39,8 @@ fn unobserved_effect_keeps_coordinates_at_public_lowering_without_idempotency_re
         })
         .unwrap();
     let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
-    let locator = (*(*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-        .graph_for_test())
-    .layout_for_test())
+    let locator = (*(*(*world.application.primary_provider_for_test()).graph_for_test())
+        .layout_for_test())
     .field_locator_for_test(field.entity(), field.aspect(), field.field())
     .unwrap();
     // The actual installed operation permits Label, but this genuine completed

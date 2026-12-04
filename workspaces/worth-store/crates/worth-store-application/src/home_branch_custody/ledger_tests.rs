@@ -63,7 +63,7 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         review,
         revision,
         conflict: 0,
-        choice,
+        choice: super::HomeReviewChoice::new(&[choice]).unwrap(),
         author: principal(),
     };
     // Two resumers saw revision 0. The first records; the second is refused.
@@ -73,7 +73,15 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         refused,
         Err(Denial::ReviewRevisionMoved { current: 1 })
     ));
-    assert_eq!(ledger.review(review).unwrap().resolutions.get(&0), Some(&1));
+    assert_eq!(
+        ledger
+            .review(review)
+            .unwrap()
+            .resolutions
+            .get(&0)
+            .map(super::HomeReviewChoice::bytes),
+        Some(&[1][..])
+    );
     // Sealing with a conflict unresolved refuses; once both are, it fixes the draft.
     let seal = |revision| CustodyRecord::ReviewSealed {
         review,
@@ -89,7 +97,7 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         review,
         revision: 1,
         conflict: 1,
-        choice: 0,
+        choice: super::HomeReviewChoice::new(&[0]).unwrap(),
         author: HomeCustodyPrincipal::new("issuer".to_owned(), "resolver".to_owned()),
     };
     record(&mut ledger, second).unwrap();
@@ -110,7 +118,7 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         review,
         revision: 3,
         conflict: 0,
-        choice: 0,
+        choice: super::HomeReviewChoice::new(&[0]).unwrap(),
         author: principal(),
     };
     assert!(matches!(

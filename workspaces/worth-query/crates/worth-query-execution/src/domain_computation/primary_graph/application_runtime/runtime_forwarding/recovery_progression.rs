@@ -66,24 +66,3 @@ mod domain_computation_application_aftermath_recovery_progression_disclose {
         }
     }
 }
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_application_aftermath_recovery_progression_expiry {
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandle;
-    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
-    use worth_query_execution_attempt::facade::domain_computation::application_aftermath::recovery_progression::expiry::WorthQueryRecoveryExpiryEvaluation;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
-    where
-        Schema: ApplicationSchema,
-    {
-        pub fn evaluate_recovery_expiry(
-            &self,
-            handle: &WorthQueryRecoveryHandle,
-        ) -> Result<WorthQueryRecoveryExpiryEvaluation, WorthQueryRecoveryHandleDenial> {
-            self.inner.evaluate_recovery_expiry(handle)
-        }
-    }
-}

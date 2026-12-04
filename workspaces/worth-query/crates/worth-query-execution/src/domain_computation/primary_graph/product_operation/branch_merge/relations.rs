@@ -12,7 +12,7 @@ use super::conflict::WorthQueryConflictKind as Kind;
 use super::explained::{WorthQueryAppliedPolicy, WorthQueryMemberDecision};
 use super::intents::Birth;
 use super::policies::WorthQuerySetDiscipline;
-use super::records::{Fields, RelationState};
+use super::records::RelationState;
 use super::WorthQueryBranchMergeDenial as Denial;
 
 /// One relation on both heads and at each base. Endpoints are named as the
@@ -122,23 +122,23 @@ fn ends_image(from: EntityId, to: EntityId) -> Vec<u8> {
 }
 
 /// What the target holds of an edge the source added.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum EdgeTwin {
+#[derive(Clone, Copy)]
+pub(super) enum EdgeTwin<'a> {
     /// The target added the same edge with the same payload. They are one edge,
     /// under the relation the target already holds.
     Same,
     /// The target added the same edge with another payload.
-    Different,
+    Different(&'a RelationState),
 }
 
 /// Edges both sides added by themselves, each matched once.
-pub(super) struct EdgeTwins(BTreeMap<usize, EdgeTwin>);
+pub(super) struct EdgeTwins<'a>(BTreeMap<usize, EdgeTwin<'a>>);
 
-impl EdgeTwins {
-    pub(super) fn find(relations: &[RelationSides]) -> Self {
-        let mut on_target = BTreeMap::<Edge, Vec<&Fields>>::new();
+impl<'a> EdgeTwins<'a> {
+    pub(super) fn find(relations: &'a [RelationSides]) -> Self {
+        let mut on_target = BTreeMap::<Edge, Vec<&RelationState>>::new();
         for held in relations.iter().filter_map(RelationSides::born_on_target) {
-            on_target.entry(edge(held)).or_default().push(&held.fields);
+            on_target.entry(edge(held)).or_default().push(held);
         }
         let born: Vec<_> = relations
             .iter()
@@ -147,26 +147,26 @@ impl EdgeTwins {
             .collect();
         let mut twins = BTreeMap::new();
         for (place, state) in &born {
-            let Some(payloads) = on_target.get_mut(&edge(state)) else {
+            let Some(held) = on_target.get_mut(&edge(state)) else {
                 continue;
             };
-            if let Some(same) = payloads.iter().position(|held| **held == state.fields) {
-                payloads.remove(same);
+            if let Some(same) = held.iter().position(|held| held.fields == state.fields) {
+                held.remove(same);
                 twins.insert(*place, EdgeTwin::Same);
             }
         }
         for (place, state) in born {
-            let parted = on_target
-                .get(&edge(state))
-                .is_some_and(|payloads| !payloads.is_empty());
-            if parted {
-                twins.entry(place).or_insert(EdgeTwin::Different);
+            if twins.contains_key(&place) {
+                continue;
+            }
+            if let Some(target) = on_target.get_mut(&edge(state)).and_then(Vec::pop) {
+                twins.insert(place, EdgeTwin::Different(target));
             }
         }
         Self(twins)
     }
 
-    pub(super) fn of(&self, place: usize) -> Option<EdgeTwin> {
+    pub(super) fn of(&self, place: usize) -> Option<EdgeTwin<'a>> {
         self.0.get(&place).copied()
     }
 }

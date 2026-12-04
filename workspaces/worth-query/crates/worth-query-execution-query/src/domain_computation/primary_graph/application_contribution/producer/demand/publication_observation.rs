@@ -25,7 +25,7 @@ impl<S: ApplicationSchema + 'static, F: WorthQueryProducerOutputFamily<S>>
         let Some(interest) = &self.interest else {
             return Ok(None);
         };
-        let Some(ready) = runtime.runtime.output_demands.peek_ready(interest)? else {
+        let Some(ready) = runtime.outputs.output_demands.peek_ready(interest)? else {
             return Ok(None);
         };
         if !matches!(

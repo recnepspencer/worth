@@ -10,6 +10,9 @@ use worth_query_decl::facade::{
 };
 use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
 
+mod graph_relations;
+pub use graph_relations::*;
+
 pub const STOCK: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("branch-merge.dx.v1");
 
@@ -27,7 +30,7 @@ pub struct StockSchema;
     fragment,
     name = "branch_merge_dx",
     bindings = Codecs,
-    members(Owner, Mapping, Item, Label, Movement)
+    members(Owner, Mapping, Item, Label, Movement, Component)
 )]
 pub struct Records;
 
@@ -41,7 +44,12 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(OwnerFacts), reference(StockSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(OwnerFacts),
+    relations(GovernsFor),
+    reference(StockSchema, Records)
+)]
 pub struct Owner;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
@@ -57,7 +65,7 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(ItemFacts),
-    relations(Labelled, Restricted, WithAspects<Pinned, (PinFacts,)>),
+    relations(Labelled, Restricted, WithAspects<Pinned, (PinFacts,)>, WithAspects<DependsOn, (DependencyFacts,)>),
     reference(StockSchema, Records)
 )]
 pub struct Item;
@@ -322,6 +330,11 @@ pub enum Edit {
     PinTally(String, u64),
     PinCaption(String, String),
     Unpin(String),
+    DependOn(String, u64),
+    ChangeDependency(String, u64),
+    RemoveDependency(String),
+    AddComponent(String),
+    RetitleComponent(String, String),
     /// Record a movement of the item, keyed by the edit's `by`.
     Move(i64),
     SeedMovements(usize),
@@ -339,22 +352,24 @@ pub enum Edit {
     delivery = StockEdited, result = UnitApplicationValueBinding,
     decision = super::handler::Decision, program, principal_only,
     access(
-        read_entities: [Item, Label, Movement];
+        read_entities: [Item, Label, Movement, Component];
         read_fields: [
             ItemRow::COL.sku, ItemRow::COL.title, ItemRow::COL.shelf, ItemRow::COL.on_hand,
             ItemRow::COL.notes, ItemRow::COL.balance, LabelRow::COL.label_text,
-            MovementRow::COL.movement_id, MovementRow::COL.quantity
+            MovementRow::COL.movement_id, MovementRow::COL.quantity,
+            ComponentRow::COL.component_key, ComponentRow::COL.title
         ];
-        read_relations: [Labelled, Restricted, Pinned, Moves];
+        read_relations: [Labelled, Restricted, Pinned, Moves, DependsOn];
         writes: [
             ItemRow::COL.sku, ItemRow::COL.barcode, ItemRow::COL.title, ItemRow::COL.shelf,
             ItemRow::COL.on_hand, ItemRow::COL.notes, ItemRow::COL.balance,
-            MovementRow::COL.movement_id, MovementRow::COL.quantity
+            MovementRow::COL.movement_id, MovementRow::COL.quantity,
+            ComponentRow::COL.component_key, ComponentRow::COL.title
         ];
-        creates: [Item, Movement];
-        deletes: [Item, Movement];
-        links: [Labelled, Restricted, Pinned, Moves];
-        unlinks: [Labelled, Restricted, Pinned, Moves];
+        creates: [Item, Movement, Component];
+        deletes: [Item, Movement, Component];
+        links: [Labelled, Restricted, Pinned, Moves, DependsOn, OwnedBy];
+        unlinks: [Labelled, Restricted, Pinned, Moves, DependsOn, OwnedBy];
     )
 )]
 pub struct EditStock {

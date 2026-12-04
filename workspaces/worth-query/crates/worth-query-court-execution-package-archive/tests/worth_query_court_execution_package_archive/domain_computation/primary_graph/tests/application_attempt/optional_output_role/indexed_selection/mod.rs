@@ -120,7 +120,7 @@ fn handler_predicate_rebases_and_fact_codec_roundtrips_against_index_membership(
     let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {
         panic!("the indexed handler publishes through the production commit lane: {outcome:?}");
     };
-    let facts = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let facts = (*world.application.primary_provider_for_test())
         .graph_for_test()
         .output_lineage
         .lock()
@@ -215,8 +215,9 @@ pub fn selection(
             application.product_runtime().default_branch_for_test(),
         )
         .unwrap();
-    (*(*(*application.runtime_for_test()).primary_provider_for_test()).graph_for_test())
-        .with_runtime(execution, |runtime| {
+    (*(*application.primary_provider_for_test()).graph_for_test()).with_runtime(
+        execution,
+        |runtime| {
             compare_retained_output_dependencies(
                 execution,
                 runtime,
@@ -225,7 +226,8 @@ pub fn selection(
                 Some(facts),
             )
             .unwrap()
-        })
+        },
+    )
 }
 
 pub fn change_status(
@@ -235,7 +237,7 @@ pub fn change_status(
     value: &str,
 ) {
     let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
-    let locator = (*(*application.runtime_for_test())
+    let locator = (*application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test())

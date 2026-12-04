@@ -74,9 +74,7 @@ impl Annotated<'_> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         note: Option<&str>,
     ) -> AdmittedRelationalBranchBasis {
-        let graph = (*self.world.application.runtime_for_test())
-            .primary_graph_for_test()
-            .unwrap();
+        let graph = self.world.application.primary_graph_for_test().unwrap();
         let layout = graph.layout_for_test();
         let contract = layout.aspect_contract("Account", &self.aspect()).unwrap();
         let basis = PortableAspectContractBasis::from_contract(contract);
@@ -142,7 +140,7 @@ fn with_commits(
                 AccountAnnotations,
                 "AccountAnnotation",
             );
-            let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let layout = graph.layout_for_test();
             let locator = (*layout)
                 .field_locator_for_test(field.entity(), field.aspect(), field.field())

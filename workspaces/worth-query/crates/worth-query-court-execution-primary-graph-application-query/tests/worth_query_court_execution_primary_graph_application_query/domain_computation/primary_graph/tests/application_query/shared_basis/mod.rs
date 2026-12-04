@@ -58,12 +58,10 @@ fn shared_basis_keeps_one_exact_native_owner_until_last_explicit_release() {
         .application
         .with_host_advancement(|_phase| {
             assert!(
-                (*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-                    .graph_for_test())
-                .with_runtime(request_execution, |runtime| runtime
-                    .read_truth()
-                    .project_snapshot(&snapshot)
-                    .is_some())
+                (*(*world.application.primary_provider_for_test()).graph_for_test()).with_runtime(
+                    request_execution,
+                    |runtime| runtime.read_truth().project_snapshot(&snapshot).is_some()
+                )
             )
         })
         .expect("the fixture read owns its installed host call");
@@ -76,12 +74,10 @@ fn shared_basis_keeps_one_exact_native_owner_until_last_explicit_release() {
         .application
         .with_host_advancement(|_phase| {
             assert!(
-                (*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-                    .graph_for_test())
-                .with_runtime(request_execution, |runtime| runtime
-                    .read_truth()
-                    .project_snapshot(&snapshot)
-                    .is_none())
+                (*(*world.application.primary_provider_for_test()).graph_for_test()).with_runtime(
+                    request_execution,
+                    |runtime| runtime.read_truth().project_snapshot(&snapshot).is_none()
+                )
             )
         })
         .expect("the fixture read owns its installed host call");
@@ -228,12 +224,10 @@ fn shared_basis_drop_releases_the_final_native_owner() {
         .application
         .with_host_advancement(|_phase| {
             assert!(
-                (*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-                    .graph_for_test())
-                .with_runtime(request_execution, |runtime| runtime
-                    .read_truth()
-                    .project_snapshot(&snapshot)
-                    .is_none())
+                (*(*world.application.primary_provider_for_test()).graph_for_test()).with_runtime(
+                    request_execution,
+                    |runtime| runtime.read_truth().project_snapshot(&snapshot).is_none()
+                )
             )
         })
         .expect("the fixture read owns its installed host call");

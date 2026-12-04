@@ -5,11 +5,7 @@ use worth_query_execution::court_doors_for_test::domain_computation::primary_gra
 pub(super) fn aggregate_sizes<S: Scenario>(
     host: &WorthQueryProgramApplicationRuntime<S, RequiredProgram>,
 ) -> Vec<usize> {
-    let graph = host
-        .runtime()
-        .runtime_for_test()
-        .primary_provider_for_test()
-        .graph_for_test();
+    let graph = host.runtime().primary_provider_for_test().graph_for_test();
     let lineage = graph.output_lineage.lock().unwrap();
     let mut sizes = Vec::new();
     for branches in lineage.by_source_for_test().values() {

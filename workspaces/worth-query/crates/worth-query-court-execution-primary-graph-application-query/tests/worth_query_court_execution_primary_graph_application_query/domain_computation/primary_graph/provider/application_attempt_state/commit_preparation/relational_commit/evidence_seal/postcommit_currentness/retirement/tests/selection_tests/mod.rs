@@ -177,9 +177,8 @@ pub fn sealed_rebase(
     changed: &[RecordRef],
 ) -> worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_checkpoint::facts::payload::FactPayload{
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    (*world
+    world
         .application
-        .runtime_for_test())
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()

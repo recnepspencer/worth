@@ -28,7 +28,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         invalidator_owed: usize,
         stage: bool,
     ) -> Result<(), CoupledSourceReadStop> {
-        let provider = &self.application.runtime.primary_provider;
+        let provider = &self.application.primary_provider;
         if !provider
             .has_live_selection_support(&self.root)
             .map_err(CoupledSourceReadStop::capture)?

@@ -51,7 +51,7 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
         )
         .unwrap();
     let commit_count = || {
-        (*(*(*world.application.runtime_for_test()).primary_provider_for_test()).graph_for_test())
+        (*(*world.application.primary_provider_for_test()).graph_for_test())
             .with_runtime(request_execution, |runtime| {
                 runtime.history().immutable_commit_count()
             })
@@ -182,7 +182,6 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
     let commit = original.commit_reference().clone();
     let owner_evidence = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .observe_completed_application_for_test(&commit)
         .expect("the actual performed source still owns its original evidence");
@@ -197,7 +196,7 @@ fn response_loss_and_interleaving_preserve_the_original_outbox() {
     drop(owner_evidence);
     drop(original);
     drop(recovered);
-    let occurrence = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let occurrence = (*world.application.primary_provider_for_test())
         .observe_completed_application_for_test(&commit)
         .expect("response loss and receipt disposal preserve the performed source");
     assert_eq!(

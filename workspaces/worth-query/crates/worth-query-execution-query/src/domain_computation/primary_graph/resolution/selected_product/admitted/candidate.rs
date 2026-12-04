@@ -51,7 +51,7 @@ impl<'runtime, Schema: ApplicationSchema>
         PrincipalIdentity: 'static,
     {
         let binding = installed_binding.binding();
-        let runtime = self.application().runtime.execution();
+        let runtime = self.application().execution();
         runtime
             .installed_packages()
             .validate_principal_binding(installed_binding)

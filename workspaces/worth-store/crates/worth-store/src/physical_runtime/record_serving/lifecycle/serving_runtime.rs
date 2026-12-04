@@ -29,12 +29,14 @@ mod retirement;
 mod root_pins;
 mod scrub;
 mod shutdown;
+mod signal_overlay;
 mod terminal_head_retirement;
 
 pub struct ServingPhysicalRuntime {
     journal_registry: crate::physical_runtime::OrderedJournalRegistry,
     journal_growth: std::sync::Arc<crate::physical_runtime::ordered_journal::JournalGrowthTally>,
     scrub: crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner,
+    signal_overlay_publication: std::sync::Mutex<()>,
     blob_declarations: std::sync::Mutex<()>,
     blob_index_publications: std::sync::Mutex<()>,
     ordered_journals: std::sync::Arc<
@@ -58,6 +60,7 @@ impl ServingPhysicalRuntime {
                 let serving = Self {
                     journal_registry,
                     scrub: crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner::new(),
+                    signal_overlay_publication: std::sync::Mutex::new(()),
                     blob_declarations: std::sync::Mutex::new(()),
                     blob_index_publications: std::sync::Mutex::new(()),
                     journal_growth: journals.growth.clone(),

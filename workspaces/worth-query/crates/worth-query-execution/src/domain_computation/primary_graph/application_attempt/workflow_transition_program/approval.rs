@@ -1,11 +1,11 @@
 //! Selected-product workflow approval preparation using L6 workflow vocabulary.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
     workflow_read_set, AdmittedOperationExecutionPort as _,
 };
-use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {

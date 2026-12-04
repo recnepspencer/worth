@@ -75,7 +75,7 @@ where
             execution,
             runtime,
             security,
-            application.runtime.authorization.bridge(),
+            application.authorization.bridge(),
         )
         .map_err(|stop| match stop {
             crate::domain_computation::authorization::AuthorizationCurrentnessStop::Admission(

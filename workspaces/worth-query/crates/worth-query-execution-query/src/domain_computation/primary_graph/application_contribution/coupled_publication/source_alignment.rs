@@ -52,7 +52,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         if let Some(prefix) = self.all_stage_captures().first() {
             let pin = candidate.pin_source(execution)?;
             self.application
-                .runtime
                 .primary_provider
                 .retain_authored_prefix_after_own(
                     execution,
@@ -89,7 +88,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
             }
         };
         let current = candidate.pin_source(execution)?;
-        let graph = self.application.runtime.primary_graph();
+        let graph = self.application.primary_graph();
         for alignment in &alignments.reads {
             let program =
                 graph.and_then(|graph| graph.layout_ref().managed_source(alignment.source()));

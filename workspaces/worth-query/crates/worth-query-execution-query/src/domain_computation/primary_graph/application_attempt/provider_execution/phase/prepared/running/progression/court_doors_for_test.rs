@@ -59,7 +59,6 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
     ) -> Self {
         Self {
             application: application.runtime_inner(),
-            outer_application: Some(application),
             mode: ApplicationCommitMode::Publish,
             provider,
             admission,

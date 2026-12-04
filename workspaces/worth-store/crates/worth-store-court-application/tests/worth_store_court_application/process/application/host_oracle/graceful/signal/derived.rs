@@ -1,4 +1,6 @@
 //! A durable Home's actual World/Signal route starts cold after either build.
+mod overlay_reopen;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_store_testkit_application_oracle::{home_opening, world_home};
 #[test]

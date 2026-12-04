@@ -1,4 +1,3 @@
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
@@ -29,9 +28,7 @@ where
     program
         .refuse_stale_home_authority(
             application
-                .inner
-                .runtime
-                .product_runtime_ref()
+                .inner.product_runtime
                 .owner_ref()
                 .owner_identity(),
         )
@@ -41,14 +38,15 @@ where
             )
         })?;
     if !program.belongs_to_application(
-        application.inner.runtime.authority_identity(),
+        application.inner.execution().authority_identity(),
         &application.inner.installed_schema.binding_identity(),
     ) {
         return Err(WorthQueryProgramMigrationPreparationDenial::ForeignCandidate);
     }
     program
         .validate_installed_entry(
-            &application.inner.runtime,
+            application.inner.execution().authority_identity(),
+            &application.inner.installed_operations,
             &application.inner.installed_schema.binding_identity(),
         )
         .and_then(|()| program.validate_current_authority())

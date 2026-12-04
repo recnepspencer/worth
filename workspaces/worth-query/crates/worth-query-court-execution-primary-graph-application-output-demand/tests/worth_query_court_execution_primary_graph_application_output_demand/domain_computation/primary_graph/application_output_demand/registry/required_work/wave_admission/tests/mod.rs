@@ -12,14 +12,13 @@ pub fn selected() -> std::sync::Arc<PositionedRelationalSnapshot> {
     world
         .application
         .with_host_advancement(|phase| {
-            (*world.application.runtime_for_test())
+            world
+                .application
                 .primary_graph_for_test()
                 .unwrap()
                 .with_runtime_for_test(
                     &phase
-                        .checked_execution_request_for(
-                            (*world.application.runtime_for_test()).product_runtime_for_test(),
-                        )
+                        .checked_execution_request_for(world.application.product_runtime_for_test())
                         .unwrap(),
                     |runtime| {
                         let basis = runtime

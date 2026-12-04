@@ -14,7 +14,7 @@ use worth_query_declaration::facade::application_schema::fragment::{
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::{EntityId, PartitionId};
 use worth_relational::facade::runtime::RelationalRuntime;
@@ -100,7 +100,7 @@ pub fn affected_outputs<Schema: ApplicationSchema>(
     if families.is_empty() {
         return Ok(Vec::new());
     }
-    let graph = application.inner.runtime.primary_provider_ref().graph_ref();
+    let graph = (&application.inner.primary_provider).graph_ref();
     let layout = graph.layout_ref();
     let keys = families
         .iter()
@@ -164,8 +164,8 @@ pub(super) fn retained<Schema: ApplicationSchema>(
     target: &ProductBranchObservation,
     families: &[WorthQueryRecomputedFamily],
 ) -> Result<Vec<Retained>, Denial> {
-    let graph = application.inner.runtime.primary_provider_ref().graph_ref();
-    let authority = application.inner.runtime.authority_identity().as_u64();
+    let graph = (&application.inner.primary_provider).graph_ref();
+    let authority = application.inner.execution().authority_identity().as_u64();
     let schema = application.inner.installed_schema.binding_identity();
     let snapshot =
         crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot(

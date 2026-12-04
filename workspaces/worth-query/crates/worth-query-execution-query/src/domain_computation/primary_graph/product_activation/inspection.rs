@@ -28,7 +28,7 @@ pub fn inspect_selected_program<Schema: ApplicationSchema>(
         .activation()
         .published()
         .ok_or(WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnavailable)?;
-    let graph = &application.runtime.primary_provider.graph_ref();
+    let graph = &application.primary_provider.graph_ref();
     let layout = graph.layout_ref().program_activation();
     let locator = &layout.program_revision_locator;
     // The activation record is read on the selected branch's own root: a

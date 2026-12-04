@@ -70,10 +70,9 @@ fn provider_is_destroyed_before_the_installed_handler() {
         type B = ProgramRequiredMutationBinding;
         let mut world = installed_authorization_world(true, worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system());
         let events = Arc::new(Mutex::new(Vec::new()));
-        *(*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-            .teardown_sentinel_for_test())
-        .lock()
-        .unwrap() = Some(Box::new(Sentinel(Arc::clone(&events), panic_in_provider)));
+        *(*(*world.application.primary_provider_for_test()).teardown_sentinel_for_test())
+            .lock()
+            .unwrap() = Some(Box::new(Sentinel(Arc::clone(&events), panic_in_provider)));
         let registry = &mut (*world.application.mutation_handlers_mut_for_test());
         let original = registry
             .get_for_test::<B>()

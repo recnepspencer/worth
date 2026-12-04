@@ -45,16 +45,14 @@ where
     /// Schedules failure at the real post-commit snapshot admission boundary.
     #[doc(hidden)]
     pub fn fail_next_post_commit_snapshot_for_test(&self) {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .fail_next_post_commit_snapshot_for_test();
     }
 
     /// Drops only rebuildable workflow-instance progress projections.
     #[doc(hidden)]
     pub fn release_workflow_instance_progress_for_test(&self) {
-        self.runtime
-            .retain_primary_graph_integration_handle()
+        self.retain_primary_graph_integration_handle()
             .expect("a published application runtime retains its primary graph")
             .release_workflow_instance_progress();
     }
@@ -62,8 +60,7 @@ where
     /// Evicts every compiled workflow definition, leaving revision pins intact.
     #[doc(hidden)]
     pub fn release_workflow_compilation_for_test(&self) {
-        self.runtime
-            .retain_primary_graph_integration_handle()
+        self.retain_primary_graph_integration_handle()
             .expect("a published application runtime retains its primary graph")
             .with_workflow_compilation_reuse_mut(|reuse| reuse.release_all());
     }
@@ -71,32 +68,28 @@ where
     /// Delays one output-readiness delivery before its unique World change is consumed.
     #[doc(hidden)]
     pub fn delay_next_output_readiness_delivery_for_test(&self) {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .delay_next_output_readiness_delivery_for_test();
     }
 
     /// Fails one readiness evaluation after performed-change delivery.
     #[doc(hidden)]
     pub fn fail_next_output_readiness_evaluation_for_test(&self) {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .fail_next_output_readiness_evaluation_for_test();
     }
 
     /// Holds real World observations while the next ready output opens a read.
     #[doc(hidden)]
     pub fn press_next_ready_read_with_world_snapshots_for_test(&self) {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .press_next_ready_read_with_world_snapshots_for_test();
     }
 
     /// Holds real World observations while the next readiness evaluation selects its basis.
     #[doc(hidden)]
     pub fn press_next_readiness_with_world_snapshots_for_test(&self) {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .press_next_readiness_with_world_snapshots_for_test();
     }
 
@@ -107,15 +100,14 @@ where
         &self,
         source: worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource,
     ) -> bool {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .cancel_after_next_output_comparison_for_test(source)
     }
 
     /// Counts readiness decisions actually attempted by this application runtime.
     #[doc(hidden)]
     pub fn output_readiness_attempt_count_for_test(&self) -> u64 {
-        self.runtime
+        self.outputs
             .next_output_producer_attempt
             .load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -123,7 +115,7 @@ where
     /// Counts post-publication checkpoints and any World snapshots retained inside their receipts.
     #[doc(hidden)]
     pub fn output_checkpoint_snapshot_state_for_test(&self) -> (usize, usize) {
-        self.runtime
+        self.outputs
             .output_demands
             .output_checkpoint_snapshot_state()
     }
@@ -136,7 +128,6 @@ where
         let mut exhausted = false;
         for _ in 0..1_024 {
             match self
-                .runtime
                 .product_runtime
                 .integration_admit_product_branch(branch)
             {
@@ -162,13 +153,13 @@ where
     /// Counts performed sources awaiting their required-output admission owner.
     #[doc(hidden)]
     pub fn prepared_required_output_source_count_for_test(&self) -> usize {
-        self.runtime.output_demands.prepared_source_count()
+        self.outputs.output_demands.prepared_source_count()
     }
 
     /// Counts retained source custody, including consumed roots awaiting program completion.
     #[doc(hidden)]
     pub fn retained_source_custody_count_for_test(&self) -> usize {
-        self.runtime.output_demands.retained_source_custody_count()
+        self.outputs.output_demands.retained_source_custody_count()
     }
 
     /// Observes the currently bound primary Bridge truth snapshot.
@@ -176,8 +167,7 @@ where
     pub fn primary_truth_snapshot_for_test(
         &self,
     ) -> Result<Option<TruthSnapshotIdentity>, RelationalBranchBasisDenial> {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .graph_ref()
             .current_truth_snapshot(&super::super::primary_truth_branch_identity())
     }
@@ -191,13 +181,12 @@ where
         usize,
         worth_relational::facade::branch::RelationalBranchBasisDescriptor,
     ) {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .graph_ref()
             .with_runtime(request_execution, |runtime| {
                 let active = runtime.retention().active_snapshot_count();
                 let identity = runtime
-                    .branch_identity(self.runtime.relational_branch_identity.branch_id())
+                    .branch_identity(self.relational_branch_identity.branch_id())
                     .expect("the application branch remains owner registered");
                 let (_, basis) = runtime
                     .observe_branch(&identity)
@@ -216,14 +205,13 @@ where
         Result<(), worth_relational::facade::transactions::TransactionCommitError>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.product_runtime)?;
         let selected = self
             .on_branch(definition.branch())
             .select(phase)
             .expect("the workflow definition branch remains admitted");
         let (_, product, application_basis) = selected.into_parts();
         let handle = self
-            .runtime
             .primary_graph()
             .expect("the application retains its primary graph")
             .integration_handle();
@@ -277,14 +265,13 @@ where
         Result<(), worth_relational::facade::transactions::TransactionCommitError>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.product_runtime)?;
         let selected = self
             .on_branch(definition.branch())
             .select(phase)
             .expect("the workflow definition branch remains admitted");
         let (_, product, application_basis) = selected.into_parts();
         let handle = self
-            .runtime
             .primary_graph()
             .expect("the application retains its primary graph")
             .integration_handle();
@@ -380,18 +367,14 @@ where
     }
 
     pub fn provider_session_resource_count_for_test(&self) -> usize {
-        self.runtime
-            .primary_provider
-            .application_attempt_resource_count()
+        self.primary_provider.application_attempt_resource_count()
     }
 
     pub fn application_attempt_work_for_test(
         &self,
     ) -> crate::domain_computation::primary_graph::provider::WorthQueryApplicationAttemptWorkSnapshot
     {
-        self.runtime
-            .primary_provider
-            .application_attempt_work_for_test()
+        self.primary_provider.application_attempt_work_for_test()
     }
 }
 

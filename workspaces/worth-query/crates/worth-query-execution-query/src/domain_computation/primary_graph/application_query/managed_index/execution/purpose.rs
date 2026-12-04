@@ -68,7 +68,7 @@ fn start_with_source<'a, 'request, 'authority, S: ApplicationSchema>(
     WorthQueryManagedIndexReadSession::start(
         execution,
         parent,
-        &application.runtime.product_runtime,
+        &application.product_runtime,
         request,
         association.clone(),
         source,

@@ -12,6 +12,10 @@
 //! again: a refusal it still reports is one no unheld observation caused.
 
 use std::sync::Arc;
+use worth_query_execution_runtime::facade::basis::{
+    WorthQueryProductBranchAdmissionDenial,
+    WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal,
+};
 
 use super::super::refreshed_rejoin::superseded;
 use super::super::DemandRecord;
@@ -27,6 +31,29 @@ use super::closed_retirement::ready_at_newest;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 
 impl WorthQueryOutputDemandRegistry {
+    /// Admit a product observation, making room for it from observations
+    /// nothing holds. One request's work funds every reclaim of this
+    /// admission.
+    pub fn admit_with_observation_room<Admitted>(
+        &self,
+        mut admit: impl FnMut() -> Result<Admitted, WorthQueryProductBranchAdmissionDenial>,
+    ) -> Result<Admitted, WorthQueryProductBranchAdmissionDenial> {
+        loop {
+            match admit() {
+                Err(WorthQueryProductBranchAdmissionDenial::Refused(
+                    AdmissionRefusal::ObservationCapacityExhausted,
+                )) => {
+                    if !matches!(self.reclaim_unheld_observation(), Ok(true)) {
+                        return Err(WorthQueryProductBranchAdmissionDenial::Refused(
+                            AdmissionRefusal::ObservationCapacityExhausted,
+                        ));
+                    }
+                }
+                answer => return answer,
+            }
+        }
+    }
+
     /// Release one product observation nothing holds: retire a closed
     /// cached row, or with none left release an unheld performed source.
     /// Whether one was released.

@@ -53,7 +53,7 @@ impl ReadObservationRuntimeExt for WorthQueryApplicationReadObservation {
     ) -> Arc<Self> {
         use worth_query_execution_lineage::facade::ports::ReadObservationInternalPort as _;
         Self::from_parts(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             runtime.installed_schema.binding_identity(),
             product,
             None,
@@ -71,7 +71,7 @@ impl ReadObservationRuntimeExt for WorthQueryApplicationReadObservation {
             .matches(runtime, product.observation())
             .then_some(producer);
         Self::from_parts(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             runtime.installed_schema.binding_identity(),
             product,
             matched,
@@ -85,7 +85,7 @@ impl ReadObservationRuntimeExt for WorthQueryApplicationReadObservation {
         selected: &worth_runtime_world::facade::ProductBranchObservation,
     ) -> bool {
         self.matches_occurrence(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             selected,
         )

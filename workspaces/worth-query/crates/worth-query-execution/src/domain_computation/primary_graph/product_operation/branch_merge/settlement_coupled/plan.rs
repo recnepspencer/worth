@@ -6,7 +6,7 @@ use worth_foundational::facade::{
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
@@ -49,7 +49,7 @@ impl RecomputePlan {
         preview: &WorthQueryMergePreview,
         families: &[WorthQuerySettlementCoupledFamily],
     ) -> Result<Self, Denial> {
-        let graph = application.inner.runtime.primary_provider_ref().graph_ref();
+        let graph = (&application.inner.primary_provider).graph_ref();
         let layout = graph.layout_ref();
         let declared: Vec<_> = families.iter().map(|entry| *entry.family()).collect();
         let keys = declared

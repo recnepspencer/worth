@@ -163,7 +163,6 @@ where
         return Err(Stop::ForeignSelectedRuntime);
     }
     let current = runtime
-        .runtime
         .installed_packages()
         .validate_retained_mutation_binding(runtime.installed_schema(), &installed.mutation)
         .map_err(|_| Stop::Issuer)?;
@@ -205,7 +204,7 @@ where
             let (before, candidate) = applied.expect("applied source posture");
             let (field, value) = <_ as ApplicationMutationInputScope<Schema, Mutation<Schema, Binding>>>::scope_for_binding(input)
                 .into_field_parts(principal.principal().principal_identity());
-            let scope = runtime.runtime.primary_graph().ok_or(Stop::ForeignSelectedRuntime)?.retain_entity_resolution_context()
+            let scope = runtime.primary_graph().ok_or(Stop::ForeignSelectedRuntime)?.retain_entity_resolution_context()
                 .resolve_applied_field(execution, before, candidate, field, value).map_err(Stop::Scope)?;
             let operation = crate::domain_computation::authorization::authorize_applied_control_mutation_on_selected::<Schema, Mutation<Schema, Binding>, MutationScope<Schema, Binding>>(
                 execution, runtime, shared, &current, &installed.prepared_graph, &principal, &scope, before, candidate, request,

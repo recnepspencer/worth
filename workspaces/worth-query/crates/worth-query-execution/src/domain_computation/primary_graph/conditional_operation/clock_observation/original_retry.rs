@@ -12,7 +12,7 @@ use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolu
 use crate::domain_computation::primary_graph::query_obligations::{
     QueryConditionalDecisionRecord, QueryConditionalOriginal,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -49,7 +49,7 @@ where
         key: [u8; 32],
         intent: [u8; 32],
     ) -> Result<WorthQueryConditionalOriginalResolution, Denial> {
-        let provider = self.runtime.inner.runtime.primary_provider_ref();
+        let provider = &self.runtime.inner.primary_provider;
         let publication = self.truth.product().publication_binding();
         match provider.conditional_key_fate(execution, &publication, key, intent)? {
             Fate::Published(receipt) => {
@@ -138,12 +138,7 @@ where
         // durable `Finish` publication and wake settlement so no competing
         // pump can observe the wake and republish `Retain` between `Finish`
         // confirmation and pruning.
-        let bridge_root = self
-            .runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional_operations();
+        let bridge_root = self.runtime.inner.bridge.conditional_operations();
         let bridge = bridge_root
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

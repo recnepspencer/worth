@@ -237,7 +237,7 @@ where
             Ok(settlement) => settlement,
             Err(kind) => return Ok(ReadyVerdict::Unavailable(kind)),
         };
-        self.runtime
+        self.outputs
             .output_demands
             .finish_settlement(interest, &completion.authority)?;
         own_effect_observation::record(Stage::ReadySettled);

@@ -108,7 +108,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         if matches!(index_currency, SecurityIndexCurrency::GraphRead) {
             let graph = self
-                .runtime
                 .primary_graph()
                 .ok_or(WorthQueryProductBranchAdmissionDenial::Refused(
                     AdmissionRefusal::ObservationRejected,
@@ -244,40 +243,36 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
         let selected = product.product_observation();
         let Some(guard) = product.current_security_guard() else {
-            return self.admit_with_observation_room(|| {
-                self.runtime
-                    .product_runtime
-                    .with_current_product_observation(
-                        selected.branch_identity(),
-                        selected,
-                        |observation| {
-                            if observation.lifecycle_incarnation()
-                                != selected.lifecycle_incarnation()
-                            {
-                                return Err(WorthQueryProductBranchAdmissionDenial::Refused(
-                                    AdmissionRefusal::IncarnationChanged,
-                                ));
-                            }
-                            let (application_basis, selected_program) = self
-                                .retain_security_basis(
-                                    execution,
-                                    &observation,
-                                    query_basis,
-                                    index_currency,
-                                )?;
-                            Ok(WorthQueryProductSecurityBasis {
-                                _observation: observation,
-                                application_basis,
-                                _selected_program: selected_program,
-                            })
-                        },
-                    )
+            return self.outputs.output_demands.admit_with_observation_room(|| {
+                self.product_runtime.with_current_product_observation(
+                    selected.branch_identity(),
+                    selected,
+                    |observation| {
+                        if observation.lifecycle_incarnation() != selected.lifecycle_incarnation() {
+                            return Err(WorthQueryProductBranchAdmissionDenial::Refused(
+                                AdmissionRefusal::IncarnationChanged,
+                            ));
+                        }
+                        let (application_basis, selected_program) = self.retain_security_basis(
+                            execution,
+                            &observation,
+                            query_basis,
+                            index_currency,
+                        )?;
+                        Ok(WorthQueryProductSecurityBasis {
+                            _observation: observation,
+                            application_basis,
+                            _selected_program: selected_program,
+                        })
+                    },
+                )
             });
         };
-        self.admit_with_observation_room(|| {
-            self.runtime
-                .product_runtime
-                .with_current_product_observation(guard.branch_identity(), guard, |current| {
+        self.outputs.output_demands.admit_with_observation_room(|| {
+            self.product_runtime.with_current_product_observation(
+                guard.branch_identity(),
+                guard,
+                |current| {
                     if current.lifecycle_incarnation() != guard.lifecycle_incarnation()
                         || current.selected_commit() != guard.selected_commit()
                         || current
@@ -305,7 +300,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         application_basis,
                         _selected_program: selected_program,
                     })
-                })
+                },
+            )
         })
     }
 }

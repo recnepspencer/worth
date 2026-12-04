@@ -4,7 +4,7 @@ use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPo
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationQueryObservationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 mod evaluation;
 #[cfg(test)]
 pub(in crate::domain_computation::primary_graph::causal_inspection::application_inspection) use evaluation::require_compared;
@@ -195,12 +195,7 @@ pub(super) fn connect<Schema: worth_query_installation::facade::ApplicationSchem
             execution: *execution,
             original,
             diagnostic,
-            layout: &runtime
-                .inner
-                .runtime
-                .primary_provider_ref()
-                .graph_ref()
-                .layout_ref(),
+            layout: &runtime.inner.primary_provider.graph_ref().layout_ref(),
             contracts: runtime.installed_schema().native_contracts(),
         };
         source::require_input(

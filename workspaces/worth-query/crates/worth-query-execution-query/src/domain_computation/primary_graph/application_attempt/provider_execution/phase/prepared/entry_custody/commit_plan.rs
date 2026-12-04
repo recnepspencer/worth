@@ -5,7 +5,6 @@ use crate::domain_computation::application_aftermath::ApplicationCommitCausality
 use crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope;
 use crate::domain_computation::primary_graph::program_occurrence::WorthQueryPresentedProgram;
 use crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination;
-use crate::ports::ApplicationRuntimeRef;
 use worth_query_declaration::facade::application_program::{
     ApplicationProgramIdentity, ApplicationProgramRevision,
 };
@@ -75,7 +74,7 @@ pub(super) enum PublicationLane<'a, Schema> {
     EditEnvelope {
         presented: &'a WorthQueryPresentedProgram<'a>,
         unseen: &'a UnseenAuthoredEnvelope<'a>,
-        outer: &'a dyn ApplicationRuntimeRef<Schema>,
+        application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     },
 }
 
@@ -168,12 +167,12 @@ impl<'a, Schema> CommitPlan<'a, Schema> {
         self,
         presented: &'a WorthQueryPresentedProgram<'a>,
         unseen: &'a UnseenAuthoredEnvelope<'a>,
-        outer: &'a dyn ApplicationRuntimeRef<Schema>,
+        application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     ) -> Self {
         self.with_lane(PublicationLane::EditEnvelope {
             presented,
             unseen,
-            outer,
+            application,
         })
     }
 
@@ -219,8 +218,12 @@ impl<'a, Schema> PublicationLane<'a, Schema> {
         program: &WorthQueryApplicationEffectProgram<Schema, O, I, E>,
     ) -> Result<(), WorthQueryApplicationCommitOutcome> {
         use crate::domain_computation::primary_graph::application_attempt::effect_program::candidate_planning::EffectProgramCandidatePlanningExt as _;
-        if let Self::EditEnvelope { unseen, outer, .. } = self
-            && (!std::ptr::eq(outer.runtime_inner(), application)
+        if let Self::EditEnvelope {
+            unseen,
+            application: installed,
+            ..
+        } = self
+            && (!std::ptr::eq(*installed, application)
                 || !program.is_admitted_envelope_prefix(unseen, idempotency))
         {
             return Err(WorthQueryApplicationCommitOutcome::Denied(
@@ -235,13 +238,6 @@ impl<'a, Schema> PublicationLane<'a, Schema> {
     ) -> Option<&'a WorthQueryApplicationBranchCommitCoordination<'a>> {
         match self {
             Self::EditEnvelope { unseen, .. } => Some(unseen.coordination),
-            _ => None,
-        }
-    }
-
-    pub(super) fn outer(&self) -> Option<&'a dyn ApplicationRuntimeRef<Schema>> {
-        match self {
-            Self::EditEnvelope { outer, .. } => Some(*outer),
             _ => None,
         }
     }

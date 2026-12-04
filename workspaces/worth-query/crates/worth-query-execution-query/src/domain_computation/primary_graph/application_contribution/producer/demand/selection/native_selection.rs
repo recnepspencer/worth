@@ -27,7 +27,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        if source.runtime_authority() != self.runtime.authority_identity().as_u64()
+        if source.runtime_authority() != self.authority_identity().as_u64()
             || source.schema_binding() != self.installed_schema.binding_identity()
         {
             return Err(WorthQueryOutputDemandDenial::new(
@@ -99,7 +99,6 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         // have a different root; that root still identifies the demand below.
         let lineage_scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source.model_root());
         let mut lineage = self
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
@@ -117,7 +116,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         .map_err(|stop| selected_basis::selection_lookup_denial(stop, Family::IDENTITY))?;
         let mut candidates = lineage
             .retained_output_candidates_metered(
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 &self.installed_schema.binding_identity(),
                 lineage_scope,
                 lifecycle_observation.lifecycle_incarnation(),
@@ -166,14 +165,13 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 execution, source, selected, native,
             )?;
             candidates = self
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .output_lineage_ref()
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .retained_output_candidates_metered(
-                    self.runtime.authority_identity().as_u64(),
+                    self.authority_identity().as_u64(),
                     &self.installed_schema.binding_identity(),
                     lineage_scope,
                     lifecycle_observation.lifecycle_incarnation(),
@@ -237,7 +235,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 )
                 .with_recovery_posture(WorthQueryOutputDemandRecoveryPosture::Retryable));
             }
-            let graph = self.runtime.primary_graph().ok_or_else(|| {
+            let graph = self.primary_graph().ok_or_else(|| {
                 WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ForeignSource,
                     Family::IDENTITY,
@@ -361,7 +359,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                         let key = crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandKey::new(
                             Family::IDENTITY, delivery.identity.clone(), delivery.applicability, epoch,
                         );
-                        if self.runtime.output_demands.has_executed_ready(
+                        if self.outputs.output_demands.has_executed_ready(
                             &key,
                             scope,
                             observation.lifecycle_incarnation(),

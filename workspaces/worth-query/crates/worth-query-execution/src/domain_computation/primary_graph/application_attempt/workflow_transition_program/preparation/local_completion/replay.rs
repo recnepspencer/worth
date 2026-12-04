@@ -1,18 +1,23 @@
 //! Exact native settlement replay precedes ended-state observation, never fresh admission.
-use super::*;
+use super::{
+    publication, ApplicationSchema, WorkflowProgressOutcome, WorkflowTransitionPreparationDenial,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationCommitReceipt,
+    WorthQueryApplicationIdempotencyBinding, WorthQueryPrimaryGraphApplicationRuntime,
+};
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationIdempotencyResolution, WorthQueryApplicationUncommitted,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 #[allow(clippy::too_many_arguments)]
 pub fn resolve<S, O, I, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     admission: &WorthQueryAdmittedApplicationOperation<S, O, I, Scope>,
-    required: &RequiredWorkflowOperation,
+    transition: &str,
+    node_path: &str,
+    terminating: bool,
     binding: WorthQueryApplicationIdempotencyBinding,
     original: &WorthQueryApplicationCommitReceipt,
     receipt_identity: [u8; 32],
@@ -29,8 +34,7 @@ where
         .expect("one native settlement key");
     let locator = runtime
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .layout_ref()
         .workflow()
@@ -46,25 +50,24 @@ where
                 crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::idempotency_intent_drift())))),
         WorthQueryApplicationIdempotencyResolution::ReleasedOriginal(_) => return Ok(Some(WorkflowProgressOutcome::Application(WorthQueryApplicationUncommitted::Denied(crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::original_effect_released())))),
             WorthQueryApplicationIdempotencyResolution::Unseen => {
-            publication::transition_entity_in_receipt(original, required.transition_identity(), &locator)
+            publication::transition_entity_in_receipt(original, transition, &locator)
                 .map(|_| original.clone())
         }
     };
     Ok(receipt.map(|receipt| {
         runtime
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .with_runtime(execution, |relational| {
                 publication::project(
                     execution,
                     relational,
                     receipt,
-                    required.transition_identity().to_owned(),
+                    transition.to_owned(),
                     locator,
-                    required.node_path().to_owned(),
-                    required.local_action_kind() == Some(WorkflowLocalActionKind::Terminate),
+                    node_path.to_owned(),
+                    terminating,
                     None,
                     None,
                     Some(receipt_identity),

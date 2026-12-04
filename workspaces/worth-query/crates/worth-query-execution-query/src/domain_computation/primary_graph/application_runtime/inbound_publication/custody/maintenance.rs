@@ -48,7 +48,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         operation: &str,
         maximum_work: usize,
     ) -> (Vec<ExternalEffectCorrelationIdentity>, usize) {
-        self.runtime
+        self.aftermath
             .transport_completion_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -56,7 +56,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     }
 
     pub fn pending_transport_maintenance_count(&self, operation: &str) -> usize {
-        self.runtime
+        self.aftermath
             .transport_completion_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

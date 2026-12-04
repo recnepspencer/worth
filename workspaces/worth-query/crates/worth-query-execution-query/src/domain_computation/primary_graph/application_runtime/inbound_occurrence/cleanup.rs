@@ -19,7 +19,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence,
         >,
     > {
-        self.runtime
+        self.aftermath
             .inbound_custody
             .lock()
             .unwrap()
@@ -35,7 +35,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         crate::domain_computation::application_aftermath::WorthQueryInboundPublicationClaim,
         bool,
     ) {
-        let mut custody = self.runtime.inbound_custody.lock().unwrap();
+        let mut custody = self.aftermath.inbound_custody.lock().unwrap();
         (
             custody.claim_retryable_publication(accepted),
             custody.mark_publication_retryable(accepted),
@@ -51,7 +51,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         maximum_work: NonZeroUsize,
     ) -> Result<WorthQueryInboundCleanupReport, Denial> {
         self.with_host_advancement(|phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)
+            let execution = execution_request_for(&phase, &self.product_runtime)
                 .map_err(|cause| Denial::advancement(cause.into()))?;
             self.cleanup_completed_inbound_in_request(&execution, handle, maximum_work)
         })
@@ -65,7 +65,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         maximum_work: NonZeroUsize,
     ) -> Result<WorthQueryInboundCleanupReport, Denial> {
         let driver = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .begin_inbound_admission(execution)
             .map_err(|_| Denial::TerminalCleanupUnavailable)?;
@@ -78,20 +78,20 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .get()
             .min(usize::try_from(limits.maximum_cleanup_work.get()).unwrap_or(usize::MAX));
         let correlations = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .eligible_expired_terminal_correlations(handle.operation(), work);
         let compact = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .eligible_expired_compact_terminals(handle.operation(), work - correlations.len());
         for (key, correlation, original, completion) in &compact {
             let expiry = self
-                .runtime
+                .aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
@@ -104,7 +104,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                 continue;
             };
             let terminal = self
-                .runtime
                 .primary_provider
                 .lookup_completed_inbound(correlation)
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?
@@ -121,20 +120,19 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         }
         for correlation in &correlations {
             let key = self
-                .runtime
+                .aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .recorded_message_for_correlation(correlation)
                 .ok_or(Denial::TerminalCleanupUnavailable)?;
             let terminal = self
-                .runtime
                 .primary_provider
                 .lookup_completed_inbound(correlation)
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?
                 .ok_or(Denial::TerminalCleanupUnavailable)?;
             let expiry = self
-                .runtime
+                .aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
@@ -145,7 +143,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?;
         }
         let mut custody = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());

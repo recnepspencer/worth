@@ -73,20 +73,12 @@ where
 }
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    #[doc(hidden)]
-    pub fn runtime_for_test(&self) -> &WorthQueryApplicationRuntimeCore {
-        &self.inner.runtime
-    }
-
     /// Borrow the same inner runtime used by a Host's coupled assembly.
     #[doc(hidden)]
     pub fn settlement_assembly_runtime_for_test(
         &self,
-    ) -> (
-        &worth_query_execution_query::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        &WorthQueryApplicationRuntimeCore,
-    ){
-        (self.inner(), &self.inner.runtime)
+    ) -> &worth_query_execution_query::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>{
+        self.inner()
     }
 }
 
@@ -100,11 +92,6 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
 }
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    #[doc(hidden)]
-    pub fn runtime_mut_for_test(&mut self) -> &mut WorthQueryApplicationRuntimeCore {
-        &mut self.inner.runtime
-    }
-
     #[doc(hidden)]
     pub fn pause_branch_adoption_stage_for_test(
         &self,
@@ -170,3 +157,5 @@ mod ownership_probes;
 mod ownership_sources_and_cycles;
 mod product_branch_and_workflow_basis;
 mod query_and_disclosure;
+
+mod domain_state;

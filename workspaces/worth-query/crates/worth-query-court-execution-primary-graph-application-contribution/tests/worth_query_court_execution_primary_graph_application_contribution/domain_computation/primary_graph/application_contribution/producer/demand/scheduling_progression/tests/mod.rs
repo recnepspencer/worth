@@ -79,9 +79,7 @@ pub fn installation() -> (
     );
     let bridge = RuntimeBridge::builder()
         .with_relational_source(
-            (*(*(*world.application.runtime_for_test()).product_runtime_for_test())
-                .source_for_test())
-            .clone(),
+            (*(*world.application.product_runtime_for_test()).source_for_test()).clone(),
         )
         .with_signal_sink(UnusedSink)
         .register_mapping(BridgeMappingRegistration::new(

@@ -13,7 +13,7 @@ use worth_query_declaration::facade::{
         ApplicationMutationScopeResolution,
     },
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 
@@ -64,8 +64,7 @@ where
         && target
             .application()
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .recover_correction_command(material.capture.original, key.identity())
             .map_err(Denial::Material)?
             .is_some()
@@ -91,11 +90,8 @@ where
         .ok_or(Denial::UnsupportedSourceMeaning)?;
     let input =
         super::material::recorded_input::recover_bytes(bytes, identity, C::recover_source_input)?;
-    let execution = execution_request_for(
-        phase,
-        target.application().inner.runtime.product_runtime_ref(),
-    )
-    .map_err(|_| Denial::ForeignPhase)?;
+    let execution = execution_request_for(phase, &target.application().inner.product_runtime)
+        .map_err(|_| Denial::ForeignPhase)?;
     let inverse = super::material::derive::<Schema, C>(source, execution, input.input())?;
     let input = target.application().capture_operation_input_in_advancement::<<ApplicationInverseBinding<Schema, C> as ApplicationMutationBinding<Schema>>::InputBinding>(
         phase, access, request, inverse.input(),

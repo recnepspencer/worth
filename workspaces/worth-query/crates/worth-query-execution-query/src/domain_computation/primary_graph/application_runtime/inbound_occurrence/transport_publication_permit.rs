@@ -18,11 +18,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         binding: &WorthQueryInstalledTransportCompletionBinding,
     ) -> Result<WorthQueryTransportPublicationPermit, WorthQueryTransportPublicationPermitDenial>
     {
-        if binding.runtime() != self.runtime.authority_identity() {
+        if binding.runtime() != self.authority_identity() {
             return Err(WorthQueryTransportPublicationPermitDenial::ForeignBinding);
         }
         WorthQueryInboundCustody::reserve_transport_publication(
-            Arc::clone(&self.runtime.inbound_custody),
+            Arc::clone(&self.aftermath.inbound_custody),
             binding.operation(),
             binding.contract(),
         )

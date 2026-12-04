@@ -41,7 +41,7 @@ impl CoupledAdoption {
     {
         // Completion comes from this actual performed coupled writer, not
         // source ownership. Independent routes carry the same sealed receipt.
-        let handle = &runtime.runtime.primary_provider.graph_ref();
+        let handle = &runtime.primary_provider.graph_ref();
         let candidate = handle
             .output_lineage_ref()
             .lock()
@@ -179,7 +179,6 @@ impl CoupledAdoption {
         producer: &'static str,
     ) -> Result<ProducerExecutionOutcome, ProducerExecutionStop> {
         let lane = runtime
-            .runtime
             .primary_provider
             .application_branch_commit_lane(selected.product().observation());
         let _coordination = lane.enter();
@@ -213,7 +212,6 @@ impl CoupledAdoption {
             }
         }
         let owner = &runtime
-            .runtime
             .primary_provider
             .graph_ref()
             .source_owner_ref()
@@ -221,7 +219,7 @@ impl CoupledAdoption {
         let mut claims = required
             .prepare_prerequisites(self.candidate.performed_consumed_outputs().iter(), owner)?;
         let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
                 denial(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     producer,
@@ -229,11 +227,7 @@ impl CoupledAdoption {
             })?;
         claims.record_durable_prerequisites(
             &execution,
-            runtime
-                .runtime
-                .primary_provider
-                .graph_ref()
-                .output_lineage_ref(),
+            runtime.primary_provider.graph_ref().output_lineage_ref(),
             current.product().observation(),
             |commit, branch| runtime.readmit_output_observation(&execution, commit, branch),
         )?;

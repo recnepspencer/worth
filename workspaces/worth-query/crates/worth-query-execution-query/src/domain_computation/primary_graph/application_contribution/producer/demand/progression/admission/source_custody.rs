@@ -57,7 +57,7 @@ where
     > {
         if !std::sync::Arc::ptr_eq(
             change.root_identity(),
-            &self.runtime.product_runtime.root_identity(),
+            &self.product_runtime.root_identity(),
         ) || change.product_branch_identity() != observation.branch_identity()
             || change.product_commit() != receipt.source_commit()
             || !receipt.is_selected_at(&observation)
@@ -73,7 +73,7 @@ where
             crate::basis::WorthQueryProductObservationLease::from_observation(observation.clone()),
         );
         let product_occurrence = observation.lifecycle_incarnation();
-        let source_commit = self.runtime.output_demands.retain_performed_source(
+        let source_commit = self.outputs.output_demands.retain_performed_source(
             crate::domain_computation::primary_graph::application_output_demand::WorthQueryRetainedOutputDemandSource {
                 receipt,
                 change: Some(change),
@@ -87,10 +87,10 @@ where
         )?;
         Ok((
             crate::domain_computation::primary_graph::WorthQueryPreparedRequiredOutputSource::from_parts(
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 source_commit,
                 product_occurrence,
-                self.runtime.output_demands.clone(),
+                self.outputs.output_demands.clone(),
             ),
             retained,
         ))
@@ -114,7 +114,7 @@ where
         Discovery: Clone + Send + Sync + 'static,
     {
         let (discovery, observation) = self
-            .runtime
+            .outputs
             .output_demands
             .recover_discovered_source::<Discovery>(receipt, root_type)?;
         let discovery = match discovery {
@@ -146,10 +146,10 @@ where
         );
         let prepared =
             crate::domain_computation::primary_graph::WorthQueryPreparedRequiredOutputSource::from_parts(
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 receipt.source_commit().clone(),
                 receipt.product_branch().occurrence(),
-                self.runtime.output_demands.clone(),
+                self.outputs.output_demands.clone(),
             );
         Ok((discovery, retained, prepared))
     }
@@ -173,13 +173,9 @@ where
                 "prepared output source query did not return one owner-paired occurrence",
             ));
         };
-        validate_prepared_source_carrier(
-            self.runtime.authority_identity().as_u64(),
-            prepared,
-            observed,
-        )?;
+        validate_prepared_source_carrier(self.authority_identity().as_u64(), prepared, observed)?;
         self.publish_output_source_bindings(phase, prepared, &[observed])?;
-        self.runtime.output_demands.bind_prepared_output_source(
+        self.outputs.output_demands.bind_prepared_output_source(
             &prepared.source_commit(),
             crate::domain_computation::primary_graph::application_output_demand::BoundOutputSource {
                 scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(observed.source_root()),
@@ -216,7 +212,7 @@ where
                         )
                     })?;
                 validate_prepared_source_carrier(
-                    self.runtime.authority_identity().as_u64(),
+                    self.authority_identity().as_u64(),
                     prepared,
                     observed,
                 )?;
@@ -236,7 +232,7 @@ where
             .filter_map(|source| source.observed_sources().first())
             .collect::<Vec<_>>();
         self.publish_output_source_bindings(phase, prepared, &observed)?;
-        self.runtime
+        self.outputs
             .output_demands
             .ensure_discovered_sources_bound(&prepared.source_commit(), &identities)
     }
@@ -245,8 +241,8 @@ where
         &self,
         prepared: crate::domain_computation::primary_graph::WorthQueryPreparedRequiredOutputSource,
     ) {
-        if prepared.runtime_authority() == self.runtime.authority_identity().as_u64() {
-            self.runtime
+        if prepared.runtime_authority() == self.authority_identity().as_u64() {
+            self.outputs
                 .output_demands
                 .discard_prepared_source(&prepared.source_commit());
         }

@@ -24,15 +24,12 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         branch: &BranchId,
     ) -> Result<CanonicalTimestamp, WorthQueryRuntimeTimeDenial> {
-        self.environment_time_of(branch).map_or_else(
-            || self.runtime.authorization_clock.admission_timestamp(),
-            Ok,
-        )
+        self.environment_time_of(branch)
+            .map_or_else(|| self.authorization_clock.admission_timestamp(), Ok)
     }
 
     fn environment_time_of(&self, branch: &BranchId) -> Option<CanonicalTimestamp> {
         let unix_nanos = self
-            .runtime
             .product_runtime
             .environment_clock_of_relational(&branch.0)?;
         Some(CanonicalTimestamp {

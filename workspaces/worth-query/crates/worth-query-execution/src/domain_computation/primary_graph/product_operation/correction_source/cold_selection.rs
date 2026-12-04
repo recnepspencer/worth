@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::retained_correction::RetainedCorre
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
 use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -39,10 +39,9 @@ impl<'runtime, S: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime
     {
         use WorthQueryCorrectionSelectionDenial as D;
         let application = self.application();
-        let execution =
-            execution_request_for(phase, application.inner.runtime.product_runtime_ref())
-                .map_err(|_| D::ForeignPhase)?;
-        let owner = &application.inner.runtime.product_runtime_ref().owner_ref();
+        let execution = execution_request_for(phase, &application.inner.product_runtime)
+            .map_err(|_| D::ForeignPhase)?;
+        let owner = &(&application.inner.product_runtime).owner_ref();
         if owner
             .owner_identity()
             .durable()
@@ -53,8 +52,7 @@ impl<'runtime, S: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime
         }
         let material = application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .observe_correction_material(coordinates.relational(), coordinates.member())
             .map_err(|cause| match cause {
                 crate::facade::correction_material::QueryCorrectionMaterialDenial::MemberUnavailable => {
@@ -114,8 +112,7 @@ impl<'runtime, S: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime
             .binding_type();
         let fact = application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .observe_correction_original_fact(&execution, &original, &material.ready.commit)
             .map_err(D::Material)?;
         let causality = fact
@@ -162,9 +159,8 @@ impl<'runtime, S: ApplicationSchema> ApplicationCorrectionVisitor<S>
     }
     fn declared<C: ApplicationCorrectionBinding<S>>(self) -> Self::Output {
         let application = self.target.application();
-        let execution =
-            execution_request_for(self.phase, application.inner.runtime.product_runtime_ref())
-                .map_err(|_| WorthQueryCorrectionSelectionDenial::ForeignPhase)?;
+        let execution = execution_request_for(self.phase, &application.inner.product_runtime)
+            .map_err(|_| WorthQueryCorrectionSelectionDenial::ForeignPhase)?;
         let original = self
             .originals
             .original_state(self.material.capture.original)
@@ -205,8 +201,7 @@ pub(super) fn read_lineage<S: ApplicationSchema>(
     let observation = target
         .application()
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .owner_ref()
         .observation_port();
     let resolve = |coordinate: &WorthQueryCorrectionSourceCoordinates| {

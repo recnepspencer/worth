@@ -64,7 +64,7 @@ where
             principal.binding(),
         ));
     }
-    if principal.runtime_authority() != runtime.runtime.authority_identity() {
+    if principal.runtime_authority() != runtime.authority_identity() {
         return Err(denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::ForeignRuntime,
@@ -101,7 +101,6 @@ pub fn admit_installed_plan<'a, Schema, Capability, Operation, Input>(
     approved: Option<&WorthQueryApprovedElevation>,
 ) -> Result<&'a WorthQueryInstalledCapabilityPlan, WorthQueryOperationAuthorizationDenial> {
     let installed = runtime
-        .runtime
         .authorization
         .capability_plan(capability)
         .ok_or_else(|| policy_not_installed(capability))?;
@@ -120,18 +119,14 @@ pub fn bridge_matches_plan<Schema>(
     installed: &WorthQueryInstalledCapabilityPlan,
 ) -> bool {
     let rules = installed.rules().iter().map(|rule| rule.bridge());
-    runtime
-        .runtime
-        .authorization
-        .bridge()
-        .matches_installed_policy(
-            installed.correspondence(),
-            &bridge_authorization_binding_identity(binding_identity),
-            installed.contract().name(),
-            &installed.request().resource_entity,
-            installed.contract().operation(),
-            rules,
-        )
+    runtime.authorization.bridge().matches_installed_policy(
+        installed.correspondence(),
+        &bridge_authorization_binding_identity(binding_identity),
+        installed.contract().name(),
+        &installed.request().resource_entity,
+        installed.contract().operation(),
+        rules,
+    )
 }
 
 pub fn project_request<Schema, Capability, Operation, Input>(
@@ -219,7 +214,6 @@ pub fn sample_trusted_time<Schema, Capability, Operation, Input>(
     installed: &WorthQueryInstalledCapabilityPlan,
 ) -> Result<WorthQueryRuntimeTimeSample, WorthQueryOperationAuthorizationDenial> {
     runtime
-        .runtime
         .authorization_clock
         .sample(installed.request().timeline)
         .map_err(|cause| {

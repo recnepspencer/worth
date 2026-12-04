@@ -54,7 +54,6 @@ where
         runtime_authority: prepared.graph_work.runtime_authority(),
         home_owner: prepared
             .runtime
-            .runtime
             .product_runtime
             .owner_ref()
             .owner_identity(),

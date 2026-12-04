@@ -87,7 +87,6 @@ where
     let (plan, admission) = plan::admit(runtime, execution, resource, purpose, prepared)?;
     let graph = runtime
         .inner
-        .runtime
         .primary_graph()
         .ok_or(ResourceAdmissionDenial::MissingGraph)?;
     let basis = selected
@@ -103,7 +102,7 @@ where
         resource,
         purpose,
         plan,
-        runtime.inner.runtime.authority_identity(),
+        runtime.inner.execution().authority_identity(),
         principal.principal().principal_entity_id(),
         WorthQueryGraphWorkAccessContextAffinity::entity(scope.scope().entity_id()),
         &basis,

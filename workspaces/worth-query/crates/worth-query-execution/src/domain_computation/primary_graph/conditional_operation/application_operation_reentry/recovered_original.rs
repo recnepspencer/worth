@@ -13,7 +13,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_foundational::facade::DurableCompositePublicationAttemptIdentity;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchLeaseInternalPort as _, ProductPublicationBindingInternalPort as _,
 };
@@ -30,7 +30,7 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) fn conti
     binding: WorthQueryApplicationIdempotencyBinding,
     joined: Option<DurableCompositePublicationAttemptIdentity>,
 ) -> Option<Outcome> {
-    let provider = runtime.inner.runtime.primary_provider_ref();
+    let provider = &runtime.inner.primary_provider;
     let publication = product.publication_binding();
     let handle = provider.recovered_conditional_original(publication.observation(), binding)?;
     // Same-key retries serialize on the branch commit lane, as commits do.
@@ -55,14 +55,14 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) fn conti
             .into_recovery()
             .continue_original_in_request(execution)
         {
-            Ok(Continuation::Published { commit }) => Outcome::AlreadyCommitted(
-                commit.owner_identity().durable().map(|owner| {
+            Ok(Continuation::Published { commit }) => {
+                Outcome::AlreadyCommitted(commit.owner_identity().durable().map(|owner| {
                     worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
                         owner,
                         commit.ordinal(),
                     )
-                }),
-            ),
+                }))
+            }
             Ok(
                 Continuation::Pending(_)
                 | Continuation::Refused { .. }
@@ -112,7 +112,7 @@ pub(super) fn resolve_live_indeterminate_world_fate<Schema>(
     key: [u8; 32],
     intent: [u8; 32],
 ) -> Outcome {
-    let provider = runtime.inner.runtime.primary_provider_ref();
+    let provider = &runtime.inner.primary_provider;
     let publication = product.publication_binding();
     match provider.conditional_key_fate(execution, &publication, key, intent) {
         Ok(fate) => match outcome_for_resolved_key_fate(fate) {

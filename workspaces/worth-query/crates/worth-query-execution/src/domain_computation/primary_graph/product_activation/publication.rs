@@ -6,7 +6,7 @@ use crate::domain_computation::execution_runtime::product_world::{
     prepare_conditional_publication, publish_conditional_definition,
 };
 use std::sync::Arc;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -67,23 +67,22 @@ where
         let identity = product.branch_identity();
         let gate = self
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .activations_ref()
             .gate(identity)?;
         gate.publish(|| {
-            let owner=self.inner.runtime.bridge_ref().conditional();
+            let owner=(&self.inner.bridge).conditional();
             if let crate::domain_computation::primary_graph::managed_bridge::conditional_execution::ConditionalExecutionOwner::Authored(bridge)=owner {
                 return authored::publish(self,phase,product,bridge,predecessor,request,cancellation);
             }
-            let publication = self.inner.runtime.product_runtime_ref().owner_ref().publication_port();
+            let publication = (&self.inner.product_runtime).owner_ref().publication_port();
             let prepared_world = match prepare_conditional_publication(&publication, product.observation().clone(), CompositePublicationIntent::with_signal(None), cancellation, None) {
                 Ok(prepared) => prepared,
                 Err(PublicationDenial::ClockMismatch) => return Err(WorthQueryProductConditionalPublicationDenial::ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))),
 Err(PublicationDenial::Stopped(stop)) => return Err(WorthQueryProductConditionalPublicationDenial::ExecutionRequest(crate::domain_computation::primary_graph::application_contribution::advancement_denial(stop))),
                 Err(PublicationDenial::Refused(denial)) => return Err(WorthQueryProductConditionalPublicationDenial::WorldPreparation(denial)),
             };
-            let bridge_owner = self.inner.runtime.bridge_ref().conditional();
+            let bridge_owner = (&self.inner.bridge).conditional();
             let bridge = bridge_owner.memory().map_err(WorthQueryProductConditionalPublicationDenial::BridgePreparation)?;
             let predecessor = bridge
                 .admit_exact_conditional_signal_basis(
@@ -101,7 +100,7 @@ Err(PublicationDenial::Stopped(stop)) => return Err(WorthQueryProductConditional
                     )
                 }
             };
-            match publish_conditional_definition(&publication, execution_request_for(phase, self.inner.runtime.product_runtime_ref()).map_err(|cause| WorthQueryProductConditionalPublicationDenial::ExecutionRequest(cause.into()))?, prepared_world, prepared_bridge, bridge, cancellation) {
+            match publish_conditional_definition(&publication, execution_request_for(phase, &self.inner.product_runtime).map_err(|cause| WorthQueryProductConditionalPublicationDenial::ExecutionRequest(cause.into()))?, prepared_world, prepared_bridge, bridge, cancellation) {
                 Ok(PublicationOutcome::Performed((publication, lowering))) => Ok(RuntimeWorldConditionalDefinitionPublicationOutcome::Performed { publication, lowering }),
                 Ok(PublicationOutcome::ProductUnpublished(effects)) => Ok(RuntimeWorldConditionalDefinitionPublicationOutcome::ProductUnpublished(effects)),
                 Err(PublicationDenial::ClockMismatch) => Err(WorthQueryProductConditionalPublicationDenial::ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))),

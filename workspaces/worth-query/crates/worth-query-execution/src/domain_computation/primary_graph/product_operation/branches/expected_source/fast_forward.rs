@@ -42,20 +42,18 @@ pub fn fast_forward_product_root<S: ApplicationSchema>(
     let root = application.current_world();
     let source = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .admit_product_occurrence(root.occurrence())
         .map_err(Denial::Source)?;
     let expected = admit_reference_move(application, source.observation().clone(), admitted)
         .map_err(Denial::Decision)?;
     let candidate_lease = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .admit_product_occurrence(candidate.occurrence())
         .map_err(Denial::Source)?;
     let execution = phase
-        .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
+        .checked_execution_request_for(&application.inner.product_runtime)
         .map_err(|cause| Denial::Custody(cause.into()))?;
     let _gesture = super::super::super::branch_merge::custody::lock_settled_gestures(
         application,
@@ -64,14 +62,15 @@ pub fn fast_forward_product_root<S: ApplicationSchema>(
         candidate_lease.observation(),
     )
     .map_err(Denial::Custody)?;
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let in_flight = [expected.lifecycle_incarnation(), candidate.occurrence()]
         .into_iter()
         .any(|branch| provider.has_outstanding_dispatch_for_branch(branch));
     super::super::super::branch_merge::custody::admit_settled_dispatches(in_flight)
         .map_err(Denial::Custody)?;
     let _aftermath = super::super::super::branch_merge::custody::lock_settled_aftermath(
-        application,
+        &application.inner.aftermath.recovery_handles,
+        &application.inner.aftermath.dispatch_journal,
         &expected,
         candidate_lease.observation(),
     )

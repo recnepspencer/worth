@@ -1,4 +1,3 @@
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
@@ -134,8 +133,7 @@ where
         let retained = registry.retained_resource_counts();
         let bridge = self
             .inner
-            .runtime
-            .bridge_ref()
+            .bridge
             .conditional()
             .conditional_lifecycle_probe();
         WorthQueryConditionalRuntimeInspection::from_live_resources(
@@ -157,8 +155,7 @@ where
     ) -> super::WorthQueryConditionalRuntimeLifecycleProbe {
         let bridge = self
             .inner
-            .runtime
-            .bridge_ref()
+            .bridge
             .conditional()
             .conditional_lifecycle_probe();
         let registry = self

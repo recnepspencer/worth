@@ -134,7 +134,7 @@ fn decode_review(tag: u8, input: &mut Input<'_>) -> Result<CustodyRecord, Denial
             review,
             revision,
             conflict: u32::from_le_bytes(input.array()?),
-            choice: input.byte()?,
+            choice: input.choice()?,
             author: input.principal()?,
         },
         2 => CustodyRecord::ReviewSealed {
@@ -180,7 +180,7 @@ pub(super) fn decode_import(input: &mut Input<'_>) -> Result<HomeReviewImport, D
         return Err(Denial::Malformed);
     }
     let resolutions = (0..count)
-        .map(|_| Ok((u32::from_le_bytes(input.array()?), input.byte()?)))
+        .map(|_| Ok((u32::from_le_bytes(input.array()?), input.choice()?)))
         .collect::<Result<_, Denial>>()?;
     Ok(HomeReviewImport {
         archive,

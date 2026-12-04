@@ -98,20 +98,19 @@ fn absent_parent_write_requires_each_actual_target_observation() {
     );
     assert_eq!(
         cause.locator(),
-        (*(*(*(*runtime.runtime_for_test()).primary_provider_for_test()).graph_for_test())
-            .layout_for_test())
-        .field_locator_for_test(
-            "Body",
-            select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
-                TopologyRecords,
-                Body,
-                SourceNotes,
+        (*(*(*runtime.primary_provider_for_test()).graph_for_test()).layout_for_test())
+            .field_locator_for_test(
+                "Body",
+                select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    SourceNotes,
+                    "SourceContent"
+                )
+                .aspect(),
                 "SourceContent"
             )
-            .aspect(),
-            "SourceContent"
-        )
-        .unwrap()
+            .unwrap()
     );
     assert_eq!(
         denial.recovery_posture(),

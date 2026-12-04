@@ -1,5 +1,5 @@
 //! What a Home records of a review it imported.
-use super::vocabulary::HomeReviewId;
+use super::vocabulary::{HomeReviewChoice, HomeReviewId};
 
 /// Sides one imported review's record holds.
 pub(super) const MAXIMUM_IMPORTED_RESOLUTIONS: usize = 4096;
@@ -22,7 +22,7 @@ pub struct HomeReviewImport {
     /// The review digest sealed here.
     pub digest: [u8; 32],
     /// The archived side of each conflict, ascending by its canonical index.
-    pub resolutions: Vec<(u32, u8)>,
+    pub resolutions: Vec<(u32, HomeReviewChoice)>,
 }
 
 impl HomeReviewImport {

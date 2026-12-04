@@ -80,7 +80,7 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability>,
     {
         let authority = access
-            .runtime_authority_for(self.runtime.product_runtime.owner_ref().owner_identity())
+            .runtime_authority_for(self.product_runtime.owner_ref().owner_identity())
             .map_err(|cause| {
                 WorthQueryRecoveryHandleDenial::new(match cause {
                     worth_proof::HomeIncarnationDenial::StaleIncarnation => {
@@ -91,7 +91,7 @@ where
                     }
                 })
             })?;
-        if authority != self.runtime.authority_identity()
+        if authority != self.authority_identity()
             || access.binding_identity() != &self.installed_schema.binding_identity()
         {
             return Err(WorthQueryRecoveryHandleDenial::new(
@@ -99,8 +99,8 @@ where
             ));
         }
         Ok(WorthQueryRecoveryDisclosureAdmission::mint(
-            self.runtime.authority_identity(),
-            self.runtime.product_runtime.owner_ref().owner_identity(),
+            self.authority_identity(),
+            self.product_runtime.owner_ref().owner_identity(),
         ))
     }
 }

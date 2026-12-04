@@ -144,7 +144,7 @@ pub fn assert_interleaved_terminal(
                 progress_application_commit(
                     &phase.borrowed_request_for_test(),
                     phase,
-                    &world.application,
+                    world.application.settlement_assembly_runtime_for_test(),
                     victim,
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                     None,
@@ -217,7 +217,7 @@ pub fn finish_peer(
         progress_application_commit(
             &phase.borrowed_request_for_test(),
             phase,
-            &world.application,
+            world.application.settlement_assembly_runtime_for_test(),
             peer,
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             None,

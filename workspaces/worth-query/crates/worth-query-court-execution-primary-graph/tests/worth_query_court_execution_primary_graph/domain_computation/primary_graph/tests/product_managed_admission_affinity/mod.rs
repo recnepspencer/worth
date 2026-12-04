@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 use worth_query_admission::facade::resource_admission::WorthQueryAdmittedWorkflowResourcePlan;
 use worth_runtime_bridge::facade::SnapshotReadPacket;
@@ -29,25 +28,25 @@ fn direct_admission_rejects_a_same_relational_different_signal_product() {
         .expect("the fixture read owns its installed host call");
     let plan = admitted_plan("direct-product-affinity", 8);
     let operation = authority_for_product(
-        direct_authority(
-            (*world.application.runtime_for_test()).execution_for_test(),
-            &plan,
-        ),
+        direct_authority(world.application.execution_for_test(), &plan),
         &exact,
     );
-    let attempt = (*world.application.runtime_for_test())
+    let attempt = world
+        .application
         .execution_for_test()
         .start_direct_resource_attempt(&operation, plan)
         .expect("the exact operation should reserve its resource attempt");
-    let bridge = (*(*world.application.runtime_for_test()).bridge_ref())
+    let bridge = world
+        .application
         .ordinary_for_test()
         .fork_managed_request_lane();
 
-    let rejection = match (*world.application.runtime_for_test())
+    let rejection = match world
+        .application
         .execution_for_test()
         .managed_run_admission(
             &bridge,
-            (*(*world.application.runtime_for_test()).product_runtime_for_test()).source_for_test(),
+            (*world.application.product_runtime_for_test()).source_for_test(),
         )
         .admit_direct(
             &operation,
@@ -92,25 +91,25 @@ fn workflow_admission_rejects_a_same_relational_different_signal_product() {
         BTreeMap::from([("stage".to_owned(), stage_plan)]),
     );
     let operation = authority_for_product(
-        workflow_authority(
-            (*world.application.runtime_for_test()).execution_for_test(),
-            &resources,
-        ),
+        workflow_authority(world.application.execution_for_test(), &resources),
         &exact,
     );
-    let attempt = (*world.application.runtime_for_test())
+    let attempt = world
+        .application
         .execution_for_test()
         .start_workflow_resource_attempt(&operation, resources)
         .expect("the exact workflow should reserve its resource attempts");
-    let bridge = (*(*world.application.runtime_for_test()).bridge_ref())
+    let bridge = world
+        .application
         .ordinary_for_test()
         .fork_managed_request_lane();
 
-    let rejection = match (*world.application.runtime_for_test())
+    let rejection = match world
+        .application
         .execution_for_test()
         .managed_run_admission(
             &bridge,
-            (*(*world.application.runtime_for_test()).product_runtime_for_test()).source_for_test(),
+            (*world.application.product_runtime_for_test()).source_for_test(),
         )
         .admit_workflow(
             &operation,
@@ -143,7 +142,7 @@ pub fn hostile_product_twins<Schema: worth_query_installation::facade::Applicati
     worth_query_execution::facade::domain_computation::WorthQueryProductBranchLease,
 ) {
     let root = application.current_world();
-    let exact = (*(*application.runtime_for_test()).product_runtime_for_test())
+    let exact = (*application.product_runtime_for_test())
         .admit_product_occurrence_for_test(root.occurrence_for_test())
         .expect("the root product remains admitted");
     let sibling = application
@@ -152,7 +151,7 @@ pub fn hostile_product_twins<Schema: worth_query_installation::facade::Applicati
         .components(|components| components.reuse_exact_relational_basis().fork_signal())
         .create(phase_custody)
         .expect("the hostile twin should reuse Relational and fork Signal");
-    let substitute = (*(*application.runtime_for_test()).product_runtime_for_test())
+    let substitute = (*application.product_runtime_for_test())
         .admit_product_occurrence_for_test(sibling.occurrence_for_test())
         .expect("the hostile twin remains admitted");
     assert_eq!(
@@ -182,7 +181,7 @@ fn managed_truth_read_admission_carries_bridge_tier_into_the_materialized_plan()
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
-    let runtime = world.application.runtime_for_test();
+    let runtime = &world.application;
     let product_runtime = (*runtime).product_runtime_for_test();
     let source = (*product_runtime).source_for_test();
     let product = product_runtime

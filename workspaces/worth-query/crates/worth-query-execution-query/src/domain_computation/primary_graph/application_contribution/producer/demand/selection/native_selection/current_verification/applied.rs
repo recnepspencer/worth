@@ -101,7 +101,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
                 F::IDENTITY,
             ));
         }
-        let graph = &self.runtime.primary_provider.graph_ref();
+        let graph = &self.primary_provider.graph_ref();
         let bindings = self.installed_producers.family_output_bindings::<F>();
         let observation = before.observation();
         let read_identity =
@@ -123,7 +123,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         .map_err(|stop| selected_basis::selection_lookup_denial(stop, F::IDENTITY))?;
         let candidates = lineage
             .retained_output_candidates_metered(
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 &self.installed_schema.binding_identity(),
                 scope,
                 observation.lifecycle_incarnation(),
@@ -171,7 +171,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
             let original_ready = candidate.original_ready_key.as_ref().is_some_and(|key| {
                 key.family_identity() == F::IDENTITY
                     && key.producer_identity() == installed.declaration.identity
-                    && self.runtime.output_demands.has_executed_ready(
+                    && self.outputs.output_demands.has_executed_ready(
                         key,
                         scope,
                         observation.lifecycle_incarnation(),

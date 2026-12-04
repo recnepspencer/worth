@@ -85,7 +85,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         handle: &WorthQueryInboundVerifierHandle,
     ) -> Option<worth_execution::MonotonicDeadline> {
         self.installed_inbound_verifier(handle)?;
-        self.runtime
+        self.aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -106,12 +106,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<WorthQueryInboundMaintenanceReport, Denial> {
         self.with_application_advancement(request, |phase| {
             let phase = &phase;
-            let phase_request = execution_request_for(phase, &self.runtime.product_runtime)
+            let phase_request = execution_request_for(phase, &self.product_runtime)
                 .map_err(|cause| Denial::advancement(cause.into()))?;
             let execution = &phase_request;
             {
                 let driver = self
-                    .runtime
+                    .aftermath
                     .dispatch_journal
                     .begin_inbound_admission(execution)
                     .map_err(|_| Denial::RetryBeforeAcceptance)?;
@@ -128,14 +128,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             let maximum_work = maximum_work.min(discovery_limit);
             let work = maximum_work.get();
             let inbound_available = self
-                .runtime
+                .aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .pending_work_count(handle.operation());
             let transport_available = self.pending_transport_maintenance_count(handle.operation());
             let prefer_transport = self
-                .runtime
+                .aftermath
                 .inbound_maintenance_turn
                 .fetch_add(1, Ordering::Relaxed)
                 & 1
@@ -155,7 +155,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             inbound_work += (unused - extra_transport).min(inbound_available - inbound_work);
             let inbound_candidates = {
                 let mut custody = self
-                    .runtime
+                    .aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -190,7 +190,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     Err(Denial::RecoveryStaleProduct) => {
                         report.blocked += 1;
                         if self
-                            .runtime
+                            .aftermath
                             .inbound_custody
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -271,7 +271,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             let (inbound_remaining, next_expiry) = {
                 let custody = self
-                    .runtime
+                    .aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());

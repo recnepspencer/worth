@@ -36,7 +36,6 @@ where
     )?;
     let commands = if source.is_none() && custody.authority.authored_stage() {
         application
-            .runtime
             .primary_provider
             .authored_stage_commands(inspection.provider_session_view())
     } else {

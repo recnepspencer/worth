@@ -58,13 +58,12 @@ where
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                denial(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "foreign advancement phase",
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            denial(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "foreign advancement phase",
+            )
+        })?;
         self.readmit_recorded_prerequisites(
             &execution,
             principal,
@@ -106,13 +105,12 @@ where
                 > + 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                denial(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "foreign advancement phase",
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            denial(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "foreign advancement phase",
+            )
+        })?;
         self.readmit_recorded_prerequisites(
             &execution,
             principal,
@@ -199,7 +197,7 @@ where
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
+        execution_request_for(phase, &self.product_runtime).map_err(|cause| {
             denial(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                 "the phase belongs to another installed runtime",

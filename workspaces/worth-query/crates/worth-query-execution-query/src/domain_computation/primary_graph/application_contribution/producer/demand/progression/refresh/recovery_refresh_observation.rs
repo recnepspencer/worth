@@ -27,7 +27,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|cause| WorthQueryOutputDemandDenial::request_admission(cause.into()))?;
         let mut demand = self
             .admit_recovered_output_demand::<Family>(
@@ -48,7 +48,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             .interest
             .as_ref()
             .expect("Recovery retains its admitted interest");
-        let crate::domain_computation::primary_graph::application_output_demand::OutputRowStage::Ready(completion) = self.runtime.output_demands.row_stage(interest) else {
+        let crate::domain_computation::primary_graph::application_output_demand::OutputRowStage::Ready(completion) = self.outputs.output_demands.row_stage(interest) else {
             panic!("the direct-door probe must join the exact Ready before refreshing");
         };
 

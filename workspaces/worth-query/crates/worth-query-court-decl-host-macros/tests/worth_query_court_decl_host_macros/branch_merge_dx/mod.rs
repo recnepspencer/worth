@@ -37,6 +37,7 @@ mod reference_court;
 mod reference_workflow_court;
 mod refused_commit_court;
 mod relation_payload_court;
+mod resolved_graph_court;
 mod restored_record_court;
 mod retained_merge_court;
 mod revert_court;
@@ -57,7 +58,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
 use worth_query_host::facade::branches::{
-    BranchDenial, BranchName, MergeConflict, MergeOutcome, MergePreview, PreviewOutcome, RefSpec,
+    BranchDenial, BranchName, MergeOutcome, MergePreview, MergePreviewConflict, PreviewOutcome,
+    RefSpec,
 };
 use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
 use worth_query_host::facade::{WorthQueryHomeCloseOptions, WorthQueryHostSession};
@@ -254,7 +256,7 @@ impl Stockroom {
     }
 
     /// Merge what must conflict, and prove that nothing moved.
-    fn conflicts(&self, into: Branch, from: Branch) -> Vec<MergeConflict> {
+    fn conflicts(&self, into: Branch, from: Branch) -> Vec<MergePreviewConflict> {
         let session = self.session();
         let branches = session.branches();
         let head = branches.observe(into).expect("the head is observed");
@@ -285,4 +287,24 @@ fn sorted(labels: Vec<LabelView>) -> Vec<String> {
     let mut labels: Vec<_> = labels.into_iter().map(|row| row.label).collect();
     labels.sort();
     labels
+}
+
+fn graph_home_refusal(
+    denial: &worth_query_host::facade::WorthQueryDirectoryOpenDenial<StockSchema, StockProgram>,
+) -> ! {
+    let phase = denial.home_refusal().map(|refusal| refusal.phase());
+    let prepared = phase.as_ref().and_then(|phase| phase.preparation_denial());
+    let native_prepared = phase
+        .as_ref()
+        .and_then(|phase| phase.native_preparation_denial());
+    let recovery = phase
+        .as_ref()
+        .and_then(|phase| phase.checkpoint_recovery_denial());
+    let custody = phase
+        .as_ref()
+        .and_then(|phase| phase.custody_readmission_denial());
+    let native = recovery
+        .as_ref()
+        .and_then(|cause| cause.native_recovery_cause());
+    panic!("stock Home opens: {denial}, phase: {phase:?}, prep: {prepared:?}, native prep: {native_prepared:?}, recovery: {native:?}, custody: {custody:?}")
 }

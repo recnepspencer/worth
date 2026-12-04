@@ -21,7 +21,7 @@ impl AcknowledgementBasisCurrentProofForTest for CurrentProof<()> {
                 .application
                 .with_host_advancement(|phase| {
                     let execution = phase
-                        .checked_execution_request_for((*world.application.runtime_for_test()).product_runtime_for_test())
+                        .checked_execution_request_for(world.application.product_runtime_for_test())
                         .unwrap();
                     let runtime = &world.application;
 

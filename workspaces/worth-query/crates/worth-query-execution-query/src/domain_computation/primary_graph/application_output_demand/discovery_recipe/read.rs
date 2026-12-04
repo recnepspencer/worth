@@ -41,10 +41,9 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         let Original::Recorded(data) = &recipe.original else {
             return Err(unavailable());
         };
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                Denial::new(Kind::ExecutionRequest(cause.into()), "recorded discovery")
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            Denial::new(Kind::ExecutionRequest(cause.into()), "recorded discovery")
+        })?;
         let binding = self
             .installed_schema()
             .installed_query_binding::<B>()

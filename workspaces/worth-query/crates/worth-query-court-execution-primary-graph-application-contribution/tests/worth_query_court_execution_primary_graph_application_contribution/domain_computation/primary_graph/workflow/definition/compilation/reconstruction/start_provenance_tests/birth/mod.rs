@@ -16,9 +16,7 @@ fn birth_subject_provenance_and_start_actor_remain_readable() {
     let (support, revision, _) = installed_provenance_support(world.application.installed_schema());
     let payer = payer();
     let execution = ExecutionRequest::leased(&payer);
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let layout = (*graph.layout_for_test()).workflow().clone();
     let (_, product, _lease) = world
         .application

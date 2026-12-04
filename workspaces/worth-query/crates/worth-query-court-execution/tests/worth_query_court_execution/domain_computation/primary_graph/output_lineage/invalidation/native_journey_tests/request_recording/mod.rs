@@ -30,9 +30,7 @@ fn a_demand_records_the_row_it_genuinely_verified() {
         .application
         .with_host_advancement(|phase| primed_output(&phase, &world))
         .expect("the fixture read owns its installed host call");
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
     let selected = world
@@ -88,9 +86,7 @@ fn a_verification_records_the_row_it_compared() {
         .application
         .with_host_advancement(|phase| primed_output(&phase, &world))
         .expect("the fixture read owns its installed host call");
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
     let selected = world
@@ -140,9 +136,7 @@ fn a_restored_output_registers_before_commit() {
         .application
         .with_host_advancement(|phase| primed_output(&phase, &world))
         .expect("the fixture read owns its installed host call");
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let (head_handle, head) = handle.with_runtime(request_execution, snapshot);
     let restored = ConsumedOutputEvidence::retained_for_test(
@@ -174,9 +168,7 @@ pub fn account_witness(
     snapshot: &SnapshotHandle,
     entity: EntityId,
 ) -> Arc<OnceLock<SealedNativeOutputWitness>> {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let layout = graph.layout_for_test();
     let truth = runtime.read_truth();
     let mut facts = vec![WorthQueryApplicationObservedFact::Entity {
@@ -232,9 +224,7 @@ pub fn primed_output(
         )
         .unwrap()
         .entity_id_for_test();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let label = graph
         .layout_for_test()
@@ -262,7 +252,7 @@ pub fn primed_output(
         product.observation_for_test().lifecycle_incarnation(),
         product.observation_for_test().reference_generation().get(),
     );
-    let source = SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), OutputBindingIdentity::declared_for_test("LabelOutput"));
+    let source = SemanticSource::new_for_test(world.application.authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), OutputBindingIdentity::declared_for_test("LabelOutput"));
     (
         entity,
         RecordedSettlementIdentity::retain_for_test(&source, coordinate, 0),

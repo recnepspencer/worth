@@ -36,7 +36,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let request = entry.request_scope().clone();
         let mut pending = Some(entry);
         let outcome = self.with_application_advancement(&request, |phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)
+            let execution = execution_request_for(&phase, &self.product_runtime)
                 .map_err(WorthQueryAdvancementDenial::from)?;
             // FnOnce owns the only path that moves the candidate. Leave it in
             // place until request opening and its execution request succeed.
@@ -95,7 +95,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 let (_, binding) = program.into_governance_commit_parts();

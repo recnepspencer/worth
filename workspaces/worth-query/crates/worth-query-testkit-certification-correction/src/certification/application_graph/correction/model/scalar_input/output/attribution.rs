@@ -47,7 +47,6 @@ pub(super) fn paired_changes(
         .unwrap();
     let layout = application
         .runtime()
-        .runtime_for_test()
         .primary_provider_for_test()
         .graph_for_test()
         .layout_for_test();

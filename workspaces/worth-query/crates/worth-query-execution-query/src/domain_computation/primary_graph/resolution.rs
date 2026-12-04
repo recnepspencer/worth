@@ -342,17 +342,12 @@ fn admit_resolution_request(
 }
 
 fn validate_principal_clock(
-    runtime: &super::WorthQueryApplicationRuntimeCore,
+    clock: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     principal: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     request: &WorthQueryRequestScope,
     binding: &str,
 ) -> Result<(), WorthQueryPrincipalResolutionDenial> {
-    if runtime
-        .authorization_clock
-        .admission_clock()
-        .same_clock(principal)
-        && principal.same_clock(request.clock())
-    {
+    if clock.same_clock(principal) && principal.same_clock(request.clock()) {
         Ok(())
     } else {
         Err(resolution_denial(

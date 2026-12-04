@@ -72,9 +72,8 @@ impl WorthQueryWorkflowBirthAdapter {
                 "birth requires the exact admitted creator capability, input and branch",
             ));
         }
-        let execution =
-            execution_request_for(phase, &selected.application().runtime.product_runtime)
-                .map_err(|_| denied("foreign birth phase"))?;
+        let execution = execution_request_for(phase, &selected.application().product_runtime)
+            .map_err(|_| denied("foreign birth phase"))?;
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read = selected.begin_instance_read_set(&execution, installed, admission)?;
         workflow_read_set::into_required_workflow_birth::<Binding, Role, Spec, _, _, _, _>(

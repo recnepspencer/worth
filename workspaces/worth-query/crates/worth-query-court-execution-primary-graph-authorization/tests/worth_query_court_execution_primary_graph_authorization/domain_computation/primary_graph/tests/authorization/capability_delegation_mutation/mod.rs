@@ -41,7 +41,8 @@ pub fn installed_field(
     aspect: &str,
     field: &str,
 ) -> AspectFieldLocator {
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test()
@@ -191,7 +192,8 @@ pub fn replace_parent(
 }
 
 pub fn relation_kind(world: &AuthorizationWorld, name: &str) -> KindId {
-    *(*world.application.runtime_for_test())
+    *world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test()
@@ -207,9 +209,7 @@ pub fn relation_source(
     kind: KindId,
     target: EntityId,
 ) -> EntityId {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
     graph
         .integration_handle_for_test()
@@ -304,9 +304,7 @@ pub fn current_relation(
     source: EntityId,
     target: EntityId,
 ) -> RelationId {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
     graph
         .integration_handle_for_test()

@@ -220,7 +220,7 @@ where
         execution,
         phase,
         running,
-        application.runtime.primary_graph_authority(),
+        application.primary_graph_authority(),
         attempt_basis.retained_product().retained_clone(),
         mutation_run,
     ) {
@@ -272,7 +272,7 @@ where
         provider_attempt,
         attempt_basis,
         WorthQueryProviderAttemptRegistrationContext::new(
-            &application.runtime.primary_provider,
+            &application.primary_provider,
             &admission,
             idempotency,
             outcome_identity,

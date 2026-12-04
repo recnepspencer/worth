@@ -126,7 +126,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     > {
         let selector = observed.retained_scope_selector();
 
-        if observed.runtime_authority() != self.runtime.authority_identity().as_u64()
+        if observed.runtime_authority() != self.authority_identity().as_u64()
             || observed.query_identity() != *query.identity()
             || observed.schema_binding() != *query.binding_identity()
         {

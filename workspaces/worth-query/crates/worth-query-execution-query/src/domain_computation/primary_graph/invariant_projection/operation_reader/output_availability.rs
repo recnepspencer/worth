@@ -133,7 +133,6 @@ where
             let mut native = ApplicationQueryNativeAccess::borrowed(
                 access
                     .application
-                    .runtime
                     .primary_graph()
                     .ok_or(Cause::ContextUnavailable)?,
                 reader_self

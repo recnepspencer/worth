@@ -1,5 +1,5 @@
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -150,10 +150,7 @@ where
         &self,
         observation: worth_runtime_world::facade::ProductBranchObservation,
     ) -> WorthQueryProductPublicationBinding {
-        self.inner
-            .runtime
-            .product_runtime_ref()
-            .publication_binding(observation)
+        self.inner.product_runtime.publication_binding(observation)
     }
 
     pub(super) fn unpublished_materialization(
@@ -173,8 +170,7 @@ where
             effects,
             publication.recovery(),
             self.inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .unpublished_idempotency_disposition(),
         )
     }

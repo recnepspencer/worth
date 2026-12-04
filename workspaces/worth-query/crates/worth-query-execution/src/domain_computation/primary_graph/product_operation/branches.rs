@@ -2,7 +2,7 @@
 
 use std::num::NonZeroUsize;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -50,15 +50,12 @@ pub struct WorthQueryApplicationProductBranches<'runtime, Schema> {
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn current_world(&self) -> WorthQueryProductBranch {
-        self.inner
-            .runtime
-            .product_runtime_ref()
-            .root_product_branch()
+        self.inner.product_runtime.root_product_branch()
     }
 
     pub fn branches(&self) -> WorthQueryApplicationProductBranches<'_, Schema> {
         WorthQueryApplicationProductBranches {
-            branches: self.inner.runtime.product_runtime_ref().product_branches(),
+            branches: (&self.inner.product_runtime).product_branches(),
             application: self,
         }
     }
@@ -96,8 +93,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
         let unadmitted = self
             .application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .activations_ref()
             .first_unadmitted_live_occurrence(
                 coverage.branches().iter().map(|branch| branch.occurrence()),
@@ -137,17 +133,12 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
                 crate::domain_computation::runtime_ports::OutputLineageForkAdapter::new(
                     self.application
                         .inner
-                        .runtime
-                        .primary_provider_ref()
+                        .primary_provider
                         .graph_ref()
                         .output_lineage_ref(),
                 ),
             ),
-            self.application
-                .inner
-                .runtime
-                .primary_provider_ref()
-                .as_ref(),
+            self.application.inner.primary_provider.as_ref(),
             self.application,
         )
     }
@@ -179,8 +170,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
         for occurrence in self
             .application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .pending_application_retired_product_occurrences()
         {
             if let Some(history) = obligations.as_ref() {
@@ -188,28 +178,21 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
             }
             self.application
                 .inner
-                .runtime
-                .output_demands_ref()
+                .outputs
+                .output_demands
                 .release_product_occurrence(occurrence.incarnation());
             self.application
                 .inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .release_product_occurrence_retention(
                     occurrence.branch(),
                     occurrence.incarnation(),
                 );
         }
-        let conditional = self
-            .application
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional_operations();
+        let conditional = self.application.inner.bridge.conditional_operations();
         self.application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .pending_owner_cleanup()
             .into_iter()
             .map(|cleanup| {

@@ -21,6 +21,7 @@ pub mod causal_recompute;
 pub mod conditional_node_merge;
 pub mod custody_gate;
 pub mod disclosure;
+pub mod lifecycle_resolution;
 pub mod naming;
 pub mod naming_replay;
 pub mod rebac_merge_gate;

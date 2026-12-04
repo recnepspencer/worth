@@ -12,9 +12,6 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         &self,
     ) -> Result<WorthQueryManagedCleanupScheduleForTest, WorthQueryManagedCleanupRegistrationDenial>
     {
-        self.runtime
-            .primary_provider
-            .managed_cleanup_control_ref()
-            .arm()
+        self.primary_provider.managed_cleanup_control_ref().arm()
     }
 }

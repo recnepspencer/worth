@@ -159,7 +159,6 @@ where
     let scope = match scope {
         Ok(current) => {
             let applied = runtime
-                .runtime
                 .primary_graph()
                 .ok_or_else(foreign)?
                 .retain_entity_resolution_context()
@@ -297,7 +296,7 @@ where
     let predecessor = if predecessor.is_some() {
         predecessor
     } else {
-        let graph = runtime.runtime.primary_graph().ok_or_else(foreign)?;
+        let graph = runtime.primary_graph().ok_or_else(foreign)?;
         let publisher = graph.application_publication_ref().ok_or_else(foreign)?;
         let meaning = worth_relational::facade::mvcc::RequiredOutputPublicationMeaning {
             implementation:

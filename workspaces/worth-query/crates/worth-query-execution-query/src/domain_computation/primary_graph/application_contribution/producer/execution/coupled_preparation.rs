@@ -64,7 +64,7 @@ where
         )
         .map_err(|_| foreign())?;
     let execution = phase
-        .checked_execution_request_for(&runtime.runtime.product_runtime)
+        .checked_execution_request_for(&runtime.product_runtime)
         .map_err(|stop| {
             denial(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(stop),
@@ -96,7 +96,6 @@ where
             before.observation(),
         );
         let mut lineage = runtime
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
@@ -124,7 +123,7 @@ where
         before,
         erased.lifecycle,
     )?;
-    let graph = runtime.runtime.primary_graph().ok_or_else(foreign)?;
+    let graph = runtime.primary_graph().ok_or_else(foreign)?;
     let selected_publication = graph.with_runtime(&execution, |native| {
         native
             .read_truth()
@@ -138,7 +137,6 @@ where
             .map_err(|_| foreign())
     })?;
     runtime
-        .runtime
         .primary_provider
         .graph_ref()
         .source_owner_ref()
@@ -233,7 +231,7 @@ where
         )
         .map_err(|cause| denial::identity_failed(Binding::IDENTITY, cause))?;
     contact_observation::record_coupled_key(
-        runtime.runtime.authority_identity().as_u64(),
+        runtime.authority_identity().as_u64(),
         Binding::IDENTITY,
         source.root(),
         key,

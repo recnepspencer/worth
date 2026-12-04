@@ -103,9 +103,7 @@ pub fn reject_occupied_registration(
         lease.snapshot_for_test(),
         lease.product(),
         phase
-            .checked_execution_request_for(
-                (*world.application.runtime_for_test()).product_runtime_for_test(),
-            )
+            .checked_execution_request_for(world.application.product_runtime_for_test())
             .expect("fixture issuer")
             .allocation_policy(),
     )
@@ -113,7 +111,7 @@ pub fn reject_occupied_registration(
     let admitted_session = admit_provider_session(
         execution,
         &mut running,
-        (*world.application.runtime_for_test()).primary_graph_authority_for_test(),
+        world.application.primary_graph_authority_for_test(),
         attempt_basis.retained_product(),
         unbound_run,
     )
@@ -121,11 +119,11 @@ pub fn reject_occupied_registration(
     let reserved_affinity = (*admitted_session.staged_for_test())
         .bind_application_attempt_for_test(reservation_basis)
         .expect("the real terminal session must bind its captured attempt basis");
-    let reservation = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let reservation = (*world.application.primary_provider_for_test())
         .reserve_application_attempt_for_test(&reserved_affinity)
         .expect("the rightful reservation must occupy the actual attempt store");
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
+        (*world.application.primary_provider_for_test())
             .application_attempt_resource_count_for_test(),
         2,
         "the peer registration and victim reservation must coexist before cleanup"
@@ -136,7 +134,7 @@ pub fn reject_occupied_registration(
         provider_attempt,
         attempt_basis,
         WorthQueryProviderAttemptRegistrationContext::new_for_test(
-            (*world.application.runtime_for_test()).primary_provider_for_test(),
+            world.application.primary_provider_for_test(),
             &admission,
             idempotency,
             outcome_identity,
@@ -155,7 +153,7 @@ pub fn reject_occupied_registration(
         ) if denial.stage() == WorthQueryApplicationCommitDenialStage::ProviderPlan
     ));
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
+        (*world.application.primary_provider_for_test())
             .application_attempt_resource_count_for_test(),
         1,
         "duplicate-registration cleanup must release only its exact stale reservation"
@@ -207,7 +205,7 @@ pub fn while_peer_is_registered(
     let admitted = admit_provider_session(
         execution,
         &mut running,
-        (*world.application.runtime_for_test()).primary_graph_authority_for_test(),
+        world.application.primary_graph_authority_for_test(),
         product.retained_clone_for_test(),
         mutation_run,
     )
@@ -218,7 +216,7 @@ pub fn while_peer_is_registered(
             provider_attempt,
             attempt_basis,
             WorthQueryProviderAttemptRegistrationContext::new_for_test(
-                (*world.application.runtime_for_test()).primary_provider_for_test(),
+                world.application.primary_provider_for_test(),
                 &admission,
                 idempotency,
                 outcome_identity,
@@ -231,7 +229,7 @@ pub fn while_peer_is_registered(
         .finish_registration()
         .expect("the peer registration must preserve its authorization facts");
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
+        (*world.application.primary_provider_for_test())
             .application_attempt_resource_count_for_test(),
         1,
         "the peer must occupy the actual application-attempt store"
@@ -239,18 +237,18 @@ pub fn while_peer_is_registered(
 
     let victim = while_registered();
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
+        (*world.application.primary_provider_for_test())
             .application_attempt_resource_count_for_test(),
         1,
         "victim cleanup must preserve the exact registered peer"
     );
 
-    let commit_lane = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let commit_lane = (*world.application.primary_provider_for_test())
         .application_branch_commit_lane_for_test(product.observation_for_test());
     let coordination = commit_lane.enter_for_test();
     let authority = WorthQueryApplicationCommitProgressionAuthority::new_for_test(
         &world.application,
-        (*world.application.runtime_for_test()).primary_provider_for_test(),
+        world.application.primary_provider_for_test(),
         &admission,
         authorization,
         idempotency,

@@ -38,12 +38,7 @@ impl<S: ApplicationSchema> AuthoredEditStageContext<'_, '_, '_, S> {
         use worth_relational::facade::{
             history::RelationalDescriptiveTouch as Touch, transactions::RecordRef,
         };
-        let layout = self
-            .application()
-            .runtime
-            .primary_provider
-            .graph_ref()
-            .layout_ref();
+        let layout = self.application().primary_provider.graph_ref().layout_ref();
         let feature = layout.entity_kind(F::Feature::NAME)?;
         let dependency = layout.relation(F::DependsOn::NAME)?.kind;
         let touches = image.authored_touches?.exact_touches()?;

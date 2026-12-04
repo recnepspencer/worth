@@ -167,7 +167,6 @@ where
             -> Result<WorthQueryOutputDemandAdvance, WorthQueryOutputDemandDenial>,
     ) -> Result<WorthQueryOutputDemandAdvance, WorthQueryOutputDemandDenial> {
         if self
-            .runtime
             .primary_provider
             .take_delayed_output_readiness_delivery()
         {
@@ -194,7 +193,7 @@ where
             (prepared.lowering, prepared.ordinal)
         } else {
             let route = self
-                .runtime
+                .outputs
                 .output_readiness_routes
                 .get(producer_identity)
                 .expect("installation requires one readiness route for every output producer");
@@ -203,7 +202,7 @@ where
                 route.delivery_dependency_ordinal,
             )
         };
-        let owner = self.runtime.bridge.conditional();
+        let owner = self.bridge.conditional();
         let binding = match lowering.admit_signal_basis(&owner, change.signal_basis()) {
             Ok(binding) => binding,
             Err(cause) => {
@@ -306,7 +305,7 @@ where
         returned: &mut Option<Checkpoint>,
     ) -> Result<WorthQueryOutputDemandAdvance, WorthQueryOutputDemandDenial> {
         use crate::domain_computation::primary_graph::application_output_demand::CheckpointFinishStop;
-        match self.runtime.output_demands.finish_checkpoint_owned(
+        match self.outputs.output_demands.finish_checkpoint_owned(
             interest,
             claim,
             checkpoint,

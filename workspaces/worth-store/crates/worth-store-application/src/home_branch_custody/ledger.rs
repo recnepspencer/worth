@@ -162,7 +162,7 @@ impl CustodyLedger {
         let entry = self.open_review(review, opening, frontier_pin);
         entry.phase = Phase::Proposed;
         entry.digest = Some(import.digest);
-        entry.resolutions = import.resolutions.iter().copied().collect();
+        entry.resolutions = import.resolutions.iter().cloned().collect();
         self.imports.push(HomeImportedReview { review, import });
     }
 

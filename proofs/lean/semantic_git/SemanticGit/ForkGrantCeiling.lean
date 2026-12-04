@@ -13,7 +13,7 @@ production no longer knows all refuse. A fork's environment extends its
 parent's origins and forkers (`govern`, `bind`), so a nested fork never
 widens its ancestors' ceiling.
 
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:94-136 sha256:3d82596dfe79df59aef300ed9fc04e510ee36adc889889b52982fa7085ae16b1
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:94-136 sha256:a651d0c88b450850851752c23db4f98451d481e078df58451e7bdb94263d7b45
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:144-190 sha256:2183fe0f75c4bbeeb18b0f3a18312b9976831d925115e63bf005fa08f7e8eb55
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling.rs:198-260 sha256:78d21b73550c6dbdab6d2d64c14f2b39989caa247824e738d4e060eecc27597f
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/fork_ceiling/roster/mod.rs:40-81 sha256:82a3e1c811432be2fc7dca55152e5810a884d99a726137e0436bb11b82f34231

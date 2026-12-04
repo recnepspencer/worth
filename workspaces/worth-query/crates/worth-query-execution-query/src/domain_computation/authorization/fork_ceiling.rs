@@ -97,7 +97,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         snapshot: &SnapshotHandle,
         subject: &str,
     ) -> Result<Option<ForkCeiling<'a>>, Denial> {
-        let runtime = &self.runtime.product_runtime;
+        let runtime = &self.product_runtime;
         let Some(environment) = runtime.environment_of_relational(&snapshot.branch_id().0) else {
             return Ok(None);
         };

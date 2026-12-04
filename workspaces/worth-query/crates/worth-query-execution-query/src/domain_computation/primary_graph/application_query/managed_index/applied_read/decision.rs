@@ -99,7 +99,6 @@ where
     let support = lease.retain_support(execution)?;
 
     let graph = application
-        .runtime
         .primary_graph()
         .ok_or(Denial::ForeignAssociation)?;
     let control =

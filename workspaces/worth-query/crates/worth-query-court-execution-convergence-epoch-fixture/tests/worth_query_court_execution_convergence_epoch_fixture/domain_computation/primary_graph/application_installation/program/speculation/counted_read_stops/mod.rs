@@ -10,19 +10,22 @@ use worth_query_declaration::facade::application_program::*;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution::facade::application_installation::WorthQueryProgramOwner;
-use worth_query_execution::facade::application_installation::{in_memory_program, WorthQueryApplicationLimits};
+use worth_query_execution::facade::application_installation::{
+    in_memory_program, WorthQueryApplicationLimits,
+};
 use worth_query_execution::facade::application_installation::{
     WorthQueryApplicationPreviewReadmissionDenial, WorthQueryApplicationPreviewRequest,
     WorthQueryProgramApplicationRuntime,
 };
 use worth_query_execution::facade::domain_computation::WorthQueryProductBranchAdmissionDenial as Branch;
 use worth_query_execution::facade::domain_computation::{
-    WorthQueryProviderSessionControlStopKind as Control, WorthQueryProviderSessionDenialKind as Kind,
+    WorthQueryProviderSessionControlStopKind as Control,
+    WorthQueryProviderSessionDenialKind as Kind,
 };
 
 use worth_query_declaration::facade::authentication::{
-    WorthQueryExternalPrincipalIdentity, WorthQueryExternalPrincipalIdentityBinding, WorthQueryPrincipalMappingStatus,
-    WorthQueryPrincipalMappingStatusBinding,
+    WorthQueryExternalPrincipalIdentity, WorthQueryExternalPrincipalIdentityBinding,
+    WorthQueryPrincipalMappingStatus, WorthQueryPrincipalMappingStatusBinding,
 };
 
 use worth_query_declaration::facade::application_schema::{
@@ -41,7 +44,8 @@ impl ApplicationSchema for PreviewSchema {
     const NAME: &'static str = <Self as Fragment>::NAME;
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    fn declaration(
+    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
     fn visit_compensating_action<
@@ -54,7 +58,8 @@ impl ApplicationSchema for PreviewSchema {
     }
 }
 impl PreviewSchema {
-    pub fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    pub fn declaration(
+    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         <Self as ApplicationSchema>::declaration()
     }
 }
@@ -75,46 +80,33 @@ impl PreviewBinding {
         ApplicationPrincipalBindingRef::from_requirements(
             "PreviewBinding",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(select_field::<
-                    _,
-                    _,
-                    _,
-                    <MappingIdentity as RecordSelection>::Value,
-                    _,
-                    _,
-                >(
-                    PreviewRecords,
-                    PreviewMapping,
-                    MappingAspect,
-                    "MappingIdentity",
-                )),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(select_field::<
-                    _,
-                    _,
-                    _,
-                    <MappingStatus as RecordSelection>::Value,
-                    _,
-                    _,
-                >(
-                    PreviewRecords,
-                    PreviewMapping,
-                    MappingAspect,
-                    "MappingStatus",
-                )),
-                target: ApplicationPrincipalTargetRequirement::from_relation(MappingTarget::reference()),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(select_field::<
-                    _,
-                    _,
-                    _,
-                    u64,
-                    _,
-                    _,
-                >(
-                    PreviewRecords,
-                    PreviewEntity,
-                    PrincipalAspect,
-                    "PrincipalIdentity",
-                )),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
+                    select_field::<_, _, _, <MappingIdentity as RecordSelection>::Value, _, _>(
+                        PreviewRecords,
+                        PreviewMapping,
+                        MappingAspect,
+                        "MappingIdentity",
+                    ),
+                ),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
+                    select_field::<_, _, _, <MappingStatus as RecordSelection>::Value, _, _>(
+                        PreviewRecords,
+                        PreviewMapping,
+                        MappingAspect,
+                        "MappingStatus",
+                    ),
+                ),
+                target: ApplicationPrincipalTargetRequirement::from_relation(
+                    MappingTarget::reference(),
+                ),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
+                    select_field::<_, _, _, u64, _, _>(
+                        PreviewRecords,
+                        PreviewEntity,
+                        PrincipalAspect,
+                        "PrincipalIdentity",
+                    ),
+                ),
             },
         )
     }
@@ -131,13 +123,18 @@ pub struct Contracts;
 impl Registration<PreviewSchema> for Contracts {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<PreviewSchema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<PreviewSchema>, ApplicationSchemaDeclarationDenial> {
+    ) -> Result<
+        ApplicationSchemaDeclarationBuilder<PreviewSchema>,
+        ApplicationSchemaDeclarationDenial,
+    > {
         Ok(builder.principal_binding(PreviewBinding::reference()))
     }
 }
 
-impl worth_query_execution::facade::application_contribution::WorthQueryApplicationContribution<PreviewSchema>
-    for PreviewMembers
+impl
+    worth_query_execution::facade::application_contribution::WorthQueryApplicationContribution<
+        PreviewSchema,
+    > for PreviewMembers
 {
     type Configuration = ();
     fn configure(
@@ -146,7 +143,10 @@ impl worth_query_execution::facade::application_contribution::WorthQueryApplicat
             '_,
             PreviewSchema,
         >,
-    ) -> Result<(), worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphInstallationDenial> {
+    ) -> Result<
+        (),
+        worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphInstallationDenial,
+    > {
         Ok(())
     }
 }
@@ -160,7 +160,8 @@ impl ApplicationProgramDefinition<PreviewSchema> for PreviewProgram {
     type Contributions = (PreviewMembers,);
     type Outputs = ApplicationProgramOutputs<ApplicationNoOutputGraph>;
     type Rules = ApplicationRuleLeaf;
-    const IDENTITY: ApplicationProgramIdentity = ApplicationProgramIdentity::new("worth.query.test.preview-program");
+    const IDENTITY: ApplicationProgramIdentity =
+        ApplicationProgramIdentity::new("worth.query.test.preview-program");
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         vec![ApplicationFeatureSpec::root::<PreviewSchema, PreviewFeature>().finish()]
     }
@@ -171,7 +172,11 @@ fn begin_preview_preserves_admission_stops_at_every_consult() {
     let runtime = installed_preview_runtime();
     let observation = runtime
         .with_host_advancement(|phase| {
-            runtime.on_branch(runtime.current_world()).select(&phase).unwrap().retain_application_read()
+            runtime
+                .on_branch(runtime.current_world())
+                .select(&phase)
+                .unwrap()
+                .retain_application_read()
         })
         .unwrap();
     let identity = std::cell::Cell::new(0);
@@ -179,7 +184,7 @@ fn begin_preview_preserves_admission_stops_at_every_consult() {
         |request, ceiling| runtime.with_application_advancement(request, |phase| {
             let ordinal = identity.get();
             identity.set(ordinal + 1);
-            phase.checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test()).unwrap().run(worth_execution::ExecutionWorkCeiling::new(Some(ceiling)), |_| {
+            phase.checked_execution_request_for(runtime.product_runtime_for_test()).unwrap().run(worth_execution::ExecutionWorkCeiling::new(Some(ceiling)), |_| {
                 runtime.begin_preview(&phase, &observation, WorthQueryApplicationPreviewRequest::new(format!("counted-preview-{ordinal}")))
                 .map(|session| session.discard().unwrap())
                 .inspect_err(|denial| {
@@ -197,8 +202,11 @@ fn begin_preview_preserves_admission_stops_at_every_consult() {
     );
 }
 
-fn installed_preview_runtime() -> WorthQueryProgramApplicationRuntime<PreviewSchema, PreviewProgram> {
-    let program = ApplicationProgramAuthoring::<PreviewSchema, PreviewProgram>::begin().validated_program().unwrap();
+fn installed_preview_runtime() -> WorthQueryProgramApplicationRuntime<PreviewSchema, PreviewProgram>
+{
+    let program = ApplicationProgramAuthoring::<PreviewSchema, PreviewProgram>::begin()
+        .validated_program()
+        .unwrap();
     in_memory_program(
         program, PreviewSchema::declaration().unwrap(), ((),),
         ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111").unwrap(),
@@ -221,7 +229,11 @@ fn readmit_preview_keeps_source_selection_stops_at_every_consult() {
     let runtime = installed_preview_runtime();
     let observation = runtime
         .with_host_advancement(|phase| {
-            runtime.on_branch(runtime.current_world()).select(&phase).unwrap().retain_application_read()
+            runtime
+                .on_branch(runtime.current_world())
+                .select(&phase)
+                .unwrap()
+                .retain_application_read()
         })
         .unwrap();
     let identity = std::cell::Cell::new(0);
@@ -231,7 +243,7 @@ fn readmit_preview_keeps_source_selection_stops_at_every_consult() {
             let preview = runtime.with_host_advancement(|phase| runtime.begin_preview(&phase, &observation, WorthQueryApplicationPreviewRequest::new(format!("readmit-preview-{ordinal}")))).unwrap().unwrap();
             let preview = std::cell::RefCell::new(Some(preview));
             counted(&|request, ceiling| runtime.with_application_advancement(request, |phase| {
-                phase.checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test()).unwrap().run(worth_execution::ExecutionWorkCeiling::new(Some(ceiling)), |_| preview.borrow_mut().take().unwrap().readmit(&phase, &runtime).map(|readmitted| readmitted.discard().unwrap()).map_err(|(preview, denial)| { preview.discard().unwrap(); denial })).unwrap().0
+                phase.checked_execution_request_for(runtime.product_runtime_for_test()).unwrap().run(worth_execution::ExecutionWorkCeiling::new(Some(ceiling)), |_| preview.borrow_mut().take().unwrap().readmit(&phase, &runtime).map(|readmitted| readmitted.discard().unwrap()).map_err(|(preview, denial)| { preview.discard().unwrap(); denial })).unwrap().0
             }).unwrap())
         },
         WorthQueryApplicationPreviewReadmissionDenial::SourceSelection(Branch::Stopped(Err(Control::Cancelled))),
@@ -279,17 +291,22 @@ fn branch_creation_keeps_the_source_program_resolver_read_stop() {
         source.token(),
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
-    let _named = runtime.product_runtime().observe_named_read_consults_for_test();
+    let _named = runtime
+        .product_runtime()
+        .observe_named_read_consults_for_test();
     let observed_runtime = runtime.product_runtime().clone();
     let reached = std::rc::Rc::new(std::cell::Cell::new(false));
     let fired = std::rc::Rc::clone(&reached);
     let result = runtime
         .with_application_advancement(&request, |phase| {
-            let _guard = worth_query_execution::test_read_stops::observe_consults_for_test(move |_| {
-                if observed_runtime.source_program_resolution_is_active_for_test() && !fired.replace(true) {
-                    source.cancel();
-                }
-            });
+            let _guard =
+                worth_query_execution::test_read_stops::observe_consults_for_test(move |_| {
+                    if observed_runtime.source_program_resolution_is_active_for_test()
+                        && !fired.replace(true)
+                    {
+                        source.cancel();
+                    }
+                });
             runtime
                 .branches()
                 .fork(before)
@@ -297,7 +314,10 @@ fn branch_creation_keeps_the_source_program_resolver_read_stop() {
                 .create(&phase)
         })
         .unwrap();
-    assert!(reached.get(), "the source program resolver consult was reached");
+    assert!(
+        reached.get(),
+        "the source program resolver consult was reached"
+    );
     assert!(matches!(
         result,
         Err(worth_query_execution::facade::product::WorthQueryProductBranchCreateError::SourceAdmission(
@@ -318,7 +338,10 @@ fn branch_creation_keeps_the_source_program_resolver_read_stop() {
     runtime
         .with_host_advancement(|phase| {
             let selected = runtime.on_branch(child).select(&phase).unwrap();
-            assert_eq!(selected.inspect_selected_program().unwrap().revision(), runtime.owned_revision());
+            assert_eq!(
+                selected.inspect_selected_program().unwrap().revision(),
+                runtime.owned_revision()
+            );
         })
         .unwrap();
 }
@@ -328,7 +351,11 @@ fn failed_preview_discard_retains_original_owner_after_every_readmission_stop() 
     let runtime = installed_preview_runtime();
     let observation = runtime
         .with_host_advancement(|phase| {
-            runtime.on_branch(runtime.current_world()).select(&phase).unwrap().retain_application_read()
+            runtime
+                .on_branch(runtime.current_world())
+                .select(&phase)
+                .unwrap()
+                .retain_application_read()
         })
         .unwrap();
     let identity = std::cell::Cell::new(0);
@@ -343,7 +370,7 @@ fn failed_preview_discard_retains_original_owner_after_every_readmission_stop() 
             let preview = std::cell::RefCell::new(Some(preview));
             let retained = std::cell::RefCell::new(None);
             let answer = counted(&|request, ceiling| runtime.with_application_advancement(request, |phase| {
-                phase.checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test()).unwrap().run(worth_execution::ExecutionWorkCeiling::new(Some(ceiling)), |_| {
+                phase.checked_execution_request_for(runtime.product_runtime_for_test()).unwrap().run(worth_execution::ExecutionWorkCeiling::new(Some(ceiling)), |_| {
                     let (preview, cause) = match preview.borrow_mut().take().unwrap().readmit(&phase, &runtime) {
                         Ok(readmitted) => (readmitted.session_into_for_test(), None),
                         Err((preview, denial)) => (preview, Some(denial)),

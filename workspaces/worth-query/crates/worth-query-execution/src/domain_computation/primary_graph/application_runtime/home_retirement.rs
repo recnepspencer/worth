@@ -11,7 +11,7 @@ use worth_execution::ExecutionRequest;
 use worth_query_execution_lineage::facade::ports::{
     ApplicationInvariantProjectionAuthorityInternalPort as _, PrimaryGraphInternalPort as _,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_query::facade::ports::QueryExecutionRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -58,8 +58,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &mut self,
     ) {
         self.inner
-            .runtime
-            .primary_provider_mut()
+            .primary_provider
             .restore_after_refused_home_retirement();
     }
 
@@ -67,8 +66,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         use WorthQueryHomeRetirementDenial::Busy;
         use WorthQueryHomeRetirementOwner as Owner;
         self.inner
-            .runtime
-            .inbound_verifiers_mut()
+            .aftermath
+            .inbound_verifiers
             .get_mut()
             .map_err(|_| Busy(Owner::InboundVerifiers))?;
         // Verifiers borrow the original journal weakly. Their Home-level source
@@ -109,8 +108,7 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
         if self
             .runtime
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .home_maintenance_slot_ref()
             .is_some()
         {

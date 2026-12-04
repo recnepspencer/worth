@@ -19,10 +19,8 @@ fn refused_comparison_preserves_ordinal_and_live_coordinate_for_retry() {
     let first = registry
         .intern_for_test(&[7; 32], &[8; 32], footprint(root, true), &selection)
         .unwrap();
-    let ordinal = *(*registry.state_for_test())
-        .lock()
-        .unwrap()
-        .next_ordinal_for_test();
+    let (ordinal, coordinate_count) = registry.state_for_test();
+    assert_eq!(coordinate_count, 1);
     let refusal = worth_relational::facade::transactions::RelationalExecutionDenialCause::PolicyMemoryExhausted {
         requested: 97,
         admitted: 53,
@@ -36,22 +34,14 @@ fn refused_comparison_preserves_ordinal_and_live_coordinate_for_retry() {
         &mut |_, _| Err(refusal),
     );
     assert_eq!(denied.err(), Some(refusal));
-    {
-        let state = (*registry.state_for_test()).lock().unwrap();
-        assert_eq!((*state.next_ordinal_for_test()), ordinal);
-        assert_eq!(state.meanings.len(), 1);
-    }
+    assert_eq!(registry.state_for_test(), (ordinal, 1));
     let retry = registry
         .intern_for_test(&[7; 32], &[8; 32], footprint(root, true), &selection)
         .unwrap();
     assert!(Arc::ptr_eq(&first, &retry));
     drop(first);
     drop(retry);
-    assert!((*registry.state_for_test())
-        .lock()
-        .unwrap()
-        .meanings
-        .is_empty());
+    assert_eq!(registry.state_for_test().1, 0);
 }
 
 #[test]
@@ -132,15 +122,9 @@ fn released_meaning_removes_only_its_fixed_coordinate() {
     let second = registry
         .intern_for_test(&[7; 32], &[8; 32], footprint(second_root, true), &selection)
         .unwrap();
-    assert_eq!(
-        (*registry.state_for_test()).lock().unwrap().meanings.len(),
-        2
-    );
+    assert_eq!(registry.state_for_test().1, 2);
     drop(first);
-    assert_eq!(
-        (*registry.state_for_test()).lock().unwrap().meanings.len(),
-        1
-    );
+    assert_eq!(registry.state_for_test().1, 1);
     assert_eq!((*second.footprint().root_for_test()), second_root);
 }
 

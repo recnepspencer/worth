@@ -79,7 +79,7 @@ where
             return WorthQueryApplicationWholeResultLiveOutcome::Closed;
         };
         let runtime = &*loan;
-        let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => {
                 return WorthQueryApplicationWholeResultLiveOutcome::AuthorizationDenied(Box::new(
@@ -115,7 +115,6 @@ where
         WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>,
     > {
         let current_branch = runtime
-            .runtime
             .product_runtime
             .admit_product_branch(&self.opening_branch)
             .map_err(|cause| self.handle_basis_admission_denial(cause))?;
@@ -144,7 +143,6 @@ where
         watermark: &mut ProductBranchReferenceGeneration,
     ) -> Result<bool, WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>> {
         let current_branch = runtime
-            .runtime
             .product_runtime
             .admit_product_branch(&self.opening_branch)
             .map_err(|cause| self.handle_basis_admission_denial(cause))?;
@@ -257,7 +255,6 @@ where
                     return WorthQueryApplicationWholeResultLiveOutcome::Closed;
                 };
                 runtime
-                    .runtime
                     .primary_provider
                     .live_delivery_ref()
                     .poll_funded_bounded(execution, subscription, watermark)

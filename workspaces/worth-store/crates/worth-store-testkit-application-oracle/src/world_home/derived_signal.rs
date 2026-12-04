@@ -1,4 +1,6 @@
 //! Real World publication demands the actual Home's authored Signal owner.
+mod overlay;
+
 use super::{WorldHomeFixture, WorldHomeFixtureRefusal};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_execution::ExecutionRequest;
@@ -143,7 +145,8 @@ impl WorldHomeFixture {
                     &cancellation.token(),
                 )
                 .unwrap();
-            let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(120);
+            let deadline = worth_execution::MonotonicClock::system().now()
+                + std::time::Duration::from_secs(120);
             loop {
                 match outcome {
                     RuntimeWorldBranchCreationOutcome::Performed(observation) => {
@@ -213,7 +216,8 @@ impl WorldHomeFixture {
                 None,
             )
             .unwrap();
-        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
+        let deadline =
+            worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
         let mut opening = pending.advance(execution);
         let open = loop {
             match opening {

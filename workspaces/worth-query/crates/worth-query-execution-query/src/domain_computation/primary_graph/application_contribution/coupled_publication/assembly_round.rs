@@ -31,7 +31,6 @@ impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
         }
         if self
             .application
-            .runtime
             .primary_provider
             .application_attempt_operation_control_ref()
             .take_break_without_subject()
@@ -55,7 +54,6 @@ impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
         self.superseding.set(false);
         let prepared = self
             .application
-            .runtime
             .primary_provider
             .reset_candidate_read_support(&self.root)
             .map_err(|cause| {

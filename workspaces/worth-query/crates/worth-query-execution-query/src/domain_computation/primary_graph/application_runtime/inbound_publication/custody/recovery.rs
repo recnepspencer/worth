@@ -68,21 +68,19 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         retirements: &mut OwnerCleanupRetirements,
     ) -> RecoveryProgress {
         use worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason as Pending;
-        let publication_execution =
-            match execution_request_for(phase, &self.runtime.product_runtime) {
-                Ok(execution) => execution,
-                Err(cause) => {
-                    return RecoveryProgress::Pending(
-                        prior,
-                        None,
-                        Pending::ExecutionRequest(cause.into()),
-                    )
-                }
-            };
+        let publication_execution = match execution_request_for(phase, &self.product_runtime) {
+            Ok(execution) => execution,
+            Err(cause) => {
+                return RecoveryProgress::Pending(
+                    prior,
+                    None,
+                    Pending::ExecutionRequest(cause.into()),
+                )
+            }
+        };
         let owner = evidence.committed();
         let incarnation = owner.committed_product_publication().product_incarnation();
         let lane = self
-            .runtime
             .primary_provider
             .application_branch_commit_lane_for_occurrence(incarnation);
 
@@ -116,11 +114,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 return RecoveryProgress::Pending(prior, None, Pending::ProductRecoveryRequired)
             }
         };
-        let lease = match self
-            .runtime
-            .product_runtime
-            .admit_product_occurrence(incarnation)
-        {
+        let lease = match self.product_runtime.admit_product_occurrence(incarnation) {
             Ok(lease) => lease,
             Err(_) => {
                 return RecoveryProgress::Pending(prior, None, Pending::ProductRecoveryRequired)
@@ -207,8 +201,7 @@ Err(PublicationDenial::Stopped(stop)) => RecoveryProgress::Pending(
                 let next = WorthQueryProductUnpublishedApplication::from_effects(
                     effects,
                     world_recovery,
-                    self.runtime
-                        .primary_provider
+                    self.primary_provider
                         .unpublished_idempotency_disposition(),
                 )
                 .into_recovery();

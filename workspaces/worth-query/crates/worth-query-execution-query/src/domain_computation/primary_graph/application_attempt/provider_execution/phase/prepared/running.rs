@@ -23,7 +23,10 @@ use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialSt
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::provider_denial::{denied, denied_with_detail};
 use super::{LocalWorkflowSettlementPublication, WorthQueryPreparedApplicationCommit};
 use worth_query_execution_runtime::facade::ports::ApplicationOperationBindingInternalPort as _;
-use crate::domain_computation::primary_graph::application_runtime::WorthQueryApplicationRuntimeCore;
+use crate::domain_computation::execution_runtime::WorthQueryExecutionRuntime;
+use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
+use crate::domain_computation::primary_graph::provider::PrimaryProviderCustody;
+use crate::domain_computation::primary_graph::managed_bridge::WorthQueryInstalledApplicationBridge;
 use crate::domain_computation::provider_session::{WorthQueryManagedGraphWorkSession, WorthQueryMutationRunBinding};
 use crate::domain_computation::WorthQueryRunningDirectRun;
 use crate::domain_computation::authorization::WorthQueryAdmittedOperation;
@@ -113,7 +116,7 @@ where
     } = prepared;
     let idempotency = *idempotency;
     let (execution, completion_storage) =
-        prepare_commit_start(phase, &application.runtime, mode, &coupled_outputs)?;
+        prepare_commit_start(phase, &application.product_runtime, mode, &coupled_outputs)?;
     let attempt_basis = WorthQueryApplicationAttemptBasis::capture(
         application,
         &admission,
@@ -122,7 +125,10 @@ where
         execution.allocation_policy(),
     )?;
     let operation = bind_execution_operation(
-        &application.runtime,
+        application.execution(),
+        application.primary_graph_authority(),
+        &application.primary_provider,
+        &application.bridge,
         application.installed_schema.owner(),
         admission.reentry_parts().0,
         &lease,
@@ -131,7 +137,9 @@ where
         execution,
     )?;
     let (running, mutation_run) = start_commit_run(
-        &application.runtime,
+        application.execution(),
+        application.bridge.ordinary(),
+        application.product_runtime.source(),
         admission.graph_work_mut(),
         &operation,
         &lease,
@@ -158,7 +166,7 @@ where
 
 fn prepare_commit_start<'scope>(
     phase: &WorthQueryAdvancementPhase<'scope>,
-    runtime: &WorthQueryApplicationRuntimeCore,
+    product: &WorthQueryProductRuntime,
     mode: ApplicationCommitMode,
     coupled_outputs: &crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
 ) -> Result<
@@ -174,7 +182,7 @@ fn prepare_commit_start<'scope>(
             "dry-run requires an intent without coupled or authored publication stages",
         ));
     }
-    let execution = execution_request_for(phase, &runtime.product_runtime).map_err(|foreign| {
+    let execution = execution_request_for(phase, product).map_err(|foreign| {
         worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(foreign)
             .into_commit_outcome()
     })?;
@@ -183,7 +191,9 @@ fn prepare_commit_start<'scope>(
 }
 
 fn start_commit_run(
-    runtime: &WorthQueryApplicationRuntimeCore,
+    runtime: &WorthQueryExecutionRuntime,
+    bridge: &worth_runtime_bridge::facade::RuntimeBridge,
+    source: &worth_runtime_bridge::facade::RuntimeBridgeRelationalSource,
     graph_work: &mut WorthQueryManagedGraphWorkSession,
     operation: &WorthQueryExecutionBoundOperationAuthority,
     lease: &WorthQueryApplicationSnapshotLease,
@@ -196,16 +206,14 @@ fn start_commit_run(
     let reserved = graph_work
         .take_operation_capacity()
         .ok_or_else(|| denied(DenialStage::ResourceAdmission))?;
-    let attempt = start_reserved_direct_resource_attempt(runtime.execution(), operation, reserved)
+    let attempt = start_reserved_direct_resource_attempt(runtime, operation, reserved)
         .map_err(|_| denied(DenialStage::ResourceAdmission))?;
     let read_request = WorthQueryManagedTruthReadRequest::for_product(
         lease.product(),
         SnapshotReadPacket::new(Vec::new()),
     );
-    let request_bridge = runtime.bridge.ordinary().fork_managed_request_lane();
-    let run_admission = runtime
-        .execution()
-        .managed_run_admission(&request_bridge, runtime.product_runtime.source());
+    let request_bridge = bridge.fork_managed_request_lane();
+    let run_admission = runtime.managed_run_admission(&request_bridge, source);
     let running = if mode.is_dry_run() {
         run_admission.admit_application_dry_run(operation, attempt, read_request, execution)
     } else {
@@ -231,7 +239,10 @@ fn start_commit_run(
 }
 
 fn bind_execution_operation(
-    runtime: &WorthQueryApplicationRuntimeCore,
+    runtime: &WorthQueryExecutionRuntime,
+    participation: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,
+    provider: &PrimaryProviderCustody,
+    bridge: &WorthQueryInstalledApplicationBridge,
     installed_owner: &str,
     admission: &WorthQueryAdmittedOperation,
     lease: &WorthQueryApplicationSnapshotLease,
@@ -240,16 +251,14 @@ fn bind_execution_operation(
     execution: worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<WorthQueryExecutionBoundOperationAuthority, WorthQueryApplicationCommitOutcome> {
     let snapshot = lease.snapshot();
-    runtime
-        .primary_provider
-        .observe_managed_application_bridge_plan();
+    provider.observe_managed_application_bridge_plan();
     let branch = admission.graph_work().branch().truth().clone();
     let bridge_snapshot = lease
         .product()
         .bridge_source_observation()
         .snapshot_identity()
         .clone();
-    let bridge = runtime.bridge.ordinary();
+    let bridge = bridge.ordinary();
     bridge
         .plan_truth_view_packet(
             HistoricalEvaluationDeclaration::new(
@@ -278,15 +287,15 @@ fn bind_execution_operation(
         .map(admit_basis_capability)
         .map_err(|_| denied(DenialStage::BasisAdmission))?;
     WorthQueryExecutionBoundOperationAuthority::bind_application_parts(
-        runtime.execution(),
+        runtime,
         installed_owner,
         admission.retain_installed_operation_fingerprint(),
         admission.operation().into(),
         admission.retain_resource_binding_identity(),
         &basis,
         &admission.retain_graph_contract(),
-        runtime.primary_graph_authority(),
-        runtime.primary_provider.application_resource_support(),
+        participation,
+        provider.application_resource_support(),
         admission.graph_work_session_identity(),
         admission.graph_work_managed_run_identity(),
         admission.admission_identity(),

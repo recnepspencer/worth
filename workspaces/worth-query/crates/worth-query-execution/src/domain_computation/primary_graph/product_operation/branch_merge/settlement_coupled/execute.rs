@@ -9,13 +9,10 @@ use worth_query_execution_attempt::facade::{
     primary_graph::provider::WorthQuerySettlementPublicationDenial,
 };
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::{
-    ports::ApplicationRuntimeCoreInternalPort as _,
-    primary_graph::{
-        application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
-        application_contribution::CoupledApplicationAssembly,
-        provider::{invariant_execution::WorthQuerySettlementCoupling, WorthQueryCoupledRoot},
-    },
+use worth_query_execution_query::facade::primary_graph::{
+    application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
+    application_contribution::CoupledApplicationAssembly,
+    provider::{invariant_execution::WorthQuerySettlementCoupling, WorthQueryCoupledRoot},
 };
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -67,9 +64,9 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
     publication: Option<&QueryObligationPublication<'_>>,
     coordination: &worth_query_execution_attempt::facade::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
 ) -> Result<CoupledSettlementResult, Denial> {
-    let product = application.inner.runtime.product_runtime_ref();
+    let product = &application.inner.product_runtime;
     let execution = phase.checked_execution_request_for(product)?;
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let graph = provider.graph_ref();
 
     let plan = RecomputePlan::begin(application, &execution, target, preview, coupling.families)?;
@@ -130,7 +127,6 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         phase,
         coordination,
         &application.inner,
-        Some(application),
         Some(coupling.principal),
         selected.product(),
         scope,

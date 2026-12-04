@@ -5,7 +5,6 @@ use super::{
     WorthQueryInstalledApplicationWorkflowSpec, WorthQueryProgramApplicationRuntime,
     WorthQueryWorkflowRuntimeBindingDenial,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
     pub(super) fn install_workflow_registration<Spec: ApplicationWorkflowSpec<Schema = Schema>>(
@@ -37,8 +36,7 @@ where
         AdmittedSigningOwner::admit(&inner.signing_owners, revision, authentication.clone())
             .map_err(WorthQueryWorkflowRuntimeBindingDenial::SigningOwner)?;
     let coverage = inner
-        .runtime
-        .workflow_coverage_mut()
+        .workflow_coverage
         .admit(workflow.adoption_coverage())
         .map_err(|_| WorthQueryWorkflowRuntimeBindingDenial::ConflictingVocabularyCoverage)?;
     signing.install();

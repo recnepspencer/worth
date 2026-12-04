@@ -40,6 +40,7 @@ mod naming;
 pub(super) mod obligation_custody;
 mod opened_sides;
 mod outcome;
+mod owned_restorations;
 mod patch_edge;
 mod patched_members;
 mod policies;
@@ -52,6 +53,7 @@ mod relation_payload;
 mod relations;
 mod removals;
 mod resolution;
+mod resolution_choice;
 mod review;
 mod review_packet;
 mod review_packet_transport;
@@ -143,7 +145,7 @@ use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductPublicationBindingInternalPort as _, ProductRuntimeInternalPort as _,
 };
@@ -157,9 +159,15 @@ use self::emergency_elevation::ElevationKinds;
 use self::patch_edge::PatchEdge;
 use self::regions::MergeRegions;
 use self::settlement::{PreparedMerge, PublishedChange};
+pub use resolution::WorthQueryResolutionKind;
+pub use resolution_choice::{
+    WorthQueryLifecycleResolution, WorthQueryRecordedResolution, WorthQueryRelationResolution,
+    WorthQueryResolutionChoice,
+};
+
 use self::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_branch_catalog::admit_reference_move;
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
+
 use {
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -204,9 +212,9 @@ pub fn diff_commits<Schema: ApplicationSchema>(
     from: &ProductBranchObservation,
     to: &ProductBranchObservation,
 ) -> Result<WorthQuerySemanticDiff, Denial> {
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let graph = provider.graph_ref();
-    let port = home_world_ports(application).branch_port();
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let regions = MergeRegions::find(&port, execution, from, to)?;
     graph.with_runtime(execution, |runtime| {
         diff::DiffBasis {
@@ -296,10 +304,14 @@ pub fn merge_branch<Schema: ApplicationSchema>(
     admitted: &AdmittedReferenceMove,
     coupling: Option<&WorthQuerySettlementCouplingContext<'_, Schema>>,
 ) -> Result<(WorthQueryMergeOutcome, BridgeLivePublicationWakes), Denial> {
-    let execution =
-        phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let execution = phase.checked_execution_request_for(&application.inner.product_runtime)?;
     let _gesture = custody::lock_settled_gestures(application, &execution, target, source)?;
-    let _aftermath = custody::lock_settled_aftermath(application, target, source)?;
+    let _aftermath = custody::lock_settled_aftermath(
+        &application.inner.aftermath.recovery_handles,
+        &application.inner.aftermath.dispatch_journal,
+        target,
+        source,
+    )?;
     let drafting = Drafting {
         target,
         source,
@@ -367,16 +379,14 @@ fn publish_decided<Schema: ApplicationSchema>(
     let decided = admit_reference_move(application, head, admitted)?;
     let mut binding = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .publication_binding(decided);
     if let Some(program) = &program {
         binding
             .retain_selected_program_source(program)
             .map_err(|_| Denial::ProgramVersionMismatch)?;
     }
-    let execution =
-        phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let execution = phase.checked_execution_request_for(&application.inner.product_runtime)?;
     settlement::publish(application, &binding, proposal, scope, execution)
 }
 

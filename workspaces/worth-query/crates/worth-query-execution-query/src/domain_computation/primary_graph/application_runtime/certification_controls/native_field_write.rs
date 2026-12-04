@@ -46,7 +46,7 @@ where
         >,
     {
         self.with_application_advancement(request, |phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.product_runtime)?;
             let value = Field::Binding::encode(&value).expect("the native field value encodes");
             let entity_id = EntityId::new(
                 PartitionId(record.partition_id()),
@@ -59,7 +59,6 @@ where
                 .expect("the native writer branch remains admitted");
             let (_, product, _application_basis) = selected.into_parts();
             let graph = self
-                .runtime
                 .primary_graph()
                 .expect("the application retains its primary graph");
             let handle = graph.integration_handle();

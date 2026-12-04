@@ -96,7 +96,6 @@ pub fn order_authored_stages<S>(
 where
     S: worth_query_installation::facade::ApplicationSchema,
 {
-    let outer_application = application.outer_application_any();
     let application = application.runtime_inner();
     let Some(first) = stages.first() else {
         return Ok(Vec::new());
@@ -177,11 +176,7 @@ where
         stages,
         &nodes,
         &mut edges,
-        &AuthoredEditStageContext {
-            phase,
-            application,
-            outer_application,
-        },
+        &AuthoredEditStageContext { phase, application },
         unseen,
     )?;
     incoming.fill(0);

@@ -21,7 +21,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         mut plan: BoundPlan<'_, S, B>,
         index: &WorthQueryManagedIndex<S, I>,
     ) -> Result<(), Denial> {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|_| crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(ReceiverCause::Refused(Refusal::ForeignPhase), None))?;
         let allocation = SourceFactsAllocation::open(&execution)
             .map_err(|cause| crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(ReceiverCause::Execution(cause), None))?;
@@ -45,7 +45,6 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 ));
             }
             let graph = self
-                .runtime
                 .primary_graph()
                 .ok_or(ReceiverCause::Refused(Refusal::ForeignContext))?;
             let Some(program) = graph.layout_ref().managed_source(I::NAME) else {

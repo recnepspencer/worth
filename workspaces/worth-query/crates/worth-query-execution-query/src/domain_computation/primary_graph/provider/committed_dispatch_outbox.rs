@@ -28,13 +28,12 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .committed_dispatch_outbox_for_correlation(
                 execution,
                 correlation,
-                &self.runtime.product_runtime.owner_ref().observation_port(),
-                &self.runtime.product_runtime.owner_ref().inspection_port(),
+                &self.product_runtime.owner_ref().observation_port(),
+                &self.product_runtime.owner_ref().inspection_port(),
             )
     }
 
@@ -46,7 +45,7 @@ where
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|_| Denial::ForeignPhase)?;
         self.observe_committed_dispatch_outbox_for_correlation(&execution, correlation)
     }
@@ -57,7 +56,7 @@ where
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Result<Option<WorthQueryCommittedDispatchOutboxObservation>, Denial> {
-        let phase_request = execution_request_for(phase, &self.runtime.product_runtime)
+        let phase_request = execution_request_for(phase, &self.product_runtime)
             .map_err(|_| Denial::ForeignPhase)?;
         self.observe_committed_dispatch_outbox_with_request(&phase_request, receipt)
     }
@@ -67,8 +66,7 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Result<Option<WorthQueryCommittedDispatchOutboxObservation>, Denial> {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .committed_dispatch_outbox(execution, receipt)
     }
 }

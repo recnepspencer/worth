@@ -43,7 +43,7 @@ where
             "local request differs from its capability-admitted input",
         ));
     }
-    let execution = execution_request_for(phase, &selected.application().runtime.product_runtime)
+    let execution = execution_request_for(phase, &selected.application().product_runtime)
         .map_err(|_| mismatch("foreign workflow action preparation phase"))?;
     selected.prepare_local_workflow_transition(
         &execution,

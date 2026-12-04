@@ -16,7 +16,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        self.runtime.product_runtime.with_advancement(body)
+        self.product_runtime.with_advancement(body)
     }
 
     /// Runs one host call funded as `allocation_policy` says. Under
@@ -30,15 +30,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
         worth_execution::run_with_execution_stack(move || {
-            self.runtime
-                .product_runtime
-                .with_funded_product_advancement(
-                    allocation_policy,
-                    worth_execution::CancellationToken::new(),
-                    None,
-                    false,
-                    body,
-                )
+            self.product_runtime.with_funded_product_advancement(
+                allocation_policy,
+                worth_execution::CancellationToken::new(),
+                None,
+                false,
+                body,
+            )
         })
     }
 
@@ -51,8 +49,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
         worth_execution::run_with_execution_stack(move || {
-            self.runtime
-                .product_runtime
+            self.product_runtime
                 .with_execution_request_advancement(execution, body)
         })
     }
@@ -68,9 +65,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
         worth_execution::run_with_execution_stack(move || {
-            self.runtime
-                .product_runtime
-                .with_application_execution_request(execution, Some(policy), request, false, body)
+            self.product_runtime.with_application_execution_request(
+                execution,
+                Some(policy),
+                request,
+                false,
+                body,
+            )
         })
     }
 
@@ -84,15 +85,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
         worth_execution::run_with_execution_stack(move || {
-            self.runtime
-                .product_runtime
-                .with_application_execution_request(
-                    execution,
-                    None,
-                    request,
-                    retain_returned_outcome,
-                    body,
-                )
+            self.product_runtime.with_application_execution_request(
+                execution,
+                None,
+                request,
+                retain_returned_outcome,
+                body,
+            )
         })
     }
 
@@ -104,9 +103,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         retain_returned_outcome: bool,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        self.runtime
-            .product_runtime
-            .with_bootstrap_handed_off_advancement(bootstrap, retain_returned_outcome, body)
+        self.product_runtime.with_bootstrap_handed_off_advancement(
+            bootstrap,
+            retain_returned_outcome,
+            body,
+        )
     }
 
     /// [`Self::with_application_advancement`] funded as `allocation_policy`
@@ -135,8 +136,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .with_request_advancement_retaining(request, true, body)
     }
 
@@ -170,19 +170,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<R, WorthQueryAdvancementDenial> {
         match allocation_policy {
             worth_execution::ExecutionAllocationPolicy::SystemAllocation => self
-                .runtime
                 .product_runtime
                 .with_request_advancement_retaining(request, retain_returned_outcome, body),
-            worth_execution::ExecutionAllocationPolicy::Execution(_) => self
-                .runtime
-                .product_runtime
-                .with_funded_product_advancement(
+            worth_execution::ExecutionAllocationPolicy::Execution(_) => {
+                self.product_runtime.with_funded_product_advancement(
                     allocation_policy,
                     request.cancellation().execution_token(),
                     request.deadline(),
                     retain_returned_outcome,
                     body,
-                ),
+                )
+            }
         }
     }
 
@@ -191,7 +189,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<(), WorthQueryForeignAdvancementPhase> {
-        execution_request_for(phase, &self.runtime.product_runtime).map(|_| ())
+        execution_request_for(phase, &self.product_runtime).map(|_| ())
     }
 
     /// The higher-ranked callback prevents a phase from escaping in its result.
@@ -203,8 +201,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .with_request_advancement_retaining(request, false, body)
     }
 }

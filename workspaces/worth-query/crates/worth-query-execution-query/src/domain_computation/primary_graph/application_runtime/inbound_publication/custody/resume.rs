@@ -32,7 +32,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         let work = {
             let mut custody = self
-                .runtime
+                .aftermath
                 .transport_completion_custody
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -67,8 +67,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     {
                         Ok(()) => {
                             entry.state = RetainedCompletion::Ready(evidence);
-                            self.runtime
-                                .primary_provider
+                            self.primary_provider
                                 .clear_inbound_completion_publication_pending(correlation);
                             return Resume::Pending(Pending::RecoveryStaleProduct);
                         }
@@ -93,7 +92,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     progress,
                     Ok(super::super::recovered::RecordedCompletionProgress::StaleReleased)
                 ) {
-                    self.runtime
+                    self.aftermath
                         .transport_completion_custody
                         .lock()
                         .unwrap_or_else(|p| p.into_inner())
@@ -101,8 +100,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         .get_mut(correlation)
                         .expect("recorded recovery retains its slot")
                         .state = RetainedCompletion::Ready(evidence);
-                    self.runtime
-                        .primary_provider
+                    self.primary_provider
                         .clear_inbound_completion_publication_pending(correlation);
                     return Resume::Pending(Pending::RecoveryStaleProduct);
                 }
@@ -121,8 +119,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     if !terminal.matches_transport_observation(&evidence, &binding) {
                         return None;
                     }
-                    self.runtime
-                        .primary_provider
+                    self.primary_provider
                         .release_recorded_terminal_dispatch_provenance(
                             evidence.committed(),
                             &terminal,
@@ -131,7 +128,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     Some(terminal)
                 });
                 let mut custody = self
-                    .runtime
+                    .aftermath
                     .transport_completion_custody
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
@@ -149,7 +146,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Work::Publish(evidence) => {
                 let _retry = RetryCompletion(|| {
                     let mut custody = self
-                        .runtime
+                        .aftermath
                         .transport_completion_custody
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -166,7 +163,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     request,
                 );
                 let mut custody = self
-                    .runtime
+                    .aftermath
                     .transport_completion_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -216,7 +213,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     &mut retirements,
                 );
                 let mut custody = self
-                    .runtime
+                    .aftermath
                     .transport_completion_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -234,8 +231,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     }
                     RecoveryProgress::StaleReleased => {
                         entry.state = RetainedCompletion::Ready(evidence);
-                        self.runtime
-                            .primary_provider
+                        self.primary_provider
                             .clear_inbound_completion_publication_pending(correlation);
                         return Resume::Pending(Pending::RecoveryStaleProduct);
                     }
@@ -248,7 +244,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Work::Seal => {}
         }
         let mut custody = self
-            .runtime
+            .aftermath
             .transport_completion_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -278,7 +274,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         let identity = performed.publication().publication().commit().identity();
         let protection = match self
-            .runtime
             .product_runtime
             .owner_ref()
             .history_custody_port()
@@ -288,7 +283,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Err(_) => return Resume::Pending(Pending::TerminalProtectionUnavailable),
         };
         if self
-            .runtime
             .primary_provider
             .release_installed_transport_dispatch_provenance(performed, protection)
             .is_err()

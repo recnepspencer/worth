@@ -28,7 +28,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         match &row.provenance {
             WorthQueryCompletionProvenance::AuthenticatedInbound => {
                 let mut custody = self
-                    .runtime
+                    .aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
@@ -54,7 +54,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 observation_identity,
             } => {
                 let binding = self
-                    .runtime
+                    .aftermath
                     .dispatch_journal
                     .recorded_transport_binding(&owner)
                     .map_err(|_| Denial::UnsupportedOutbox)?
@@ -70,8 +70,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 )?;
             }
         }
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .mark_inbound_completion_publication_pending(&row.correlation);
         Ok(())
     }

@@ -44,7 +44,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         owner: WorthQueryCommittedDispatchOutboxObservation,
     ) -> Result<(), Denial> {
         let terminal = self
-            .runtime
             .primary_provider
             .lookup_completed_inbound(owner.record().correlation())
             .map_err(|_| Denial::TerminalCleanupUnavailable)?;
@@ -55,7 +54,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .inbound()
                 .ok_or(Denial::OriginalDispatchHasNoInboundSupport)?;
             return self
-                .runtime
+                .aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
@@ -114,7 +113,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .record()
             .inbound()
             .ok_or(Denial::OriginalDispatchHasNoInboundSupport)?;
-        self.runtime
+        self.aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -144,7 +143,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .ok_or(Denial::OriginalDispatchHasNoInboundSupport)?
             .clone();
         let mut custody = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner());

@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::{
 };
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
@@ -99,8 +99,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Sch
     ) -> Result<(), RuntimeWorldServiceDenial<RuntimeWorldCloseDenial>> {
         self.runtime()
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .preflight_memory_close(request)
             .expect("a Memory Home owns its World")
@@ -173,8 +172,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryPreparedHomeQuery<Sc
         self.query
             .runtime()
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .begin_memory_close(request)
             .expect("a Memory Home owns its World")
@@ -192,8 +190,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryPreparedHomeQuery<Sc
             .query
             .runtime()
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .close_memory_world(request)
             .expect("a Memory Home owns its World");

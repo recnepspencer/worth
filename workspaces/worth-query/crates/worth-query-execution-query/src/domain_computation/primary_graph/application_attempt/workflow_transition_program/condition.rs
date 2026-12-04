@@ -58,10 +58,7 @@ where
         if !supplies(sources.operands(), self.required.operands()) {
             return Err(denial(&node_path));
         }
-        let graph = runtime
-            .runtime
-            .primary_graph()
-            .ok_or_else(|| denial(&node_path))?;
+        let graph = runtime.primary_graph().ok_or_else(|| denial(&node_path))?;
         let selected_product = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
             self.admitted.read_set().lease().product().observation(),
         );
@@ -81,7 +78,7 @@ where
             currentness_facts.extend(
                 source
                     .validate_and_into_facts(
-                        runtime.runtime.authority_identity().as_u64(),
+                        runtime.authority_identity().as_u64(),
                         &runtime.installed_schema().binding_identity(),
                         self.admitted.read_set().admission().graph_work_branch(),
                         self.admitted.subject(),

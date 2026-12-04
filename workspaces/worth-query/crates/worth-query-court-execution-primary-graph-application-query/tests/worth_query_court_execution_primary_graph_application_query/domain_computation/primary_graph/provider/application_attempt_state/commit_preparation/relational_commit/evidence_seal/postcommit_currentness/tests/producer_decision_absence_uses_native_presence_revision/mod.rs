@@ -14,8 +14,7 @@ fn producer_decision_absence_uses_native_presence_revision() {
         .expect("the fixture read owns its installed host call");
     let fact = WorthQueryApplicationObservedFact::AbsentField {
         entity_id: entity,
-        kind: (*(*world.application.runtime_for_test())
-            .primary_graph_for_test()
+        kind: (*world.application.primary_graph_for_test()
             .unwrap()
             .layout_for_test())
         .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())

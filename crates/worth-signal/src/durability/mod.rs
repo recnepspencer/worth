@@ -44,6 +44,7 @@ pub use home_stop::{
     SignalRetainedAuthoredHomeAllocation,
 };
 mod medium;
+pub(crate) mod overlay;
 mod owner;
 pub use checkpoint_port::SignalAuthoredCheckpointPort;
 mod owner_installation;

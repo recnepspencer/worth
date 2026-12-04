@@ -113,7 +113,8 @@ pub fn change_account_status(
     account: worth_relational::facade::identity::EntityId,
     new_status: &str,
 ) {
-    let graph = (*world.application.runtime_for_test())
+    let graph = world
+        .application
         .primary_graph_for_test()
         .expect("test world publishes a primary graph");
     let status_field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");

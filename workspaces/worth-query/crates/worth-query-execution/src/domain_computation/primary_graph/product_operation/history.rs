@@ -2,7 +2,7 @@
 
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use std::num::NonZeroUsize;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
@@ -38,16 +38,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
         maximum: Option<NonZeroUsize>,
     ) -> Result<WorthQueryProductHistory<'runtime, Schema>, WorthQueryProductBranchAdmissionDenial>
     {
-        let execution =
-            execution_request_for(phase, self.application.inner.runtime.product_runtime_ref())
-                .map_err(|_| {
-                    WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
-                })?;
+        let execution = execution_request_for(phase, &self.application.inner.product_runtime)
+            .map_err(|_| {
+                WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
+            })?;
         let history = self
             .application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .trace_product_history(&execution, branch, maximum)?;
         Ok(WorthQueryProductHistory {
             application: self.application,
@@ -81,16 +79,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryProductHistory<'runtime, Sch
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         maximum: Option<NonZeroUsize>,
     ) -> Result<Self, WorthQueryProductBranchAdmissionDenial> {
-        let execution =
-            execution_request_for(phase, self.application.inner.runtime.product_runtime_ref())
-                .map_err(|_| {
-                    WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
-                })?;
+        let execution = execution_request_for(phase, &self.application.inner.product_runtime)
+            .map_err(|_| {
+                WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
+            })?;
         let history = self
             .application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .continue_product_history(&execution, &self.history, maximum)?;
         Ok(Self {
             application: self.application,
@@ -106,17 +102,15 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryProductHistory<'runtime, Sch
         WorthQuerySelectedProductOperation<'runtime, Schema>,
         WorthQueryProductBranchAdmissionDenial,
     > {
-        let phase_request = match execution_request_for(
-            phase,
-            self.application.inner.runtime.product_runtime_ref(),
-        ) {
-            Ok(request) => request,
-            Err(_) => {
-                return Err(WorthQueryProductBranchAdmissionDenial::Refused(
-                    AdmissionRefusal::ForeignPhase,
-                ))
-            }
-        };
+        let phase_request =
+            match execution_request_for(phase, &self.application.inner.product_runtime) {
+                Ok(request) => request,
+                Err(_) => {
+                    return Err(WorthQueryProductBranchAdmissionDenial::Refused(
+                        AdmissionRefusal::ForeignPhase,
+                    ))
+                }
+            };
         let execution = &phase_request;
 
         let expected = self.history.commits().nth(entry.index).ok_or(
@@ -130,8 +124,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryProductHistory<'runtime, Sch
         let product = self
             .application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .admit_product_history_entry(&self.history, entry.index)?;
         self.application.on_product(execution, product)
     }

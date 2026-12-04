@@ -272,7 +272,7 @@ Merging two branches compares only touched records against their common ancestor
 - **Tie in when:** Adding any new mergeable field type or primary-graph record kind — register an explicit kind owner and merge policy (unclassified kinds fail closed by design).
 
 ### Durable Merge Sessions, Review Packets & Fork Promotion
-Complex merges can pause across restarts inside a durable `MergeSession` while conflicts are resolved step by step, produce a tamper-evident SHA-256 `ReviewPacket` for peer approval (`propose_merge` / `approve_merge`), and promote approved changes from a separate fork Home back into the main Home with crash-safe recovery even after the fork is discarded.
+Complex merges can pause across restarts inside a durable `MergeSession` while value, relation-edge, record-lifecycle and naming conflicts are resolved step by step, produce a tamper-evident SHA-256 `ReviewPacket` for peer approval (`propose_merge` / `approve_merge`), and promote approved changes from a separate fork Home back into the main Home with crash-safe recovery even after the fork is discarded.
 - **Tie in when:** Changing protected-branch governance or conflict shapes — ensure review digests bind every decision and promotions re-admit all deltas under live authorization.
 
 ### Scoped Diff/Merge, Authorization Impact & Branch Custody Guards

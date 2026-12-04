@@ -34,8 +34,7 @@ pub(super) fn readmit<Schema: ApplicationSchema + 'static>(
     }
     let world = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .owner_ref()
         .observation_port();
     let branches = world
@@ -116,7 +115,7 @@ fn readmit_group<Schema: ApplicationSchema + 'static>(
     selected: &ProductBranchObservation,
     rows: &mut [QueryAcceptedOutputRecord],
 ) -> Result<(), Denial> {
-    let graph = application.inner.runtime.primary_provider_ref().graph_ref();
+    let graph = (&application.inner.primary_provider).graph_ref();
     let basis = selected.basis().relational_basis().observation();
     let commit = basis.commit_id().ok_or(Denial::ObligationSubjectMismatch)?;
     graph.with_runtime(execution, |runtime| {
@@ -217,12 +216,7 @@ fn readmit_member<Schema: ApplicationSchema + 'static>(
         if !rebased.superseded_by_own_effect().any(|_| true)
             && let Ok(facts) = rebased.retained()
         {
-            let layout = application
-                .inner
-                .runtime
-                .primary_provider_ref()
-                .graph_ref()
-                .layout_ref();
+            let layout = application.inner.primary_provider.graph_ref().layout_ref();
             let witness =
                 PreparedNativeOutputWitness::prepare_republication(&correspondence, layout)
                     .map_err(|_| Denial::ObligationSubjectMismatch)?

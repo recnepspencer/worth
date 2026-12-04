@@ -26,7 +26,6 @@ where
     Input: ApplicationCapabilityRequest<Schema, Capability>,
 {
     runtime
-        .runtime
         .product_runtime
         .owner_ref()
         .owner_identity()
@@ -61,7 +60,6 @@ where
     Input: ApplicationCapabilityRequest<Schema, Capability>,
 {
     let lifecycle = runtime
-        .runtime
         .authorization
         .elevation_lifecycle_operation::<Schema, Operation>(
             operation.operation(),
@@ -102,7 +100,7 @@ where
             operation.operation(),
         ));
     }
-    if access.runtime_authority != runtime.runtime.authority_identity() {
+    if access.runtime_authority != runtime.authority_identity() {
         return Err(denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::ForeignRuntime,
@@ -124,7 +122,6 @@ where
         return Err(stale_operation(access.operation.as_ref()));
     }
     runtime
-        .runtime
         .installed_packages()
         .validate_application_operation(operation)
         .map_err(|cause| {

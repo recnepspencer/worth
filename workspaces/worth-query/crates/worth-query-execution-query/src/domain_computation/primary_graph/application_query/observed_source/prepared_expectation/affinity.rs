@@ -38,7 +38,7 @@ where
                 compare_parameters(&source.parameters(), expected)
             })?;
         source.validate_affinity(
-            self.runtime.authority_identity().as_u64(),
+            self.authority_identity().as_u64(),
             &self.installed_schema.binding_identity(),
             admission.graph_work_branch(),
             admission.scope_entity_id(),
@@ -74,7 +74,7 @@ where
                     Binding::IDENTITY,
                 )
             })?;
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let graph = self.primary_graph().ok_or_else(|| {
             WorthQuerySourceExpectationDenial::from_kind_and_subject(
                 WorthQuerySourceExpectationDenialKind::ForeignApplication,
                 Binding::IDENTITY,

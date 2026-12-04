@@ -19,7 +19,8 @@ fn durable_field_dependency_roundtrips_presence_and_denies_partial_revision() {
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
-    let layout = &(*(*world.application.runtime_for_test())
+    let layout = &(*world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test())

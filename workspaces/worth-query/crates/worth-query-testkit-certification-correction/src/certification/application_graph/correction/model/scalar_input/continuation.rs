@@ -129,10 +129,7 @@ fn readmitted_at_current(
                 let execution = phase
                     .checked_execution_request_for(application.runtime().product_runtime())
                     .unwrap();
-                let provider = application
-                    .runtime()
-                    .runtime_for_test()
-                    .primary_provider_for_test();
+                let provider = application.runtime().primary_provider_for_test();
                 let result = provider
                     .resolve_idempotency_binding_at_product_for_test(
                         &execution,

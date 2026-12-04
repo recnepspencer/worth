@@ -48,7 +48,6 @@ impl OutputDemandSettlementReusedExt for WorthQueryOutputDemandSettlement {
         use super::super::RestoredOutputOrigin;
         if matches!(restored.origin, RestoredOutputOrigin::Checkpoint(_)) {
             runtime
-                .runtime
                 .product_runtime
                 .recovered_root_authority_ref()
                 .as_ref()
@@ -61,7 +60,6 @@ impl OutputDemandSettlementReusedExt for WorthQueryOutputDemandSettlement {
                 })?;
         }
         let product = runtime
-            .runtime
             .product_runtime
             .lease_from_observation(restored.observation.clone())
             .map_err(|error| {
@@ -73,7 +71,7 @@ impl OutputDemandSettlementReusedExt for WorthQueryOutputDemandSettlement {
         Ok(Arc::new(Self::from_parts(OutputDemandSettlementParts {
             original_delivery_memory: None,
             posture: restored.settlement_posture(),
-            runtime_authority: runtime.runtime.authority_identity().as_u64(),
+            runtime_authority: runtime.authority_identity().as_u64(),
             schema_binding: runtime.installed_schema.binding_identity(),
             producer_identity: match &restored.origin {
                 RestoredOutputOrigin::Checkpoint(checkpoint) => {
@@ -115,7 +113,7 @@ impl OutputDemandSettlementReusedExt for WorthQueryOutputDemandSettlement {
         Ok(Arc::new(Self::from_parts(OutputDemandSettlementParts {
             original_delivery_memory: None,
             posture: WorthQueryOutputSettlementPosture::StableReused,
-            runtime_authority: runtime.runtime.authority_identity().as_u64(),
+            runtime_authority: runtime.authority_identity().as_u64(),
             schema_binding: runtime.installed_schema.binding_identity(),
             producer_identity: producer_identity.to_owned().into(),
             output_family_identity: output_family_identity.to_owned(),

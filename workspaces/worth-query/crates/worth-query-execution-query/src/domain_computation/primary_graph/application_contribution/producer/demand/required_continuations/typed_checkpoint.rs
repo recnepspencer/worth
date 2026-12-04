@@ -21,7 +21,7 @@ where
         invocation: &worth_query_execution_lineage::facade::domain_computation::primary_graph::application_contribution::WorthQueryProducerCommitAuthority,
     ) -> Result<bool, WorthQueryOutputDemandDenial> {
         let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     super::super::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "required-checkpoint-phase",
@@ -39,7 +39,7 @@ where
             .as_ref()
             .expect("installed successor retains its real Interest");
         let prepared = runtime
-            .runtime
+            .outputs
             .output_demands
             .prepare_selected_checkpoint_finish(interest)?;
         let Some((finish, claim, checkpoint)) = prepared.claim()? else {

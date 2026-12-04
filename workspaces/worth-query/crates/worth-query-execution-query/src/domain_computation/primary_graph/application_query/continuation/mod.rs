@@ -85,7 +85,7 @@ where
     where
         QueryResult: WorthQueryApplicationProjection<Schema, Query>,
     {
-        let request = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(WorthQueryApplicationContinuationDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
@@ -113,7 +113,7 @@ where
             .continuation_state
             .as_ref()
             .map(|state| state.boundary.clone());
-        self.runtime.primary_graph().ok_or_else(|| {
+        self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryApplicationContinuationDenialKind::StaleInstalledQuery,
                 plan.query.name(),

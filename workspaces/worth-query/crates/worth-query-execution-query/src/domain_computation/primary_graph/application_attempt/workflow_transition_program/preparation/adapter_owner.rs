@@ -22,7 +22,7 @@ where
 {
     let runtime = runtime.runtime_inner();
 
-    let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
+    let phase_request = match execution_request_for(phase, &runtime.product_runtime) {
         Ok(request) => request,
         Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "workflow-phase"))),
     };

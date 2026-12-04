@@ -5,8 +5,8 @@ use crate::domain_computation::primary_graph::application_attempt::provider_bind
 };
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
-pub fn prepare_application_provider_attempt<Schema>(
-    application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+pub(super) fn prepare_application_provider_attempt(
+    provider: &crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider,
     lease: &super::WorthQueryApplicationSnapshotLease,
     preparation: WorthQueryProviderAttemptPreparation,
     mutation_partition: worth_relational::facade::identity::PartitionId,
@@ -31,10 +31,7 @@ pub fn prepare_application_provider_attempt<Schema>(
     )
     .and_then(|prepared| prepared.with_persistent_names(preparation.persistent_names))
     .and_then(|prepared| {
-        prepared.with_inbound_completion(
-            &application.runtime.primary_provider,
-            preparation.inbound_completion.as_deref(),
-        )
+        prepared.with_inbound_completion(provider, preparation.inbound_completion.as_deref())
     })
     .map(|prepared| {
         prepared

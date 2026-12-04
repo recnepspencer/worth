@@ -208,11 +208,7 @@ where
         .stage_local_workflow_settlement(
             &admission,
             outcome_identity,
-            application
-                .runtime
-                .product_runtime
-                .owner_ref()
-                .owner_identity(),
+            application.product_runtime.owner_ref().owner_identity(),
         ) {
         Ok(prepared) => prepared,
         Err(denial) => {
@@ -235,11 +231,7 @@ where
     };
     let effect_posture = provider.effect_posture;
     let native_reference_invariants = match native_reference_invariants::derive(
-        application
-            .runtime
-            .primary_provider
-            .graph_ref()
-            .layout_ref(),
+        application.primary_provider.graph_ref().layout_ref(),
         &application.installed_schema,
         &provider.effects,
     ) {
@@ -249,7 +241,7 @@ where
         }
     };
     let provider_attempt = match prepare_application_provider_attempt(
-        application,
+        &application.primary_provider,
         &lease,
         provider,
         mutation_partition,
@@ -284,7 +276,7 @@ fn take_commit_authorization<Schema, Operation, Input, Scope>(
     admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
 ) -> Result<WorthQueryProviderCommitAuthorization, WorthQueryApplicationCommitOutcome> {
     admission
-        .take_authorization_dependencies(application.runtime.authorization.bridge())
+        .take_authorization_dependencies(application.authorization.bridge())
         .map_err(|denial| denied_with_detail(DenialStage::DecisionReadSet, denial.to_string()))
 }
 

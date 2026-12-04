@@ -13,7 +13,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         owner: &str,
         limits: WorthQueryPortablePackageExportLimits,
     ) -> Result<WorthQueryPortablePackageRecordSet, WorthQueryInstalledPackageExportDenial> {
-        self.runtime
+        self.inner
             .installed_packages()
             .export_domain_package(owner, limits)
     }

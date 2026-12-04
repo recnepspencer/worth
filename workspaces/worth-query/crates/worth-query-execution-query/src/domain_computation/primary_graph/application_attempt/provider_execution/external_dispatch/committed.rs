@@ -49,7 +49,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .admit_external_dispatch_attempt(committed)
             .map_err(denial::from_attempt_admission)?;
         let in_flight = self
-            .runtime
             .primary_provider
             .begin_external_dispatch_in_flight(&completion_owner)
             .map_err(denial::from_in_flight)?;

@@ -205,7 +205,7 @@ where
             .transpose()?;
         let predecessor = source.predecessor.clone();
         let execution = phase
-            .checked_execution_request_for(&runtime.runtime.product_runtime)
+            .checked_execution_request_for(&runtime.product_runtime)
             .map_err(|stop| {
                 denial(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(stop),

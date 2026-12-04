@@ -83,9 +83,8 @@ pub fn register_basis<Schema>(
 where
     Schema: ApplicationSchema,
 {
-    let graph = application.runtime.primary_provider.graph_ref().clone();
+    let graph = application.primary_provider.graph_ref().clone();
     application
-        .runtime
         .basis_leases
         .register(execution, basis, graph)
         .map_err(map_registration_denial)

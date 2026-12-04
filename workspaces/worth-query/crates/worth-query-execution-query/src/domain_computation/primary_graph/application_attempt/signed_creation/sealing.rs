@@ -51,7 +51,7 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
     if state.sealed.is_some() {
         return Err(Denial::CandidateMismatch);
     }
-    let execution = execution_for(phase, &application.runtime.product_runtime)
+    let execution = execution_for(phase, &application.product_runtime)
         .map_err(|cause| Denial::Execution(cause.into()))?;
     let candidate = super::super::signing_lifecycle::capture_signing(execution, candidate)?;
     let (mut candidate, dependencies_memory) = super::dependencies::capture(execution, candidate)?;
@@ -59,7 +59,7 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
         .read_set()
         .signed_creation()
         .ok_or(Denial::CandidateMismatch)?;
-    let request = execution_request_for(phase, &application.runtime.product_runtime)
+    let request = execution_request_for(phase, &application.product_runtime)
         .map_err(|_| Denial::CandidateMismatch)?;
     candidate
         .read_set()

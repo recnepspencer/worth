@@ -304,11 +304,7 @@ fn completion_execution_unwind_releases_the_publication_claim_for_retry() {
     let record = dispatched.dispatch_outbox().unwrap();
     let envelope = signed_envelope(record, [0xd5; 32], record.payload(), false);
     let request = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope();
-    let provider = world
-        .application
-        .runtime_for_test()
-        .primary_provider_for_test()
-        .clone();
+    let provider = world.application.primary_provider_for_test().clone();
     let maximum = std::num::NonZeroUsize::MIN;
     assert!(provider.inbound_reconstruction_page(maximum).is_ok());
     let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));

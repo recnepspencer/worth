@@ -105,7 +105,7 @@ fn primary_comparison_scope_preserves_registration_cancellation_cleanup_and_retr
                 let admitted_session = admit_provider_session(
                     phase,
                     &mut running,
-                    (*world.application.runtime_for_test()).primary_graph_authority_for_test(),
+                    world.application.primary_graph_authority_for_test(),
                     attempt_basis.retained_product(),
                     mutation_run,
                 )
@@ -116,7 +116,7 @@ fn primary_comparison_scope_preserves_registration_cancellation_cleanup_and_retr
                         provider_attempt,
                         attempt_basis,
                         WorthQueryProviderAttemptRegistrationContext::new_for_test(
-                            (*world.application.runtime_for_test()).primary_provider_for_test(),
+                            world.application.primary_provider_for_test(),
                             &admission,
                             retained_idempotency,
                             outcome_identity,

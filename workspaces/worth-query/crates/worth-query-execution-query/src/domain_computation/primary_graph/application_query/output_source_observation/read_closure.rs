@@ -44,13 +44,12 @@ impl SourceQueryReadClosure {
         let support = SourceReadSupport::retain(
             execution,
             authorization,
-            &application.runtime.authorization,
+            &application.authorization,
             &allocation,
         )?;
         let facts = FactPayload::from(Arc::<[Fact]>::from(facts));
         Ok(Arc::new(Self {
             control: application
-                .runtime
                 .primary_provider
                 .application_attempt_operation_control_ref()
                 .clone(),

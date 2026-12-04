@@ -4,7 +4,7 @@ use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::RecoveredProgramOutputSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
@@ -56,7 +56,7 @@ where
                 )
                 .with_commit_denial_kind(cause.kind())
             })?;
-        if source.runtime_authority != self.backing.runtime().inner.runtime.authority_identity().as_u64()
+        if source.runtime_authority != self.backing.runtime().inner.execution().authority_identity().as_u64()
             || source.program != *presented.rendering()
             || source.binding != TypeId::of::<Source>()
             || source.payload.root_kind() != PreparedOutputRootKind::Discovered(TypeId::of::<Root>())
@@ -106,7 +106,7 @@ where
                 .backing
                 .runtime()
                 .inner
-                .runtime
+                .execution()
                 .authority_identity()
                 .as_u64()
             || source.program != *presented.rendering()
@@ -164,14 +164,13 @@ where
         ),
     > {
         let retained = (|| {
-            let execution =
-                execution_request_for(phase, self.runtime().inner.runtime.product_runtime_ref())
-                    .map_err(|cause| {
-                        WorthQueryOutputDemandDenial::new(
-                            WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                            "source promotion",
-                        )
-                    })?;
+            let execution = execution_request_for(phase, &self.runtime().inner.product_runtime)
+                .map_err(|cause| {
+                    WorthQueryOutputDemandDenial::new(
+                        WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                        "source promotion",
+                    )
+                })?;
             execution.check_live().map_err(|stop| {
                 let kind = match stop {
                     worth_execution::MapKernelStop::Cancelled => {
@@ -189,7 +188,7 @@ where
                     .backing
                     .runtime()
                     .inner
-                    .runtime
+                    .execution()
                     .authority_identity()
                     .as_u64()
                 || source.branch != receipt.product_branch()
@@ -227,8 +226,8 @@ where
                 let _pin_guard = self
                     .runtime()
                     .inner
-                    .runtime
-                    .recovered_outputs_ref()
+                    .outputs
+                    .recovered_outputs
                     .pin_obligation_basis_in_flight(
                         commit,
                         observation.clone(),

@@ -22,7 +22,7 @@ where
     if Binding::MERGE_ONLY || !edition.retains_computation() {
         return Ok(None);
     }
-    let handle = &runtime.runtime.primary_provider.graph_ref();
+    let handle = &runtime.primary_provider.graph_ref();
     let mut prior = handle
         .output_lineage_ref()
         .lock()

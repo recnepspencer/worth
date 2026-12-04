@@ -64,7 +64,7 @@ pub fn record_live_completion<S: worth_query_installation::facade::ApplicationSc
     LIVE_COMPLETIONS.with(|records| {
         records.borrow_mut().insert(
             (
-                application.runtime.authority_identity().as_u64(),
+                application.authority_identity().as_u64(),
                 producer.to_owned(),
                 root,
             ),
@@ -90,7 +90,7 @@ impl<Schema>
             entries
                 .borrow()
                 .iter()
-                .filter(|((runtime, _), _)| *runtime == self.runtime.authority_identity().as_u64())
+                .filter(|((runtime, _), _)| *runtime == self.authority_identity().as_u64())
                 .map(|(_, count)| count)
                 .sum()
         })
@@ -100,7 +100,7 @@ impl<Schema>
         ENTRIES.with(|entries| {
             entries
                 .borrow()
-                .get(&(self.runtime.authority_identity().as_u64(), root))
+                .get(&(self.authority_identity().as_u64(), root))
                 .copied()
                 .unwrap_or(0)
         })

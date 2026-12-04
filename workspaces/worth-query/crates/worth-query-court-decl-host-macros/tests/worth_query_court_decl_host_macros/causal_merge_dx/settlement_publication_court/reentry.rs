@@ -47,9 +47,8 @@ fn assert_recovery_wakes_after_branch_release(
     let generation = wake.generation();
     let application = workshop.home.runtime().runtime();
     let target = home_branch_observation(application, session.branch()).unwrap();
-    let (_, runtime) = application.settlement_assembly_runtime_for_test();
-    let lane = runtime
-        .primary_provider_ref()
+    let lane = application
+        .primary_provider_for_test()
         .application_branch_commit_lane(&target);
     let reenter = Arc::new(Reenter {
         enter: Box::new(move || lane.try_enter().is_some()),
@@ -103,8 +102,7 @@ fn assert_ordinary_writer_recovery_wakes_after_branch_release(
     let generation = wake.generation();
     let application = workshop.home.runtime().runtime();
     let target = home_branch_observation(application, session.branch()).unwrap();
-    let (_, runtime) = application.settlement_assembly_runtime_for_test();
-    let provider = runtime.primary_provider_ref();
+    let provider = application.primary_provider_for_test();
     let lane = provider.application_branch_commit_lane(&target);
     let reenter = Arc::new(Reenter {
         enter: Box::new(move || lane.try_enter().is_some()),
@@ -180,8 +178,7 @@ fn interrupted_merge_replays_once_and_wakes_after_releasing_the_branch() {
         let generation = wake.generation();
         let application = workshop.home.runtime().runtime();
         let target = home_branch_observation(application, main).unwrap();
-        let (_, runtime) = application.settlement_assembly_runtime_for_test();
-        let provider = runtime.primary_provider_ref();
+        let provider = application.primary_provider_for_test();
         let lane = provider.application_branch_commit_lane(&target);
         let reenter = Arc::new(Reenter {
             enter: Box::new(move || lane.try_enter().is_some()),

@@ -1,5 +1,5 @@
 //! Principal-first capability admission, before any workflow existence lookup.
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
@@ -44,11 +44,8 @@ where
     {
         return Err(Denial::PolicyMismatch);
     }
-    let execution = execution_request_for(
-        phase,
-        selected.application().inner.runtime.product_runtime_ref(),
-    )
-    .map_err(Denial::Phase)?;
+    let execution = execution_request_for(phase, &selected.application().inner.product_runtime)
+        .map_err(Denial::Phase)?;
     // The selected native principal owner prepares only its installed identity index.
     let principal = selected
         .inner

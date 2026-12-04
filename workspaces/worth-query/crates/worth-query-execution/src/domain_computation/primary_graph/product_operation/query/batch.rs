@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_query::facade::ports::AdmittedQueryPlanInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_query::facade::ports::BatchAdmissionInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
@@ -67,7 +67,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         >,
         WorthQueryRetainedBatchQueryAdmissionDenial,
     > {
-        let request = match execution_request_for(phase, self.application().inner.runtime.product_runtime_ref()) {
+        let request = match execution_request_for(phase, &self.application().inner.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(WorthQueryRetainedBatchQueryAdmissionDenial::Admission(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name()))),
         };
@@ -86,13 +86,12 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             .map_err(Admission)?;
         let security = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .security_observation_for(execution, self.product())
             .map_err(|stop| Admission(super::selection_denial(stop, query.name())))?;
         let planned_item = batch
             .take_planned_read(
-                application.inner.runtime.authority_identity().as_u64(),
+                application.inner.execution().authority_identity().as_u64(),
                 &application.inner.installed_schema.binding_identity(),
                 query.identity(),
                 controls.maximum_results().get(),

@@ -36,7 +36,8 @@ impl Default for UniqueWriteWorld {
 impl UniqueWriteWorld {
     pub fn new() -> Self {
         let world = installed_world(&[("unique-write", WorthQueryPrincipalMappingStatus::Enabled)]);
-        let handle = (*world.application.runtime_for_test())
+        let handle = world
+            .application
             .primary_graph_for_test()
             .expect("the fixture publishes its graph")
             .integration_handle_for_test();

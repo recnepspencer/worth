@@ -7,7 +7,7 @@ use worth_query_execution_query::facade::{
         retention::{ManagedDerivedViewState, ManagedStoragePolicy},
         ViewDependency, WorthQueryManagedDerivedViewKey,
     },
-    ports::ApplicationRuntimeCoreInternalPort as _,
+
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity;
 use worth_relational::facade::identity::EntityId;
@@ -273,24 +273,21 @@ fn publish_native_membership_change(
     key: WorthQueryManagedDerivedViewKey,
     entity: EntityId,
 ) {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let locator = (*graph.layout_for_test())
         .field_locator_for_test(field.entity(), field.aspect(), field.field())
         .unwrap()
         .clone();
     let branch = product.relational_basis_for_test().identity().branch_id();
-    let runtime = world.application.runtime_for_test();
+    let runtime = &world.application;
     let recipe_owner = runtime
-        .bridge_ref()
-        .ordinary()
+        .ordinary_for_test()
         .scoped_recipe_owner(branch)
         .unwrap();
     let before = product.selected_commit();
     let retained = ManagedDerivedViewState::new(
-        runtime.authority_identity().as_u64(),
+        runtime.authority_identity_for_test().as_u64(),
         world
             .application
             .installed_schema()

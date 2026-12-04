@@ -9,7 +9,7 @@ use crate::domain_computation::primary_graph::application_checkpoint::facts::Fac
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 
 pub(in crate::domain_computation::primary_graph::product_operation::correction_source::restored_support) fn narrow<
@@ -41,8 +41,7 @@ pub(in crate::domain_computation::primary_graph::product_operation::correction_s
             let impact = target
                 .application()
                 .inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .graph_ref()
                 .with_runtime(&execution, |runtime| {
                     observation.history_impact(runtime, &execution, occurrence)

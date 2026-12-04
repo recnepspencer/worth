@@ -51,7 +51,7 @@ impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
     ) -> Result<WorthQueryOriginalOutputDemand, WorthQueryOutputDemandDenial> {
         let runtime = runtime.runtime_inner();
 
-        if self.runtime_authority != runtime.runtime.authority_identity().as_u64()
+        if self.runtime_authority != runtime.authority_identity().as_u64()
             || self.schema_binding != runtime.installed_schema.binding_identity()
         {
             return Err(unavailable());
@@ -76,7 +76,7 @@ impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
         let recorded_basis = recording.basis();
         let mut basis_override = None;
         let _pin_guard = match runtime
-            .runtime
+            .outputs
             .recovered_outputs
             .try_retain_obligation_basis_in_flight(
                 recorded_basis,
@@ -105,7 +105,7 @@ impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
                     });
                 match resolved {
                     Ok(observation) => runtime
-                        .runtime
+                        .outputs
                         .recovered_outputs
                         .pin_obligation_basis_in_flight(
                             recorded_basis,
@@ -129,7 +129,7 @@ impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
                         );
                         basis_override = Some(live_basis);
                         runtime
-                            .runtime
+                            .outputs
                             .recovered_outputs
                             .try_retain_obligation_basis_in_flight(
                                 live_basis,
@@ -137,7 +137,7 @@ impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
                             )
                             .unwrap_or_else(|| {
                                 runtime
-                                    .runtime
+                                    .outputs
                                     .recovered_outputs
                                     .pin_obligation_basis_in_flight(
                                         live_basis,

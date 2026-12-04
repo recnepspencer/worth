@@ -4486,3 +4486,10 @@ crates/worth-relational-durability/ crates/worth-relational/src/durability/autho
 crates/worth-relational/ crates/worth-court-relational-cold-residency/tests/worth_court_relational_cold_residency/relational/relational_certification/cold_residency/cold_index_binding_lineage/seeded_recovery.rs
 crates/worth-relational/ crates/worth-court-relational-cold-residency/tests/worth_court_relational_cold_residency/relational/relational_certification/cold_residency/cold_index_binding_lineage/recovery_fixture.rs
 crates/worth-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/cost/scope_keyset.rs
+# The workflow merge court observes its exact installed graph.
+workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-attempt/tests/worth_query_court_execution_primary_graph_application_attempt/domain_computation/primary_graph/workflow_merge_evidence/mod.rs
+# The work-prefix court retains the same owner observations after the fixture split.
+workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/cost/host/temporal_conditional_operation/work_prefix/observation.rs
+workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/cost/host/temporal_conditional_operation/work_prefix/observation.rs
+workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/cost/host/temporal_conditional_operation/work_prefix/observation.rs
+workspaces/worth-query/crates/worth-query-execution-lineage/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/cost/host/temporal_conditional_operation/work_prefix/observation.rs

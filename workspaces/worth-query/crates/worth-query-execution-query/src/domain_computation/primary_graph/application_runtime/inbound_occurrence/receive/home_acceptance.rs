@@ -22,7 +22,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             return existing;
         }
         admit_active_source(&authenticated.installed)?;
-        self.runtime
+        self.aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -36,7 +36,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .map_err(recorded_admission_denial)?;
         self.record_inbound_acceptance(execution, driver, authenticated, &owner)?;
         let mut custody = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner());
@@ -71,7 +71,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         if let Some(existing) = self.duplicate_inbound_admission(authenticated) {
             return existing;
         }
-        if !self.runtime.dispatch_journal.is_durable() {
+        if !self.aftermath.dispatch_journal.is_durable() {
             return Ok(WorthQueryInboundAdmission::Completed(
                 authenticated.claims.clone(),
                 posture,
@@ -87,7 +87,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         self.require_dispatched_environment(&owner)
             .map_err(Denial::EnvironmentIsolated)?;
         let terminal = self
-            .runtime
             .primary_provider
             .lookup_completed_inbound(&correlation)
             .map_err(|_| Denial::TerminalCleanupUnavailable)?
@@ -105,7 +104,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         {
             return Err(Denial::CorrelationAlreadyOwned);
         }
-        self.runtime
+        self.aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -129,7 +128,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         authenticated: &WorthQueryAuthenticatedInboundOccurrence<'_, Schema>,
     ) -> Option<Result<WorthQueryInboundAdmission, Denial>> {
         let existing = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -139,7 +138,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                 authenticated.envelope,
             )?;
         let mut custody = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner());
@@ -153,7 +152,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         authenticated: &WorthQueryAuthenticatedInboundOccurrence<'_, Schema>,
         owner: &WorthQueryCommittedDispatchOutboxObservation,
     ) -> Result<(), Denial> {
-        if !self.runtime.dispatch_journal.is_durable() {
+        if !self.aftermath.dispatch_journal.is_durable() {
             return Ok(());
         }
         let accepted = authenticated
@@ -187,7 +186,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .acknowledge(key.clone(), terminal, execution)
             .map_err(|_| Denial::RetryBeforeAcceptance)?;
         let mut custody = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner());

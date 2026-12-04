@@ -32,7 +32,7 @@ where
         request: &WorthQueryRequestScope,
         authority: &worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_transition_program::publication::operation::WorkflowOperationAuthority,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
             Err(_) => {
                 return Err(WorthQueryApplicationAttemptDenial::new(
@@ -48,7 +48,7 @@ where
                 "workflow operation authority is no longer current",
             )
         };
-        if self.runtime.authority_identity().as_u64() != authority.runtime_authority_u64() {
+        if self.authority_identity().as_u64() != authority.runtime_authority_u64() {
             return Err(mismatch());
         }
         check_request_live(request, "workflow operation authority")?;
@@ -96,7 +96,7 @@ where
     Schema: ApplicationSchema,
 {
     fn authority_identity_u64(&self) -> u64 {
-        self.application().runtime.authority_identity().as_u64()
+        self.application().authority_identity().as_u64()
     }
 
     fn branch_read_identity(&self) -> WorthQueryProductBranchReadIdentity {
@@ -110,7 +110,7 @@ where
     Schema: ApplicationSchema,
 {
     fn authority_identity(&self) -> WorthQueryRuntimeAuthorityIdentity {
-        self.runtime.authority_identity()
+        self.authority_identity()
     }
 
     fn installed_schema(&self) -> &WorthQueryInstalledApplicationSchema<Schema> {
@@ -122,7 +122,7 @@ where
         phase: &'phase WorthQueryAdvancementPhase<'_>,
     ) -> Result<worth_execution::ExecutionRequest<'phase, 'phase>, WorthQueryApplicationAttemptDenial>
     {
-        execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
+        execution_request_for(phase, &self.product_runtime).map_err(|_| {
             WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::ForeignPhase,
                 "original source capture",
@@ -133,14 +133,14 @@ where
 
 impl<Schema> ProducerIdentityRuntimePort for WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     fn primary_provider(&self) -> &WorthQueryPrimaryGraphProvider {
-        &self.runtime.primary_provider
+        &self.primary_provider
     }
 
     fn posts_settlement(
         &self,
         settlement: &crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
     ) -> Result<bool, ()> {
-        self.runtime
+        self.outputs
             .output_demands
             .posts_settlement(settlement)
             .map_err(|_| ())

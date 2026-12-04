@@ -208,9 +208,7 @@ pub fn change_principal_identity(
     principal_id: worth_relational::facade::identity::EntityId,
     identity: u64,
 ) {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let layout = (*graph.layout_for_test())
         .principal_binding_for_test(world.binding.binding())
         .unwrap()
@@ -236,9 +234,7 @@ pub fn disable_mapping(
     world: &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::IdentityWorld,
     mapping_id: worth_relational::facade::identity::EntityId,
 ) {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let layout = (*graph.layout_for_test())
         .principal_binding_for_test(world.binding.binding())
         .unwrap()
@@ -267,9 +263,7 @@ pub fn append_duplicate_mapping(
     world: &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::IdentityWorld,
     subject: &str,
 ) {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let layout = (*graph.layout_for_test())
         .principal_binding_for_test(world.binding.binding())
         .unwrap()

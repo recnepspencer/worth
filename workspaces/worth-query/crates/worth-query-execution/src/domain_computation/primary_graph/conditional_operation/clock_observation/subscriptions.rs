@@ -1,6 +1,6 @@
 //! Attach a Signal observer to this selected product's admitted clock lane.
 use super::{ApplicationSchema, WorthQueryConditionalClockObservationPort};
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_runtime_bridge::facade::{
     BridgeConditionalDenial, BridgeManagedSignalSubscription,
@@ -29,12 +29,7 @@ where
         let basis = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
             self.truth.product().observation(),
         );
-        let owner = self
-            .runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional_operations();
+        let owner = self.runtime.inner.bridge.conditional_operations();
         let bridge = owner
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

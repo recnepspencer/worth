@@ -11,7 +11,7 @@ use crate::domain_computation::primary_graph::application_contribution::advancem
 use crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use crate::domain_computation::primary_graph::product_operation::operation_recovery::RecoveryFailure;
@@ -36,13 +36,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             recovery,
             request,
             |phase, recovery| {
-                let execution =
-                    match execution_request_for(&phase, self.inner.runtime.product_runtime_ref()) {
-                        Ok(execution) => execution,
-                        Err(cause) => {
-                            return Err(recovery.fail(RecoveryStage::ExecutionDenied(cause.into())))
-                        }
-                    };
+                let execution = match execution_request_for(&phase, &self.inner.product_runtime) {
+                    Ok(execution) => execution,
+                    Err(cause) => {
+                        return Err(recovery.fail(RecoveryStage::ExecutionDenied(cause.into())))
+                    }
+                };
                 if !recovery.operation.matches_identity(self) {
                     return Err(recovery.fail(RecoveryStage::StaleOccurrence));
                 }

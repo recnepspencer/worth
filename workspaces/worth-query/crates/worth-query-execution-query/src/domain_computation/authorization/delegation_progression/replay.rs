@@ -72,7 +72,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         access
             .refuse_stale_incarnation(self)
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
@@ -131,7 +131,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         access
             .refuse_stale_incarnation(self)
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
-        let Some(installed) = self.runtime.authorization.capability_plan(target) else {
+        let Some(installed) = self.authorization.capability_plan(target) else {
             return Ok(None);
         };
         if super::validate_activation_operation(installed, operation).is_err() {

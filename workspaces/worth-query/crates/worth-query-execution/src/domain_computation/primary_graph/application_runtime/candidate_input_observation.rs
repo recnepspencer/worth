@@ -11,7 +11,7 @@ impl<Schema: ApplicationSchema + 'static> super::WorthQueryPrimaryGraphApplicati
     pub fn custom_invariant_candidate_input_counters(
         &self,
     ) -> worth_relational::facade::runtime::RelationalCandidateInputCounters {
-        self.runtime
+        self.inner
             .primary_provider
             .graph_ref()
             .source_owner_ref()

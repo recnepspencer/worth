@@ -23,7 +23,7 @@ pub fn validate_conventional_preflight<S: ApplicationSchema, P, I, E>(
         )?;
     }
     validate_admission_clock(
-        &runtime.runtime,
+        runtime.authorization_clock.admission_clock(),
         principal.clock(),
         request,
         operation.operation(),

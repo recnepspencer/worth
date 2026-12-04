@@ -29,7 +29,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation, Inp
                 "pending source expectation",
             ));
         }
-        let graph = runtime.runtime.primary_graph().ok_or_else(|| {
+        let graph = runtime.primary_graph().ok_or_else(|| {
             WorthQuerySourceExpectationDenial::from_kind_and_subject(
                 WorthQuerySourceExpectationDenialKind::ForeignApplication,
                 pending.expected_query_identifier,
@@ -45,7 +45,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation, Inp
                 )
             })?;
         pending.source.validate_affinity(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             admission.graph_work_branch(),
             admission.scope_entity_id(),

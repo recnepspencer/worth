@@ -104,7 +104,7 @@ impl Drop for WorthQueryObservedSourceMeaning {
     }
 }
 
-pub struct WorthQueryObservedSourceMeaningRegistryState {
+struct WorthQueryObservedSourceMeaningRegistryState {
     next_ordinal: u64,
     inline: Option<(
         WorthQueryObservedSourceCoordinate,

@@ -41,8 +41,7 @@ fn scoped_indexed_comparison_preserves_pinned_absence_limits_and_foreign_affinit
                     .test_host_request_for_test(),
             );
             let snapshot = selected.application_basis_for_test().snapshot_handle();
-            let graph = (*world.application.runtime_for_test())
-                .primary_graph_for_test()
+            let graph = world.application.primary_graph_for_test()
                 .unwrap();
             let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
             let layout = (*graph.layout_for_test())
@@ -105,7 +104,7 @@ fn scoped_indexed_comparison_preserves_pinned_absence_limits_and_foreign_affinit
                 1,
                 "all distinct predicates share only the exact index admission"
             );
-            (*(*(*foreign.application.runtime_for_test()).primary_provider_for_test())
+            (*(*foreign.application.primary_provider_for_test())
                 .graph_for_test())
             .with_runtime(&borrowed_execution, |runtime| {
                 assert!(!selectors
@@ -231,7 +230,7 @@ fn prepared_indexed_comparison_keeps_a_native_cancellation() {
         let execution = phase.checked_execution_request_for(world.application.product_runtime()).unwrap();
         let selected = world.selected_product(&phase.test_host_request_for_test());
         let snapshot = selected.application_basis_for_test().snapshot_handle();
-        let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+        let graph = world.application.primary_graph_for_test().unwrap();
         let field = (*graph.layout_for_test()).equality_field_for_test("Account", select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus").aspect(), "AccountStatus").unwrap();
         let (answer, seen) = graph.integration_handle_for_test().with_runtime(&execution, |runtime| {
             let fact = observe_indexed_entity_selection(runtime, &execution, snapshot,

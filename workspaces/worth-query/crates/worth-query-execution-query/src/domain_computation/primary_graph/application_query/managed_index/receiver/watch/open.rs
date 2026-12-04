@@ -29,7 +29,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         I: ApplicationManagedIndexBinding<S>,
         ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|_| crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(ReceiverCause::Refused(Refusal::ForeignPhase), None))?;
         let allocation = SourceFactsAllocation::open(&execution)
             .map_err(|cause| crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(ReceiverCause::Execution(cause), None))?;
@@ -53,7 +53,6 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 return Err(ReceiverCause::Refused(Refusal::ForeignAssociation));
             }
             let graph = self
-                .runtime
                 .primary_graph()
                 .ok_or(ReceiverCause::Refused(Refusal::ForeignGraph))?;
             let program = graph
@@ -65,7 +64,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             )
             .ok_or(ReceiverCause::Refused(Refusal::ForeignGraph))?;
             let observation = context.selected.product().observation().clone();
-            let source = &self.runtime.primary_provider.live_delivery_ref();
+            let source = &self.primary_provider.live_delivery_ref();
             let slot = registry.issue_predicate_slot(&execution).map_err(|cause| {
                 ReceiverCause::Provider(ProviderExecutionDenial::Lifecycle(cause))
             })?;
@@ -73,7 +72,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 .open_predicate(
                     &execution,
                     &observation,
-                    self.runtime.bridge.ordinary(),
+                    self.bridge.ordinary(),
                     options,
                     wake,
                     slot,

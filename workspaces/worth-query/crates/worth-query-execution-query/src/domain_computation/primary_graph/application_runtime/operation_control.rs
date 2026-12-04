@@ -23,8 +23,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         stage: WorthQueryBranchAdoptionStageForTest,
     ) -> WorthQueryBranchAdoptionStagePauseForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .pause_branch_adoption_stage(stage)
     }
@@ -34,8 +33,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn observe_branch_adoption_preparations_for_test(
         &self,
     ) -> WorthQueryBranchAdoptionPreparationObserverForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .observe_branch_adoption_preparations()
     }
@@ -45,8 +43,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         attempts: std::num::NonZeroUsize,
     ) -> WorthQueryManagedSourceRevalidationPauseForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .pause_after_managed_source_revalidation(attempts)
     }
@@ -75,8 +72,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn observe_application_branch_commit_contention_for_test(
         &self,
     ) -> super::super::provider::WorthQueryApplicationBranchCommitContentionForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .observe_branch_commit_contention_for_test()
     }
 
@@ -87,8 +83,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         attempts: std::num::NonZeroUsize,
     ) -> WorthQueryApplicationCandidatePreparationPauseForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .pause_after_candidate_preparation(attempts)
     }
@@ -99,8 +94,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         attempts: std::num::NonZeroUsize,
     ) -> WorthQueryApplicationAttemptRegistrationPauseForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .pause_after_registration(attempts)
     }
@@ -113,7 +107,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn world_operation_control_for_test(
         &self,
     ) -> worth_runtime_world::facade::RuntimeWorldOperationControlForTest {
-        self.runtime.product_runtime.operation_control_for_test()
+        self.product_runtime.operation_control_for_test()
     }
 
     /// Delegates certification faults to the installed Bridge's original
@@ -125,8 +119,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         worth_signal::facade::branch::SignalOwnerOperationControlForTest,
         worth_runtime_bridge::facade::BridgeConditionalDenial,
     > {
-        self.runtime
-            .bridge
+        self.bridge
             .conditional()
             .signal_operation_control_for_test()
     }
@@ -136,10 +129,9 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn pause_product_currentness_for_test(
         &self,
     ) -> worth_runtime_world::facade::RuntimeWorldProductCurrentnessPauseForTest {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .operation_control_for_test()
-            .pause_product_currentness_for_test(self.runtime.product_runtime.default_occurrence())
+            .pause_product_currentness_for_test(self.product_runtime.default_occurrence())
     }
 
     /// Arms the existing World currentness latch for one opaque Query selector.
@@ -149,8 +141,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         branch: crate::basis::WorthQueryProductBranch,
     ) -> worth_runtime_world::facade::RuntimeWorldProductCurrentnessPauseForTest {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .operation_control_for_test()
             .pause_product_currentness_for_test(branch.occurrence())
     }
@@ -167,17 +158,14 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// attempts waiting for the provider's product-publication turn.
     #[doc(hidden)]
     pub fn active_application_attempts_for_test(&self) -> usize {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .active_application_attempt_count_for_test()
     }
 
     /// Returns the number of subscriptions held by real open live consumers.
     #[doc(hidden)]
     pub fn active_live_consumers_for_test(&self) -> usize {
-        self.runtime
-            .primary_provider
-            .active_live_consumer_count_for_test()
+        self.primary_provider.active_live_consumer_count_for_test()
     }
 
     /// Samples the installed World's real retention owner in certification builds.
@@ -185,8 +173,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn world_retention_snapshot_for_test(
         &self,
     ) -> worth_runtime_world::facade::RuntimeWorldRetentionSnapshot {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .owner_ref()
             .inspection_port()
             .retention_snapshot()
@@ -198,8 +185,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn world_history_snapshot_for_test(
         &self,
     ) -> worth_runtime_world::facade::RuntimeWorldHistorySnapshot {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .owner_ref()
             .inspection_port()
             .history_snapshot()
@@ -209,8 +195,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Counts branches installed in Query's bounded activation index.
     #[doc(hidden)]
     pub fn indexed_product_branch_count_for_test(&self) -> usize {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .activations_ref()
             .installed_branch_count_for_test()
     }
@@ -224,7 +209,6 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         work: impl FnOnce() -> Output,
     ) -> Output {
         let barrier = self
-            .runtime
             .product_runtime
             .activations_ref()
             .begin_program_retirement(revision)
@@ -244,7 +228,6 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         work: impl FnOnce() -> Output,
     ) -> Output {
         let reservation = self
-            .runtime
             .product_runtime
             .activations_ref()
             .reserve_for_source_program(Some(revision))
@@ -257,8 +240,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Counts definitions retained by the sealed Bridge owner.
     #[doc(hidden)]
     pub fn installed_conditional_definition_count_for_test(&self) -> usize {
-        self.runtime
-            .bridge
+        self.bridge
             .conditional()
             .installed_conditional_definition_count()
     }
@@ -266,8 +248,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Counts Bridge target references retained by installed definitions.
     #[doc(hidden)]
     pub fn installed_conditional_target_reference_count_for_test(&self) -> usize {
-        self.runtime
-            .bridge
+        self.bridge
             .conditional()
             .installed_conditional_target_reference_count()
     }
@@ -275,8 +256,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Counts active Signal nodes observed through the sealed Bridge owner.
     #[doc(hidden)]
     pub fn owned_signal_active_node_count_for_test(&self) -> usize {
-        self.runtime
-            .bridge
+        self.bridge
             .conditional()
             .owned_signal_active_node_count()
             .expect("the installed Signal owner remains inspectable")
@@ -293,8 +273,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         attempts: std::num::NonZeroUsize,
     ) -> WorthQuerySourcePublicationValidationPauseForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .pause_after_source_publication_validation(attempts)
     }
@@ -304,8 +283,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         attempts: std::num::NonZeroUsize,
     ) -> WorthQuerySourceFactComparisonPauseForTest {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .pause_before_source_fact_comparison(attempts)
     }

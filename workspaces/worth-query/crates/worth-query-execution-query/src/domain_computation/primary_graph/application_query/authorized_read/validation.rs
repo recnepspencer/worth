@@ -115,7 +115,6 @@ pub fn validate_before_callback<S: ApplicationSchema, Q, P, R, A, I, C>(
             )
         ))?;
     let graph = application
-        .runtime
         .primary_graph()
         .ok_or(WorthQueryAuthorizedApplicationReadDenial::Session)?;
     let entity_resolution = graph.retain_entity_resolution_context();

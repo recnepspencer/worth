@@ -46,7 +46,7 @@ where
         )
     })?;
     validate_runtime_and_query(application, query, contract.digest(), &continuation)?;
-    let graph = application.runtime.primary_graph().ok_or_else(|| {
+    let graph = application.primary_graph().ok_or_else(|| {
         denial(
             WorthQueryApplicationQueryAdmissionDenialKind::RuntimeSupportUnavailable,
             query.name(),
@@ -68,15 +68,9 @@ where
         ));
     }
     if continuation.graph_authority_identity
-        != application
-            .runtime
-            .primary_graph_authority()
-            .authority_identity()
+        != application.primary_graph_authority().authority_identity()
         || continuation.provider_identity
-            != application
-                .runtime
-                .primary_graph_authority()
-                .provider_identity()
+            != application.primary_graph_authority().provider_identity()
         || continuation.index_id != installed_index
     {
         return Err(denial(
@@ -105,7 +99,7 @@ fn validate_runtime_and_query<Schema, Query, Parameters, QueryResult, Scope>(
         Scope,
     >,
 ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
-    if continuation.runtime_authority != application.runtime.authority_identity().as_u64() {
+    if continuation.runtime_authority != application.authority_identity().as_u64() {
         return Err(denial(
             WorthQueryApplicationQueryAdmissionDenialKind::ForeignContinuation,
             query.name(),

@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use crate::time::controlled_at;
 use worth_query_host::facade::branches::{
-    BranchName, CherryPickOptions, CherryPickParent, ConflictKind, ConflictSubject, MergeConflict,
-    MergeOutcome, PatchOutcome, PreviewOutcome, RefSpec, ViolatedRule,
+    BranchName, CherryPickOptions, CherryPickParent, ConflictKind, ConflictSubject, MergeOutcome,
+    MergePreviewConflict, PatchOutcome, PreviewOutcome, RefSpec, ViolatedRule,
 };
 use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
 use worth_query_host::facade::runtime::time::ControlledTime;
@@ -150,7 +150,7 @@ impl Ledger {
 }
 
 /// The one conflict is the trusted-dates rule, and nothing moved.
-fn refused_by_the_rule(conflicts: &[MergeConflict]) {
+fn refused_by_the_rule(conflicts: &[MergePreviewConflict]) {
     let [conflict] = conflicts else {
         panic!("one rule is violated: {conflicts:?}");
     };

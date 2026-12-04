@@ -75,7 +75,7 @@ where
     admit_request(request, plan.query.name())?;
     validate_basis_lifetime(&plan.controls, plan.query.name())?;
     validate_authentication_lifetime(application, plan.principal, plan.query.name())?;
-    let graph = application.runtime.primary_graph().ok_or_else(|| {
+    let graph = application.primary_graph().ok_or_else(|| {
         denial(
             WorthQueryApplicationOneShotDenialKind::ForeignPlan,
             plan.query.name(),
@@ -159,7 +159,7 @@ pub fn validate_plan_owner<
 where
     Schema: ApplicationSchema,
 {
-    if plan.runtime_authority != application.runtime.authority_identity() {
+    if plan.runtime_authority != application.authority_identity() {
         return Err(denial(
             WorthQueryApplicationOneShotDenialKind::ForeignPlan,
             plan.query.name(),

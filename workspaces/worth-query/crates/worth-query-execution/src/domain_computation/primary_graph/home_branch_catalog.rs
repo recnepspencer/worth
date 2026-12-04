@@ -16,14 +16,15 @@ use worth_proof::{
 };
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::occurrence_reference;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchInternalPort as _, ProductRuntimeInternalPort as _,
 };
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
-    CompositeCommitIdentity, CompositeMergeBaseDenial, ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchIncarnation,
-    ProductBranchObservation, RelationalBranchCreationPlan, RuntimeWorldBranchAdmissionDenial,
+    CompositeCommitIdentity, CompositeMergeBaseDenial, ProductBranchCreationIntent,
+    ProductBranchCreationPlans, ProductBranchIncarnation, ProductBranchObservation,
+    RelationalBranchCreationPlan, RuntimeWorldBranchAdmissionDenial,
     RuntimeWorldCancellationSource, RuntimeWorldReferenceDenial, RuntimeWorldServiceDenial,
     SignalBranchCreationPlan,
 };
@@ -92,8 +93,7 @@ pub fn create_retained_branch<S: ApplicationSchema>(
     use WorthQueryEnvironmentBranchDenial as Branch;
     let ordinal = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .reserve_public_branch_ordinal()
         .map_err(Denial::Observation)?;
     let plans = ProductBranchCreationPlans::new(
@@ -355,8 +355,7 @@ pub fn decide_reference_move<S>(
 ) -> AdmittedReferenceMove {
     application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .decide_reference_move(decision)
 }
 

@@ -17,7 +17,7 @@ use worth_foundational::facade::{
 };
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -69,12 +69,7 @@ impl PreparedAdoptionPublication {
             .publication()
             .query_publication_home_binding(binding.observation())
             .map_err(Failure::Opening)?;
-        let graph = &selected
-            .application()
-            .inner
-            .runtime
-            .primary_provider_ref()
-            .graph_ref();
+        let graph = &selected.application().inner.primary_provider.graph_ref();
         if home.is_none() {
             let candidate = graph
                 .with_runtime(execution, |native| {
@@ -125,8 +120,7 @@ impl PreparedAdoptionPublication {
         let stage_control = selected
             .application()
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .application_attempt_operation_control_ref();
         stage_control.reach_branch_adoption_stage(AdoptionStage::BeforeRetainBranch);
         selected
@@ -281,7 +275,8 @@ fn advance_open(
 
 pub(in crate::domain_computation::primary_graph::product_operation) fn query_home_binding(
     binding: &WorthQueryProductPublicationBinding,
-) -> Result<Option<worth_foundational::facade::DurableWorldOwnerIdentity>, WorldOpenAttemptRefusal> {
+) -> Result<Option<worth_foundational::facade::DurableWorldOwnerIdentity>, WorldOpenAttemptRefusal>
+{
     binding
         .publication()
         .query_publication_home_binding(binding.observation())

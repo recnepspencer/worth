@@ -11,7 +11,7 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowRea
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -67,20 +67,16 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         let support = self.admit_history_interest::<W, B>(
             data, phase, vocabulary, principal, input, request, target,
         )?;
-        execution_request_for(
-            phase,
-            self.application().inner.runtime.product_runtime_ref(),
-        )
-        .map_err(Denial::Phase)?;
+        execution_request_for(phase, &self.application().inner.product_runtime)
+            .map_err(Denial::Phase)?;
         let source = self
             .application()
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .live_delivery_ref();
         // The product envelope owns lifecycle and delivery overflow. Bridge
         // selects the scoped Native touches through the caller's read ceiling.
-        let bridge = self.application().inner.runtime.bridge_ref().ordinary();
+        let bridge = (&self.application().inner.bridge).ordinary();
         let subscription = source
             .open(data.product().observation(), bridge)
             .map_err(|_| Denial::SubscriptionCapacity)?;
@@ -125,11 +121,8 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         if support != interest.support {
             return Err(Denial::PolicyMismatch);
         }
-        let execution = execution_request_for(
-            phase,
-            self.application().inner.runtime.product_runtime_ref(),
-        )
-        .map_err(Denial::Phase)?;
+        let execution = execution_request_for(phase, &self.application().inner.product_runtime)
+            .map_err(Denial::Phase)?;
         execution.consult().map_err(Denial::Work)?;
         let Some(subscription) = interest.subscription.as_ref() else {
             return Ok(WorthQueryWorkflowHistoryMark::Closed);
@@ -139,8 +132,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         match self
             .application()
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .live_delivery_ref()
             .poll(subscription)
         {
@@ -158,7 +150,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         }
         let entities = interest.target.dependencies.elements();
         let basis = self.product().relational_basis().observation();
-        let bridge = self.application().inner.runtime.bridge_ref().ordinary();
+        let bridge = (&self.application().inner.bridge).ordinary();
         let through = basis
             .commit_id()
             .map(|commit| bridge.touch_position_of(commit))

@@ -35,10 +35,7 @@ where
         EffectProgramParts,
     };
     let (core, _) = entry.program.read_set().admission().reentry_parts();
-    if let Err(outcome) = entry
-        .application
-        .runtime
-        .validate_commit_lapse_in_advancement(entry.phase, core)
+    if let Err(outcome) = crate::domain_computation::primary_graph::application_attempt::effect_program::installed_reentry::validate_commit_lapse_in_advancement(&entry.application.product_runtime, entry.phase, core)
     {
         return terminal(outcome.into_outcome());
     }
@@ -133,7 +130,11 @@ where
     ) {
         return terminal(outcome);
     }
-    let current_product = match select_current_product(application, read_set.lease.product()) {
+    let current_product = match select_current_product(
+        &application.product_runtime,
+        &application.outputs.output_demands,
+        read_set.lease.product(),
+    ) {
         Ok(product) => product,
         Err(outcome) => return terminal(outcome),
     };
@@ -167,10 +168,7 @@ where
         && elevation_currentness.is_none();
     if let Some(currentness) = elevation_currentness {
         let commit_at = settle_admitted_at(phase, || {
-            application
-                .runtime
-                .authorization_clock
-                .admission_timestamp()
+            application.authorization_clock.admission_timestamp()
         });
         if let Err(outcome) = validate_elevation_currentness(commit_at, currentness) {
             return terminal(outcome);
@@ -274,7 +272,7 @@ where
         execution,
         admission.scope_entity_id(),
     )?;
-    let advancement = execution_for(phase, &application.runtime.product_runtime).map_err(|_| {
+    let advancement = execution_for(phase, &application.product_runtime).map_err(|_| {
         denied_with_detail(DenialStage::DecisionReadSet, "foreign commit advancement")
     })?;
     crate::domain_computation::primary_graph::application_attempt::signed_creation::publish(
@@ -323,7 +321,7 @@ where
     .map_err(WorthQueryApplicationCommitOutcome::Denied)?;
     let lease = readmit_current_basis(
         execution,
-        application,
+        application.program_support.as_ref(),
         admission,
         lease,
         current_product,

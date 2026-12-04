@@ -31,13 +31,12 @@ impl<'request, 'authority> SourceFactExpansionControlExt<'request, 'authority>
         request: Option<&'request WorthQueryRequestScope>,
         subject: &str,
     ) -> Result<Self, WorthQuerySourceExpectationDenial> {
-        let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|_| {
-                WorthQuerySourceExpectationDenial::from_kind_and_subject(
-                    WorthQuerySourceExpectationDenialKind::ForeignOperation,
-                    subject,
-                )
-            })?;
+        let execution = execution_request_for(phase, &runtime.product_runtime).map_err(|_| {
+            WorthQuerySourceExpectationDenial::from_kind_and_subject(
+                WorthQuerySourceExpectationDenialKind::ForeignOperation,
+                subject,
+            )
+        })?;
         Ok(Self::in_request(execution, request))
     }
 }

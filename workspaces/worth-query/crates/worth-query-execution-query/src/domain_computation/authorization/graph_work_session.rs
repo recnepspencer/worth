@@ -37,7 +37,7 @@ pub fn start_operation_graph_work<Schema, Operation, Input>(
 where
     Schema: ApplicationSchema,
 {
-    let graph = runtime.runtime.primary_graph().ok_or_else(|| {
+    let graph = runtime.primary_graph().ok_or_else(|| {
         denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::ForeignRuntime,
@@ -72,7 +72,7 @@ where
     })?;
     WorthQueryManagedGraphWorkSession::start_mutation(
         plan,
-        runtime.runtime.authority_identity(),
+        runtime.authority_identity(),
         operation.binding_identity(),
         &obligation_identity,
         operation.authority_identity(),
@@ -97,7 +97,7 @@ pub fn start_capability_graph_work<Schema, Operation, Input>(
 where
     Schema: ApplicationSchema,
 {
-    let graph = runtime.runtime.primary_graph().ok_or_else(|| {
+    let graph = runtime.primary_graph().ok_or_else(|| {
         denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::ForeignRuntime,
@@ -129,7 +129,7 @@ where
         })?;
     WorthQueryManagedGraphWorkSession::start_mutation(
         plan,
-        runtime.runtime.authority_identity(),
+        runtime.authority_identity(),
         operation.binding_identity(),
         &obligation_identity,
         operation.authority_identity(),

@@ -100,13 +100,13 @@ where
         Input: Clone + Send + Sync + 'static,
     {
         if !admission.belongs_to(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             &self.installed_schema.binding_identity(),
         ) {
             return Err(WorthQueryManagedApplicationRecoveryDenial::ForeignAdmission);
         }
         admission
-            .validate_installed_operation(&self.runtime.installed_operations)
+            .validate_installed_operation(&self.installed_operations)
             .and_then(|()| admission.validate_current_authority())
             .map_err(WorthQueryManagedApplicationRecoveryDenial::Authorization)?;
         self.with_application_advancement(admission.publication_request(), |phase| {

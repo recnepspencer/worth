@@ -188,7 +188,8 @@ pub fn only_new_entity(
     before: &[EntityId],
 ) -> EntityId {
     let selected = selected(world, execution);
-    let handle = (*world.application.runtime_for_test())
+    let handle = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test();
@@ -247,7 +248,8 @@ pub fn publish_instance_value(
         actor.entity_for_test().partition_id,
     );
     let basis = selected(world, execution);
-    let handle = (*world.application.runtime_for_test())
+    let handle = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test();

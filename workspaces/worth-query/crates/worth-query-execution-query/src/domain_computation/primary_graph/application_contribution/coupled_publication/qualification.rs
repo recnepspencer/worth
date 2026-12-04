@@ -71,7 +71,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         invalidator: usize,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         self.application
-            .runtime
             .primary_provider
             .supersede_owned_candidate_support(execution, &self.root, task, invalidator)
             .map_err(execution::denial::candidate_support_denied)
@@ -143,7 +142,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                 unreachable!("actual appended writer")
             };
             self.application
-                .runtime
                 .primary_provider
                 .coupled_writer_fact_keys(writer.session())
         };
@@ -179,7 +177,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         };
         if retention {
             self.application
-                .runtime
                 .primary_provider
                 .supersede_retained_parent(execution, &self.root, read, invalidator)
                 .map_err(CoupledSourceReadStop::capture)?;
@@ -317,7 +314,13 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         let (read, position, claimed, writer, refusal) = {
             let ledger = self.ledger.borrow();
             let entry = ledger.entry(id);
-            (entry.read, entry.position, entry.claimed, entry.writer, entry.refusal)
+            (
+                entry.read,
+                entry.position,
+                entry.claimed,
+                entry.writer,
+                entry.refusal,
+            )
         };
         if refusal {
             // A pending refusal retries once one of its proofs may change.
@@ -341,7 +344,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                     unreachable!("actual appended writer")
                 };
                 self.application
-                    .runtime
                     .primary_provider
                     .coupled_writer_support_changed(execution, part.session(), self.before, current)
                     .map_err(CoupledSourceReadStop::capture)?
@@ -366,7 +368,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         };
         let answer = self
             .application
-            .runtime
             .primary_provider
             .requalify_retained_parent(
                 execution,

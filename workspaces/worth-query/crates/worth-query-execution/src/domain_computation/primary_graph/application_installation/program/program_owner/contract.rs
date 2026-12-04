@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
@@ -163,8 +163,7 @@ pub trait WorthQueryProgramOwner<Schema>: sealed::WorthQueryProgramOwnership {
         if let Err(cause) = source.admit_receiver(
             self.runtime()
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .owner_ref()
                 .owner_identity(),
         ) {

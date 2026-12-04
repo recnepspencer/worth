@@ -6,7 +6,7 @@
 //! outputs. Its commit names the head it settled onto, the source it merged and
 //! the patch it used, so drafting it again from those gives them, and nothing
 //! has to be recorded beside it.
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{CommitParentEdge, PatchDirection, ProductBranchObservation};
 
@@ -43,8 +43,7 @@ pub fn settled_outputs<Schema: ApplicationSchema>(
     policies: &WorthQueryMergePolicies<Schema>,
     branch: WorthQueryProductBranch,
 ) -> Result<Vec<WorthQueryDerivedOutput>, Denial> {
-    let execution =
-        &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let execution = &phase.checked_execution_request_for(&application.inner.product_runtime)?;
     let (mut settled, mut before) = (None::<ProductBranchObservation>, None);
     walk_branch_history(application, execution, branch, |observed| {
         if settled.is_some() {

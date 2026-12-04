@@ -13,7 +13,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     /// The decision on an effect committed on `owner`, asked for by work
     /// admitted on `acting`.
     fn outbound_decision(&self, acting: &BranchId, owner: &BranchId) -> OutboundDecision {
-        let runtime = &self.runtime.product_runtime;
+        let runtime = &self.product_runtime;
         let environment = |branch: &BranchId| runtime.environment_of_relational(&branch.0);
         let (acting, owner) = (environment(acting), environment(owner));
         EnvironmentIsolation::decide(
@@ -39,8 +39,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             decision,
             OutboundDecision::Capture | OutboundDecision::Block
         ) {
-            self.runtime
-                .primary_provider
+            self.primary_provider
                 .release_contained_dispatch(committed.record().correlation());
         }
         Err(WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(decision))

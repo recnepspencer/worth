@@ -5,6 +5,7 @@
 //! column. Whether a principal reaches one record is the host's question to ask;
 //! this only finds the records and reads their keys.
 use std::collections::BTreeSet;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::AspectValue;
@@ -26,12 +27,11 @@ use super::records::CommitRecords;
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
 
 use super::WorthQueryBranchMergeDenial as Denial;
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
+
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 mod covered;
 use covered::Covered;
@@ -148,14 +148,14 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
     (target, source): (&ProductBranchObservation, &ProductBranchObservation),
     sides: WorthQueryTouchingSides,
 ) -> Result<WorthQueryTouchedSubjects, Denial> {
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let graph = provider.graph_ref();
     let layout = graph.layout_ref();
     let keys = reaches
         .iter()
         .map(|reach| reach_column(&layout, &reach.0))
         .collect::<Result<Vec<_>, _>>()?;
-    let port = home_world_ports(application).branch_port();
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let regions = MergeRegions::find(&port, execution, target, source)?;
     let elevation = ElevationKinds::installed(application);
     let fresh = FreshFamilies::installed(application);

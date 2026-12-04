@@ -14,7 +14,7 @@ use worth_query_execution_attempt::facade::ports::{
 };
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::commit_execution::managed_views;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
@@ -145,7 +145,7 @@ pub(super) fn publish<Schema: ApplicationSchema>(
     scope: &WorthQueryRequestScope,
     execution: ExecutionRequest<'_, '_>,
 ) -> Result<PublishedChange, Denial> {
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let before = binding.observation();
     let delivery = provider.reserve_application_commit_causality(&execution, before)?;
     let PreparedMerge {
@@ -303,11 +303,10 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
     preview: &mut super::WorthQueryMergePreview,
     coupling: Option<&super::WorthQuerySettlementCouplingContext<'_, Schema>>,
 ) -> Result<Result<PublishedChange, ()>, Denial> {
-    let execution =
-        phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let execution = phase.checked_execution_request_for(&application.inner.product_runtime)?;
     let content = ChangeContent::Retained(source.basis().relational_basis());
     let coupling = coupling.filter(|ctx| !ctx.families.is_empty());
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let lane = provider.application_branch_commit_lane(target);
     // Producer entry already takes the branch lane before entering the journal.
     let coordination = lane.enter();

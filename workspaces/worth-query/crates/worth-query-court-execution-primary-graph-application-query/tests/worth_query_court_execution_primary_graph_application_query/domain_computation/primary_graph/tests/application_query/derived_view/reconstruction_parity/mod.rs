@@ -93,7 +93,7 @@ fn members_admitted_across_a_commit_are_stale_after_the_same_charged_reads() {
                     .unwrap()
             };
             let first = WorthQueryDerivedPairReadPlans::new(admit(), admit());
-            let graph = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+            let graph = (*world.application.primary_provider_for_test())
                 .graph_for_test();
             let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
             let locator = (*graph.layout_for_test())

@@ -48,10 +48,7 @@ where
     if !std::ptr::eq(shared.selected().application(), runtime) {
         return Err(SelectedOperationGraphWorkStop::ForeignSelectedRuntime);
     }
-    if !current.belongs_to(
-        runtime.runtime.installed_packages(),
-        runtime.installed_schema(),
-    ) {
+    if !current.belongs_to(runtime.installed_packages(), runtime.installed_schema()) {
         return Err(SelectedOperationGraphWorkStop::ForeignInstalledIssuer);
     }
     // Wrapper plumbing below reads the issued operation, actual provider
@@ -72,7 +69,7 @@ where
     check_request(request)?;
     let session = WorthQueryManagedGraphWorkSession::start_mutation_with_control(
         plan,
-        runtime.runtime.authority_identity(),
+        runtime.authority_identity(),
         operation.binding_identity(),
         operation.graph_obligations().identity(),
         operation.authority_identity(),

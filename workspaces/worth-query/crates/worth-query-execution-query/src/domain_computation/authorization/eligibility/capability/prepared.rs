@@ -122,7 +122,6 @@ where
     ) -> Result<Resolved, Denial> {
         let graph = self
             .runtime
-            .runtime
             .primary_graph()
             .ok_or_else(|| authorization(AuthorizationRefusal::ForeignRuntime, self.name()))?;
         let resolution = graph.retain_entity_resolution_context();
@@ -248,7 +247,6 @@ impl<Schema: ApplicationSchema> CapabilityVerdictSite<'_, Schema> {
         let name = self.installed.contract().name();
         let graph = self
             .runtime
-            .runtime
             .primary_graph()
             .ok_or_else(|| authorization(AuthorizationRefusal::ForeignRuntime, name))?;
         let snapshot = selected
@@ -265,7 +263,7 @@ impl<Schema: ApplicationSchema> CapabilityVerdictSite<'_, Schema> {
                     session: self.session,
                     relational,
                     snapshot: &snapshot,
-                    bridge: self.runtime.runtime.authorization.bridge(),
+                    bridge: self.runtime.authorization.bridge(),
                     installed: self.installed,
                     request,
                     sample: self.sample,

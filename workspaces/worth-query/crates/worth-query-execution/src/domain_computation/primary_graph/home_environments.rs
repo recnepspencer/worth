@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationR
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -23,8 +23,7 @@ pub fn install_home_environments<S>(
 ) -> bool {
     application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .install_environment_governance(environments)
 }
 
@@ -40,8 +39,7 @@ pub fn home_branch_observation<S>(
 > {
     application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .owner_ref()
         .observation_port()
         .observe_product_branch_occurrence(branch.occurrence())
@@ -184,8 +182,7 @@ pub fn home_branch_outbound_effects<S>(
 ) -> Result<Vec<WorthQueryBranchOutboundEffect>, WorthQueryCommittedDispatchOutboxReadDenial> {
     Ok(application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .branch_dispatch_rows(execution, branch.basis().relational_basis())?
         .into_iter()
         .map(|(committed_on, row)| WorthQueryBranchOutboundEffect {

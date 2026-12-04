@@ -72,11 +72,7 @@ impl<'r> DecisionReadBasis<'r> {
         let aligned = match &basis {
             Self::Committed(runtime) => same(runtime)?,
             Self::Applied(_) => {
-                let graph = access
-                    .application
-                    .runtime
-                    .primary_graph()
-                    .ok_or_else(unavailable)?;
+                let graph = access.application.primary_graph().ok_or_else(unavailable)?;
                 ApplicationQueryNativeAccess::acquire().with_runtime(
                     graph,
                     reader.reader().execution(),
@@ -99,11 +95,7 @@ impl<'r> DecisionReadBasis<'r> {
     ) -> Result<ApplicationQueryNativeAccess<'r>, Failure> {
         match self {
             Self::Committed(runtime) => {
-                let graph = access
-                    .application
-                    .runtime
-                    .primary_graph()
-                    .ok_or_else(unavailable)?;
+                let graph = access.application.primary_graph().ok_or_else(unavailable)?;
                 ApplicationQueryNativeAccess::borrowed(graph, runtime)
                     .map_err(Failure::NativeAccess)
             }

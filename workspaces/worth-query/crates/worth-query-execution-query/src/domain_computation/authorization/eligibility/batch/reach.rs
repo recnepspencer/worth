@@ -101,13 +101,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Field: RecordSelection,
     {
         let ability = question.ability();
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
-                    ability.ability(),
-                    cause,
-                ))
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                ability.ability(),
+                cause,
+            ))
+        })?;
         admit_request(request, ability.ability()).map_err(Denial::Authorization)?;
         let (head, pinned) = self.select_eligibility_bases(&execution, basis)?;
         let binding = self
@@ -169,7 +168,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         native: &mut ApplicationQueryNativeAccess<'_>,
     ) -> Result<Option<GovernedReach>, Denial> {
         let installed = self
-            .runtime
             .authorization
             .policy(requirement)
             .map_err(Denial::Authorization)?;
@@ -262,7 +260,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             basis,
             principal,
         };
-        let cache = self.runtime.authorization.subject_reach_cache();
+        let cache = self.authorization.subject_reach_cache();
         cache.resolve(execution, relational, key, commit_id, || {
             let (allow_paths, deny_paths) = installed.split_allow_deny_paths();
             let plan = RelationalAuthorizationSubjectReachPlan::try_new(
@@ -292,21 +290,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         requirement: &WorthQueryInstalledAbilityRequirement,
     ) -> Result<(), Denial> {
         let binding_identity = self.installed_schema().binding_identity();
-        let matches = self
-            .runtime
-            .authorization
-            .bridge()
-            .matches_installed_policy(
-                installed.correspondence(),
-                &bridge_authorization_binding_identity(&binding_identity),
-                requirement.ability(),
-                requirement.scope_entity(),
-                requirement.policy(),
-                installed
-                    .bridge_rule_bindings()
-                    .iter()
-                    .map(BridgeRuleBinding::rule),
-            );
+        let matches = self.authorization.bridge().matches_installed_policy(
+            installed.correspondence(),
+            &bridge_authorization_binding_identity(&binding_identity),
+            requirement.ability(),
+            requirement.scope_entity(),
+            requirement.policy(),
+            installed
+                .bridge_rule_bindings()
+                .iter()
+                .map(BridgeRuleBinding::rule),
+        );
         if matches {
             Ok(())
         } else {

@@ -11,12 +11,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
         let originals = self
-            .runtime
             .primary_provider
             .readmit_outstanding_dispatches(
                 execution,
-                &self.runtime.product_runtime.owner_ref().observation_port(),
-                &self.runtime.product_runtime.owner_ref().inspection_port(),
+                &self.product_runtime.owner_ref().observation_port(),
+                &self.product_runtime.owner_ref().inspection_port(),
             )
             .map_err(Denial::OwnerReadDenied)?;
         for owner in originals {
@@ -25,14 +24,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 continue;
             }
             if self
-                .runtime
+                .aftermath
                 .dispatch_journal
                 .custody(correlation.digest())
                 .and_then(|c| c.observation())
                 == Some(QueryDispatchRecordedObservation::Completed)
             {
                 let lease = match self
-                    .runtime
                     .primary_provider
                     .begin_external_dispatch_in_flight(&owner)
                 {
@@ -52,8 +50,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     continue;
                 }
                 let evidence = InstalledTransportCompletion::from_recorded_observation(
-                    &self.runtime.dispatch_journal,
-                    self.runtime.authority_identity(),
+                    &self.aftermath.dispatch_journal,
+                    self.authority_identity(),
                     owner.clone(),
                 )
                 .map_err(|_| Denial::UnsupportedOutbox)?;
@@ -62,7 +60,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
         }
         let driver = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .begin_inbound_admission(execution)
             .map_err(|_| Denial::RetryBeforeAcceptance)?;

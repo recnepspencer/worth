@@ -57,7 +57,6 @@ where
     Schema: worth_query_installation::facade::ApplicationSchema,
 {
     let graph = runtime
-        .runtime
         .primary_graph()
         .ok_or_else(|| delegation_denial(installed))?;
     let layout = graph.layout();

@@ -7,15 +7,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
-        if !self.runtime.dispatch_journal.is_durable() {
+        if !self.aftermath.dispatch_journal.is_durable() {
             return Ok(());
         }
         let admission = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .begin_recovery_admission(execution)
             .map_err(Denial::journal)?;
-        for debt in self.runtime.recovery_handles.deferred_dispositions() {
+        for debt in self.aftermath.recovery_handles.deferred_dispositions() {
             let current = admission
                 .claim(&debt.recorded.claim.original)
                 .map_err(Denial::journal)?
@@ -32,30 +32,27 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     execution,
                 )
                 .map_err(Denial::journal)?;
-            self.runtime
-                .primary_provider
+            self.primary_provider
                 .release_recovery_material(
                     current.claim.material_pin,
                     current.claim.attempt,
                     execution,
                 )
                 .map_err(Denial::material)?;
-            self.runtime
+            self.aftermath
                 .recovery_handles
                 .acknowledge_deferred(current.identity);
         }
         let claims = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .recorded_recovery_claims()
             .map_err(Denial::journal)?;
         let pins = self
-            .runtime
             .primary_provider
             .settled_recovery_material_pins(execution)
             .map_err(Denial::material)?;
         let actual_owner = self
-            .runtime
             .product_runtime
             .owner_ref()
             .owner_identity()
@@ -80,8 +77,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     && claim.claim.material_pin == pin
                     && claim.claim.attempt == original
             }) {
-                self.runtime
-                    .primary_provider
+                self.primary_provider
                     .release_recovery_material(pin, original, execution)
                     .map_err(Denial::material)?;
             }

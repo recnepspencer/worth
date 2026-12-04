@@ -28,7 +28,6 @@ impl<'run, S: ApplicationSchema> ApprovedCoupledWriter<'run, S> {
         let control = crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl::new(execution.allocation_policy(), Some(&custody.request));
         let prepared = candidate.compare_and_prepare(|authority, fresh| {
             application
-                .runtime
                 .primary_provider
                 .recompare_application_read_set_on_image(
                     execution,
@@ -43,7 +42,7 @@ impl<'run, S: ApplicationSchema> ApprovedCoupledWriter<'run, S> {
             Ok(prepared) => Ok(CommitPreparedCoupledWriter { custody, prepared }),
             Err(compared) => {
                 let context = custody.authority.comparison(WriterComparison {
-                    provider: &application.runtime.primary_provider,
+                    provider: &application.primary_provider,
                     original_completion: &custody.original_completion,
                     product: custody.lease.product().publication_binding(),
                     dispatch_outbox: custody.dispatch_outbox.take(),
@@ -110,7 +109,7 @@ impl<S: ApplicationSchema> CommitPreparedCoupledWriter<'_, S> {
             prepared,
         } = self;
         let terminal = prepared.terminal_binding();
-        let provider = &application.runtime.primary_provider;
+        let provider = &application.primary_provider;
         let product = custody.lease.product().publication_binding();
         let compared =
             prepared.commit_with(|prepared| {

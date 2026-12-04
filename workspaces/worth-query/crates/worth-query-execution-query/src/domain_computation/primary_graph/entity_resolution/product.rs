@@ -41,13 +41,13 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             Value = Value,
         >,
     {
-        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
-            .map_err(|_| {
-            entity_denial(
-                WorthQueryEntityResolutionDenialKind::Refused(ResolutionRefusal::ForeignPhase),
-                field.field(),
-            )
-        })?;
+        let execution =
+            execution_request_for(phase, &self.application().product_runtime).map_err(|_| {
+                entity_denial(
+                    WorthQueryEntityResolutionDenialKind::Refused(ResolutionRefusal::ForeignPhase),
+                    field.field(),
+                )
+            })?;
         self.resolve_entity_with_request(&execution, field, value, request, mode)
     }
 
@@ -140,7 +140,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         ) -> Result<T, WorthQueryEntityResolutionDenial>,
     ) -> Result<T, WorthQueryEntityResolutionDenial> {
         let application = self.application();
-        let graph = application.runtime.primary_graph().ok_or_else(|| {
+        let graph = application.primary_graph().ok_or_else(|| {
             entity_denial(
                 WorthQueryEntityResolutionDenialKind::Refused(
                     ResolutionRefusal::PrimaryGraphNotInstalled,
@@ -192,13 +192,13 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         ),
         WorthQueryEntityResolutionDenial,
     > {
-        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
-            .map_err(|_| {
-            entity_denial(
-                WorthQueryEntityResolutionDenialKind::Refused(ResolutionRefusal::ForeignPhase),
-                field.field(),
-            )
-        })?;
+        let execution =
+            execution_request_for(phase, &self.application().product_runtime).map_err(|_| {
+                entity_denial(
+                    WorthQueryEntityResolutionDenialKind::Refused(ResolutionRefusal::ForeignPhase),
+                    field.field(),
+                )
+            })?;
         let encoded = self.encode_entity_selector(field, &value, request)?;
         let (resolved, pin) = self.with_entity_resolution_truth(
             &execution,

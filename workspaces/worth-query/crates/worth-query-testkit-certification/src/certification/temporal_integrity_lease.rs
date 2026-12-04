@@ -50,7 +50,7 @@ pub fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
         Some(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now() + Duration::from_secs(120)),
         cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
     let actor = principal(&app, &scope);
-    let core = app.runtime.runtime().runtime_for_test();
+    let core = app.runtime.runtime();
     let before_native = core
         .product_runtime_for_test()
         .source_for_test()

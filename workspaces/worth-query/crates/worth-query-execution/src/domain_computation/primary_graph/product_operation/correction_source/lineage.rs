@@ -5,7 +5,7 @@ use crate::domain_computation::application_aftermath::{
 };
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -28,16 +28,12 @@ pub(super) fn reverse_lineage<Schema: ApplicationSchema>(
 ) -> Result<WorthQueryCorrectionLineageBinding, WorthQueryCorrectionDerivationDenial> {
     use WorthQueryCorrectionDerivationDenial as Denial;
     let locator = source_locator(source);
-    let execution = execution_request_for(
-        phase,
-        target.application().inner.runtime.product_runtime_ref(),
-    )
-    .map_err(|_| Denial::ForeignPhase)?;
+    let execution = execution_request_for(phase, &target.application().inner.product_runtime)
+        .map_err(|_| Denial::ForeignPhase)?;
     if target
         .application()
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .reversal_of_source_at_basis(&execution, target.product().relational_basis(), &locator)
         .map_err(Denial::History)?
         .is_some()

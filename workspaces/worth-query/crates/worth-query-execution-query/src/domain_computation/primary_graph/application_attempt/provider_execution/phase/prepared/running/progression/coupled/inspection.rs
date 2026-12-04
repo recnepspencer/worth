@@ -90,7 +90,6 @@ where
         return Err(custody.finish(execution, phase, application, outcome));
     };
     let commands = application
-        .runtime
         .primary_provider
         .retain_coupled_preparation(
             execution,
@@ -100,7 +99,6 @@ where
         )
         .and_then(|completion| {
             application
-                .runtime
                 .primary_provider
                 .coupled_writer_commands(
                     execution,
@@ -150,7 +148,7 @@ impl<'run, S: ApplicationSchema> InspectedCoupledWriter<'run, S> {
             inspection,
         } = self;
         match super::super::invariant::bind_validated_candidate(
-            &application.runtime.primary_provider,
+            &application.primary_provider,
             inspection,
             &custody.request,
         ) {

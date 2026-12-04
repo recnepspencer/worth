@@ -1,4 +1,3 @@
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_owner;
 
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -47,7 +46,7 @@ pub(super) fn relevant_authoritative_commits<Schema>(
     maximum_commits: usize,
     interest: CommitTouchInterest<'_>,
 ) -> Result<WorthQueryRelevantAuthoritativeCommits, RelationalExecutionDenialCause> {
-    let bridge = runtime.inner.runtime.bridge_ref().ordinary();
+    let bridge = (&runtime.inner.bridge).ordinary();
     let through = match commit_ceiling {
         Some(commit) => bridge.touch_position_of(commit).map_err(touch_denial)?,
         None => PatchStreamPosition(0),
@@ -318,7 +317,7 @@ pub(super) fn current_installation_cursor<Schema>(
     Option<PatchStreamPosition>,
     super::installation::WorthQueryConditionalRuntimeInstallationDenial,
 > {
-    runtime.inner.runtime.bridge_ref().ordinary().latest_touch_position().map_err(|cause| {
+    (&runtime.inner.bridge).ordinary().latest_touch_position().map_err(|cause| {
         use super::installation::{WorthQueryConditionalRuntimeInstallationDenial as Denial, WorthQueryConditionalRuntimeInstallationDenialKind as Kind};
         use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
         Denial::from_kind_and_subject(Kind::ApplicationHomeOwnsLifecycle, format!("native publication cursor: {cause:?}"))

@@ -46,3 +46,9 @@ pub use crate::durability::{
     SignalInitialSourcePublication, SignalInitialSourceStepRefusal, SignalPublishedInitialSource,
 };
 pub use crate::durability::{SignalReadmittedSourcePoint, SignalSourcePointReadmissionDenial};
+
+pub use crate::durability::overlay::{
+    DisclosureScopeKey, EncodedSignalOverlayPage, InputDependencyDigest, OverlayEntryKey,
+    OverlayInputDependency, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
+    SignalOverlayPageDenial, SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
+};

@@ -2,7 +2,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     branch::RelationalRematerializationCompletion, transactions::CommitResult,
@@ -51,7 +51,7 @@ impl<Schema: ApplicationSchema> MaterializationOperation<Schema, ()>
         retry_identity_matches(
             &(self.producer.runtime_authority, &self.producer.schema),
             &(
-                runtime.inner.runtime.authority_identity().as_u64(),
+                runtime.inner.execution().authority_identity().as_u64(),
                 &runtime.inner.installed_schema.binding_identity(),
             ),
         )

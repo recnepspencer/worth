@@ -1,6 +1,6 @@
 //! Join Bridge resource currency to the retained endpoint result.
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_runtime_bridge::facade::{
     BridgeAsyncBasisCurrencyOutcome, LoweredBridgeAsyncSourceDeclaration,
 };
@@ -32,8 +32,7 @@ where
     let source = installed.storage.source(row.key());
     let changed = runtime
         .inner
-        .runtime
-        .bridge_ref()
+        .bridge
         .ordinary()
         .observe_resource_dependency_change(execution, &source.declaration, basis)
         .map_err(ResourceCause::Completion)?;

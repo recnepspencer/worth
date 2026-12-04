@@ -9,7 +9,8 @@ pub fn currency_consumer(consumer: u8) {
         "counted-currency",
         WorthQueryPrincipalMappingStatus::Enabled,
     )]);
-    let handle = (*world.application.runtime_for_test())
+    let handle = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test();

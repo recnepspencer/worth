@@ -1,7 +1,7 @@
 //! One installed workflow configuration shared by Memory and Home owners.
 use super::*;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_runtime_world::facade::RuntimeWorldOwnerIdentity;
 mod affinity;
@@ -55,11 +55,10 @@ impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Sch
             owner: self
                 .runtime()
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .owner_ref()
                 .owner_identity(),
-            authority: self.runtime().inner.runtime.authority_identity(),
+            authority: self.runtime().inner.execution().authority_identity(),
         })
     }
 }
@@ -99,11 +98,10 @@ where
             runtime
                 .runtime()
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .owner_ref()
                 .owner_identity(),
-            runtime.runtime().inner.runtime.authority_identity(),
+            runtime.runtime().inner.execution().authority_identity(),
         )?;
         if self.workflow.schema_binding() != &runtime.installed_schema().binding_identity() {
             return Err(WorthQueryWorkflowRuntimeBindingDenial::ForeignSchema);

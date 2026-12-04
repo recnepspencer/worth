@@ -182,13 +182,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
     {
         let key = question.capability();
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
-                    key.operation(),
-                    cause,
-                ))
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                key.operation(),
+                cause,
+            ))
+        })?;
         admit_request(request, key.operation()).map_err(Denial::Authorization)?;
         let (capability_ref, operation_ref) = question.references();
         let capability = self

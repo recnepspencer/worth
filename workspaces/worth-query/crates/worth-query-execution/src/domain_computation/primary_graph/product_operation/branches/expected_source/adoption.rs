@@ -2,7 +2,7 @@
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -168,9 +168,8 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
         use WorthQueryExpectedProductBranchAdoptionDenial as Denial;
         let application = self.application;
-        let execution =
-            execution_request_for(phase, application.inner.runtime.product_runtime_ref())
-                .map_err(|_foreign| Denial::ForeignPhase)?;
+        let execution = execution_request_for(phase, &application.inner.product_runtime)
+            .map_err(|_foreign| Denial::ForeignPhase)?;
         execution.check_live().map_err(adoption_stopped)?;
         let selected = match &target {
             AdoptionTarget::ApplicationHead(head) => **head,
@@ -189,16 +188,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         let lanes = occurrences.map(|occurrence| {
             application
                 .inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .application_branch_commit_lane_for_occurrence(occurrence)
         });
         let _first = lanes[0].enter();
         let _second = (occurrences[0] != occurrences[1]).then(|| lanes[1].enter());
         let candidate = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .admit_product_occurrence(self.branch.occurrence())
             .map_err(Denial::CandidateAdmission)?;
         let candidate = retained_lease.insert(candidate);
@@ -231,8 +228,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         }
         application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .with_runtime(&execution, |native| {
                 let basis = native.owner_component_services().basis_port();
@@ -255,7 +251,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
         use WorthQueryExpectedProductBranchAdoptionDenial as Denial;
         let application = self.application;
-        let world = application.inner.runtime.product_runtime_ref().owner_ref();
+        let world = (&application.inner.product_runtime).owner_ref();
         let head = match target {
             AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_) => {
                 use worth_runtime_world::facade::ProductRootAdoptionDenial as World;

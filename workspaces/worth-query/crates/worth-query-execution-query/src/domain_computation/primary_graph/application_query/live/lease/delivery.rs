@@ -79,7 +79,7 @@ where
             let _ = plan.basis.release();
             return self.handle_read_denial(denial);
         }
-        let Some(_) = self.runtime.runtime.primary_graph() else {
+        let Some(_) = self.runtime.primary_graph() else {
             let _ = plan.basis.release();
             return WorthQueryApplicationLiveOutcome::Unavailable;
         };

@@ -221,8 +221,8 @@ fn edges_created_apart_with_different_payloads_conflict() {
             let [conflict] = conflicts.as_slice() else {
                 panic!("the edge conflicts: {conflicts:?}");
             };
-            assert_eq!(conflict.kind(), ConflictKind::CreateCreateIdentity);
-            let ConflictSubject::Relation { kind, .. } = conflict.subject() else {
+            assert_eq!(conflict.kind(), ConflictKind::ValueConflict);
+            let ConflictSubject::RelationField { kind, .. } = conflict.subject() else {
                 panic!("an edge conflicts: {conflict:?}");
             };
             assert_eq!(kind, "Pinned");

@@ -47,9 +47,9 @@ where
         let application = self.application();
         admission
             .validate_installed_entry(
-                application.runtime.authority_identity(),
+                application.authority_identity(),
                 &application.installed_schema.binding_identity(),
-                &application.runtime.installed_operations,
+                &application.installed_operations,
             )
             .and_then(|()| admission.validate_current_authority())
             .map_err(|denial| WorkflowDefinitionPreparationDenial::Projection(denial.into()))?;
@@ -132,7 +132,7 @@ impl WorthQueryWorkflowDefinitionRetirementAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match execution_request_for(phase, &selected.application().runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &selected.application().product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowDefinitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
@@ -159,7 +159,7 @@ impl WorthQueryWorkflowDefinitionRetirementAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &runtime.product_runtime) {
             Ok(request) => request,
             Err(cause) => {
                 return WorkflowDefinitionRetirementOutcome::Application(

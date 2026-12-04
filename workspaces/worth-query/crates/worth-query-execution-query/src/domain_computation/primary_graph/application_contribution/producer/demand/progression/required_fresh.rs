@@ -56,13 +56,12 @@ where
         FamilySourceQuery<Schema, Family>: 'static,
         WorthQueryAdmittedOutputDemand<Schema, Family>: Send,
 {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "advancement phase",
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "advancement phase",
+            )
+        })?;
         let mut slot = PreparedRequiredFreshSlot::<Schema, Family>::prepare(claim, installed)?;
         let mut successor = self.admit_required_fresh_successor::<Family>(
             &execution,
@@ -85,7 +84,7 @@ where
         // join must observe the same predecessor ownership on every exit.
         let outcome = transfer
             .and_then(|readiness| {
-                self.runtime
+                self.outputs
                     .output_demands
                     .finish_replaced_interest(
                         slot.claim().interest(),

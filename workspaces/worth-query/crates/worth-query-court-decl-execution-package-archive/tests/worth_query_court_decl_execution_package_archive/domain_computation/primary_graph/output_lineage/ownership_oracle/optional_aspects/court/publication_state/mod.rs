@@ -55,16 +55,13 @@ pub fn observe_roles<Schema: BirthSchema>(
         id
     };
     let execution = phase
-        .checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test())
+        .checked_execution_request_for(runtime.product_runtime_for_test())
         .unwrap();
     let selected = runtime
         .on_branch(runtime.current_world())
         .select(phase)
         .unwrap();
-    let graph = runtime
-        .runtime_for_test()
-        .primary_provider_for_test()
-        .graph_for_test();
+    let graph = runtime.primary_provider_for_test().graph_for_test();
     let field = select_field::<NodeRecords, _, _, String, _, _>(
         NodeRecords,
         PresentNode,

@@ -37,10 +37,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .installed_inbound_verifier(handle)
             .ok_or(Denial::ForeignVerifier)?;
         self.with_host_advancement(|phase| {
-            let product = &self.runtime.product_runtime;
+            let product = &self.product_runtime;
             let execution = execution_request_for(&phase, product)
                 .map_err(|cause| Denial::Execution(cause.into()))?;
-            let journal = &self.runtime.dispatch_journal;
+            let journal = &self.aftermath.dispatch_journal;
             if product.owner_ref().owner_identity().durable().is_some() && !journal.is_durable() {
                 return Err(Denial::Journal(
                     QueryDispatchJournalDenial::JournalUnavailable,

@@ -19,7 +19,7 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::{
-    ports::ApplicationRuntimeCoreInternalPort as _,
+
     primary_graph::application_contribution::producer::synchronous_outputs::{
         CapturedSynchronousOutputs, SynchronousOutputEdges,
     },
@@ -136,7 +136,7 @@ pub fn resume_pending_settlement<Schema: ApplicationSchema>(
     execution: &ExecutionRequest<'_, '_>,
     target: &ProductBranchObservation,
 ) -> Result<BridgeLivePublicationWakes, Denial> {
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let lane = provider.application_branch_commit_lane(target);
     let coordination = lane.enter();
     provider

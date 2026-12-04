@@ -72,7 +72,7 @@ fn check_readmission(readmitted_statuses: &[&str], retire_one: bool, non_root: b
         let host = phase.test_host_request_for_test();
         let execution = &host.borrowed_request_for_test();
         let selected = world.selected_product(&host);
-        let graph = world.application.runtime_for_test().primary_graph_for_test().unwrap();
+        let graph = world.application.primary_graph_for_test().unwrap();
         let handle = graph.integration_handle_for_test();
         let owner = handle.source_owner_for_test().invalidation_owner_for_test();
         install_family(&world);
@@ -283,11 +283,7 @@ fn observe(
 }
 
 fn install_family(world: &AuthorizationWorld) {
-    let graph = world
-        .application
-        .runtime_for_test()
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let binding = TypeId::of_for_test::<ProducerOutput>();
     {
@@ -311,11 +307,7 @@ fn record_member(
     index: u8,
     facts: ObservedFacts,
 ) -> ReadmittedNode {
-    let graph = world
-        .application
-        .runtime_for_test()
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let binding = TypeId::of_for_test::<ProducerOutput>();
     let facts = RetainedSourceFacts::for_test_for_test(false, facts);
@@ -342,11 +334,7 @@ fn record_member(
         .unwrap()
         .record_restoration_for_test(
             binding,
-            world
-                .application
-                .runtime_for_test()
-                .authority_identity_for_test()
-                .as_u64(),
+            world.application.authority_identity_for_test().as_u64(),
             world
                 .application
                 .installed_schema_for_test()

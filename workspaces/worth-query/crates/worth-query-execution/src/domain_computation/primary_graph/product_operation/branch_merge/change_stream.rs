@@ -88,8 +88,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         let changes = self
             .inner
-            .runtime
-            .bridge_ref()
+            .bridge
             .ordinary()
             .open_change_stream(
                 execution,

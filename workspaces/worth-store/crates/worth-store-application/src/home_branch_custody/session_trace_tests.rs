@@ -81,7 +81,7 @@ fn review_step(
                     review,
                     revision,
                     conflict,
-                    choice,
+                    choice: super::HomeReviewChoice::new(&[choice]).unwrap(),
                     author: principal(),
                 },
             )
@@ -143,7 +143,7 @@ fn review_state(entry: &HomeReviewEntry) -> String {
     let resolutions: Vec<String> = entry
         .resolutions
         .iter()
-        .map(|(conflict, choice)| format!("[{conflict},{choice}]"))
+        .map(|(conflict, choice)| format!("[{conflict},{}]", choice.bytes()[0]))
         .collect();
     let digest = entry
         .digest

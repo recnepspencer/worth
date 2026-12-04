@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryOutputSourceEvidence,
 };
 use worth_query_execution_query::facade::ports::AdmittedOutputDemandInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 impl<Schema, Program, Demand> WorthQueryAdmittedProgramOutput<Schema, Program, Demand>
@@ -30,15 +30,15 @@ where
             WorthQueryApplicationRequiredOutputConnection<Schema, Demand = Demand>,
     {
         let runtime = program.backing.runtime();
-        let execution = execution_request_for(phase, runtime.inner.runtime.product_runtime_ref())
-            .map_err(|cause| {
-            WorthQueryOutputDemandDenial::new(Kind::ExecutionRequest(cause.into()), "")
-        })?;
+        let execution =
+            execution_request_for(phase, &runtime.inner.product_runtime).map_err(|cause| {
+                WorthQueryOutputDemandDenial::new(Kind::ExecutionRequest(cause.into()), "")
+            })?;
         if !program.contains_output_root::<Root>() || self.target_feature != TypeId::of::<
             <RootConnectionRef<Schema, Root> as ApplicationConnectionShape<Schema>>::TargetFeature>() {
             return Err(WorthQueryOutputDemandDenial::new(Kind::ForeignDemand, ""));
         }
-        runtime.inner.runtime.output_demands_ref().validate_owned_root_kind(prepared,
+        (&runtime.inner.outputs.output_demands).validate_owned_root_kind(prepared,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Required(TypeId::of::<Root>()))?;
         self.admitted.retain_fulfilled_root(
             runtime.inner(),

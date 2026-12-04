@@ -60,13 +60,12 @@ where
             SourceQuery<Schema, Binding>,
         >,
 {
-    let member_execution =
-        execution_for(phase, &runtime.runtime.product_runtime).map_err(|_| {
-            denial(
-                WorthQueryOutputDemandDenialKind::ForeignSettlement,
-                Binding::IDENTITY,
-            )
-        })?;
+    let member_execution = execution_for(phase, &runtime.product_runtime).map_err(|_| {
+        denial(
+            WorthQueryOutputDemandDenialKind::ForeignSettlement,
+            Binding::IDENTITY,
+        )
+    })?;
     let plan = prepare_authorized::<Schema, Binding>(
         phase,
         runtime,

@@ -11,9 +11,9 @@ fn exact_active_elevation_admits_and_revalidates_with_ordinary_capability_author
             .elevation_lifecycle_operation_count(),
         4
     );
-    let (_, _, request_role) = (*(*world
+    let (_, _, request_role) = (*world
         .application
-        .runtime_for_test()).authorization_for_test())
+        .authorization_for_test())
         .elevation_lifecycle_operation_for_test::<IdentityExecutionSchema, RequestCapabilityElevationOperation>(
             "RequestCapabilityElevationOperation",
             <RequestElevationInput as worth_query_declaration::facade::portable_identity::WorthQueryPortableType>::PORTABLE_TYPE_IDENTITY.as_str(),
@@ -21,9 +21,9 @@ fn exact_active_elevation_admits_and_revalidates_with_ordinary_capability_author
         .expect("the request marker must match installed lifecycle identity")
         .expect("the request operation must have one lifecycle owner");
     assert_eq!(format!("{request_role:?}"), "Request");
-    assert!((*(*world
+    assert!((*world
         .application
-        .runtime_for_test()).authorization_for_test())
+        .authorization_for_test())
         .elevation_lifecycle_operation_for_test::<
             IdentityExecutionSchema,
             AliasedRequestCapabilityElevationOperation,

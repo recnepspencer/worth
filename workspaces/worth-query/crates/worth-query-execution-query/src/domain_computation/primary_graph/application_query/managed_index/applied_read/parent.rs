@@ -70,7 +70,6 @@ where
         .executor(execution, &association, allocation)?
         .ok_or(Denial::ForeignAssociation)?;
     let graph = application
-        .runtime
         .primary_graph()
         .ok_or(Denial::ForeignAssociation)?;
     let program = graph

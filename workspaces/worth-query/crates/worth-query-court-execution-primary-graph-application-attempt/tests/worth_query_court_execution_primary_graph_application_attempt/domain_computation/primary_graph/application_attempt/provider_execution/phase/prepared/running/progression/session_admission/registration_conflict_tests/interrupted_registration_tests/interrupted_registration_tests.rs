@@ -41,12 +41,26 @@ fn cancellation_at_registration_binding_is_cancelled_not_denied() {
                 &request,
                 "interrupted-registration",
             );
-            let (_coupled_outputs, admission, lease, provider_attempt, outcome_identity, _, mut authorization, idempotency, mut running, mutation_run, mut attempt_basis, aftermath_causality, completion_storage,) = start(phase, &world, program, idempotency(185, 186)).into_parts_for_test();
-    let original_completion = attempt_basis.take_original_completion_for_test();
+            let (
+                _coupled_outputs,
+                admission,
+                lease,
+                provider_attempt,
+                outcome_identity,
+                _,
+                mut authorization,
+                idempotency,
+                mut running,
+                mutation_run,
+                mut attempt_basis,
+                aftermath_causality,
+                completion_storage,
+            ) = start(phase, &world, program, idempotency(185, 186)).into_parts_for_test();
+            let original_completion = attempt_basis.take_original_completion_for_test();
             let admitted = admit_provider_session(
                 phase,
                 &mut running,
-                (*world.application.runtime_for_test()).primary_graph_authority_for_test(),
+                world.application.primary_graph_authority_for_test(),
                 attempt_basis.retained_product(),
                 mutation_run,
             )
@@ -59,7 +73,7 @@ fn cancellation_at_registration_binding_is_cancelled_not_denied() {
                 provider_attempt,
                 attempt_basis,
                 WorthQueryProviderAttemptRegistrationContext::new_for_test(
-                    (*world.application.runtime_for_test()).primary_provider_for_test(),
+                    world.application.primary_provider_for_test(),
                     &admission,
                     idempotency,
                     outcome_identity,
@@ -78,14 +92,24 @@ fn cancellation_at_registration_binding_is_cancelled_not_denied() {
                 &phase.borrowed_request_for_test(),
                 phase,
                 &world.application,
-        completion_storage.complete_for_test(WorthQueryProgressedApplicationCommit::new_for_test(None, outcome, lease, running, cleanup, admission.publication_request_for_test().clone(), original_completion)),
-    );
+                completion_storage.complete_for_test(
+                    WorthQueryProgressedApplicationCommit::new_for_test(
+                        None,
+                        outcome,
+                        lease,
+                        running,
+                        cleanup,
+                        admission.publication_request_for_test().clone(),
+                        original_completion,
+                    ),
+                ),
+            );
             assert!(matches!(
                 finished,
                 WorthQueryApplicationCommitOutcome::Cancelled
             ));
             assert_eq!(
-                (*(*world.application.runtime_for_test()).primary_provider_for_test())
+                (*world.application.primary_provider_for_test())
                     .application_attempt_resource_count_for_test(),
                 0
             );

@@ -31,7 +31,7 @@ where
     {
         use WorthQueryInboundAdmissionDenial as Denial;
         let driver = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .begin_inbound_admission(execution)
             .map_err(|_| Denial::RetryBeforeAcceptance)?;
@@ -42,7 +42,7 @@ where
         let envelope = authenticated.envelope;
         let installed = &authenticated.installed;
         let custody = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -72,11 +72,7 @@ where
             .cost
             .terminal_key_probes
             .fetch_add(1, Ordering::Relaxed);
-        match self
-            .runtime
-            .primary_provider
-            .lookup_completed_inbound(&correlation)
-        {
+        match self.primary_provider.lookup_completed_inbound(&correlation) {
             Ok(Some(terminal)) => {
                 if !terminal.matches_effect(operation, claims)
                     || !terminal
@@ -126,15 +122,14 @@ where
         let publication = owner.committed_product_publication();
         if owner.relational_runtime_instance_id()
             != self
-                .runtime
                 .product_runtime
                 .source()
                 .authoritative_source_profile()
                 .runtime_instance_id()
             || publication.product_branch().owner_identity()
-                != self.runtime.product_runtime.owner_ref().owner_identity()
+                != self.product_runtime.owner_ref().owner_identity()
             || publication.product_incarnation().owner_identity()
-                != self.runtime.product_runtime.owner_ref().owner_identity()
+                != self.product_runtime.owner_ref().owner_identity()
             || owner.commit_reference() != publication.relational_commit()
         {
             return Err(Denial::ForeignOwner);
@@ -170,7 +165,7 @@ where
             decision,
         } = correlated;
         let driver = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .begin_inbound_admission(execution)
             .map_err(|_| Denial::RetryBeforeAcceptance)?;
@@ -182,7 +177,7 @@ where
             }
             CorrelationDecision::ExistingCustody(existing) => {
                 let mut custody = self
-                    .runtime
+                    .aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|p| p.into_inner());
@@ -213,7 +208,6 @@ where
     ) -> Result<(), WorthQueryInboundAdmissionDenial> {
         use WorthQueryInboundAdmissionDenial as Denial;
         let sample = self
-            .runtime
             .authorization_clock
             .sample(ApplicationCapabilityValidityTimeline::UnixEpochSeconds)
             .map_err(|_| Denial::TimeUnavailable)?;

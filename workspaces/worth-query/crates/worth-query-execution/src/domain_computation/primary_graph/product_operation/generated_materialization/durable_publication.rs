@@ -9,7 +9,7 @@ use crate::domain_computation::execution_runtime::product_world::{
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -95,8 +95,7 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn prepare_a
         };
     let candidate = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .with_runtime(&execution, |runtime| {
             runtime.prepare_validated_proposal(&execution, bound)

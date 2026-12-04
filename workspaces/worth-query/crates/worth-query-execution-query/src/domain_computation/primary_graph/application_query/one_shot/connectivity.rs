@@ -54,14 +54,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Row: WorthQueryApplicationProjection<Schema, Query>,
     {
         let name = plan.query.name();
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
-                denial(
-                    WorthQueryApplicationOneShotDenialKind::ForeignPlan,
-                    name,
-                    name,
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
+            denial(
+                WorthQueryApplicationOneShotDenialKind::ForeignPlan,
+                name,
+                name,
+            )
+        })?;
         validate_one_shot_plan(&execution, self, &plan)?;
         refresh_governed_authorization(&execution, self, &mut plan)
             .map_err(|cause| map_authorized_read_denial(cause, name))?;
