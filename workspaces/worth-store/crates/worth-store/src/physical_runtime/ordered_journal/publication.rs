@@ -8,6 +8,7 @@ pub use admission::{
     OrderedJournalPublicationAdmission, OrderedJournalPublicationAdmissionProgress,
 };
 mod bundle;
+mod group_commit;
 mod operation;
 mod outcome;
 mod progression;
@@ -20,6 +21,8 @@ pub use bundle::{
     OrderedJournalBundle, OrderedJournalBundleDenial, OrderedJournalBundleFailure,
     OrderedJournalBundlePublished, MAXIMUM_BUNDLE_ENTRIES,
 };
+pub(in crate::physical_runtime::ordered_journal) use group_commit::GroupCommitQueue;
+pub use group_commit::WalGroupCommitPolicy;
 pub(in crate::physical_runtime) use operation::JournalPublicationShared;
 pub use operation::{
     OrderedJournalPublicationOperation, OrderedJournalPublicationStart,
