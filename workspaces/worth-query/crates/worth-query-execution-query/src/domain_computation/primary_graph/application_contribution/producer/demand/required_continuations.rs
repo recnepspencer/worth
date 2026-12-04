@@ -70,7 +70,7 @@ pub enum RequiredFreshOutcome {
 
 /// This trait is private to the admitted-demand owner. The erased value is
 /// always an actual typed admitted demand, with its original real interest.
-trait ErasedRequiredSuccessor<Schema: ApplicationSchema>: Send {
+trait ErasedRequiredSuccessor<Schema: ApplicationSchema>: Any + Send {
     fn close_read_request(
         &mut self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -81,7 +81,6 @@ trait ErasedRequiredSuccessor<Schema: ApplicationSchema>: Send {
     fn interest(&self) -> &WorthQueryOutputDemandInterest;
     fn producer_identity(&self) -> &str;
     fn family_type(&self) -> TypeId;
-    fn concrete_type(&self) -> TypeId;
     fn progression(&self) -> &RequiredSuccessorProvenance;
     fn validate_for_current_handoff(&self) -> Result<(), WorthQueryOutputDemandDenial>;
     fn predecessor(&self) -> &SelectedReadyReadmission;
@@ -114,7 +113,6 @@ trait ErasedRequiredSuccessor<Schema: ApplicationSchema>: Send {
         invocation: &worth_query_execution_lineage::facade::domain_computation::primary_graph::application_contribution::WorthQueryProducerCommitAuthority,
         performed: &std::cell::RefCell<PerformedMembers>,
     ) -> Result<WorthQueryOutputDemandAdvance, WorthQueryOutputDemandDenial>;
-    fn into_any(self: Box<Self>) -> Box<dyn Any>;
 }
 
 pub struct TypedRequiredSuccessor<Schema, Family>
@@ -169,10 +167,6 @@ where
 
     fn family_type(&self) -> TypeId {
         TypeId::of::<Family>()
-    }
-
-    fn concrete_type(&self) -> TypeId {
-        TypeId::of::<Self>()
     }
 
     fn progression(&self) -> &RequiredSuccessorProvenance {
@@ -267,10 +261,6 @@ where
         self.run_again(
             &execution, phase, runtime, principal, request, branch, invocation, performed,
         )
-    }
-
-    fn into_any(self: Box<Self>) -> Box<dyn Any> {
-        self
     }
 }
 

@@ -111,18 +111,16 @@ where
         handler.retain_prepared_decision_reuse(context);
     }
 
-    let predecessor_reads =
-        super::super::super::observation_reads::ProducerPredecessorReadAccess::prepare_coupled::<
-            Schema,
-            Binding,
-        >(
-            admission
-                .graph_work_mut()
-                .coupled_handler_typed_mut()
-                .expect("armed handler"),
-            source.checkpoint_identity(),
-            edition,
-        );
+    let predecessor_reads = super::super::super::observation_reads::ProducerPredecessorReadAccess::<
+        Schema,
+    >::prepare_coupled::<Binding>(
+        admission
+            .graph_work_mut()
+            .coupled_handler_typed_mut()
+            .expect("armed handler"),
+        source.checkpoint_identity(),
+        edition,
+    );
     let producer_request = admission.retain_admitted_request();
     let producer_principal = admission.operation_scope_binding().principal();
     let read_admission = scope.map(|scope| {

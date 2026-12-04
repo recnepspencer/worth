@@ -69,11 +69,13 @@ pub fn reconstruct_compiled_definition(
     );
     let publication_key =
         WorkflowDefinitionPublicationReuseKey::new(published.branch(), published.entity_id());
-    let reused = handle.with_workflow_compilation_reuse_mut(
-        |reuse: &mut super::reuse::WorkflowDefinitionCompilationReuse| {
-            reuse.reuse(publication_key, &semantic_key)
-        },
-    );
+    let reused = handle
+        .with_workflow_compilation_reuse_mut(
+            |reuse: &mut super::reuse::WorkflowDefinitionCompilationReuse| {
+                reuse.reuse(publication_key, &semantic_key)
+            },
+        )
+        .flatten();
     if let Some(reused) = reused {
         let facts = handle.with_runtime(execution, |runtime| {
             observe_publication_header(
@@ -138,6 +140,7 @@ pub fn reconstruct_compiled_definition(
                 )
             },
         )
+        .ok_or_else(|| denial("workflow compilation retention belongs to another graph"))?
         .map_err(reuse_denial)?;
     let compiled = binding
         .bind(

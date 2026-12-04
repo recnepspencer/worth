@@ -138,7 +138,7 @@ impl WorthQueryInstalledConditionalOperation<TestSchema> for InstalledClock {
     fn apply_derived_runtime_reinstallation(
         &mut self,
         _prepared: WorthQueryPreparedConditionalRuntimeBinding,
-    ) {
+    ) -> Result<(), WorthQueryConditionalRuntimeInstallationDenial> {
         unreachable!("registry lease fixture does not install a runtime binding")
     }
 

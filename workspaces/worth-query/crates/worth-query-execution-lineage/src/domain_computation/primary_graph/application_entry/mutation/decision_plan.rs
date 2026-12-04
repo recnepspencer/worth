@@ -150,18 +150,27 @@ impl<Value: 'static, Denial: 'static> WorthQueryDecisionPlan<Value, Denial> {
     }
 
     pub fn prepared<T: Any + Send>(
-        request: PreparedCompute,
+        run: impl for<'a> FnOnce(
+            crate::domain_computation::primary_graph::application_contribution::computation::WorthQueryMemberExecution<'a>,
+        ) -> T + Send + 'static,
         complete: impl FnOnce(T) -> HandlerResult<Value, Denial> + 'static,
     ) -> Self {
         Self {
-            requests: vec![request],
+            requests: vec![PreparedCompute::new(run)],
             complete: Box::new(move |mut slots| {
                 assert_eq!(slots.len(), 1, "one sealed request has one computed slot");
-                let value = slots
-                    .pop()
-                    .expect("the aligned computed slot")
-                    .into_value::<T>();
-                complete(value)
+                let slot = slots.pop().expect("the aligned computed slot");
+                match slot.into_value::<T>() {
+                    Ok(value) => complete(value),
+                    Err(_) => HandlerResult::ExecutionDenied(
+                        crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial::new(
+                            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::DecisionDependencyMismatch,
+                                "computed slot for prepared decision",
+                            ),
+                        ),
+                    ),
+                }
             }),
         }
     }

@@ -1,11 +1,7 @@
 //! Shared refusal and inspection mechanics for authored mutation stages.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        effect_program::candidate_planning::CandidateFootprint,
-        provider_execution::phase::prepared::running::progression::coupled::RegisteredCoupledWriter,
-        InspectedAuthoredApplication,
-    },
+    application_attempt::effect_program::candidate_planning::CandidateFootprint,
     WorthQueryApplicationUncommitted,
 };
 use worth_relational::facade::identity::EntityId;
@@ -68,26 +64,5 @@ impl ErasedAuthoredStageCore {
             return Err(self.refuse("the cold candidate changed its admitted footprint"));
         }
         Ok(())
-    }
-
-    #[inline(never)]
-    pub(super) fn inspect_candidate<'run>(
-        &self,
-        prepared: Box<dyn Any>,
-        register: &mut dyn FnMut(
-            Box<dyn Any>,
-        ) -> Result<
-            RegisteredCoupledWriter<'run>,
-            WorthQueryApplicationCommitOutcome,
-        >,
-        inspect: &mut dyn FnMut(
-            RegisteredCoupledWriter<'run>,
-        ) -> Result<
-            InspectedAuthoredApplication<'run>,
-            WorthQueryApplicationCommitOutcome,
-        >,
-    ) -> Result<InspectedAuthoredApplication<'run>, WorthQueryOutputDemandDenial> {
-        let registered = register(prepared).map_err(|cause| self.stopped(cause))?;
-        inspect(registered).map_err(|cause| self.stopped(cause))
     }
 }

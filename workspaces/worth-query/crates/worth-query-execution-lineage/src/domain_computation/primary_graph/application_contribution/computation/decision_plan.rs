@@ -1,5 +1,4 @@
 //! Installed preparation, request-owned compute and validated owner completion.
-use super::prepared_request::PreparedCompute;
 use super::*;
 use crate::domain_computation::primary_graph::application_entry::mutation::WorthQueryDecisionPlan;
 use crate::domain_computation::primary_graph::handler::outcome::{HandlerFailure, HandlerResult};
@@ -56,9 +55,6 @@ where
             ) -> HandlerResult<Value, Denial>
             + 'static,
     ) -> WorthQueryDecisionPlan<Value, Denial> {
-        WorthQueryDecisionPlan::prepared(
-            PreparedCompute::new(move |member| self.compute_for_member(member)),
-            complete,
-        )
+        WorthQueryDecisionPlan::prepared(move |member| self.compute_for_member(member), complete)
     }
 }

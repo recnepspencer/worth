@@ -35,14 +35,13 @@ where
             retired_carrier: None,
         }
     }
-    fn owner(&mut self) -> &mut PendingProducerPublication {
+    fn owner(&mut self) -> Option<&mut PendingProducerPublication> {
         let Some(Checkpoint::PublicationPending { owner, .. }) = self.checkpoint.as_mut() else {
-            unreachable!("the publication loan holds its original pending checkpoint")
+            return None;
         };
         owner
             .as_any_mut()
             .downcast_mut::<PendingProducerPublication>()
-            .expect("the publication loan holds a PendingProducerPublication")
     }
     fn performed(&mut self, performed: RecoveredProducerPublication) {
         let Some(Checkpoint::PublicationPending {
@@ -121,7 +120,10 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
                 }
             }
         });
-        let result = loan.owner().close(phase, self);
+        let result = loan
+            .owner()
+            .ok_or(Denial::NativePublicationRetained)
+            .and_then(|owner| owner.close(phase, self));
         loan.finish().map_err(Denial::Cleanup)?;
         result
     }
@@ -151,6 +153,12 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
             .entries
             .get(producer)
             .expect("a claimed checkpoint retains its original installed producer");
+        let owner = loan.owner().ok_or_else(|| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignSettlement,
+                "pending producer publication owner",
+            )
+        })?;
         match entry.executor.recover_publication(
             phase,
             self,
@@ -158,7 +166,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
             request,
             invocation,
             entry.edition,
-            loan.owner(),
+            owner,
         ) {
             Ok(Some(performed)) => {
                 loan.performed(performed);

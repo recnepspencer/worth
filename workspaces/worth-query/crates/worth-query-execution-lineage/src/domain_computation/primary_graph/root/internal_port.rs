@@ -11,8 +11,8 @@ use worth_relational::facade::runtime::RelationalRuntime;
 use super::super::ordinary_read::WorthQueryReadingTable;
 use super::super::schema_layout::WorthQueryPrimaryGraphLayout;
 use super::application_publication::ApplicationPublication;
+use super::home_retirement::PrimaryGraphSourceCustody;
 use super::{WorthQueryPrimaryGraph, WorthQueryPrimaryGraphIntegrationHandle};
-use crate::domain_computation::execution_runtime::product_world::WorthQueryRelationalSourceOwner;
 use crate::domain_computation::execution_runtime::{
     WorthQueryInvalidationResources, WorthQueryRuntimeAuthorityIdentity,
 };
@@ -35,7 +35,7 @@ pub trait PrimaryGraphInternalPort: Sized {
         runtime_authority: WorthQueryRuntimeAuthorityIdentity,
         binding_identity: ApplicationSchemaBindingIdentity,
         layout: Arc<WorthQueryPrimaryGraphLayout>,
-        source_owner: WorthQueryRelationalSourceOwner,
+        source_owner: PrimaryGraphSourceCustody,
     ) -> Self;
 
     fn with_workflow_retention(self, workflow_retention: Arc<dyn WorkflowRetentionPort>) -> Self;
@@ -93,7 +93,7 @@ impl PrimaryGraphInternalPort for WorthQueryPrimaryGraph {
         runtime_authority: WorthQueryRuntimeAuthorityIdentity,
         binding_identity: ApplicationSchemaBindingIdentity,
         layout: Arc<WorthQueryPrimaryGraphLayout>,
-        source_owner: WorthQueryRelationalSourceOwner,
+        source_owner: PrimaryGraphSourceCustody,
     ) -> Self {
         Self::from_installed_source(runtime_authority, binding_identity, layout, source_owner)
     }

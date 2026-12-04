@@ -41,11 +41,8 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 .demands
                 .synchronous
                 .iter()
-                .map(|o| {
-                    o.downcast_ref::<synchronous_outputs::CapturedSynchronousOutputs>()
-                        .expect("captured synchronous outputs")
-                })
-                .collect::<Vec<_>>();
+                .map(synchronous_root)
+                .collect::<Result<Vec<_>, _>>()?;
             return synchronous_outputs::CapturedSynchronousOutputs::assemble(
                 &roots,
                 self,
@@ -83,12 +80,9 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             .demands
             .synchronous
             .iter()
-            .map(|o| {
-                o.downcast_ref::<synchronous_outputs::CapturedSynchronousOutputs>()
-                    .expect("captured synchronous outputs")
-            })
-            .chain(captured.iter())
-            .collect::<Vec<_>>();
+            .map(synchronous_root)
+            .chain(captured.iter().map(Ok))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut wave = synchronous_outputs::SynchronousOutputWave::new();
         // The prefix's own roots are owed at the first applied position.
         self.owe_at(0);
@@ -194,11 +188,8 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             let roots = demands
                 .synchronous
                 .iter()
-                .map(|o| {
-                    o.downcast_ref::<synchronous_outputs::CapturedSynchronousOutputs>()
-                        .expect("captured synchronous outputs")
-                })
-                .collect::<Vec<_>>();
+                .map(synchronous_root)
+                .collect::<Result<Vec<_>, _>>()?;
             if let Some(next_order) = synchronous_outputs::CapturedSynchronousOutputs::seed(
                 &roots,
                 self,
@@ -224,4 +215,15 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         }
         Ok(())
     }
+}
+
+fn synchronous_root(
+    captured: &worth_query_execution_attempt::facade::ports::OpaqueSynchronousOutputs,
+) -> Result<&synchronous_outputs::CapturedSynchronousOutputs, WorthQueryOutputDemandDenial> {
+    captured.downcast_ref().ok_or_else(|| {
+        WorthQueryOutputDemandDenial::new(
+            WorthQueryOutputDemandDenialKind::ForeignSettlement,
+            "synchronous output capture belongs to another assembly",
+        )
+    })
 }

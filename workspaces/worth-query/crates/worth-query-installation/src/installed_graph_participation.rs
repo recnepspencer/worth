@@ -84,17 +84,17 @@ impl WorthQueryInstalledGraphParticipationAuthority {
     pub fn into_provider_retirement<P: Any + Send + Sync>(
         self,
     ) -> Result<(Arc<P>, RetiredQueryGraphParticipation), Box<Self>> {
-        if !self.provider_anchor.is::<P>() {
-            return Err(Box::new(self));
-        }
         let Self {
             recipe,
             provider_anchor,
         } = self;
-        let anchor = provider_anchor
-            .downcast::<P>()
-            .unwrap_or_else(|_| unreachable!("the same original anchor passed its type check"));
-        Ok((anchor, RetiredQueryGraphParticipation { _recipe: recipe }))
+        match provider_anchor.downcast::<P>() {
+            Ok(anchor) => Ok((anchor, RetiredQueryGraphParticipation { _recipe: recipe })),
+            Err(provider_anchor) => Err(Box::new(Self {
+                recipe,
+                provider_anchor,
+            })),
+        }
     }
     pub fn install<P: Any + Send + Sync>(
         runtime: &WorthQueryInstallationRuntimeIdentity,

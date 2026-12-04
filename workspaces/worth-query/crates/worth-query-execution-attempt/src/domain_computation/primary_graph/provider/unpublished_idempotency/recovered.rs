@@ -304,7 +304,7 @@ pub(in crate::domain_computation::primary_graph::provider) fn finish_recovered(
         });
 }
 
-pub(super) fn finish_recovered_release(
+pub(in super::super) fn finish_recovered_release(
     store: &SharedUnpublishedIdempotencyStore,
     handle: &ProductUnpublishedRecoveryHandle,
     original: WorldReleasedOriginal,

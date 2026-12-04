@@ -9,10 +9,10 @@ mod registration;
 pub use authored::{inspect_authored_application, InspectedAuthoredApplication};
 pub use preparation::CommitPreparedCoupledWriter;
 
-struct CoupledWriterCustody {
+struct CoupledWriterCustody<S> {
     completion:
         Option<crate::domain_computation::primary_graph::output_lineage::CoupledOutputCompletion>,
-    typed: Box<dyn Any>,
+    authority: Box<dyn CoupledWriterAuthority<S>>,
     dispatch_outbox:
         Option<crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord>,
     returned: crate::domain_computation::provider_session::ReturnedProviderDirectRun,
@@ -29,12 +29,12 @@ struct CoupledWriterCustody {
         >,
     >,
 }
-pub struct InspectedCoupledWriter<'run> {
-    custody: CoupledWriterCustody,
+pub struct InspectedCoupledWriter<'run, S> {
+    custody: CoupledWriterCustody<S>,
     inspection: crate::domain_computation::WorthQueryStagedProviderCandidate<'run>,
 }
-pub struct ApprovedCoupledWriter<'run> {
-    custody: CoupledWriterCustody,
+pub struct ApprovedCoupledWriter<'run, S> {
+    custody: CoupledWriterCustody<S>,
     candidate: crate::domain_computation::WorthQueryValidatedProviderCandidate<'run>,
 }
 
@@ -42,7 +42,7 @@ pub fn inspect_coupled_application<'run, S, B>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     phase: &WorthQueryAdvancementPhase<'_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    registered: RegisteredCoupledWriter<'run>,
+    registered: RegisteredCoupledWriter<'run, S>,
     candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
         worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
     >,
@@ -54,7 +54,7 @@ pub fn inspect_coupled_application<'run, S, B>(
     predecessor: Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>,
 ) -> Result<
     (
-        InspectedCoupledWriter<'run>,
+        InspectedCoupledWriter<'run, S>,
         worth_relational::facade::mvcc::RelationalCoupledProducerPosture,
         worth_relational::facade::transactions::WorkerIntentBatch,
         worth_relational::facade::content::RelationalContentAttachments,
@@ -72,7 +72,7 @@ where
         coupled_outputs: _,
         inspection,
         mut custody,
-    } = registration::inspect_registered::<S, B::Operation>(
+    } = registration::inspect_registered::<S>(
         execution,
         phase,
         application,
@@ -81,16 +81,14 @@ where
         own_outputs,
     )?;
     let source = source.expect("a genuine producer retains its source publication");
-    use crate::domain_computation::provider_session::ManagedGraphWorkSessionPrimaryExt;
     custody.own_outputs = own_outputs.cloned();
-    let typed = &mut custody.typed;
-    let handler = typed
-        .downcast_mut::<CoupledWriterAdmission<S, B::Operation>>()
-        .expect("installed writer keeps its nominal admission")
-        .admission
-        .graph_work_mut()
-        .take_coupled_handler_typed()
-        .expect("coupled handler was armed and completed before registration");
+    let Some(handler) = custody.authority.take_handler() else {
+        inspection.discard();
+        let outcome = crate::domain_computation::primary_graph::application_attempt::provider_execution::progression_denied(
+            worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
+        );
+        return Err(custody.finish(execution, phase, application, outcome));
+    };
     let commands = application
         .runtime
         .primary_provider
@@ -137,16 +135,16 @@ where
     ))
 }
 
-impl<'run> InspectedCoupledWriter<'run> {
+impl<'run, S: ApplicationSchema> InspectedCoupledWriter<'run, S> {
     pub fn session(&self) -> crate::domain_computation::WorthQueryProviderSessionView<'_> {
         self.inspection.provider_session_view()
     }
-    pub fn approve<S: ApplicationSchema>(
+    pub fn approve(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    ) -> Result<ApprovedCoupledWriter<'run>, WorthQueryApplicationCommitOutcome> {
+    ) -> Result<ApprovedCoupledWriter<'run, S>, WorthQueryApplicationCommitOutcome> {
         let Self {
             custody,
             inspection,
@@ -160,7 +158,7 @@ impl<'run> InspectedCoupledWriter<'run> {
             Err(outcome) => Err(custody.finish(execution, phase, application, outcome)),
         }
     }
-    pub fn abort<S: ApplicationSchema>(
+    pub fn abort(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -176,8 +174,8 @@ impl<'run> InspectedCoupledWriter<'run> {
     }
 }
 
-impl CoupledWriterCustody {
-    fn finish<S: ApplicationSchema>(
+impl<S: ApplicationSchema> CoupledWriterCustody<S> {
+    fn finish(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -187,7 +185,7 @@ impl CoupledWriterCustody {
         let Self {
             own_outputs: _,
             completion: _,
-            typed,
+            authority,
             dispatch_outbox: _,
             returned,
             cleanup,
@@ -196,7 +194,7 @@ impl CoupledWriterCustody {
             original_completion,
             completion_storage,
         } = self;
-        drop(typed);
+        drop(authority);
         progressed::finish_coupled_application_commit(
             execution,
             phase,

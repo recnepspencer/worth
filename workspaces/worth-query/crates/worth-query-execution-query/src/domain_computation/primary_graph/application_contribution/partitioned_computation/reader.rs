@@ -27,7 +27,7 @@ use crate::domain_computation::primary_graph::{
 ///
 /// The reader belongs to the request, so a kernel, which is `Fn + Sync`,
 /// cannot capture it, even when its schema and operation are `Sync`:
-pub struct WorthQueryComputationReader<'call, 'reader, 'runtime, Schema, Operation> {
+pub struct WorthQueryComputationReader<'call, 'reader, 'runtime, Schema: 'static, Operation> {
     reader: &'call mut WorthQueryApplicationOperationInvariantProjectionReader<
         'reader,
         'runtime,

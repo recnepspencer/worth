@@ -46,7 +46,11 @@ pub(super) fn commit_bootstrap_rows(
             if initialization.is_some() {
                 let views = graph.integration_handle().managed_derived_views();
                 initialization_guard = Some(
-                    crate::domain_computation::primary_graph::downcast_managed_views_arc(views)
+                    crate::domain_computation::primary_graph::retain_managed_views(views)
+                        .ok_or_else(|| primary_graph_denial(
+                            WorthQueryPrimaryGraphInstallationDenialKind::UnsupportedManagedSource,
+                            "managed view registry belongs to another graph",
+                        ))?
                         .begin_source_initialization(execution, &options, &mut initialization)
                         .map_err(|cause| primary_graph_denial(WorthQueryPrimaryGraphInstallationDenialKind::RelationalCommitRejected,
                             format!("initial Source session: {cause:?}")).with_managed_source_cause(cause))?,

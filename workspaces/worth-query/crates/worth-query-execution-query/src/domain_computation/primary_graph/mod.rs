@@ -347,7 +347,7 @@ pub use application_output_demand::settlement::{
     OutputDemandSettlementReusedExt, OutputDemandSettlementRuntimeExt,
 };
 pub use lineage_ports::{
-    downcast_managed_views, downcast_managed_views_arc, CommitAuthorityBindingExt,
+    managed_views, retain_managed_views, CommitAuthorityBindingExt,
     PrimaryGraphHandleWorkflowExt, ReadObservationRuntimeExt, SnapshotLeaseRuntimeExt,
     SourceFactExpansionControlExt, SourceReadAuthorizationRuntimeExt, WorkflowRetentionStore,
 };

@@ -38,8 +38,8 @@ impl worth_query_execution_lineage::facade::ports::SourceReadSupportPort
     fn same_conventional_support_dyn(
         &self,
         other: &dyn SourceReadSupportPort,
-        admit: &mut dyn FnMut(u64) -> Result<(), Box<dyn Any>>,
-    ) -> Result<bool, Box<dyn Any>> {
+        admit: &mut dyn FnMut(u64) -> Result<(), ()>,
+    ) -> Result<bool, ()> {
         let Some(other) = other.as_any().downcast_ref::<Self>() else {
             return Ok(false);
         };
@@ -48,8 +48,8 @@ impl worth_query_execution_lineage::facade::ports::SourceReadSupportPort
 
     fn visit_loci_dyn(
         &self,
-        visit: &mut dyn FnMut(SourceAuthorizationLocus<'_>) -> Result<(), Box<dyn Any>>,
-    ) -> Result<bool, Box<dyn Any>> {
+        visit: &mut dyn FnMut(SourceAuthorizationLocus<'_>) -> Result<(), ()>,
+    ) -> Result<bool, ()> {
         self.visit_loci(&mut |locus| visit(locus))
     }
 

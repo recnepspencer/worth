@@ -38,7 +38,7 @@ where
     let erased = Arc::get_mut(value).ok_or(Denial::Busy)?;
     let slot = erased
         .downcast_mut::<TypedHandlerSlot<Schema, Binding>>()
-        .expect("registration retains its original Schema and Binding thunk");
+        .ok_or(Denial::Unsupported)?;
     Arc::get_mut(&mut slot.handler).ok_or(Denial::Busy)
 }
 

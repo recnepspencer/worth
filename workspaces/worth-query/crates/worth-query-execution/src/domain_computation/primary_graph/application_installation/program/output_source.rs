@@ -180,10 +180,19 @@ where
         let branch = program.product_branch();
         let selected_program = presented.rendering().clone();
         let correction = match &causality {
-            crate::domain_computation::application_aftermath::ApplicationCommitCausality::RecordedCorrection(source) => Some(recovery::UnpublishedCorrectionCommand::new(
-                crate::domain_computation::primary_graph::attempt_ports::correction_source::downcast_prepared_correction_source(source.as_ref()).intent(),
-                &idempotency,
-            )),
+            crate::domain_computation::application_aftermath::ApplicationCommitCausality::RecordedCorrection(source) => {
+                let Some(source) = crate::domain_computation::primary_graph::attempt_ports::correction_source::prepared_correction_source(source.as_ref()) else {
+                    return Ok((
+                        crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome::Denied(
+                            crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::correction_identity_mismatch("prepared correction source belongs to another owner"),
+                        ),
+                        None,
+                        None,
+                    ));
+                };
+                Some(recovery::UnpublishedCorrectionCommand::new(source.intent(), &idempotency))
+            }
+
             _ => None,
         };
         let idempotency = correction

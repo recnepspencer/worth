@@ -39,7 +39,10 @@ pub fn prepare<Schema, Binding>(
         super::input_preparation::PreparedProducerInputs<Schema, Binding>,
         std::any::TypeId,
     )>,
-) -> Result<Box<dyn std::any::Any>, ProducerExecutionStop>
+) -> Result<
+    Box<crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::coupled::CoupledMutationAttempt<Schema, Binding::Operation>>,
+    ProducerExecutionStop,
+>
 where
     Schema: ApplicationSchema,
     Binding: WorthQueryApplicationProducerBinding<Schema>,

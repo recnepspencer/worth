@@ -1,12 +1,9 @@
 //! Original admitted C supplies readonly numerical DATA; actual execution stays D.
 use super::predecessor::BeforeDecisionReader;
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::WorthQueryApplicationProjectionAuthority;
 use crate::domain_computation::primary_graph::{
     application_attempt::WorthQueryApplicationObservedFact as Fact,
-    application_contribution::producer::observation_reads::{
-        ProducerOriginalReadAccess, WorthQueryProducerObservationReadDenial as Denial,
-    },
+    application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial as Denial,
 };
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationMarkerIdentity, ApplicationOperationRef, ApplicationStructuredValueBinding,
@@ -16,9 +13,6 @@ use worth_query_execution_lineage::facade::ports::ApplicationInvariantProjection
 use worth_query_execution_lineage::facade::ports::InvariantProjectionReaderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::OperationInvariantProjectionReaderInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_installation::facade::{
-    WorthQueryInstalledApplicationSchema, WorthQueryInstalledPackageIndex,
-};
 
 pub trait OperationReaderOriginalExt<S: ApplicationSchema + 'static> {
     fn observe_original<R, I, T>(
@@ -76,28 +70,20 @@ where
     let execution = *reader_self.reader().execution();
     let retention = reader_self.reader_mut().retention_control();
     let remaining = reader_self.reader().work_budget().remaining();
-    let (schema_any, authority_any, packages_any, _, original_any) =
-        access.observation_components_any();
-    let installed_schema = schema_any
-        .downcast_ref::<WorthQueryInstalledApplicationSchema<S>>()
-        .expect("source query reader matches schema");
-    let authority = authority_any
-        .downcast_ref::<WorthQueryApplicationProjectionAuthority<S>>()
-        .expect("source query reader matches authority");
-    let installed_packages = packages_any
-        .downcast_ref::<WorthQueryInstalledPackageIndex>()
-        .expect("source query reader carries package registry");
-    let original_access = original_any
-        .and_then(|a| a.downcast_ref::<ProducerOriginalReadAccess>())
+    let components = access.observation_components();
+    let original_access = components
+        .original
         .ok_or(Denial::UndeclaredObservationRead)?;
     let mut read_slot = Some(read);
     let mut project = |native: &worth_relational::facade::runtime::RelationalRuntime| {
-        original_access.require::<S, R>()?;
+        original_access.require::<R>()?;
         access.observation_control(&execution, native)?;
-        let installed = installed_schema
+        let installed = components
+            .installed_schema
             .installed_operation(operation)
             .map_err(Denial::Installation)?;
-        installed_packages
+        components
+            .installed_packages
             .validate_application_operation(&installed)
             .map_err(Denial::Installation)?;
         let authorization =
@@ -108,7 +94,7 @@ where
             (limit, None) | (None, limit) => limit,
         };
         let read = read_slot.take().expect("original projection runs once");
-        let completed = authority.read_native_with_access(
+        let completed = components.authority.read_native_with_access(
             &execution,
             limit.map_or_else(
                 super::super::work::WorthQueryInvariantProjectionWorkBudget::unbounded,
@@ -119,9 +105,11 @@ where
             super::super::locked_reader::NativeReadAccess::Borrowed(native),
             |reader| {
                 let (output, facts) =
-                    authority.inspect_reader(reader, Some(contracts), None, |reader| {
-                        read(&mut BeforeDecisionReader { reader })
-                    });
+                    components
+                        .authority
+                        .inspect_reader(reader, Some(contracts), None, |reader| {
+                            read(&mut BeforeDecisionReader { reader })
+                        });
                 (output, facts, reader.work_budget().consumed())
             },
             retention,

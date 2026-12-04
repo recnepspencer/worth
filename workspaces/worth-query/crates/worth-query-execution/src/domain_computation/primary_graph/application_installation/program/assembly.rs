@@ -106,12 +106,11 @@ where
         use crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::admit_program;
         support
             .adoption_admissions
-            .insert(*installed.revision(), Box::new(admit_program::<Schema, Program> as crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::ProgramAdoptionAdmission<Schema>));
+            .insert(*installed.revision(), std::sync::Arc::new(admit_program::<Schema, Program> as crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::ProgramAdoptionAdmission<Schema>));
         for record in &supported {
-            support.adoption_admissions.insert(
-                *record.revision(),
-                Box::new(record.adoption_admission::<Schema>()),
-            );
+            support
+                .adoption_admissions
+                .insert(*record.revision(), record.retain_adoption_admission());
         }
     }
     if !runtime

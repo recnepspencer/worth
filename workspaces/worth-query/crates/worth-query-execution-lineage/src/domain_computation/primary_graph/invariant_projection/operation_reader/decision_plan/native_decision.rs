@@ -6,7 +6,7 @@ use worth_query_declaration::facade::application_schema::fragment::ColumnIdentit
 use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_installation::facade::WorthQueryCompiledApplicationOperationContracts as Contracts;
 
-pub struct NativeDecision<'a> {
+pub struct NativeDecision<'a, S> {
     layout:
         &'a crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
     bindings:
@@ -14,14 +14,14 @@ pub struct NativeDecision<'a> {
     authority: u64,
     phase: Option<worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification>,
     contracts: Option<&'a Contracts>,
-    source_query: Option<&'a dyn crate::ports::SourceQueryReaderPort>,
+    source_query: Option<&'a dyn crate::ports::SourceQueryReaderPort<S>>,
     facts: &'a mut super::super::DecisionReads,
 }
 impl<'r, S: ApplicationSchema, O, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, 'r, S, O, MUTABLE>
 {
     #[inline(always)]
-    pub(crate) fn native_decision(&mut self) -> NativeDecision<'_> {
+    pub(crate) fn native_decision(&mut self) -> NativeDecision<'_, S> {
         NativeDecision {
             layout: self.reader.layout,
             bindings: self.reader.value_bindings,
@@ -37,7 +37,7 @@ impl<'r, S: ApplicationSchema, O, const MUTABLE: bool>
         }
     }
 }
-impl NativeDecision<'_> {
+impl<S> NativeDecision<'_, S> {
     pub fn new<'a>(
         layout: &'a crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
         bindings: &'a worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
@@ -46,9 +46,9 @@ impl NativeDecision<'_> {
             worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification,
         >,
         contracts: Option<&'a Contracts>,
-        source_query: Option<&'a dyn crate::ports::SourceQueryReaderPort>,
+        source_query: Option<&'a dyn crate::ports::SourceQueryReaderPort<S>>,
         facts: &'a mut super::super::DecisionReads,
-    ) -> NativeDecision<'a> {
+    ) -> NativeDecision<'a, S> {
         NativeDecision {
             layout,
             bindings,
@@ -235,9 +235,9 @@ impl NativeDecision<'_> {
         );
     }
 }
-pub(super) fn admit_value_target(
+pub(super) fn admit_value_target<S>(
     contracts: Option<&Contracts>,
-    source_query: Option<&dyn crate::ports::SourceQueryReaderPort>,
+    source_query: Option<&dyn crate::ports::SourceQueryReaderPort<S>>,
     target: &ApplicationOperationDecisionReadTarget,
 ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
     if let ApplicationOperationDecisionReadTarget::Field { entity, .. } = target

@@ -110,7 +110,7 @@ pub trait WorthQueryInstalledConditionalOperation<Schema>: Send {
     fn apply_derived_runtime_reinstallation(
         &mut self,
         prepared: WorthQueryPreparedConditionalRuntimeBinding,
-    );
+    ) -> Result<(), super::super::installation::WorthQueryConditionalRuntimeInstallationDenial>;
 
     fn observe_clock(
         &mut self,

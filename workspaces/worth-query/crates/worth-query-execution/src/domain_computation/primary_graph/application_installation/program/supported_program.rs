@@ -29,7 +29,7 @@ pub struct WorthQuerySupportedProgramRecord {
     /// vocabulary (such as a workflow spec) can name it by its authoring type.
     pub(in crate::domain_computation::primary_graph) installed:
         std::sync::Arc<dyn WorthQueryErasedInstalledProgramMeaning>,
-    adoption_admission: Box<dyn Any + Send + Sync>,
+    adoption_admission: std::sync::Arc<dyn Any + Send + Sync>,
     pub(in crate::domain_computation::primary_graph) action_bindings: Box<[TypeId]>,
     pub(in crate::domain_computation::primary_graph) output_source_bindings: Box<[TypeId]>,
     pub(in crate::domain_computation::primary_graph) root_graph_types: Box<[TypeId]>,
@@ -56,16 +56,13 @@ impl WorthQuerySupportedProgramRecord {
                 .collect(),
             output_source_bindings: output_source_bindings.into(),
             root_graph_types: root_graph_types.into(),
-            adoption_admission: Box::new(crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::admit_program::<Schema, Program> as crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::ProgramAdoptionAdmission<Schema>),
+            adoption_admission: std::sync::Arc::new(crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::admit_program::<Schema, Program> as crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::ProgramAdoptionAdmission<Schema>),
             installed,
         }
     }
 
-    pub(super) fn adoption_admission<Schema: 'static>(&self) -> crate::domain_computation::primary_graph::product_operation::program_adoption::authorization::ProgramAdoptionAdmission<Schema>{
-        *self
-            .adoption_admission
-            .downcast_ref()
-            .expect("record admission has its installed schema type")
+    pub(super) fn retain_adoption_admission(&self) -> std::sync::Arc<dyn Any + Send + Sync> {
+        std::sync::Arc::clone(&self.adoption_admission)
     }
 
     /// The typed installed program, when this record was minted for `Program`.

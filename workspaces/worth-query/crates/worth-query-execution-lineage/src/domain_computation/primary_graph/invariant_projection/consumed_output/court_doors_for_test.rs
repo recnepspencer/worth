@@ -6,7 +6,7 @@ impl ConsumedOutputEvidence {
     pub fn establish_restored_before_commit_for_test(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        source_owner: &WorthQueryRelationalSourceOwner,
+        source_owner: &crate::domain_computation::primary_graph::root::home_retirement::PrimaryGraphSourceCustody,
     ) -> Result<(), ConsumedOutputVerificationStop> {
         Self::establish_restored_before_commit(self, execution, source_owner)
     }

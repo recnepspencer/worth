@@ -1,4 +1,5 @@
 //! One Native candidate owns the declared authored stages and required producer wave.
+use super::authored_edit::CapturedAuthoredEditStage;
 use super::producer::execution::{CoupledSourceReadStop, PreparedCoupledWriter};
 use super::producer::{
     execution, registry, synchronous_outputs, WorthQueryOutputDemandDenial,
@@ -73,6 +74,7 @@ pub struct CoupledApplicationAssembly<
     pub before: &'a crate::basis::WorthQueryProductBranchLease,
     pub request: &'a WorthQueryRequestScope,
     demands: &'a DeclaredCoupledOutputDemands,
+    authored_captures: &'a [CapturedAuthoredEditStage<S>],
     settlement_demands: Option<&'a SettlementDemandPlanner<'a>>,
     settlement_roster: RefCell<BTreeSet<SettlementRoute>>,
     settlement_consumed_fresh: Cell<bool>,
@@ -131,7 +133,7 @@ struct AuthoredWriter<'run, S> {
     capture: crate::domain_computation::primary_graph::application_contribution::authored_edit::CapturedAuthoredEditStage<S>,
     physical: usize,
     position: usize,
-    stage: Option<CoupledWriterStage<'run>>,
+    stage: Option<CoupledWriterStage<'run, S>>,
 }
 struct CoupledWriter<'run, S> {
     position: usize,
@@ -141,19 +143,23 @@ struct CoupledWriter<'run, S> {
     /// This route's own derived output, as its consumers carry it.
     produces: crate::domain_computation::primary_graph::provider::ParentRead,
     producer: std::sync::Arc<registry::InstalledProducerProvider<S>>,
-    stage: Option<CoupledWriterStage<'run>>,
+    stage: Option<CoupledWriterStage<'run, S>>,
     meaning: worth_relational::facade::mvcc::RequiredOutputPublicationMeaning,
     /// For a successor round: its chain head's original idempotency key,
     /// which every later round re-creates in place (§1.5 Identity).
     head_key: Option<String>,
 }
-enum CoupledWriterStage<'run> {
+enum CoupledWriterStage<'run, S> {
     Inspected(
-        crate::domain_computation::primary_graph::application_attempt::InspectedCoupledWriter<'run>,
+        crate::domain_computation::primary_graph::application_attempt::InspectedCoupledWriter<
+            'run,
+            S,
+        >,
     ),
     Prepared(
         crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<
             'run,
+            S,
         >,
     ),
 }
@@ -179,6 +185,25 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         demands: &'a DeclaredCoupledOutputDemands,
         root: crate::domain_computation::primary_graph::provider::WorthQueryCoupledRoot,
     ) -> Self {
+        let captures = demands
+            .authored_stages
+            .as_ref()
+            .map(|stages| {
+                stages
+                    .downcast_ref::<Vec<CapturedAuthoredEditStage<S>>>()
+                    .map(Vec::as_slice)
+                    .ok_or_else(|| {
+                        WorthQueryOutputDemandDenial::new(
+                            WorthQueryOutputDemandDenialKind::ForeignSettlement,
+                            "authored stage capture belongs to another schema",
+                        )
+                    })
+            })
+            .transpose();
+        let (authored_captures, denial) = match captures {
+            Ok(captures) => (captures.unwrap_or_default(), None),
+            Err(denial) => (&[][..], Some(denial)),
+        };
         Self {
             phase,
             coordination,
@@ -188,6 +213,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             before,
             request,
             demands,
+            authored_captures,
             settlement_demands: None,
             settlement_roster: RefCell::new(Default::default()),
             settlement_consumed_fresh: Cell::new(false),
@@ -197,7 +223,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             ),
             writers: RefCell::new(Vec::new()),
             authored: RefCell::new(Vec::new()),
-            denial: RefCell::new(None),
+            denial: RefCell::new(denial),
             abort_failures: RefCell::new(Vec::new()),
             broke: std::cell::Cell::new(false),
             owing: RefCell::new(OwedDemand::at(0)),

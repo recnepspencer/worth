@@ -32,12 +32,10 @@ use worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
-pub fn downcast_prepared_correction_source(
+pub(in crate::domain_computation::primary_graph) fn prepared_correction_source(
     port: &dyn PreparedCorrectionSourcePort,
-) -> &WorthQueryPreparedCorrectionSource {
-    port.as_any()
-        .downcast_ref::<WorthQueryPreparedCorrectionSource>()
-        .expect("prepared correction source port is always WorthQueryPreparedCorrectionSource")
+) -> Option<&WorthQueryPreparedCorrectionSource> {
+    port.as_any().downcast_ref()
 }
 
 impl PreparedCorrectionSourcePort for WorthQueryPreparedCorrectionSource {

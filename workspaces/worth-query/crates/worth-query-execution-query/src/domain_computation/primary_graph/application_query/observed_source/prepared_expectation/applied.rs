@@ -77,15 +77,15 @@ impl<Query, Value> AppliedQuerySource<Query, Value> {
             self.idempotency_identity(),
             self.partition(),
         );
-        admission.bind_source_partition(bound.partition_identity_bytes());
-        admission.bind_source_expectation_kind(bound.kind());
-        admission.bind_source_facts(facts, None);
         use crate::domain_computation::provider_session::ManagedGraphWorkSessionPrimaryExt;
         admission
             .graph_work_mut()
             .mutation_lease_typed_mut()
-            .expect("checked genuine before lease")
+            .ok_or_else(denied)?
             .bind_applied_source_projection(pin.clone());
+        admission.bind_source_partition(bound.partition_identity_bytes());
+        admission.bind_source_expectation_kind(bound.kind());
+        admission.bind_source_facts(facts, None);
         Ok(bound)
     }
 }

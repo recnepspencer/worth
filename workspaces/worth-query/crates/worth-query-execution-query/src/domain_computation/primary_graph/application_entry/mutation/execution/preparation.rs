@@ -171,7 +171,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         }
                     };
         let source_query_port = source_query.map(|access| {
-            access as &dyn worth_query_execution_lineage::facade::ports::SourceQueryReaderPort
+            access
+                as &dyn worth_query_execution_lineage::facade::ports::SourceQueryReaderPort<Schema>
         });
         let projected = match applied {
             None => self

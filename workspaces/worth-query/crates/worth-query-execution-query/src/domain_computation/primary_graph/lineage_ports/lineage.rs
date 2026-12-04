@@ -16,18 +16,14 @@ use crate::domain_computation::primary_graph::application_query::derived_view::r
 use crate::domain_computation::primary_graph::application_query::managed_index::applied_read::support::AppliedManagedSourceSupport;
 use crate::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReadClosure;
 
-pub fn downcast_managed_views(port: &dyn ManagedDerivedViewPort) -> &ManagedDerivedViewRegistry {
-    port.as_any()
-        .downcast_ref::<ManagedDerivedViewRegistry>()
-        .expect("primary graph carries ManagedDerivedViewRegistry")
+pub fn managed_views(port: &dyn ManagedDerivedViewPort) -> Option<&ManagedDerivedViewRegistry> {
+    port.as_any().downcast_ref()
 }
 
-pub fn downcast_managed_views_arc(
+pub fn retain_managed_views(
     port: Arc<dyn ManagedDerivedViewPort>,
-) -> Arc<ManagedDerivedViewRegistry> {
-    port.into_any_arc()
-        .downcast::<ManagedDerivedViewRegistry>()
-        .expect("primary graph carries ManagedDerivedViewRegistry")
+) -> Option<Arc<ManagedDerivedViewRegistry>> {
+    port.into_any_arc().downcast().ok()
 }
 
 impl ManagedDerivedViewPort for ManagedDerivedViewRegistry {

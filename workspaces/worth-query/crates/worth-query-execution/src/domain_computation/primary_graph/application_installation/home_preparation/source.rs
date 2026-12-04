@@ -97,14 +97,14 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
     schema: &InstalledNativeSchemaMeaning,
     source: &RuntimeBridgeRelationalSource,
     bridge: &RuntimeBridge,
-) -> Result<WorthQueryRelationalSourceOwner, WorthQueryPrimaryGraphInstallationDenial> {
+) -> Result<worth_query_execution_lineage::facade::primary_graph::root::home_retirement::PrimaryGraphSourceCustody, WorthQueryPrimaryGraphInstallationDenial>{
     let profile = source.authoritative_source_profile();
     if bridge.authoritative_source_profile() != Some(&profile) {
         return Err(home_source_denial(
             "Home Bridge does not admit its registered Native source",
         ));
     }
-    WorthQueryRelationalSourceOwner::attach_home_source(
+    worth_query_execution_lineage::facade::primary_graph::root::home_retirement::PrimaryGraphSourceCustody::attach_home_source(
         source.clone(),
         &schema.receipt,
         Arc::new(

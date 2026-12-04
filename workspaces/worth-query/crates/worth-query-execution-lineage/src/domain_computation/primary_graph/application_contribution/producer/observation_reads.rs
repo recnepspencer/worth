@@ -2,15 +2,45 @@
 use super::super::super::{
     WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind as Kind,
 };
+use crate::domain_computation::primary_graph::invariant_projection::WorthQueryApplicationProjectionAuthority;
 use crate::equality_type_id::EqualityTypeId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationMarkerIdentity, ApplicationOperationRef, ApplicationStructuredValueBinding,
 };
-use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationSchema};
+use worth_query_installation::facade::{
+    ApplicationSchema, WorthQueryInstalledApplicationSchema, WorthQueryInstalledPackageIndex,
+};
 
 pub mod evidence;
 pub use evidence::WorthQueryHistoricalProducerRead;
 pub mod installation;
+
+/// Borrowed installed projection inputs and the producer's declared read contracts.
+pub struct ObservationComponents<'a, Schema: 'static> {
+    pub installed_schema: &'a WorthQueryInstalledApplicationSchema<Schema>,
+    pub authority: &'a WorthQueryApplicationProjectionAuthority<Schema>,
+    pub installed_packages: &'a WorthQueryInstalledPackageIndex,
+    pub predecessor: Option<PredecessorObservation<'a, Schema>>,
+    pub original: Option<&'a WorthQueryProducerObservationReadContract<Schema>>,
+}
+
+pub struct PredecessorObservation<'a, Schema: 'static> {
+    pub contract: &'a WorthQueryProducerObservationReadContract<Schema>,
+    state: &'a ProducerPredecessorReadState,
+}
+
+impl<'a, Schema> PredecessorObservation<'a, Schema> {
+    pub fn new(
+        contract: &'a WorthQueryProducerObservationReadContract<Schema>,
+        state: &'a ProducerPredecessorReadState,
+    ) -> Self {
+        Self { contract, state }
+    }
+
+    pub fn record(&self, read: WorthQueryHistoricalProducerRead) {
+        self.state.record(read);
+    }
+}
 
 /// It stores no retained old basis. Only an observation's synchronous loan pins it.
 #[derive(Default)]
