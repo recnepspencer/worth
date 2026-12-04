@@ -13,7 +13,6 @@ pub use producer::OwnerPlan;
 pub use producer::PendingProducerPublication;
 pub use producer::{CurrentBasis, CurrentProof};
 pub mod request_execution;
-mod unplaced_computation;
 pub use computation::{
     WorthQueryCompletedManagedComputation, WorthQueryInstalledManagedComputation,
     WorthQueryManagedComputationCheckpoint, WorthQueryManagedComputationCheckpointDenial,

@@ -40,16 +40,33 @@ pub mod inbound_completion {
     };
 
     pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_publication::atomic::{
-        InboundCompletionRequest, InboundDomainPublication, InstalledInboundCompletion,
+        InboundCompletionRequest, InboundDomainPublication,
     };
 
     pub fn install<Schema: ApplicationSchema, Operation, Input>(
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
         verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
-        completion: InstalledInboundCompletion,
+        completion_operation: &'static str,
+        publish: impl Fn(
+                &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+                InboundCompletionRequest<'_, '_>,
+            ) -> InboundDomainPublication
+            + Send
+            + Sync
+            + 'static,
     ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
-        runtime.install_inbound_route(operation, verifier, completion)
+        runtime.inner.aftermath.install_verifier(
+            &runtime.installed_schema().binding_identity(),
+            runtime.inner.execution().authority_identity(),
+            operation,
+            verifier,
+            Some((completion_operation, || {
+                runtime
+                    .inbound_mutations
+                    .bind(operation.operation(), publish)
+            })),
+        )
     }
 }
 

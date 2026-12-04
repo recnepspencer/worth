@@ -171,6 +171,7 @@ where
     );
     WorthQueryPrimaryGraphApplicationRuntime {
         emergency_elevation_audit: Default::default(),
+        inbound_mutations: Default::default(),
         conditional_cleanup,
         inner: super::super::WorthQueryPrimaryGraphApplicationRuntimeInner::new(
             super::super::WorthQueryPrimaryGraphApplicationRuntimeFields {

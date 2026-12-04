@@ -40,7 +40,7 @@ pub use receive::{
 };
 
 pub struct WorthQueryInstalledInboundVerifier {
-    pub(super) completion: Option<super::inbound_publication::atomic::InstalledInboundCompletion>,
+    pub(super) completion_operation: Option<&'static str>,
     pub contract: InstalledInboundOccurrenceContract,
     pub verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
     pub cost: cost::WorthQueryInboundCostLedger,
@@ -92,7 +92,7 @@ impl super::aftermath_state::ApplicationAftermathState {
         authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
         verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
-        completion: Option<super::inbound_publication::atomic::InstalledInboundCompletion>,
+        completion: Option<(&'static str, impl FnOnce())>,
     ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
         if operation.binding_identity() != binding {
             return Err(WorthQueryInboundVerifierInstallationDenial::ForeignSchemaBinding);
@@ -102,8 +102,8 @@ impl super::aftermath_state::ApplicationAftermathState {
             .external_effect()
             .inbound()
             .ok_or(WorthQueryInboundVerifierInstallationDenial::NoDeclaredInbound)?;
-        if completion.as_ref().map(|binding| binding.operation()) != contract.completion_operation()
-        {
+        let completion_operation = completion.as_ref().map(|(operation, _)| *operation);
+        if completion_operation != contract.completion_operation() {
             return Err(WorthQueryInboundVerifierInstallationDenial::CompletionOperationMismatch);
         }
         if verifier.source_identity() != contract.source_identity()
@@ -124,11 +124,15 @@ impl super::aftermath_state::ApplicationAftermathState {
         };
         let installed = Arc::new(WorthQueryInstalledInboundVerifier {
             contract: contract.clone(),
-            completion,
+            completion_operation,
             verifier,
             cost: Default::default(),
             source_owner: Arc::downgrade(&self.dispatch_journal),
         });
+        // Attach the typed mutation before the admitted route becomes visible.
+        if let Some((_, bind)) = completion {
+            bind();
+        }
         entry.insert(Arc::clone(&installed));
         Ok(WorthQueryInboundVerifierHandle {
             runtime: authority,

@@ -1,5 +1,5 @@
 //! Publishes a declared domain operation and its inbound marker as one edit.
-use std::{any::Any, sync::Arc};
+use std::sync::Arc;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::with_request_scope;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -23,38 +23,13 @@ use crate::domain_computation::primary_graph::{
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
-pub type InboundApplication = dyn Any + Send + Sync;
-
-/// One installed completion plan. Only the admission owner supplies accepted
-/// custody and the branch on which that occurrence may publish.
-pub struct InstalledInboundCompletion {
-    operation: &'static str,
-    publish:
-        Box<dyn Fn(InboundCompletionRequest<'_, '_>) -> InboundDomainPublication + Send + Sync>,
-}
-
-impl InstalledInboundCompletion {
-    pub fn new(
-        operation: &'static str,
-        publish: impl Fn(InboundCompletionRequest<'_, '_>) -> InboundDomainPublication
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self {
-        Self {
-            operation,
-            publish: Box::new(publish),
-        }
-    }
-
-    pub fn operation(&self) -> &'static str {
-        self.operation
-    }
+/// Publishes the installed mutation for the accepted source operation.
+pub trait InboundCompletionPublisher: Send + Sync {
+    fn publish(&self, request: InboundCompletionRequest<'_, '_>) -> InboundDomainPublication;
 }
 
 /// Loan of the accepted occurrence at its authorized publication boundary.
 pub struct InboundCompletionRequest<'a, 'phase> {
-    pub application: &'a InboundApplication,
     pub branch: WorthQueryProductBranch,
     pub phase: &'a WorthQueryAdvancementPhase<'phase>,
     pub scope: &'a WorthQueryRequestScope,
@@ -62,6 +37,10 @@ pub struct InboundCompletionRequest<'a, 'phase> {
 }
 
 impl InboundCompletionRequest<'_, '_> {
+    pub fn operation(&self) -> &str {
+        self.accepted.operation()
+    }
+
     pub fn claims(&self) -> &WorthQueryInboundOccurrenceClaims {
         self.accepted.claims()
     }
@@ -91,7 +70,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             &WorthQueryAdvancementPhase<'_>,
         ),
         request: &WorthQueryRequestScope,
-        application: &InboundApplication,
+        publisher: &dyn InboundCompletionPublisher,
         (branch, incarnation): (
             WorthQueryProductBranch,
             worth_runtime_world::facade::ProductBranchIncarnation,
@@ -103,17 +82,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         use CompletionProgress as Progress;
 
         let installed = self.inbound_verifier_for_operation(accepted.operation());
-        let Some(binding) = installed
+        let Some(_) = installed
             .as_ref()
-            .and_then(|entry| entry.completion.as_ref())
-            .filter(|entry| accepted.completion_operation() == Some(entry.operation()))
+            .filter(|entry| accepted.completion_operation() == entry.completion_operation)
         else {
             return Progress::Denied(Denial::CompletionPreparation(DomainOperationRequired));
         };
 
         let outcome = with_request_scope(phase, &self.product_runtime, request, |phase| {
-            (binding.publish)(InboundCompletionRequest {
-                application,
+            publisher.publish(InboundCompletionRequest {
                 branch,
                 phase: &phase,
                 scope: request,

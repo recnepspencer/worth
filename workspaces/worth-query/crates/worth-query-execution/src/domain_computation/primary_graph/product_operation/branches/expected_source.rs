@@ -155,7 +155,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     /// Release the runtime borrow while the caller keeps the runtime alive.
     pub fn detach(self) -> WorthQueryDetachedExpectedProductBranch {
         WorthQueryDetachedExpectedProductBranch {
-            runtime: self.application.commit_pulse().incarnation(),
+            runtime: self
+                .application
+                .product_runtime()
+                .commit_pulse()
+                .incarnation(),
             branch: self.branch,
             source: self.source,
             cleanup_pending: self.cleanup_pending,
@@ -240,7 +244,7 @@ impl WorthQueryDetachedExpectedProductBranch {
         self,
         application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     ) -> Result<WorthQueryExpectedProductBranch<'_, Schema>, Self> {
-        if application.commit_pulse().incarnation() != self.runtime {
+        if application.product_runtime().commit_pulse().incarnation() != self.runtime {
             return Err(self);
         }
         Ok(WorthQueryExpectedProductBranch {

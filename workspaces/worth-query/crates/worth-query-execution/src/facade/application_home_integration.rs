@@ -92,3 +92,5 @@ pub use crate::domain_computation::primary_graph::product_operation::{
     with_workspace_branch_custody, with_workspace_cursor_custody, WorthQueryRootFastForwardDenial,
     WorthQueryWorkspaceStepDenial,
 };
+
+pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::computation::unplaced::run_unplaced_computation;

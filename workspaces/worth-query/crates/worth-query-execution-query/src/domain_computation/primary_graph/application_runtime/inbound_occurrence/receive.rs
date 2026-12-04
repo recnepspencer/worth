@@ -1,5 +1,6 @@
 //! Authentication, exact correlation and owner-retained acceptance.
 
+use super::super::inbound_publication::atomic::InboundCompletionPublisher;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
@@ -63,7 +64,7 @@ where
     pub fn receive_inbound_occurrence(
         &self,
 
-        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
+        publisher: Option<&dyn InboundCompletionPublisher>,
         handle: &WorthQueryInboundVerifierHandle,
         envelope: &[u8],
         request: &WorthQueryRequestScope,
@@ -73,7 +74,7 @@ where
         // the caller's control still governs the publication attempt below.
         self.with_host_advancement(|phase| {
             let phase = &phase;
-            self.authenticate_inbound_in_advancement(phase, handle, envelope, outer)?
+            self.authenticate_inbound_in_advancement(phase, handle, envelope, publisher)?
                 .correlate_in_advancement(phase)?
                 .accept_in_advancement(phase)?
                 .execute_in_advancement(phase, request)
@@ -85,7 +86,7 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
+        publisher: Option<&dyn InboundCompletionPublisher>,
         admitted: WorthQueryInboundAdmission,
         envelope: &[u8],
         request: &WorthQueryRequestScope,
@@ -159,7 +160,7 @@ where
             phase,
             Arc::clone(&accepted),
             request,
-            outer,
+            publisher,
         );
         self.accepted_progress_result(&accepted, envelope, result)
     }

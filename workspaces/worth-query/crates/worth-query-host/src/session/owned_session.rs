@@ -143,7 +143,7 @@ where
             environments: Arc::clone(self.home.environments()),
             branch_authorization: self.home.installed_branch_authorization(),
             fork_authorization: self.home.installed_fork_authorization(),
-            pulse: self.home.graph_runtime().commit_pulse(),
+            pulse: self.home.graph_runtime().product_runtime().commit_pulse(),
             settings: self.settings,
         }
     }

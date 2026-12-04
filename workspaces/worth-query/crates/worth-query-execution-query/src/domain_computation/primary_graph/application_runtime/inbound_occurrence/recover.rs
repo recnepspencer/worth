@@ -1,4 +1,5 @@
 //! Owner-only continuation of accepted completion and exact World recovery.
+use super::super::inbound_publication::atomic::InboundCompletionPublisher;
 use crate::domain_computation::execution_runtime::product_world::publication_denial::{
     WorthQueryProductPublicationDenial as PublicationDenial,
     WorthQueryProductPublicationOutcome as PublicationOutcome,
@@ -97,7 +98,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 
         correlation_token: [u8; 32],
         request: &WorthQueryRequestScope,
-        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
+        publisher: Option<&dyn InboundCompletionPublisher>,
     ) -> Result<Posture, Denial> {
         let correlation = ExternalEffectCorrelationIdentity::from_digest(CanonicalDigestId::new(
             correlation_token,
@@ -117,7 +118,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .claim_retryable_publication(&accepted);
         match claim {
             WorthQueryInboundPublicationClaim::Claimed => self
-                .progress_accepted_inbound_occurrence(execution, phase, accepted, request, outer),
+                .progress_accepted_inbound_occurrence(
+                    execution, phase, accepted, request, publisher,
+                ),
             WorthQueryInboundPublicationClaim::AtCapacity => Err(Denial::CapacityExhausted),
             WorthQueryInboundPublicationClaim::Publishing => Err(Denial::PublicationInProgress),
             WorthQueryInboundPublicationClaim::Gone => Err(Denial::RecoveryUnavailable),

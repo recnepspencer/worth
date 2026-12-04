@@ -1,7 +1,9 @@
 //! The domain edit and canonical completion share the same performed World original.
 use super::*;
 use dispatch::{
-    inbound_action::AtomicNoticeIntent, inbound_source::AtomicNotice, notify::NotifyAccountBalance,
+    inbound_action::AtomicNoticeIntent,
+    inbound_source::AtomicNotice,
+    notify::NotifyAccountBalance,
     schema::{DispatchIdentityBinding, ExternalMapping, Principal},
 };
 use worth_query_decl::facade::application_schema::{
@@ -191,19 +193,47 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
 }
 
 #[test]
+fn a_refused_duplicate_installation_keeps_the_original_completion_mapping() {
+    let owners = Owners::new();
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let (home, _) = owners.open(execution, true, &[Outcome::Acknowledged]);
+    let (_, scope) = pending_support::scope();
+    let verifier = Arc::new(PinnedVerifier::new("atomic-callback-audience"));
+    let route = install_atomic_route(&home, verifier.clone(), 43, signed_balance);
+    let outbox = home
+        .runtime()
+        .installed_schema()
+        .installed_operation(AtomicNotice::reference())
+        .unwrap();
+    let refused = home
+        .inbound()
+        .install_with_completion(&outbox, verifier, |_, _, _| {
+            None::<(ServicePrincipal, NotifyAccountBalance, u64)>
+        });
+    assert!(matches!(
+        refused,
+        Err(WorthQueryInboundVerifierInstallationDenial::AlreadyInstalled)
+    ));
+
+    let effect = emit_notice(&home, AtomicNoticeIntent(1234), 1234, &scope);
+    let body = route.message(&owners, &effect, 81);
+    assert_eq!(receive(&home, &route, &body), Ok(Posture::Performed));
+    assert_eq!(owners.handlers.load(Ordering::SeqCst), 2);
+    close(home, &execution);
+}
+
+#[test]
 fn expired_atomic_callback_principal_can_retry_after_renewal() {
     let owners = Owners::new();
     let lease = checkpoint_capture::lease(128 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let clock =
         WorthQueryAdmissionClock::from_sampler(Arc::new(TimeSampler::new(owners.now.clone())));
-    let (home, rail) = owners.open_with_admission_clock(
-        execution,
-        true,
-        &[Outcome::Acknowledged],
-        clock.clone(),
-    );
-    let scope = WorthQueryRequestScope::new(None, WorthQueryCancellationSource::new().token(), clock);
+    let (home, rail) =
+        owners.open_with_admission_clock(execution, true, &[Outcome::Acknowledged], clock.clone());
+    let scope =
+        WorthQueryRequestScope::new(None, WorthQueryCancellationSource::new().token(), clock);
     let schema = home.runtime().installed_schema();
     let authenticate = || {
         identity::inspection_authentication::authenticate_with_lifetime(

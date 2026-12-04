@@ -15,7 +15,7 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryInboundVerifierInstallationDenial,
 };
 use worth_query_execution::publication_boundary::inbound_completion::{
-    self, InboundCompletionRequest, InboundDomainPublication, InstalledInboundCompletion,
+    self, InboundCompletionRequest, InboundDomainPublication,
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
@@ -75,15 +75,12 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInboundOccurrences<'_, Sche
         {
             return Err(WorthQueryInboundVerifierInstallationDenial::CompletionOperationMismatch);
         }
-        let completion = InstalledInboundCompletion::new(
+        inbound_completion::install(
+            self.application,
+            outbox,
+            verifier,
             <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation::IDENTIFIER,
-            move |accepted| {
-                let Some(application) = accepted
-                    .application
-                    .downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<Schema>>(
-                ) else {
-                    return InboundDomainPublication::Refused;
-                };
+            move |application, accepted| {
                 let Some((principal, intent, key)) = map(
                     application.installed_schema(),
                     accepted.claims(),
@@ -93,8 +90,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInboundOccurrences<'_, Sche
                 };
                 publish_atomic(application, accepted, &principal, intent, &key)
             },
-        );
-        inbound_completion::install(self.application, outbox, verifier, completion)
+        )
     }
 }
 

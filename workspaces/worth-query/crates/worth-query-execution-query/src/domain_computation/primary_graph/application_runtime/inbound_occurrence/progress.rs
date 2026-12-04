@@ -1,5 +1,6 @@
 //! Owner-controlled continuation from one retained accepted occurrence.
 
+use super::super::inbound_publication::atomic::InboundCompletionPublisher;
 use std::sync::Arc;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
@@ -23,7 +24,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
         request: &WorthQueryRequestScope,
-        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
+        publisher: Option<&dyn InboundCompletionPublisher>,
     ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {
         use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture as Posture;
         let _retry = RetryCompletion(|| {
@@ -58,7 +59,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             phase,
             Arc::clone(&accepted),
             request,
-            outer,
+            publisher,
         );
         match outcome {
             terminal @ (WorthQueryInboundPublicationOutcome::AtomicPerformed

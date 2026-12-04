@@ -196,7 +196,7 @@ where
         })?;
         Ok(WorthQueryAdmittedInboundOccurrence {
             runtime: authenticated.runtime,
-            outer: authenticated.outer,
+            publisher: authenticated.publisher,
             envelope: authenticated.envelope,
             admission: Some(admission),
         })

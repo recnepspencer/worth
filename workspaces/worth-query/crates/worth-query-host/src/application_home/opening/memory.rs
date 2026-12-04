@@ -46,7 +46,7 @@ where
     };
     query
         .map(|query| {
-            retention.bind(query.runtime().commit_pulse());
+            retention.bind(query.runtime().product_runtime().commit_pulse());
             query
         })
         .map(|query| {

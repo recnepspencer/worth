@@ -20,22 +20,7 @@ where
             self.inner.execution().authority_identity(),
             operation,
             verifier,
-            None,
-        )
-    }
-
-    pub(crate) fn install_inbound_route<Operation, Input>(
-        &self,
-        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
-        completion: crate::publication_boundary::inbound_completion::InstalledInboundCompletion,
-    ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
-        self.inner.aftermath.install_verifier(
-            &self.inner.installed_schema.binding_identity(),
-            self.inner.execution().authority_identity(),
-            operation,
-            verifier,
-            Some(completion),
+            None::<(&'static str, fn())>,
         )
     }
 }

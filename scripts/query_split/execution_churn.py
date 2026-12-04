@@ -16,11 +16,7 @@ def score(crates, commits):
     packages, lines = {}, {}
     for lib in execution_libraries(crates):
         name = lib.parents[1].name
-        manifest = tomllib.loads((lib.parents[1] / 'Cargo.toml').read_text(encoding='utf-8'))
-        packages[name] = {
-            entry.get('package', dep) if isinstance(entry, dict) else dep
-            for dep, entry in manifest.get('dependencies', {}).items()
-        }
+        packages[name] = dependencies(lib.parents[1])
         if name in LAYERS:
             tree, test_families = families(lib)
             test_roots = [family.names for family in test_families]
@@ -42,6 +38,14 @@ def score(crates, commits):
         'median_reusable_lines': median(reusable),
         'full_recompile_commits': full,
         'full_recompile_rate': full / len(commits),
+    }
+
+
+def dependencies(package):
+    manifest = tomllib.loads((package / 'Cargo.toml').read_text(encoding='utf-8'))
+    return {
+        entry.get('package', dependency) if isinstance(entry, dict) else dependency
+        for dependency, entry in manifest.get('dependencies', {}).items()
     }
 
 

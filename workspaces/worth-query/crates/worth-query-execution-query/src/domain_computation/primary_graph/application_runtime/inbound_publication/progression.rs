@@ -1,4 +1,4 @@
-use super::atomic::InboundApplication;
+use super::atomic::InboundCompletionPublisher;
 use super::completion_publication::{CompletionPreparationDenial, PreparedCompletionPublication};
 use crate::domain_computation::execution_runtime::product_world::publication_denial::{
     WorthQueryProductPublicationDenial as PublicationDenial,
@@ -45,7 +45,7 @@ pub(in crate::domain_computation::primary_graph::application_runtime) use super:
 pub(super) enum CompletionEvidence<'a> {
     Signed(
         &'a Arc<WorthQueryAcceptedInboundOccurrence>,
-        Option<&'a InboundApplication>,
+        Option<&'a dyn InboundCompletionPublisher>,
     ),
     Transport(
         &'a InstalledTransportCompletion,
@@ -86,7 +86,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         phase: &WorthQueryAdvancementPhase<'_>,
         accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
         request: &WorthQueryRequestScope,
-        outer: Option<&InboundApplication>,
+        publisher: Option<&dyn InboundCompletionPublisher>,
     ) -> (Outcome, Option<PendingCompletion<'_>>) {
         let incarnation = match self.admit_completion_owner(accepted.owner()) {
             Ok(incarnation) => incarnation,
@@ -95,7 +95,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         match self.progress_completion(
             execution,
             phase,
-            CompletionEvidence::Signed(&accepted, outer),
+            CompletionEvidence::Signed(&accepted, publisher),
             incarnation,
             request,
         ) {
@@ -228,10 +228,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Err(_) => return Progress::Denied(Denial::ProductAdmission),
         };
         let lease = selected.product();
-        if let CompletionEvidence::Signed(accepted, outer) = evidence
+        if let CompletionEvidence::Signed(accepted, publisher) = evidence
             && accepted.completion_operation().is_some()
         {
-            let Some(outer) = outer else {
+            let Some(publisher) = publisher else {
                 return Progress::Denied(Denial::CompletionPreparation(
                     Preparation::DomainOperationRequired,
                 ));
@@ -246,7 +246,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return self.publish_atomic(
                 (publication_execution, phase),
                 request,
-                outer,
+                publisher,
                 lease_incarnation,
                 accepted,
                 pending,

@@ -16,6 +16,7 @@ mod equality_index_residency;
 mod execution_memory;
 mod home_retirement;
 mod inbound_installation;
+mod inbound_mutation;
 mod installed_package_export;
 mod managed_cleanup;
 mod operation_input_capture;
@@ -80,6 +81,7 @@ pub struct WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub(super) conditional_cleanup: conditional_cleanup::ConditionalRuntimeCleanup<Schema>,
     pub(crate) emergency_elevation_audit:
         std::sync::OnceLock<emergency_elevation_audit::EmergencyElevationAudit>,
+    pub(crate) inbound_mutations: inbound_mutation::InstalledInboundMutations<Schema>,
     pub(crate) inner: WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>,
 }
 
@@ -242,6 +244,7 @@ fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census
         owner.field::<std::sync::OnceLock<emergency_elevation_audit::EmergencyElevationAudit>>(
             "emergency_elevation_audit",
         );
+        owner.field::<inbound_mutation::InstalledInboundMutations<()>>("inbound_mutations");
         owner.field::<WorthQueryPrimaryGraphApplicationRuntimeInner<()>>("inner");
     }
 }

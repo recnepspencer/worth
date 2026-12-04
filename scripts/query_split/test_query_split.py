@@ -6,6 +6,7 @@ import unittest
 
 from coupling_graph import components, layering, upward_edges
 from crate_partition import Partition, path_module
+from execution_projection import score as project_execution
 from module_coupling import coupling, freeze, ratchet, report
 from split_candidates import balanced
 
@@ -99,6 +100,61 @@ class ExecutionFamilyCouplingTests(unittest.TestCase):
                 'worth_query_execution_lower::graph::alpha::Alpha',
                 'worth_query_execution_upper::graph::alpha::Local',
             })
+
+
+class ExecutionProjectionTests(unittest.TestCase):
+    def test_family_projects_relocated_sources_and_keeps_substrate_reach(self):
+        runtime = 'worth-query-execution-runtime'
+        layer = 'worth-query-execution-query'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            crates = root / 'workspaces/worth-query/crates'
+            for package, files in {
+                runtime: {'lib.rs': 'pub struct Runtime;\n'},
+                layer: {
+                    'lib.rs': 'pub mod read;\npub mod facts;\n',
+                    'read/mod.rs': (
+                        'pub struct Reading;\n'
+                        'pub fn read(_: crate::facts::Fact, '
+                        '_: worth_query_execution_runtime::Runtime) {}\n'
+                    ),
+                    'facts.rs': (
+                        'pub struct Fact;\n'
+                        'pub fn upward(_: crate::read::Reading) {}\n'
+                    ),
+                },
+            }.items():
+                source = crates / package / 'src'
+                source.mkdir(parents=True)
+                (source.parent / 'Cargo.toml').write_text(f'[package]\nname = "{package}"\n')
+                for name, body in files.items():
+                    path = source / name
+                    path.parent.mkdir(exist_ok=True)
+                    path.write_text(body)
+            policy = {
+                'order': ['read', 'kernel', 'substrate'],
+                'modules': {'read': ['read']},
+                'crates': {runtime: 'substrate'},
+            }
+            def edit(label, package, path):
+                return label, [(crates / package / path).relative_to(root).as_posix()]
+
+            commits = [
+                edit('read', layer, 'src/read/mod.rs'),
+                edit('deleted-read', layer, 'src/read/removed.rs'),
+                edit('runtime', runtime, 'src/lib.rs'),
+                edit('layer-manifest', layer, 'Cargo.toml'),
+            ]
+            result = project_execution(crates, root, policy, commits)
+            self.assertEqual(result['upward_references_to_remove'], {'kernel -> read': 1})
+            self.assertEqual(result['edit_reach'], {
+                'kernel': ['kernel', 'read'],
+                'read': ['read'],
+                runtime: ['read'],
+            })
+            self.assertEqual(result['production_lines'], {'kernel': 4, 'read': 2})
+            self.assertEqual(result['full_recompile_commits'], 1)
+            self.assertEqual(result['median_reusable_lines'], 4)
 
 
 class GraphTests(unittest.TestCase):
