@@ -48,6 +48,8 @@ pub struct InvariantRuntimeView<'a> {
     version_depth: usize,
     snapshot_pressure: bool,
     unique_field_audit: &'a [(crate::contracts::indexes::data::definition::DerivedIndexId, worth_foundational::facade::AspectValue)],
+    incoming_indexes: Option<&'a dyn crate::validation::custom_rule::incoming_aggregate::IncomingAggregateIndexes>,
+    incoming_candidate: Option<crate::validation::custom_rule::incoming_aggregate::IncomingAggregateCandidate<'a>>,
     names: Option<&'a dyn crate::validation::custom_rule::CustomInvariantNameSource>,
     admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,
     commit_origin: crate::contracts::runtime::operation_control::RelationalCommitOrigin,
@@ -125,10 +127,43 @@ impl<'a> InvariantRuntimeView<'a> {
             snapshot_pressure: inputs.snapshot_pressure,
             unique_field_audit: &[],
             names: None,
+            incoming_indexes: None,
+            incoming_candidate: None,
             admission_time: None,
             commit_origin:
                 crate::contracts::runtime::operation_control::RelationalCommitOrigin::Authored,
         }
+    }
+
+    pub fn with_incoming_indexes(
+        mut self,
+        indexes: &'a dyn crate::validation::custom_rule::incoming_aggregate::IncomingAggregateIndexes,
+    ) -> Self {
+        self.incoming_indexes = Some(indexes);
+        self
+    }
+
+    pub(crate) fn with_incoming_candidate<'round>(
+        &self,
+        candidate: crate::validation::custom_rule::incoming_aggregate::IncomingAggregateCandidate<
+            'round,
+        >,
+    ) -> InvariantRuntimeView<'round>
+    where
+        'a: 'round,
+    {
+        let mut view = self.clone();
+        view.incoming_candidate = Some(candidate);
+        view
+    }
+
+    pub(crate) fn incoming_aggregate(
+        &self,
+    ) -> Option<(
+        &'a dyn crate::validation::custom_rule::incoming_aggregate::IncomingAggregateIndexes,
+        crate::validation::custom_rule::incoming_aggregate::IncomingAggregateCandidate<'a>,
+    )> {
+        self.incoming_indexes.zip(self.incoming_candidate)
     }
 
     pub fn with_unique_field_audit(
@@ -212,6 +247,8 @@ impl<'a> InvariantRuntimeView<'a> {
             snapshot_pressure: self.snapshot_pressure,
             unique_field_audit: self.unique_field_audit,
             names: self.names,
+            incoming_indexes: self.incoming_indexes,
+            incoming_candidate: self.incoming_candidate,
             admission_time: self.admission_time,
             commit_origin: self.commit_origin,
         }

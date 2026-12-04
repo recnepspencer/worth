@@ -68,7 +68,7 @@ fn reconstruct_chain(
 ) -> Result<Option<super::super::payload_reconstruction::ReconstructedPayload>, Stop> {
     super::super::restoration_payload::validate_groups(
         runtime,
-        selected,
+        selected.as_view(),
         validated_history,
         context,
         schema,
@@ -120,7 +120,7 @@ fn reconstruct_chain(
             } => {
                 super::super::restoration_payload::validate_groups(
                     runtime,
-                    &current,
+                    current.as_view(),
                     validated_history,
                     context,
                     schema,

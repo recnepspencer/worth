@@ -2,8 +2,8 @@
 pub use crate::mvcc::{RelationalCallerAssociation, RelationalCallerAssociationRefusal};
 
 pub use crate::mvcc::{
-    AuthoredOwnedMemberKind, BranchBoundRelationalTransaction, CompanionBranchCell,
-    CompanionBranchCellSlot, CompanionBranchImage, CompanionCellEditStop,
+    AuthoredOwnedMemberKind, AuthoredRetirementAnchors, BranchBoundRelationalTransaction,
+    CompanionBranchCell, CompanionBranchCellSlot, CompanionBranchImage, CompanionCellEditStop,
     CompanionDerivedRootCleanup, CompanionDerivedRootInstalled,
     CompanionDerivedRootPreparationStop, CompanionDerivedRootStopped, CompanionPreflightStop,
     CompanionPublicationCompletion, CompanionPublicationCompletionObserver,

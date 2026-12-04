@@ -1,5 +1,9 @@
 /-
-proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/deltas.rs:120-187 sha256:77f15aa8b8675af6e9341239bff6430577852adcdb9ce85e6d25b7536857a44f
+proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/deltas.rs:120-177 sha256:93a3ce88a9b588b159cbfa0cbefcc481c8f20912d27ea9e58948d02a108c9b06
+proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/invariant_read.rs:16-120 sha256:c40f8ccce4a4ae1730c6c18db4f0834efae339999e129b71ceb0e370e56b4c35
+proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/preview_delta.rs:13-48 sha256:6a0d0a802bcd772fa3fddb333d7d97099d92416aec70cd2ca1950fa009e37a4b
+proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/preview_delta.rs:110-148 sha256:dcac27cc762094abe8e590ce938da152c5e8da0b19555351fbb7c713c77f407f
+proof-mirror: crates/worth-relational-branch/src/indexes/data/join_leg_state.rs:75-93 sha256:a711f1d7bda5ae8e627a45e88dada0508563ca9e8f55e36ea57d4274f8f089dc
 proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:51-90 sha256:500678a03aed27bfb30f7e9bac68813a89128b07acc2dac158eaf0984ed95c63
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/footprint.rs:65-71 sha256:d69c5c3471e9d760625f87fe6022d7c3d0d25cefa5a60c0a2a62bc2c28e018a3
 -/
@@ -145,5 +149,88 @@ theorem aba_refuses_reuse (index target : Nat) (first second : Summary) (changed
   apply affected_target_invalidates_span index target _ _ [] [_]
   · simpa
   · exact Or.inl rfl
+
+end IncomingRelationAggregate
+
+namespace IncomingRelationAggregate
+
+def zero : Summary := ⟨0, 0, 0, 0⟩
+
+theorem plus_assoc (a b c : Summary) :
+    (a.plus b).plus c = a.plus (b.plus c) := by
+  cases a
+  cases b
+  cases c
+  simp [Summary.plus, Int.add_assoc]
+
+theorem plus_comm (a b : Summary) : a.plus b = b.plus a := by
+  cases a
+  cases b
+  simp [Summary.plus, Int.add_comm]
+
+theorem zero_plus (a : Summary) : zero.plus a = a := by
+  cases a
+  simp [zero, Summary.plus]
+
+theorem fold_from (rows : List Summary) (base : Summary) :
+    rows.foldl Summary.plus base = base.plus (fold rows) := by
+  induction rows generalizing base with
+  | nil =>
+    rw [plus_comm]
+    exact (zero_plus base).symm
+  | cons row rest ih =>
+    change rest.foldl Summary.plus (base.plus row) =
+      base.plus (rest.foldl Summary.plus (zero.plus row))
+    rw [ih, ih, zero_plus, plus_assoc]
+
+def applyDeltas (base : Summary) (changed : List (Summary × Summary)) : Summary × Nat :=
+  match changed with
+  | [] => (base, 0)
+  | (before, after) :: rest =>
+    let (result, steps) := applyDeltas ((base.minus before).plus after) rest
+    (result, steps + 1)
+
+theorem delta_cancels_prior (untouched before after rest : Summary) :
+    (((untouched.plus before).plus rest).minus before).plus after =
+      (untouched.plus after).plus rest := by
+  rw [plus_assoc, plus_comm before rest, ← plus_assoc, remove_prior]
+  rw [plus_assoc, plus_comm rest after, ← plus_assoc]
+
+theorem delta_reduction_matches_full_scan (unaffected : Summary)
+    (changed : List (Summary × Summary)) :
+    applyDeltas (unaffected.plus (fold (changed.map Prod.fst))) changed =
+      (unaffected.plus (fold (changed.map Prod.snd)), changed.length) := by
+  induction changed generalizing unaffected with
+  | nil => rfl
+  | cons edit rest ih =>
+    rcases edit with ⟨before, after⟩
+    change (let (result, steps) :=
+      applyDeltas (((unaffected.plus (List.foldl Summary.plus (zero.plus before)
+        (rest.map Prod.fst))).minus before).plus after) rest
+      (result, steps + 1)) =
+        (unaffected.plus (List.foldl Summary.plus (zero.plus after)
+          (rest.map Prod.snd)), rest.length + 1)
+    rw [fold_from, fold_from, zero_plus, zero_plus, ← plus_assoc, delta_cancels_prior,
+      ih, plus_assoc]
+
+/-- A changed source needs at most two surviving edges to refute exclusivity.
+    Each inspected invalidated edge belongs to the touched removal set. -/
+def inspected : Nat → List Bool → Nat
+  | 0, _ => 0
+  | _ + 1, [] => 0
+  | needed + 1, removed :: rest =>
+    1 + inspected (if removed then needed + 1 else needed) rest
+
+theorem source_exclusivity_inspects_only_touched_removals_and_survivors
+    (removed : List Bool) (needed : Nat) :
+    inspected needed removed ≤ (removed.filter id).length + needed := by
+  induction removed generalizing needed with
+  | nil => cases needed <;> simp [inspected]
+  | cons edge rest ih =>
+    cases needed with
+    | zero => simp [inspected]
+    | succ needed =>
+      cases edge <;> simp [inspected] <;> have h := ih needed <;>
+        have h' := ih (needed + 1) <;> omega
 
 end IncomingRelationAggregate

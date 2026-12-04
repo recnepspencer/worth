@@ -96,7 +96,10 @@ pub(super) fn check(
                     execution,
                     installed,
                     &before,
-                    id,
+                    &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                        id,
+                        Vec::new(),
+                    ),
                     std::slice::from_ref(role),
                 )
                 .unwrap_err();
@@ -256,7 +259,16 @@ pub(super) fn check(
     // leave its descendants live; then S + {Rp,Sc} is still incomplete, never an orphaning success.
     if meanings.len() == 3 {
         let error = runtime
-            .readmit_authored_source_retirement(execution, installed, &before, all[0], &roster[..3])
+            .readmit_authored_source_retirement(
+                execution,
+                installed,
+                &before,
+                &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                    all[0],
+                    Vec::new(),
+                ),
+                &roster[..3],
+            )
             .unwrap_err();
         let TransactionCommitError::Publication { error, .. } = error else {
             panic!("{error:?}")

@@ -17,8 +17,8 @@ mod governance_court;
 pub(crate) mod handler;
 mod history_trace;
 mod invariant;
-mod item_ledger;
-mod item_ledger_court;
+pub(crate) mod item_ledger;
+pub(crate) mod item_ledger_court;
 mod live_merge_court;
 mod merge_history_court;
 mod merge_scaling;
@@ -85,7 +85,7 @@ fn on_each_medium(label: &str, court: impl Fn(Stockroom)) {
     court(Stockroom::open(Some(home_path(label)), 0));
 }
 
-fn home_path(label: &str) -> PathBuf {
+pub(crate) fn home_path(label: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("branch-merge-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
@@ -94,7 +94,7 @@ fn home_path(label: &str) -> PathBuf {
 
 impl Stockroom {
     /// A stockroom holding `unrelated` items no court touches.
-    fn open(path: Option<PathBuf>, unrelated: usize) -> Self {
+    pub(crate) fn open(path: Option<PathBuf>, unrelated: usize) -> Self {
         let clock = WorthQueryAdmissionClock::system();
         Self {
             home: program::open(path.as_deref(), &clock, unrelated),
@@ -105,7 +105,7 @@ impl Stockroom {
 
     /// Close a Directory Home and open what it recorded. A Memory Home has
     /// nothing to open again and is returned as it is.
-    fn reopened(self) -> Self {
+    pub(crate) fn reopened(self) -> Self {
         let Some(path) = self.path else {
             return Self { path: None, ..self };
         };

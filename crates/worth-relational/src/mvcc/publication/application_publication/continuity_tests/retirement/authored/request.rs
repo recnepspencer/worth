@@ -168,7 +168,13 @@ fn cascade_refuses_tampered_carried_origin_and_membership_records() {
             RequiredOutputRolePosture::Retire,
         );
         let mut selected = runtime
-            .readmit_authored_source_retirement(execution, &installed, &before, anchor, &roles)
+            .readmit_authored_source_retirement(
+                execution,
+                &installed,
+                &before,
+                &crate::facade::mvcc::AuthoredRetirementAnchors::declared(anchor, Vec::new()),
+                &roles,
+            )
             .unwrap()
             .unwrap();
         let mut tampered: crate::history::data::CanonicalRequiredOutputOrigin =

@@ -23,7 +23,11 @@ impl BranchBoundRelationalTransaction {
             self.batches(),
             self.intent.carries_identities(),
         )?;
-        let Some(batch) = expansion else {
+        let Some(owned_cascade::FundedCascadeBatch {
+            batch,
+            memory: _memory,
+        }) = expansion
+        else {
             return Ok(());
         };
         if batch.intents.is_empty() {
@@ -33,3 +37,6 @@ impl BranchBoundRelationalTransaction {
             .map_err(super::restage::staging)
     }
 }
+
+#[cfg(test)]
+mod tests;

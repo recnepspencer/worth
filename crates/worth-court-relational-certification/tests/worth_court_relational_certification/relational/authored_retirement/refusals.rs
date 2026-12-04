@@ -18,7 +18,16 @@ pub(super) fn check(
         .unwrap();
     let refuse = |selected: EntityId, roster: &[RequiredOutputRoleTarget], cause, subject| {
         let error = runtime
-            .readmit_authored_source_retirement(execution, installed, &basis, selected, roster)
+            .readmit_authored_source_retirement(
+                execution,
+                installed,
+                &basis,
+                &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                    selected,
+                    Vec::new(),
+                ),
+                roster,
+            )
             .unwrap_err();
         let TransactionCommitError::Publication { error, .. } = error else {
             panic!("expected typed publication refusal: {error:?}")
@@ -111,7 +120,10 @@ pub(super) fn check(
             &ExecutionRequest::serial(&limited),
             installed,
             &basis,
-            anchor,
+            &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                anchor,
+                Vec::new(),
+            ),
             roles,
         )
         .unwrap_err();

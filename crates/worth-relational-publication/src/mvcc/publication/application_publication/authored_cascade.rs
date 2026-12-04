@@ -5,6 +5,31 @@ use worth_execution::ExecutionRequest;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis;
 use worth_relational_contracts::internal_port as contracts;
 
+/// The declared retirement subject and every additional source in its closure.
+/// Construction carries intent. Native readmission authenticates each source.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AuthoredRetirementAnchors {
+    subject: EntityId,
+    additional: Vec<EntityId>,
+}
+
+impl AuthoredRetirementAnchors {
+    pub fn declared(subject: EntityId, additional: Vec<EntityId>) -> Self {
+        Self {
+            subject,
+            additional,
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = EntityId> + '_ {
+        std::iter::once(self.subject).chain(self.additional.iter().copied())
+    }
+
+    pub fn parts(&self) -> (EntityId, &[EntityId]) {
+        (self.subject, &self.additional)
+    }
+}
+
 #[derive(Debug)]
 pub struct RelationalAuthoredRetirement {
     pub(crate) roles: Vec<RequiredOutputRoleTarget>,
@@ -27,44 +52,16 @@ impl RelationalAuthoredRetirement {
 }
 
 impl AuthoredPublicationReads<'_> {
-    /// Native computes the complete opted-in source-scope closure before judging
-    /// the submitted roster. The anchor is a distinguished authored source.
+    /// Authenticate each explicitly declared source and its complete current closure.
     pub fn readmit_authored_source_retirement(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        anchor: EntityId,
+        anchors: &AuthoredRetirementAnchors,
         roles: &[RequiredOutputRoleTarget],
     ) -> Result<Option<RelationalAuthoredRetirement>, TransactionCommitError> {
-        self.readmit_authored_source_retirement_with_co_anchors(
-            execution,
-            installed,
-            basis,
-            anchor,
-            &[],
-            roles,
-        )
-    }
-
-    /// Each explicitly declared co-anchor is an independently authenticated authored source.
-    pub fn readmit_authored_source_retirement_with_co_anchors(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        installed: &RelationalInstalledApplicationPublicationAuthority,
-        basis: &AdmittedRelationalBranchBasis,
-        anchor: EntityId,
-        co_anchors: &[EntityId],
-        roles: &[RequiredOutputRoleTarget],
-    ) -> Result<Option<RelationalAuthoredRetirement>, TransactionCommitError> {
-        self.readmit_authored_retirement(
-            execution,
-            installed,
-            basis,
-            (anchor, co_anchors),
-            roles,
-            &[],
-        )
+        self.readmit_authored_retirement(execution, installed, basis, anchors, roles, &[])
     }
 
     /// The declared member kinds opt only this anchor into roster-only history.
@@ -74,11 +71,11 @@ impl AuthoredPublicationReads<'_> {
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        anchors: (EntityId, &[EntityId]),
+        anchors: &AuthoredRetirementAnchors,
         roles: &[RequiredOutputRoleTarget],
         kinds: &[super::AuthoredOwnedMemberKind],
     ) -> Result<Option<RelationalAuthoredRetirement>, TransactionCommitError> {
-        self.validate_authored_owned_members(execution, basis, anchors.0, kinds, roles)?;
+        self.validate_owned_member_roster(execution, basis, anchors, kinds, roles)?;
         self.readmit_authored_retirement(execution, installed, basis, anchors, roles, kinds)
     }
 
@@ -87,11 +84,11 @@ impl AuthoredPublicationReads<'_> {
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        anchors: (EntityId, &[EntityId]),
+        anchors: &AuthoredRetirementAnchors,
         roles: &[RequiredOutputRoleTarget],
         kinds: &[super::AuthoredOwnedMemberKind],
     ) -> Result<Option<RelationalAuthoredRetirement>, TransactionCommitError> {
-        let (anchor, co_anchors) = anchors;
+        let (anchor, co_anchors) = anchors.parts();
         let owned_members = !kinds.is_empty();
         if installed.runtime_instance_id != self.runtime_instance_id() {
             return Err(origin_denial("foreign installed source-retirement owner"));

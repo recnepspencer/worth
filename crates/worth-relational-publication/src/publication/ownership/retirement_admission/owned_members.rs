@@ -1,5 +1,7 @@
 //! Exact authored membership comes from live owner adjacency at the admitted basis.
-use crate::mvcc::publication::application_publication::AuthoredPublicationReads;
+use crate::mvcc::publication::application_publication::{
+    AuthoredPublicationReads, AuthoredRetirementAnchors,
+};
 use contracts::identity::data::primitives::KindId;
 use contracts::identity::data::record_ids::EntityId;
 use contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputRolePosture;
@@ -38,7 +40,25 @@ impl AuthoredPublicationReads<'_> {
         kinds: &[AuthoredOwnedMemberKind],
         roles: &[RequiredOutputRoleTarget],
     ) -> Result<(), TransactionCommitError> {
+        self.validate_owned_member_roster(
+            execution,
+            basis,
+            &AuthoredRetirementAnchors::declared(anchor, Vec::new()),
+            kinds,
+            roles,
+        )
+    }
+
+    pub(crate) fn validate_owned_member_roster(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        basis: &AdmittedRelationalBranchBasis,
+        anchors: &AuthoredRetirementAnchors,
+        kinds: &[AuthoredOwnedMemberKind],
+        roles: &[RequiredOutputRoleTarget],
+    ) -> Result<(), TransactionCommitError> {
         use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
+        let (subject, _) = anchors.parts();
         let reject = |cause, record| {
             TransactionCommitError::publication(PublicationError::authored_retirement(
                 cause, record,
@@ -49,17 +69,14 @@ impl AuthoredPublicationReads<'_> {
         {
             return Err(reject(
                 Cause::InvalidAuthoredAnchor,
-                RecordRef::Entity(anchor),
+                RecordRef::Entity(subject),
             ));
         }
-        basis
-            .demand_head_partition(execution, anchor.partition_id)
-            .map_err(crate::mvcc::publication::application_publication::custody::execution_stop)?;
         let axes = basis
             .owner_inner()
             .root
             .axes()
-            .ok_or_else(|| reject(Cause::InvalidAuthoredAnchor, RecordRef::Entity(anchor)))?;
+            .ok_or_else(|| reject(Cause::InvalidAuthoredAnchor, RecordRef::Entity(subject)))?;
         let state = InvariantStateView::new(
             basis,
             contracts::identity::data::primitives::VersionId(axes.storage_version),
@@ -67,38 +84,40 @@ impl AuthoredPublicationReads<'_> {
         use contracts::execution::request_stage::checkpoint;
         execution
             .run_native_with_checkpoint(|context| {
-                let mut roster = OwnedMemberRoster::new(anchor);
-                let edges = state.relation_candidates(anchor, false);
-                for &id in edges.iter() {
-                    checkpoint(context, kinds.len() as u64 + 1)
-                        .map_err(crate::mvcc::publication::application_publication::custody::execution_stop)?;
+                use crate::mvcc::publication::application_publication::custody::execution_stop as stop;
+                let mut roster = OwnedMemberRoster::new(subject);
+                for anchor in anchors.iter() {
+                    checkpoint(context, 1).map_err(stop)?;
                     basis
-                        .demand_head_partition(execution, id.partition_id)
-                        .map_err(crate::mvcc::publication::application_publication::custody::execution_stop)?;
-                    let edge = roster::owner_metadata(id, state.relation_metadata(id))?;
-                    if edge.target != anchor {
-                        continue;
+                        .demand_head_partition(execution, anchor.partition_id)
+                        .map_err(stop)?;
+                    if state.entity_metadata(anchor).is_none() {
+                        return Err(reject(Cause::InvalidAuthoredAnchor, RecordRef::Entity(anchor)));
                     }
-                    let Some(kind) = kinds
-                        .iter()
-                        .find(|kind| kind.owner_relation == edge.kind_id)
-                    else {
-                        continue;
-                    };
-                    basis
-                        .demand_head_partition(execution, edge.source.partition_id)
-                        .map_err(crate::mvcc::publication::application_publication::custody::execution_stop)?;
-                    roster.observe_member(
-                        edge.source,
-                        state
-                            .entity_metadata(edge.source)
-                            .map(|member| member.kind_id),
-                        kind.member_kind,
-                    )?;
+                    for &id in state.relation_candidates(anchor, false).iter() {
+                        checkpoint(context, kinds.len() as u64 + 1).map_err(stop)?;
+                        basis.demand_head_partition(execution, id.partition_id).map_err(stop)?;
+                        let edge = roster::owner_metadata(id, state.relation_metadata(id))?;
+                        if edge.target != anchor {
+                            continue;
+                        }
+                        let Some(kind) = kinds.iter().find(|kind| kind.owner_relation == edge.kind_id)
+                        else {
+                            continue;
+                        };
+                        basis.demand_head_partition(execution, edge.source.partition_id).map_err(stop)?;
+                        roster.observe_member(
+                            edge.source,
+                            state.entity_metadata(edge.source).map(|member| member.kind_id),
+                            kind.member_kind,
+                        )?;
+                    }
                 }
                 for role in roles.iter().filter(|role| {
                     role.posture == RequiredOutputRolePosture::Retire
                         && kinds.iter().any(|kind| kind.member_kind == role.kind)
+                        && !matches!(role.target, contracts::transactions::data::primitives::EntityReference::Existing(id)
+                            if anchors.iter().any(|anchor| anchor == id))
                 }) {
                     checkpoint(context, 1).map_err(crate::mvcc::publication::application_publication::custody::execution_stop)?;
                     roster.supply(role)?;

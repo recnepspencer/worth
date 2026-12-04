@@ -5,8 +5,7 @@ use std::collections::BTreeSet;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
 
 impl AuthoredPublicationReads<'_> {
-    /// Start from a source that owns a retiring publication. Other submitted
-    /// Retire targets outside current producer membership can join it.
+    /// Select the submitted sources that own a retiring publication.
     /// Native authenticates each candidate's birth, the roster and the deletes.
     pub fn select_authored_retirement_anchors(
         &self,
@@ -14,7 +13,7 @@ impl AuthoredPublicationReads<'_> {
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
         roles: &[RequiredOutputRoleTarget],
-    ) -> Result<Option<(EntityId, Vec<EntityId>)>, TransactionCommitError> {
+    ) -> Result<Option<AuthoredRetirementAnchors>, TransactionCommitError> {
         if installed.runtime_instance_id != self.runtime_instance_id() {
             return Err(origin_denial(
                 "foreign installed author for source retirement",
@@ -68,19 +67,25 @@ impl AuthoredPublicationReads<'_> {
                 }
                 type Denial = contracts::execution::denial_cause::RelationalExecutionDenialCause;
                 checkpoint(context, roots.len() as u64 + members.len() as u64)?;
-                let Some(anchor) = roots.difference(&members).next().copied() else {
-                    return Ok::<_, Denial>(None);
-                };
-                // Custody selects claims for every submitted record, including
-                // members whose own source is staying live.
-                let mut co_anchors = Vec::new();
-                for id in retired {
+                let mut selected = Vec::new();
+                for role in roles {
                     checkpoint(context, u64::from(usize::BITS))?;
-                    if id != anchor && !members.contains(&id) {
-                        co_anchors.push(id);
+                    if let (RequiredOutputRolePosture::Retire, EntityReference::Existing(id)) =
+                        (role.posture, &role.target)
+                        && !members.contains(id)
+                        && roots.remove(id)
+                    {
+                        selected.push(*id);
                     }
                 }
-                Ok(Some((anchor, co_anchors)))
+                let mut selected = selected.into_iter();
+                let Some(subject) = selected.next() else {
+                    return Ok::<_, Denial>(None);
+                };
+                Ok(Some(AuthoredRetirementAnchors::declared(
+                    subject,
+                    selected.collect(),
+                )))
             })
             .map_err(custody::execution_stop)?;
         anchors.map_err(crate::publication::ownership::request)

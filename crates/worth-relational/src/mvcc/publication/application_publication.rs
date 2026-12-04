@@ -5,7 +5,7 @@ pub use publication_appendix::{
 };
 pub(crate) use authored_publication_reads::AuthoredPublicationReads;
 pub use worth_relational_publication::internal_port::publication::ownership::retirement_admission::AuthoredOwnedMemberKind;
-pub use authored_cascade::RelationalAuthoredRetirement;
+pub use authored_cascade::{AuthoredRetirementAnchors, RelationalAuthoredRetirement};
 pub use worth_relational_publication::internal_port::publication::ownership::authored_restoration::RelationalAuthoredRestoration;
 pub use restored_producer_prior::RelationalRestoredProducerPrior;
 pub(crate) use worth_relational_contracts::internal_port::mvcc::publication::application_publication::{output_meaning, producing_implementation};

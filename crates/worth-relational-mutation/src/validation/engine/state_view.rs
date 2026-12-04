@@ -18,6 +18,10 @@ pub struct InvariantStateView<'state> {
 }
 
 impl<'state> InvariantStateView<'state> {
+    pub(crate) fn structural_state(&self) -> &StructuralStateView<'state> {
+        &self.selected
+    }
+
     pub fn new(
         state: &'state dyn CurrentPartitionAccess,
         version_id: crate::contracts::identity::data::primitives::VersionId,

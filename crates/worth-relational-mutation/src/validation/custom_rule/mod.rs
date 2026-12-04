@@ -3,6 +3,7 @@
 pub mod affected_record_filter;
 pub mod derived_changes;
 pub mod execution_context;
+pub mod incoming_aggregate;
 pub use worth_relational_contracts::internal_port::validation::custom_rule::interruption::CustomInvariantInterruption;
 pub mod read_budget;
 pub use read_budget::{CustomInvariantNativeCheckpointDenial, CustomInvariantReadBudget};

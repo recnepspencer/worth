@@ -1,5 +1,6 @@
 //! Atomic source/realization retirement through the public Native boundary.
 mod application_delta;
+mod co_anchor_rosters;
 mod co_anchors;
 mod corruption_subjects;
 mod independent_source;
@@ -280,8 +281,13 @@ fn require_atomic_retirement(depth: usize) {
         &selected_meanings,
         &publication_ids.borrow()[..depth],
     );
-    let result =
-        runtime.readmit_authored_source_retirement(execution, &installed, &basis, source, &roles);
+    let result = runtime.readmit_authored_source_retirement(
+        execution,
+        &installed,
+        &basis,
+        &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(source, Vec::new()),
+        &roles,
+    );
     let (_, after) = runtime
         .observe_branch(&runtime.main_branch_identity())
         .unwrap();

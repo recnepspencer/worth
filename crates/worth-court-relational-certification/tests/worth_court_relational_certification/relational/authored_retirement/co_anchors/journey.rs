@@ -177,12 +177,14 @@ impl InstalledHistory {
             .1;
         let predecessor = self
             .runtime
-            .readmit_authored_source_retirement_with_co_anchors(
+            .readmit_authored_source_retirement(
                 execution,
                 &self.installed,
                 &basis,
-                roster.sources[0],
-                &roster.sources[1..],
+                &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                    roster.sources[0],
+                    (&roster.sources[1..]).to_vec(),
+                ),
                 &roles,
             )
             .unwrap()

@@ -266,10 +266,10 @@ impl AuthoredPublicationReads<'_> {
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        anchor: EntityId,
-        co_anchors: &[EntityId],
+        anchors: &super::AuthoredRetirementAnchors,
         roles: &[RequiredOutputRoleTarget],
     ) -> Result<RelationalAuthoredCoupledOwners, TransactionCommitError> {
+        let (anchor, co_anchors) = anchors.parts();
         execution
             .in_scope(|_| {
                 let SelectedAuthoredRetirement {

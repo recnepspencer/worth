@@ -284,7 +284,10 @@ impl World {
                 execution,
                 &self.installed,
                 &self.basis(),
-                self.source,
+                &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                    self.source,
+                    Vec::new(),
+                ),
                 &roles,
             )
             .unwrap()

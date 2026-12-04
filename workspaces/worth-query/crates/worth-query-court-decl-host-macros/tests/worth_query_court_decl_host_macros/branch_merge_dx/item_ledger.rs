@@ -81,6 +81,50 @@ pub fn evaluations() -> Vec<WorthQueryInvariantProjectionWork> {
     EVALUATIONS.with(|reads| reads.take())
 }
 
+#[derive(Default)]
+pub(crate) struct AggregateSamples {
+    pub allocations: usize,
+    pub bytes: usize,
+    pub sums: Vec<(i64, u64)>,
+}
+
+thread_local! {
+    static AGGREGATE_SAMPLES: RefCell<Option<AggregateSamples>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn measure_aggregate_reads(body: impl FnOnce()) -> AggregateSamples {
+    AGGREGATE_SAMPLES.with(|slot| *slot.borrow_mut() = Some(AggregateSamples::default()));
+    body();
+    AGGREGATE_SAMPLES.with(|slot| slot.take().unwrap())
+}
+
+fn observe_aggregate(
+    read: impl FnOnce() -> Result<
+        worth_query_host::facade::application_invariants::WorthQueryInvariantAggregate<i64>,
+        worth_query_host::facade::application_invariants::WorthQueryInvariantAccessDenial,
+    >,
+) -> Result<
+    worth_query_host::facade::application_invariants::WorthQueryInvariantAggregate<i64>,
+    worth_query_host::facade::application_invariants::WorthQueryInvariantAccessDenial,
+> {
+    if AGGREGATE_SAMPLES.with(|slot| slot.borrow().is_none()) {
+        return read();
+    }
+    let mut output = None;
+    let (allocations, bytes) = crate::cost::measure(|| output = Some(read()));
+    let output = output.unwrap();
+    AGGREGATE_SAMPLES.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let sample = slot.as_mut().unwrap();
+        sample.allocations += allocations;
+        sample.bytes += bytes;
+        if let Ok(value) = &output {
+            sample.sums.push((*value.value(), value.source_count()));
+        }
+    });
+    output
+}
+
 pub struct Rule {
     item: WorthQueryApplicationInvariantEntityBinding<StockSchema, Item>,
     stock:
@@ -102,7 +146,7 @@ impl WorthQueryApplicationInvariantRule<StockSchema> for Rule {
         let proposed = planner.proposed();
         let items = proposed.touched_entities_of(&self.item)?;
         for item in &items {
-            proposed.summarize_exclusive_incoming(&self.stock, item)?;
+            observe_aggregate(|| proposed.summarize_exclusive_incoming(&self.stock, item))?;
         }
         Ok(items)
     }
@@ -115,7 +159,8 @@ impl WorthQueryApplicationInvariantRule<StockSchema> for Rule {
         let proposed = context.proposed();
         let mut overdrawn = false;
         for item in items {
-            let stock = proposed.summarize_exclusive_incoming(&self.stock, item)?;
+            let stock =
+                observe_aggregate(|| proposed.summarize_exclusive_incoming(&self.stock, item))?;
             overdrawn |= *stock.value() < 0;
         }
         EVALUATIONS.with(|reads| reads.borrow_mut().push(context.reads()));

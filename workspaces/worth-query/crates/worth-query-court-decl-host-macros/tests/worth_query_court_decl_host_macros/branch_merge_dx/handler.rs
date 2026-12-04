@@ -248,6 +248,17 @@ fn build(
         Edit::RelinkMovement(_) => {
             writer.link(Moves::reference(), edge(), movement.unwrap(), &item)
         }
+        Edit::SeedMovements(count) => {
+            for ordinal in 0..*count {
+                let id = format!("{}-{}-{ordinal}", input.sku, input.by);
+                let key = WorthQueryApplicationEntityKey::new(id.clone()).expect("a movement key");
+                let movement = writer.create_entity(Movement::reference(), key)?;
+                writer.initialize_field(&movement, MovementRow::COL.movement_id, id.clone())?;
+                writer.initialize_field(&movement, MovementRow::COL.quantity, 1)?;
+                writer.link(Moves::reference(), id, &movement, &item)?;
+            }
+            Ok(())
+        }
         Edit::Move(quantity) => {
             let id = format!("{}-{}", input.sku, input.by);
             let key = WorthQueryApplicationEntityKey::new(id.clone()).expect("a movement key");

@@ -6,10 +6,9 @@ use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
 };
 use worth_relational::facade::{
-    identity::EntityId, mvcc::CompanionPreflightStop, transactions::EntityReference,
+    mvcc::{AuthoredRetirementAnchors, CompanionPreflightStop},
+    transactions::EntityReference,
 };
-
-pub(super) type AuthoredRetirementAnchors = (EntityId, Vec<EntityId>);
 
 pub(super) enum AuthoredRetirementSelection {
     Declared(Option<AuthoredRetirementAnchors>),
@@ -53,9 +52,12 @@ pub(super) fn authored_anchor(
 ) -> Result<AuthoredRetirementSelection, CompanionPreflightStop> {
     if let Some(prepared) = attempt.recorded_reverse() {
         return Ok(AuthoredRetirementSelection::Declared(
-            prepared
-                .authored_retirement_anchor()
-                .map(|anchor| (anchor, prepared.authored_retirement_co_anchors())),
+            prepared.authored_retirement_anchor().map(|anchor| {
+                AuthoredRetirementAnchors::declared(
+                    anchor,
+                    prepared.authored_retirement_co_anchors(),
+                )
+            }),
         ));
     }
     let Some(identity) = attempt.authored_correction_identity() else {
@@ -92,7 +94,10 @@ fn declared_anchor(
         let Some(anchor) = members.next() else {
             return Ok(None);
         };
-        return Ok(Some((anchor, members.collect())));
+        return Ok(Some(AuthoredRetirementAnchors::declared(
+            anchor,
+            members.collect(),
+        )));
     }
     let parts = identity.parts();
     if parts.source_posture != Posture::Retire {
@@ -144,7 +149,7 @@ fn declared_anchor(
             co_anchors.push(id);
         }
     }
-    Ok(target.map(|anchor| (anchor, co_anchors)))
+    Ok(target.map(|anchor| AuthoredRetirementAnchors::declared(anchor, co_anchors)))
 }
 
 impl WorthQueryPrimaryGraphApplicationAttempt {

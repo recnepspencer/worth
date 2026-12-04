@@ -337,7 +337,7 @@ fn tail_replay_gap_admission_cannot_replace_a_different_canonical_effect() {
 
 pub(super) fn replay_owned_output(
     retire: bool,
-    tamper: fn(&mut crate::history::data::CanonicalCommitEnvelopeBody),
+    tamper: impl FnOnce(&mut crate::history::data::CanonicalCommitEnvelopeBody),
 ) -> Result<(), String> {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

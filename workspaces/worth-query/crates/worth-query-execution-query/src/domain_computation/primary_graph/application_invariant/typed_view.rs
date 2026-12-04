@@ -123,8 +123,8 @@ impl<Schema, Relation, From, To>
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ViewPosture {
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum ViewPosture {
     Proposed,
     Committed,
 }

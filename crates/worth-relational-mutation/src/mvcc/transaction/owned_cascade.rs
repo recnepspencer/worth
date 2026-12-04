@@ -3,8 +3,11 @@
 //! The closure becomes ordinary staged deletions before plan normalization, so
 //! footprint, lineage, integrity, publication and replay judge one explicit
 //! plan. A refusal leaves the transaction's authored intents unchanged.
-use std::collections::{BTreeMap, BTreeSet};
-use worth_execution::ExecutionRequest;
+use std::collections::BTreeSet;
+use worth_execution::{
+    ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionOrderedMapDenial, ExecutionRequest,
+};
+use worth_foundational::allocation_layout::{copied_str_bytes, vec_bytes};
 use worth_relational_branch::internal_port::branch::structural_state::{
     StructuralStateView, VisibleRelationMetadata,
 };
@@ -26,6 +29,10 @@ use crate::contracts::transactions::data::outcomes::{
 use crate::contracts::transactions::data::primitives::WorkerIntentBatch;
 use crate::validation::unique_field_probes::charge;
 
+use super::normalized_plan::{copy_overflow, request_denial, reserve_copy};
+
+mod contract_fold;
+
 const CASCADE_WORKER: &str = "relational-owned-cascade";
 
 /// The deletions that complete `staged` under its cascading owner relations,
@@ -41,9 +48,12 @@ pub fn expand(
     view: &StructuralStateView<'_>,
     staged: &[WorkerIntentBatch],
     require_explicit: bool,
-) -> Result<Option<WorkerIntentBatch>, TransactionCommitError> {
-    let staged = StagedRemovals::of(staged);
-    if staged.entities.is_empty() || !declares_cascade(schema) {
+) -> Result<Option<FundedCascadeBatch>, TransactionCommitError> {
+    if !declares_cascade(schema) {
+        return Ok(None);
+    }
+    let staged = StagedRemovals::of(execution, staged)?;
+    if staged.entities.is_empty() {
         return Ok(None);
     }
     let closure = OwnedClosure::discover(execution, schema, view, &staged, require_explicit)?;
@@ -51,74 +61,132 @@ pub fn expand(
         return Ok(None);
     }
     let internal = closure.internal_relations(execution, schema, view, &staged)?;
-    Ok(Some(closure.into_batch(internal, &staged)))
+    closure.into_batch(execution, internal, &staged).map(Some)
 }
 
 fn declares_cascade(schema: &RelationalSchemaRegistry) -> bool {
     schema.owner_relation_kinds().values().any(cascades)
 }
 
+/// The contract group determines whether an incumbent edge can cause an
+/// implicit child deletion. An explicitly released edge does not participate.
+#[derive(Default)]
+struct EndpointDeletionContracts {
+    cascades: bool,
+    rejects_live_incidence: bool,
+    requires_same_commit_removal: bool,
+}
+
+impl EndpointDeletionContracts {
+    fn of(registration: &RelationKindRegistration) -> Self {
+        let mut result = Self::default();
+        for contract in &registration
+            .relation_integrity
+            .endpoint_deletion_integrity_contracts
+        {
+            let (cascade, veto) = match contract.mode {
+                Mode::CascadeDeleteEntities => (true, false),
+                Mode::RejectDeleteWithLiveRelations => (false, true),
+                Mode::RequireRelationDeletionInSameCommit => {
+                    result.requires_same_commit_removal = true;
+                    (false, false)
+                }
+                Mode::RequireRelationRetirement => (false, false),
+                _ => (false, true),
+            };
+            (result.cascades, result.rejects_live_incidence) = contract_fold::record(
+                result.cascades,
+                result.rejects_live_incidence,
+                cascade,
+                veto,
+            );
+        }
+        result
+    }
+
+    fn needs_internal_removal(&self) -> bool {
+        self.cascades || self.rejects_live_incidence || self.requires_same_commit_removal
+    }
+}
+
 fn cascades(registration: &RelationKindRegistration) -> bool {
-    deletion_mode(registration) == Some(Mode::CascadeDeleteEntities)
+    EndpointDeletionContracts::of(registration).cascades
 }
 
-fn deletion_mode(registration: &RelationKindRegistration) -> Option<Mode> {
-    registration
-        .relation_integrity
-        .endpoint_deletion_integrity_contracts
-        .first()
-        .map(|contract| contract.mode)
+type CascadeSet<T> = ExecutionOrderedMap<T, ()>;
+
+/// Holds backing authority until the transaction accepts the expanded batch.
+pub struct FundedCascadeBatch {
+    pub batch: WorkerIntentBatch,
+    pub memory: Option<ExecutionMemoryReservation>,
 }
 
-/// Owned edges and edges that would refuse their endpoint's deletion are
-/// removed explicitly. Every other internal edge leaves through its relation's
-/// ordinary endpoint-deletion policy.
-fn needs_removal(registration: &RelationKindRegistration) -> bool {
-    matches!(
-        deletion_mode(registration),
-        Some(
-            Mode::CascadeDeleteEntities
-                | Mode::RejectDeleteWithLiveRelations
-                | Mode::RequireRelationDeletionInSameCommit
-        )
-    )
+fn insert<T: Ord + Copy>(
+    set: &mut CascadeSet<T>,
+    value: T,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<bool, TransactionCommitError> {
+    if set.contains_key(&value) {
+        return Ok(false);
+    }
+    set.insert_cloned_native_for_request(&value, &(), *execution)
+        .map_err(ordered_denial)?;
+    Ok(true)
+}
+
+fn ordered_denial(cause: ExecutionOrderedMapDenial) -> TransactionCommitError {
+    match cause {
+        ExecutionOrderedMapDenial::Request(stop) => request_denial(stop),
+        ExecutionOrderedMapDenial::CapacityOverflow => copy_overflow(),
+        ExecutionOrderedMapDenial::Allocation(denial) => {
+            crate::contracts::execution::denial::allocation_commit_error(
+                TransactionCommitError::conflict(CommitConflict::new(
+                    ConflictClass::ExecutionAllocationDenied { denial },
+                )),
+            )
+        }
+    }
 }
 
 struct StagedRemovals {
-    entities: BTreeSet<EntityId>,
+    entities: CascadeSet<EntityId>,
     /// Relations the author already removes or moves in this transaction.
-    released: BTreeSet<RelationId>,
+    released: CascadeSet<RelationId>,
 }
 
 impl StagedRemovals {
-    fn of(batches: &[WorkerIntentBatch]) -> Self {
+    fn of(
+        execution: &ExecutionRequest<'_, '_>,
+        batches: &[WorkerIntentBatch],
+    ) -> Result<Self, TransactionCommitError> {
         let mut removals = Self {
-            entities: BTreeSet::new(),
-            released: BTreeSet::new(),
+            entities: CascadeSet::default(),
+            released: CascadeSet::default(),
         };
         for intent in batches.iter().flat_map(|batch| &batch.intents) {
+            charge(execution, 1).map_err(request_denial)?;
             match intent {
                 MutationIntent::Entity(EntityMutationIntent::Delete(delete)) => {
-                    removals.entities.insert(delete.entity_id);
+                    insert(&mut removals.entities, delete.entity_id, execution)?;
                 }
                 MutationIntent::Relation(RelationMutationIntent::Delete(delete)) => {
-                    removals.released.insert(delete.relation_id);
+                    insert(&mut removals.released, delete.relation_id, execution)?;
                 }
                 MutationIntent::Relation(RelationMutationIntent::UpdateEndpoints(update)) => {
-                    removals.released.insert(update.relation_id);
+                    insert(&mut removals.released, update.relation_id, execution)?;
                 }
                 _ => {}
             }
         }
-        removals
+        Ok(removals)
     }
 }
 
 struct OwnedClosure {
     /// Every staged deletion plus every owned descendant.
-    members: BTreeSet<EntityId>,
+    members: CascadeSet<EntityId>,
     /// Descendants reached through a cascading relation.
-    children: BTreeSet<EntityId>,
+    children: CascadeSet<EntityId>,
 }
 
 impl OwnedClosure {
@@ -131,28 +199,33 @@ impl OwnedClosure {
     ) -> Result<Self, TransactionCommitError> {
         let mut closure = Self {
             members: staged.entities.clone(),
-            children: BTreeSet::new(),
+            children: CascadeSet::default(),
         };
         let mut frontier = staged.entities.clone();
-        while let Some(owner) = frontier.pop_first() {
-            for edge in live_edges(execution, view, owner, false)? {
-                let owns = !staged.released.contains(&edge.relation_id)
-                    && schema
-                        .relation_registration(edge.kind_id)
-                        .is_ok_and(cascades);
-                if !owns {
-                    continue;
+        while let Some((&owner, ())) = frontier.entry_at(0) {
+            frontier
+                .remove_for_request(&owner, *execution)
+                .map_err(ordered_denial)?;
+            visit_live_edges(execution, view, owner, false, |edge| {
+                if staged.released.contains_key(&edge.relation_id) {
+                    return Ok(());
                 }
-                if require_explicit {
-                    // The draft must have settled this incumbent edge too.
-                    // Refuse before adding a record outside the reviewed delta.
+                let Ok(registration) = schema.relation_registration(edge.kind_id) else {
+                    return Ok(());
+                };
+                let contracts = EndpointDeletionContracts::of(registration);
+                if !contracts.cascades {
+                    return Ok(());
+                }
+                if require_explicit || contracts.rejects_live_incidence {
                     return Err(restricted(edge.source, edge.relation_id, edge.kind_id).into());
                 }
-                closure.children.insert(edge.source);
-                if closure.members.insert(edge.source) {
-                    frontier.insert(edge.source);
+                insert(&mut closure.children, edge.source, execution)?;
+                if insert(&mut closure.members, edge.source, execution)? {
+                    insert(&mut frontier, edge.source, execution)?;
                 }
-            }
+                Ok(())
+            })?;
         }
         Ok(closure)
     }
@@ -165,33 +238,31 @@ impl OwnedClosure {
         schema: &RelationalSchemaRegistry,
         view: &StructuralStateView<'_>,
         staged: &StagedRemovals,
-    ) -> Result<BTreeSet<RelationId>, TransactionCommitError> {
-        let mut internal = BTreeSet::new();
-        for child in &self.children {
-            let mut incident = BTreeMap::<RelationId, VisibleRelationMetadata>::new();
+    ) -> Result<CascadeSet<RelationId>, TransactionCommitError> {
+        let mut internal = CascadeSet::default();
+        for &child in self.children.keys() {
             for outgoing in [true, false] {
-                for edge in live_edges(execution, view, *child, outgoing)? {
-                    incident.insert(edge.relation_id, edge);
-                }
-            }
-            for (relation, edge) in incident {
-                if staged.released.contains(&relation)
-                    || schema.owner_native_private_kinds().contains(&edge.kind_id)
-                {
-                    continue;
-                }
-                let Ok(registration) = schema.relation_registration(edge.kind_id) else {
-                    continue;
-                };
-                let inside =
-                    self.members.contains(&edge.source) && self.members.contains(&edge.target);
-                if inside && needs_removal(registration) {
-                    internal.insert(relation);
-                } else if !inside
-                    && deletion_mode(registration) == Some(Mode::RejectDeleteWithLiveRelations)
-                {
-                    return Err(restricted(*child, relation, edge.kind_id).into());
-                }
+                visit_live_edges(execution, view, child, outgoing, |edge| {
+                    let relation = edge.relation_id;
+                    if staged.released.contains_key(&relation)
+                        || schema.owner_native_private_kinds().contains(&edge.kind_id)
+                    {
+                        return Ok(());
+                    }
+                    let Ok(registration) = schema.relation_registration(edge.kind_id) else {
+                        return Ok(());
+                    };
+                    let contracts = EndpointDeletionContracts::of(registration);
+                    let inside = self.members.contains_key(&edge.source)
+                        && self.members.contains_key(&edge.target);
+                    if contracts.rejects_live_incidence {
+                        return Err(restricted(child, relation, edge.kind_id).into());
+                    }
+                    if inside && contracts.needs_internal_removal() {
+                        insert(&mut internal, relation, execution)?;
+                    }
+                    Ok(())
+                })?;
             }
         }
         Ok(internal)
@@ -199,46 +270,57 @@ impl OwnedClosure {
 
     fn into_batch(
         self,
-        internal: BTreeSet<RelationId>,
+        execution: &ExecutionRequest<'_, '_>,
+        internal: CascadeSet<RelationId>,
         staged: &StagedRemovals,
-    ) -> WorkerIntentBatch {
+    ) -> Result<FundedCascadeBatch, TransactionCommitError> {
+        let children = || {
+            self.children
+                .keys()
+                .filter(|child| !staged.entities.contains_key(child))
+        };
+        let count = internal
+            .len()
+            .checked_add(children().count())
+            .ok_or_else(copy_overflow)?;
+        let bytes = vec_bytes::<MutationIntent>(count)
+            .and_then(|bytes| bytes.checked_add(copied_str_bytes(CASCADE_WORKER)));
+        let memory = reserve_copy(execution, bytes)?;
         let mut batch = WorkerIntentBatch::new(CASCADE_WORKER);
-        batch.intents = internal
-            .into_iter()
-            .map(|relation_id| {
-                MutationIntent::Relation(RelationMutationIntent::Delete(DeleteRelationIntent {
-                    relation_id,
-                }))
-            })
-            .chain(
-                self.children
-                    .into_iter()
-                    .filter(|child| !staged.entities.contains(child))
-                    .map(|entity_id| {
-                        MutationIntent::Entity(EntityMutationIntent::Delete(DeleteEntityIntent {
-                            entity_id,
-                        }))
-                    }),
-            )
-            .collect();
-        batch
+        batch.intents = Vec::with_capacity(count);
+        batch.intents.extend(internal.keys().map(|&relation_id| {
+            MutationIntent::Relation(RelationMutationIntent::Delete(DeleteRelationIntent {
+                relation_id,
+            }))
+        }));
+        batch.intents.extend(children().map(|&entity_id| {
+            MutationIntent::Entity(EntityMutationIntent::Delete(DeleteEntityIntent {
+                entity_id,
+            }))
+        }));
+        Ok(FundedCascadeBatch { batch, memory })
     }
 }
 
-fn live_edges(
+fn visit_live_edges(
     execution: &ExecutionRequest<'_, '_>,
     view: &StructuralStateView<'_>,
     entity: EntityId,
     outgoing: bool,
-) -> Result<Vec<VisibleRelationMetadata>, TransactionCommitError> {
-    let count = view.relation_candidate_count(entity, outgoing) as u64;
-    charge(execution, count.saturating_add(1)).map_err(super::normalized_plan::request_denial)?;
-    Ok(view
-        .gather_relation_candidates(entity, outgoing)
-        .into_iter()
-        .filter_map(|relation| view.relation_metadata(relation))
-        .filter(|edge| entity == if outgoing { edge.source } else { edge.target })
-        .collect())
+    mut visit: impl FnMut(VisibleRelationMetadata) -> Result<(), TransactionCommitError>,
+) -> Result<(), TransactionCommitError> {
+    let prepare = |work, _| charge(execution, work).map_err(request_denial);
+    for layer in view.relation_candidate_layers(entity, outgoing) {
+        let mut candidates = layer.try_iter(prepare)?;
+        while let Some(&relation) = candidates.try_next(prepare)? {
+            if let Some(edge) = view.relation_metadata(relation)
+                && entity == if outgoing { edge.source } else { edge.target }
+            {
+                visit(edge)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn restricted(child: EntityId, blocking: RelationId, kind: KindId) -> CommitConflict {
@@ -266,7 +348,7 @@ pub fn retirement_descendants(
     }
     let mut children = BTreeSet::new();
     while let Some(owner) = roots.pop_first() {
-        for edge in live_edges(execution, before, owner, false)? {
+        visit_live_edges(execution, before, owner, false, |edge| {
             if deleted_children.contains(&edge.source)
                 && !moved_edges.contains(&edge.relation_id)
                 && schema
@@ -276,7 +358,8 @@ pub fn retirement_descendants(
             {
                 roots.insert(edge.source);
             }
-        }
+            Ok(())
+        })?;
     }
     Ok(children)
 }

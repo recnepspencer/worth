@@ -119,3 +119,47 @@ fn tail_replay_refuses_ownership_evidence_its_recorded_publication_does_not_deri
         assert!(refusal.contains(&expected), "{refusal}");
     }
 }
+
+#[test]
+fn replay_rejects_a_birth_with_a_different_predecessor_digest() {
+    use worth_dst::{DstRunner, Seed, Spec};
+
+    for seed in 0..256 {
+        DstRunner::run(&Spec::new(Seed::new(seed), 1_700_000_000, 1), |_, run| {
+            let locus = run.rng().pick(&[0, 7, 15, 23, 31]);
+            let refusal = replay_owned_output(false, |body| {
+                use worth_relational_branch::internal_port::branch::{
+                    basis_descriptor::{
+                        RelationalBranchBasisDescriptor, RelationalLiveBranchBasisDescriptorAxes,
+                    },
+                    basis_descriptor_owner::RelationalBranchBasisDescriptorOwnerPort as _,
+                };
+                let origin =
+                    Arc::get_mut(body.owner_required_output_origin_mut().as_mut().unwrap())
+                        .expect("the decoded birth has one owner");
+                let basis = &origin.basis;
+                let mut digest = basis.schema_commitment();
+                digest[locus] ^= 1;
+                origin.basis = RelationalBranchBasisDescriptor::with_recorded_posture(
+                    RelationalLiveBranchBasisDescriptorAxes {
+                        runtime_instance_id: basis.runtime_instance_id(),
+                        branch_id: basis.shared_branch_id().clone(),
+                        reference: basis.reference().clone(),
+                        truth_version: basis.truth_version(),
+                        root_identity: basis.root_identity(),
+                        schema_commitment: digest,
+                        visibility_commitment: basis.visibility_commitment(),
+                    },
+                    basis.posture(),
+                );
+            })
+            .expect_err("replay must bind a birth to the independently recovered predecessor");
+            assert!(
+                refusal.contains("output publication basis differs"),
+                "{refusal}"
+            );
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .unwrap();
+    }
+}

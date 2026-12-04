@@ -18,6 +18,7 @@ pub(super) struct RelationChange {
     pub(super) id: RelationId,
 }
 
+#[derive(Default)]
 pub struct ChangeRouting {
     entities: BTreeMap<KindId, Vec<EntityChange>>,
     relations: BTreeMap<KindId, Vec<RelationChange>>,
@@ -122,6 +123,81 @@ impl ChangeRouting {
             }
         }
         Ok(routed)
+    }
+
+    pub(super) fn for_candidate(
+        before: &worth_relational_branch::internal_port::branch::structural_state::StructuralStateView<'_>,
+        after: &worth_relational_branch::internal_port::branch::structural_state::StructuralStateView<'_>,
+        working: &worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState,
+        work: &mut MaintenanceWork<'_, '_, '_>,
+    ) -> Result<Self, Denial> {
+        let mut routing = Self::default();
+        for (&partition, journal) in working.mutation_journal().iter() {
+            for &slot in &journal.entity_slots {
+                work.charge(1)?;
+                let old = before.entity_metadata_for_slot(partition, slot);
+                let new = after.entity_metadata_for_slot(partition, slot);
+                if let Some(old) = &old {
+                    insert(
+                        &mut routing.entities,
+                        old.kind_id,
+                        EntityChange {
+                            id: old.entity_id,
+                            old: Some(old.kind_id),
+                            new: new
+                                .as_ref()
+                                .filter(|new| new.entity_id == old.entity_id)
+                                .map(|new| new.kind_id),
+                        },
+                        work,
+                    )?;
+                }
+                if let Some(new) = new
+                    && old.is_none_or(|old| old.entity_id != new.entity_id)
+                {
+                    insert(
+                        &mut routing.entities,
+                        new.kind_id,
+                        EntityChange {
+                            id: new.entity_id,
+                            old: None,
+                            new: Some(new.kind_id),
+                        },
+                        work,
+                    )?;
+                }
+            }
+            for &slot in &journal.relation_slots {
+                work.charge(1)?;
+                let old = before.relation_metadata_for_slot(partition, slot);
+                let new = after.relation_metadata_for_slot(partition, slot);
+                if let Some(old) = &old {
+                    insert(
+                        &mut routing.relations,
+                        old.kind_id,
+                        RelationChange {
+                            id: old.relation_id,
+                        },
+                        work,
+                    )?;
+                }
+                if let Some(new) = new
+                    && old.is_none_or(|old| {
+                        old.relation_id != new.relation_id || old.kind_id != new.kind_id
+                    })
+                {
+                    insert(
+                        &mut routing.relations,
+                        new.kind_id,
+                        RelationChange {
+                            id: new.relation_id,
+                        },
+                        work,
+                    )?;
+                }
+            }
+        }
+        Ok(routing)
     }
 
     pub(super) fn entity_changes(&self) -> impl Iterator<Item = &EntityChange> {

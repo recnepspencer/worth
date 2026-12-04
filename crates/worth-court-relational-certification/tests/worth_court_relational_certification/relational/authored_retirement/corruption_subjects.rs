@@ -85,13 +85,31 @@ fn authored_cascade_corruption_names_the_mismatching_publications_source() {
         })
         .collect::<Vec<_>>();
     assert!(runtime
-        .readmit_authored_source_retirement(execution, &installed, &basis, anchor, &roles)
+        .readmit_authored_source_retirement(
+            execution,
+            &installed,
+            &basis,
+            &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                anchor,
+                Vec::new()
+            ),
+            &roles
+        )
         .unwrap()
         .is_some());
     // Both handles carry genuine installation authority. The second omits the
     // child's declaration, so the real recorded publication must fail closed.
     let error = runtime
-        .readmit_authored_source_retirement(execution, &mismatching, &basis, anchor, &roles)
+        .readmit_authored_source_retirement(
+            execution,
+            &mismatching,
+            &basis,
+            &worth_relational::facade::mvcc::AuthoredRetirementAnchors::declared(
+                anchor,
+                Vec::new(),
+            ),
+            &roles,
+        )
         .unwrap_err();
     let TransactionCommitError::Publication { error, .. } = error else {
         panic!("{error:?}")
