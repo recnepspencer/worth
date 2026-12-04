@@ -23,10 +23,10 @@ proof-mirror: crates/worth-merge-algebra/src/causal_recompute.rs:48-239 sha256:3
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:65-96 sha256:66a309bd741513706e239010406b4935f44bcb8b711e493040538fd135680fa4
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:124-162 sha256:7144cdf8c0e4da40ff78c7bac0f10583743681b0a44e4426f6b7a15700c93153
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:227-293 sha256:ce0bccf6e41824e5ea3174103dea05a6e71fdab020b3f37f94b114dfb8f8ca5a
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:225-243 sha256:7f644f4c92197d91a7c66ed78d63797128fcc6b0c06cedd13667f71ebe9860d5
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:228-245 sha256:9390afb366c8792772fd67c952d12e78bc7fbb460b6a25fa4d78099451cde07c
 proof-mirror: crates/worth-merge-algebra/src/causal_recompute/components.rs:10-135 sha256:05c0a53b5858780fc79306bddaec56964dd2bf752e0147a8e87c78a0d6668a97
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/derived_touches.rs:132-142 sha256:6383bcc68a5f35c819419e1099dea8178032593d25e912f31bdf3ae4d1f6c508
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:198-200 sha256:c852324d161078981a03609aeed7fc584ab49441e9fde0cccb6157470f677f2e
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:200-202 sha256:c852324d161078981a03609aeed7fc584ab49441e9fde0cccb6157470f677f2e
 
 Read identity, alignment and access to the original observation are premises of
 the value comparison. Revision coordinates identify the original observation.

@@ -9,6 +9,9 @@ use worth_relational_branch::internal_port::indexes::data::{
 };
 pub struct PreparedRefresh {
     pub(super) publication: IndexGenerationPublicationBasis,
+    pub(super) aggregate_touches: Option<Vec<
+        worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch
+    >>,
     pub(super) entries: Vec<(DerivedIndexId, DerivedIndexEntries)>,
     pub(super) reused: Vec<DerivedIndexGeneration>,
     pub(super) basis:

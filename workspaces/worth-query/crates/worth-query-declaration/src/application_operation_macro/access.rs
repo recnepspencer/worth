@@ -3,6 +3,22 @@
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __worth_query_operation_access {
+    (@recurring ($Operation:ident $($operation:tt)*) [$markers:path] { $($authorization:tt)* }
+        { $($kind:ident: [$($Member:tt)*];)* }
+    ) => {
+        $($crate::__worth_query_operation_access!(@recurring_hook $kind);)*
+        $markers!($Operation $($kind: [$($Member)*];)*);
+        $crate::__worth_query_operation_access!($Operation $($operation)*
+            { $($kind: [$($Member)*];)* $($authorization)* }
+        );
+    };
+    (@recurring_hook principal_only) => {
+        compile_error!("a recurring hook declares authorization on its rule");
+    };
+    (@recurring_hook requires_abilities) => {
+        compile_error!("a recurring hook declares authorization on its rule");
+    };
+    (@recurring_hook $kind:ident) => {};
     (@generic_action $header:tt [$Schema:ty];
         { $($kind:ident: [$($Member:tt)*];)* }
     ) => {

@@ -61,6 +61,7 @@ pub struct AppliedOutputParent {
     /// The assembly's identity for this output: a retained verified parent or
     /// a route's derived output.
     read: Option<crate::domain_computation::primary_graph::provider::ParentRead>,
+    fresh: bool,
 }
 impl AppliedOutputParent {
     pub fn source(&self) -> worth_relational::facade::identity::EntityId {
@@ -94,7 +95,12 @@ impl AppliedOutputParent {
             source,
             input,
             read: None,
+            fresh: false,
         }
+    }
+    pub fn freshly_applied(mut self) -> Self {
+        self.fresh = true;
+        self
     }
     pub fn identified(
         mut self,

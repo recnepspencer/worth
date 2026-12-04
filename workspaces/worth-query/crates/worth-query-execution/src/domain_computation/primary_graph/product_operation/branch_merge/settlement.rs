@@ -311,7 +311,6 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
     let coordination = lane.as_ref().map(|lane| lane.enter());
     let publication = super::obligation_custody::lock_admitted(application, target, source)?;
     if let (Some(coupling), Some(coordination)) = (coupling, coordination.as_ref()) {
-        let overlay = super::settlement_coupled::BatchKeyOverlay::from_batch(batch.as_ref());
         let basis = target.basis().relational_basis();
         let admission = judgment(application, basis)?;
         let transaction = provider.graph_ref().with_runtime(&execution, |runtime| {
@@ -331,7 +330,6 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
             head.clone(),
             admitted,
             transaction,
-            &overlay,
             preview,
             coupling,
             publication.as_ref(),

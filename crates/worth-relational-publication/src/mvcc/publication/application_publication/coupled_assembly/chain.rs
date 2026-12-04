@@ -27,8 +27,6 @@ pub struct Chain {
     /// The head's local-key scope: a new key a later round introduces is
     /// framed in it (`local_keys::rescope`).
     pub scope: usize,
-    /// Exact touches of every superseded round, captured before retraction.
-    pub prior_touches: Vec<ValidatedMutationTouch>,
     /// Exact touches of the round the live round superseded, plus the kind
     /// touches retracting it implies (§3.7 H-Q), for the append touches only.
     pub last_superseded: Vec<ValidatedMutationTouch>,

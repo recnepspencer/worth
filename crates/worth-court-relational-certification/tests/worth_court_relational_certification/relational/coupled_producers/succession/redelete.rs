@@ -5,6 +5,8 @@
 //! record refuses typed, publishing nothing.
 use super::*;
 
+mod staged_cascade;
+
 const LINK: KindId = KindId(2);
 
 /// What one round does to the record, beside writing its output.

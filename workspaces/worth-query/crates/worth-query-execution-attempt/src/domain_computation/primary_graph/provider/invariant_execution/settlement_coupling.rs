@@ -126,6 +126,7 @@ impl WorthQueryPrimaryGraphProvider {
     /// its caller's to abort.
     ///
     /// [`settlement_sources`]: super::settlement_sources::settlement_coupled_sources
+    #[allow(clippy::too_many_arguments)]
     pub fn admit_settlement_coupled_candidate(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -134,6 +135,7 @@ impl WorthQueryPrimaryGraphProvider {
         admitted_head: &ProductBranchObservation,
         assembly: &dyn CoupledProducerAssembly,
         factory: Option<&dyn crate::ports::PredicatePreparationFactoryPort>,
+        dependent_sources: &[worth_relational::facade::identity::EntityId],
     ) -> Result<WorthQuerySettlementCoupling, WorthQueryInvariantExecutionFailure> {
         let publisher = self
             .graph
@@ -173,7 +175,7 @@ impl WorthQueryPrimaryGraphProvider {
                 )
             })
             .map_err(map_source_observation_failure)?;
-        if sources.is_empty() {
+        if sources.is_empty() && dependent_sources.is_empty() {
             return Ok(WorthQuerySettlementCoupling::Uncoupled {
                 transaction,
                 coupling,
@@ -188,7 +190,7 @@ impl WorthQueryPrimaryGraphProvider {
                     execution,
                     &publisher.native,
                     transaction,
-                    &sources,
+                    (&sources, dependent_sources),
                     coupling,
                 )
             })

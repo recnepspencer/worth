@@ -20,6 +20,7 @@ pub struct CommitTouchSpan<'a> {
     pub through: CommitId,
     /// Commits examined before the span counts as no longer retained.
     pub maximum_commits: usize,
+    pub requires_aggregate_touches: bool,
     /// Whether one touch moves something the reader depends on.
     pub intersects: &'a dyn Fn(&RelationalDescriptiveTouch) -> bool,
 }
@@ -52,19 +53,36 @@ impl CommitTouchFeed<'_> {
         execution: &ExecutionRequest<'_, '_>,
         span: CommitTouchSpan<'_>,
     ) -> Result<CommitTouchSpanVerdict, Denial> {
-        self.judge_span(
+        let mut aggregate_unretained = false;
+        let verdict = self.judge_span(
             execution,
             Some(span.after),
             span.through,
             span.maximum_commits,
-            &mut |_, read| {
-                Ok(if read.touches.iter().any(span.intersects) {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                })
+            &mut |context, read| {
+                if read.touches.iter().any(span.intersects) {
+                    return Ok(ControlFlow::Break(()));
+                }
+                if span.requires_aggregate_touches {
+                    let Some(touches) = read.aggregate_touches else {
+                        aggregate_unretained = true;
+                        return Ok(ControlFlow::Break(()));
+                    };
+                    context
+                        .checkpoint(touches.len() as u64)
+                        .map_err(WorkCeilingDenial::Stopped)?;
+                    if touches.iter().any(span.intersects) {
+                        return Ok(ControlFlow::Break(()));
+                    }
+                }
+                Ok(ControlFlow::Continue(()))
             },
-        )
+        )?;
+        Ok(if aggregate_unretained {
+            CommitTouchSpanVerdict::Unretained
+        } else {
+            verdict
+        })
     }
 
     /// Prove that an interest is unchanged along the first-parent span. `None`
@@ -185,6 +203,7 @@ impl CommitTouchFeed<'_> {
             let read = CommitSpanRead {
                 commit: current,
                 touches,
+                aggregate_touches: envelope.aggregate_touches(),
                 publishes_derived_output: envelope.publishes_derived_output(),
                 settlement_coupled: envelope.is_settlement_coupled(),
                 produced: envelope

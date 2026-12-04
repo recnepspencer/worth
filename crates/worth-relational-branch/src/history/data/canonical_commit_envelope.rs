@@ -71,6 +71,7 @@ pub use required_output_origin::{
     OutputOriginHistory, OwnedValidatedOutputOrigins, ValidatedOutputOrigins,
 };
 
+pub mod aggregate_touches;
 pub mod draft;
 pub mod readmission_memory;
 pub use readmission_memory::{
@@ -79,7 +80,6 @@ pub use readmission_memory::{
 pub mod wire_projection;
 pub use draft::CanonicalCommitEnvelopeDraft;
 pub use wire_projection::EnvelopeProjection;
-
 /// A complete immutable envelope. Its semantic image exists before it can be
 /// serialized, shared or registered for publication.
 #[cfg_attr(not(doctest), doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/facade_examples/canonical_envelope.md")))]
@@ -88,6 +88,7 @@ pub struct CanonicalCommitEnvelope {
     original_inputs: std::sync::OnceLock<Option<recorded_inputs::RecordedCanonicalInputs>>,
     /// Live exact-envelope acceleration; deep Clone and all codecs omit it.
     pub(crate) live_managed_source_history: LiveManagedSourceHistory,
+    pub(crate) aggregate_touches: aggregate_touches::CommitAggregateTouches,
     body: CanonicalCommitEnvelopeBody,
     semantic_result: std::sync::Arc<
         crate::transactions::data::outcomes::commit_semantic_result::RelationalCommitSemanticResult,

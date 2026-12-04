@@ -75,6 +75,8 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
             candidate,
             if self.superseding.get() {
                 execution::CoupledSourceReadPurpose::Supersede
+            } else if self.settlement_demands.is_some() && self.settlement_consumed_fresh.get() {
+                execution::CoupledSourceReadPurpose::SettlementAfterPrerequisite
             } else {
                 execution::CoupledSourceReadPurpose::OutputPreparation
             },

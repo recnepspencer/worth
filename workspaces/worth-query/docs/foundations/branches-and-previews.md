@@ -374,21 +374,15 @@ A coupled producer refusal leaves the branch head unchanged. Recovery can
 finish an interrupted atomic publication once, and subscriber callbacks run
 after branch coordination is released.
 
-Remaining uncoupled outputs whose reads moved can be demanded on the target as
-the session's principal, in declared order, after the settlement releases the
-branch-movement turn. Those demands can publish separate commits.
-`recomputed_outputs()` reports the outputs recomputed. Follow-up refusals are
-reported in `RecomputedOutputs::unsettled()`. A refused output stays out of date,
-and the next demand can derive it. The outcome's `revision` accounts for any
-follow-up publications. Its `commit` (`settled_commit()` on an approval or
-promotion) identifies the settlement itself.
+Settlement compares retained read facts with the staged graph and follows the
+output lineage to include transitive dependents. `recomputed_outputs()` lists
+the outputs recomputed in the commit identified by `commit` (or
+`settled_commit()` on an approval or promotion). The reported revision is that
+commit's target revision.
 
-For outstanding uncoupled outputs, settlement evidence can be read again from
-the target's history. `branches().recompute_outputs(branch)` finishes
-the latest settlement's recomputation, and approving or promoting again under
-the same key, or `recover_promotion(key)`, finishes theirs and answers the
-revision reached. `recompute_outputs` needs `ReadBranches` and refuses a fork's
-branch with `ForkConfined`. It returns `RecomputedOutputs` rather than a
+A caller can explicitly demand outstanding declared outputs using
+`branches().recompute_outputs(branch)`. This operation needs `ReadBranches`
+and refuses a fork's branch with `ForkConfined`. It returns `RecomputedOutputs` rather than a
 `Result`: a refused ability, a fork branch, or a settlement that cannot be read
 again derives nothing and reports the refusal's code in `undecided()`, so check
 `is_complete()` before treating the outputs as current. A pick of a commit

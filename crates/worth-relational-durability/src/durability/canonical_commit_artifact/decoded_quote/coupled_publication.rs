@@ -118,31 +118,47 @@ fn written_sources(
     request: &ExecutionRequest<'_, '_>,
     settlement: bool,
 ) -> Result<OwnerAllocation, Refusal> {
+    use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
     let mut bytes = OwnerAllocation::default();
-    let (mut field_seen, mut source_seen) = (false, false);
-    let mut command_seen = false;
+    let (mut authored, mut dependents, mut body) = (None, None, None);
     value.fields(request, |field, value| {
-        if field == "body_commands" && settlement && !command_seen {
-            let commands = vector::<u64>(value, request, |_| {
-                command_seen = true;
-                Ok(OwnerAllocation::default())
-            })?;
-            return add(&mut bytes, commands);
-        }
-        if field != "sources" || field_seen {
-            return Err(Refusal::NonCanonicalPayload);
-        }
-        field_seen = true;
-        let sources = vector::<
-            worth_relational_contracts::internal_port::identity::data::record_ids::EntityId,
-        >(value, request, |_| {
-            source_seen = true;
-            Ok(OwnerAllocation::default())
-        })?;
-        add(&mut bytes, sources)
+        let mut nonempty = false;
+        let nested = match field {
+            "body_commands" if settlement && body.is_none() => {
+                let allocation = vector::<u64>(value, request, |_| {
+                    nonempty = true;
+                    Ok(OwnerAllocation::default())
+                })?;
+                body = Some(nonempty);
+                allocation
+            }
+            "sources" | "dependent_sources" => {
+                let target = if field == "sources" {
+                    &mut authored
+                } else {
+                    &mut dependents
+                };
+                if target.is_some() || (!settlement && field == "dependent_sources") {
+                    return Err(Refusal::NonCanonicalPayload);
+                }
+                let allocation = vector::<EntityId>(value, request, |_| {
+                    nonempty = true;
+                    Ok(OwnerAllocation::default())
+                })?;
+                *target = Some(nonempty);
+                allocation
+            }
+            _ => return Err(Refusal::NonCanonicalPayload),
+        };
+        add(&mut bytes, nested)
     })?;
-    if !source_seen || settlement != command_seen {
-        return Err(Refusal::NonCanonicalPayload);
+    match (authored, dependents, body) {
+        (Some(true), None, None) if !settlement => Ok(bytes),
+        (Some(wrote), derived, Some(commands))
+            if settlement && (wrote || derived == Some(true)) && (!wrote || commands) =>
+        {
+            Ok(bytes)
+        }
+        _ => Err(Refusal::NonCanonicalPayload),
     }
-    Ok(bytes)
 }

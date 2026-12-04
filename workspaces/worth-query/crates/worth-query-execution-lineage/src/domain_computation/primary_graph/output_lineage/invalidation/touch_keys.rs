@@ -97,6 +97,7 @@ pub fn visit<E>(
                 })?;
             }
         }
+        Touch::AggregateTarget { index, target } => emit(Key::AggregateTarget(*index, *target))?,
         Touch::IndexDefinition { index } => {
             emit(Key::IndexDefinition(*index))?;
         }

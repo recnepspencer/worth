@@ -14,7 +14,6 @@ pub use families::{
     resume_pending_settlement, WorthQuerySettledOutput, WorthQuerySettlementCoupledFamily,
     WorthQuerySettlementCouplingContext,
 };
-pub(super) use plan::BatchKeyOverlay;
 
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;

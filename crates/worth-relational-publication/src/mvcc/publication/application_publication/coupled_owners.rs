@@ -80,11 +80,11 @@ pub enum CoupledSource {
         source: EntityId,
         plan: Arc<RelationalAuthoredRestoration>,
     },
-    /// A settlement commit's records, carried for every named source, in
-    /// ascending order and never empty. Bound only under the installed
-    /// owner's `AdmittedSettlementCoupling`.
+    /// An admitted settlement's authored sources and additional installed
+    /// producer sources selected by Query lineage.
     Settlement {
         sources: Vec<EntityId>,
+        dependent_sources: Vec<EntityId>,
     },
 }
 impl CoupledSource {
@@ -95,7 +95,13 @@ impl CoupledSource {
             Self::Restoration { anchor, .. } => *anchor,
             Self::MemberEditRetirement { source, .. }
             | Self::MemberEditRestoration { source, .. } => *source,
-            Self::Settlement { sources } => sources[0],
+            Self::Settlement {
+                sources,
+                dependent_sources,
+            } => *sources
+                .first()
+                .or_else(|| dependent_sources.first())
+                .expect("admitted settlement source"),
         }
     }
     pub fn restoration(&self) -> Option<&Arc<RelationalAuthoredRestoration>> {
@@ -117,14 +123,14 @@ impl CoupledSource {
     /// roster: every named source of a settlement, the one source of an edit.
     pub fn edit_source_count(&self) -> usize {
         match self {
-            Self::Settlement { sources } => sources.len(),
+            Self::Settlement { sources, .. } => sources.len(),
             _ => usize::from(self.is_edit()),
         }
     }
     /// The sources a settlement named; `None` for an authored source.
     pub fn settlement_sources(&self) -> Option<&[EntityId]> {
         match self {
-            Self::Settlement { sources } => Some(sources),
+            Self::Settlement { sources, .. } => Some(sources),
             _ => None,
         }
     }

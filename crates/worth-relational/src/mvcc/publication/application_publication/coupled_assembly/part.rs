@@ -37,7 +37,7 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         let predecessor_origin = super::participant_admission::admit(
             self.binding,
             self.runtime.services.runtime_instance_id(),
-            &self.mutation.outcome.created_entities,
+            (&self.mutation.outcome.created_entities, &self.fresh_records),
             &self.parts,
             execution,
             &publication,
@@ -83,7 +83,6 @@ impl RelationalAuthoredCoupledCandidate<'_> {
             head_journal,
             head_ordinal,
             scope,
-            prior_touches: Vec::new(),
             last_superseded: Vec::new(),
             batches: first_batch..self.transaction.batches().len(),
             superseded: Vec::new(),

@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_foundational::facade::{AspectValue, PortableRecordAspectPatch};
-use worth_relational::facade::identity::{EntityId, RelationId};
+use worth_relational::facade::identity::{EntityId, KindId, RelationId};
 use worth_relational::facade::lineage::{LineageRecordTarget, PendingBirthTarget};
 use worth_relational::facade::symbols::ClientKey;
 use worth_relational::facade::transactions::{
@@ -42,6 +42,14 @@ pub(super) enum Birth {
 }
 
 impl Birth {
+    pub(super) fn entity_reference(self, source: EntityId, kind_id: KindId) -> CreatedEntityRef {
+        CreatedEntityRef {
+            partition_id: source.partition_id,
+            kind_id,
+            client_key: self.client_key(&RecordRef::Entity(source)),
+        }
+    }
+
     fn client_key(self, record: &RecordRef) -> ClientKey {
         match self {
             Self::Carried => ClientKey::carried(record),
@@ -62,15 +70,9 @@ impl Birth {
 impl MergeIntents {
     /// Create the source's record here.
     pub(super) fn create_entity(&mut self, state: &EntityState, birth: Birth) {
-        let client_key = birth.client_key(&RecordRef::Entity(state.id));
-        self.created.insert(
-            state.id,
-            EntityReference::Created(CreatedEntityRef {
-                partition_id: state.id.partition_id,
-                kind_id: state.kind,
-                client_key: client_key.clone(),
-            }),
-        );
+        let reference = birth.entity_reference(state.id, state.kind);
+        let client_key = reference.client_key.clone();
+        self.created.insert(state.id, EntityReference::Created(reference));
         self.births.push((
             state.id,
             EntitySpec {

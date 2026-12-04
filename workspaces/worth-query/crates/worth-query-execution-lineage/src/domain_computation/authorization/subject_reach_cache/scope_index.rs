@@ -64,7 +64,7 @@ impl SubjectReachCache {
                 .all(|((old, proof), (new, reach))| {
                     old == new && proof.as_ptr() == Arc::as_ptr(reach)
                 });
-        if !same_ceiling || !kept.holds_at(execution, relational, commit, None) {
+        if !same_ceiling || !kept.holds_at(execution, relational, commit) {
             return None;
         }
         if commit != kept.basis {

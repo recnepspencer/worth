@@ -61,15 +61,8 @@ pub struct ErasedAppliedProducerSource {
     pub source: Box<dyn std::any::Any>,
 }
 
-/// A source description is distinct from selecting a prepared or current output.
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub enum CoupledSourceReadPurpose {
-    Route,
-    OutputPreparation,
-    /// Output preparation of a reopened derivation (PR C R2): never reuses a
-    /// prepared route or a verified output, so normal admission derives it.
-    Supersede,
-}
+mod purpose;
+pub use purpose::CoupledSourceReadPurpose;
 
 pub enum CoupledSourceRead {
     Route {
@@ -262,7 +255,7 @@ where
             partition,
         });
     }
-    if purpose == CoupledSourceReadPurpose::OutputPreparation
+    if purpose.can_read_prepared()
         && demand.reuse_prepared
         && let Some(index) =
             assembly.prepared_route_index(execution, demand.family, root, &partition)?
