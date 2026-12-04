@@ -97,10 +97,9 @@ impl<'home, P: InstallableProgram> HomeDiagnostics<'home, P> {
     ) -> Result<Vec<WorthQueryReachabilityClosureState>, WorthQueryRetainedStorageDiagnosticsDenial>
     {
         let graph = self.home.graph_runtime();
-        let scope = super::fresh_preview_scope(graph.runtime_clock().admission_clock());
-        graph
-            .with_application_advancement(&scope, |phase| graph.inspect_reachability_closures(&phase))
-            .map_err(WorthQueryRetainedStorageDiagnosticsDenial::Advancement)?
+        graph.reachability_closure_states(&super::fresh_preview_scope(
+            graph.runtime_clock().admission_clock(),
+        ))
     }
 
     /// The backing directory of a Directory Home; `None` for a Memory Home.

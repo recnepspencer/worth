@@ -52,13 +52,18 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     }
 
     /// Every declared reachability closure's state at the application branch
-    /// head: its pairs and, while over budget, the limit its graph exceeds.
-    pub fn inspect_reachability_closures(
+    /// head, read inside one advancement of `request`: its pairs and, while
+    /// over budget, the limit its graph exceeds.
+    pub fn reachability_closure_states(
         &self,
-        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     ) -> Result<Vec<WorthQueryReachabilityClosureState>, WorthQueryRetainedStorageDiagnosticsDenial>
     {
-        self.inner.inspect_reachability_closures(phase)
+        self.inner
+            .with_application_advancement(request, |phase| {
+                self.inner.inspect_reachability_closures(&phase)
+            })
+            .map_err(WorthQueryRetainedStorageDiagnosticsDenial::Advancement)?
     }
 }
 
