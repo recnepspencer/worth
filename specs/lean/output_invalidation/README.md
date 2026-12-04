@@ -73,8 +73,13 @@ one member of an ambiguous selection leaves the expected surviving entity.
 The Native journey courts also exercise commit rebase, non-root readmission,
 the return of a stale candidate, and later Product generations whose settlement
 registration did not install a publication witness. A selection with excluded
-candidates needs full verification, where only the original family frontier and
-excluded evidence are inspected.
+candidates needs full verification, where only the selected family frontier and
+excluded evidence are inspected. Historical Native snapshots bound the
+Product generations considered by verification. A positive selection can
+reuse a certified equal successor or compare a replacement settlement at the
+same role and entity. The stable cutoff carries the publication witnesses it
+verified, so late registration can distinguish those witnesses from a
+publication that won after verification.
 
 ```sh
 WORTH_SELECTION_LEAN_REPLAY=1 \

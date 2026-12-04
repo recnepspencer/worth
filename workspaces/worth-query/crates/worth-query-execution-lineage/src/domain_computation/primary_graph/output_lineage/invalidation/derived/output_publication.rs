@@ -47,13 +47,14 @@ impl SettlementPublication {
         self,
         state: &mut super::super::mark_state::MarkState,
         identity: &Arc<RecordedSettlementIdentity>,
+        stable: bool,
     ) -> Result<Option<completion_cues::PreparedCompletionCues>, CompanionPreflightStop> {
         let partition = match self {
             Self::None => return Ok(None),
             Self::Readmitted => None,
             Self::Completed(partition) => partition,
         };
-        let mut affected = super::super::selection_publication::record(state, identity)?;
+        let mut affected = super::super::selection_publication::record(state, identity, stable)?;
         if let Some(partition) = partition {
             let available =
                 super::super::output_availability::record_completion(state, identity, partition)?;

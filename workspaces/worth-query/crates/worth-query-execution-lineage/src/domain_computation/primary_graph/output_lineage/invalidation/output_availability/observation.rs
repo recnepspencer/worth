@@ -15,6 +15,7 @@ use worth_relational::facade::runtime::{
 };
 use worth_relational::facade::snapshots::SnapshotHandle;
 
+use super::super::full_verification::FullVerificationDecision;
 use super::ObservedSourcePublication;
 use super::OutputSourceAddress;
 use super::SourceInvalidationOwner;
@@ -27,16 +28,16 @@ pub trait SourcePublicationReader: Send + Sync {
     fn selection_image(
         &self,
         at: &PositionedRelationalSnapshot,
-    ) -> Result<Option<Arc<MarkState>>, CompanionPreflightStop>;
+    ) -> Result<(Option<Arc<MarkState>>, bool), CompanionPreflightStop>;
 
-    fn excludes_current_candidate(
+    fn compare_current_candidate(
         &self,
         candidate: &super::super::super::WorthQueryCurrentOutputCandidate,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
         selected: &PositionedRelationalSnapshot,
-    ) -> Result<bool, Stop>;
+    ) -> Result<Option<FullVerificationDecision>, Stop>;
 
     fn compare(
         &self,
@@ -228,19 +229,19 @@ impl SourcePublicationReader for SourceInvalidationOwner {
     fn selection_image(
         &self,
         at: &PositionedRelationalSnapshot,
-    ) -> Result<Option<Arc<MarkState>>, CompanionPreflightStop> {
-        self.selection_publication_image(at)
+    ) -> Result<(Option<Arc<MarkState>>, bool), CompanionPreflightStop> {
+        self.selected_family_image(at)
     }
 
-    fn excludes_current_candidate(
+    fn compare_current_candidate(
         &self,
         candidate: &super::super::super::WorthQueryCurrentOutputCandidate,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
         selected: &PositionedRelationalSnapshot,
-    ) -> Result<bool, Stop> {
-        candidate.still_excluded_at(execution, runtime, snapshot, self, selected)
+    ) -> Result<Option<FullVerificationDecision>, Stop> {
+        candidate.compare_at(execution, runtime, snapshot, self, selected)
     }
 
     fn compare(

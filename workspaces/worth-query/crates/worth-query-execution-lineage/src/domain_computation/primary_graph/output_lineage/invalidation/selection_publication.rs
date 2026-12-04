@@ -21,6 +21,18 @@ pub(crate) struct SelectionPublication {
     settlement: Arc<RecordedSettlementIdentity>,
 }
 
+pub(crate) type SelectionPublications = im::OrdMap<SemanticSource, Arc<SelectionPublication>>;
+
+impl SelectionPublication {
+    pub(crate) fn generation_on(
+        &self,
+        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+    ) -> Option<u64> {
+        let coordinate = self.settlement.coordinate();
+        (coordinate.occurrence == occurrence).then_some(coordinate.generation)
+    }
+}
+
 impl Eq for SelectionPublication {}
 
 impl PartialEq for SelectionPublication {
@@ -32,6 +44,7 @@ impl PartialEq for SelectionPublication {
 pub(crate) fn record(
     state: &mut MarkState,
     identity: &Arc<RecordedSettlementIdentity>,
+    stable: bool,
 ) -> Result<OrdSet<Arc<RecordedSettlementIdentity>>, CompanionPreflightStop> {
     let source = identity.source();
     if state
@@ -48,10 +61,21 @@ pub(crate) fn record(
         }),
     );
     let mut work = super::logical_marking::WorthQueryNativeMarkingWork::default();
-    let dirty = super::delivery::mark_keys(
+    let dirty = super::delivery::affected::mark_keys_where(
         state,
         &[FactPostingKey::CurrentOutputSource(source.clone())],
         &mut work,
+        |state, row, ordinal| {
+            // A certified equal successor preserves the selected member.
+            // Its consumed-output edge already carries the equality proof.
+            use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
+            !stable
+                || !matches!(
+                    row.fact_at(ordinal),
+                    Some(Fact::CurrentOutput { observation })
+                        if observation.includes_equal_member(state, identity)
+                )
+        },
     )?;
     super::delivery::propagate(state, dirty, &mut work)
 }
@@ -61,14 +85,30 @@ impl SourceInvalidationOwner {
         &self,
         at: &PositionedRelationalSnapshot,
     ) -> Result<Option<Arc<MarkState>>, CompanionPreflightStop> {
+        self.selected_family_image(at).map(|(state, _)| state)
+    }
+
+    pub(crate) fn selection_publications(
+        &self,
+        at: &PositionedRelationalSnapshot,
+    ) -> Result<Option<SelectionPublications>, CompanionPreflightStop> {
+        self.selection_publication_image(at)
+            .map(|image| image.map(|state| state.current_output_publications.clone()))
+    }
+
+    pub(crate) fn selected_family_image(
+        &self,
+        at: &PositionedRelationalSnapshot,
+    ) -> Result<(Option<Arc<MarkState>>, bool), CompanionPreflightStop> {
         let Some(cell) = self.cell_for_read(at)? else {
-            return Ok(None);
+            return Ok((None, false));
         };
-        Ok(
-            SnapshotAlignedMarkState::select_image(cell.read_image(), at)
-                .ok()
-                .map(SnapshotAlignedMarkState::into_full_verification_state),
-        )
+        let image = cell.read_image();
+        let historical = image.position() > at.position();
+        let state = SnapshotAlignedMarkState::select_image(image, at)
+            .ok()
+            .map(SnapshotAlignedMarkState::into_full_verification_state);
+        Ok((state, historical))
     }
 }
 
@@ -85,6 +125,7 @@ pub(crate) fn mark_late_observations(
     state: &MarkState,
     facts: &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
     projection: &super::settlement::PostingProjection,
+    verified: Option<(&SelectionPublications, usize)>,
     dirty: &mut OrdSet<usize>,
 ) {
     use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
@@ -93,6 +134,13 @@ pub(crate) fn mark_late_observations(
             break;
         };
         for ordinal in ordinals {
+            // A cutoff reverified this prefix against the selected image.
+            // Only a publication after that proof can make its selection late.
+            if verified.is_some_and(|(verified, prefix)| {
+                *ordinal < prefix && verified.get(source) == publication(Some(state), source)
+            }) {
+                continue;
+            }
             if let Some(Fact::CurrentOutput { observation }) = facts.get(*ordinal)
                 && observation.publication_changed(source, state)
             {
@@ -128,7 +176,7 @@ impl SourceInvalidationOwner {
         let image = cell.read_image();
         let mut state = (*image.payload().current).clone();
         let installed = (|| {
-            let affected = record(&mut state, identity).ok()?;
+            let affected = record(&mut state, identity, false).ok()?;
             let cues =
                 super::derived::completion_cues::PreparedCompletionCues::prepare(&state, &affected)
                     .ok()?;

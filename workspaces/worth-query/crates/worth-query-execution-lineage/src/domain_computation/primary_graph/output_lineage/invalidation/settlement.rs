@@ -64,6 +64,7 @@ pub fn insert(
     image: &CompanionBranchImage<BranchMarkRoot>,
     alignment: SettlementReadAlignment,
     output_coverage: OutputFactCoverage,
+    verified_selections: Option<(&super::selection_publication::SelectionPublications, usize)>,
 ) -> Result<(), CompanionPreflightStop> {
     let SettlementRegistration {
         computation,
@@ -114,6 +115,7 @@ pub fn insert(
         state,
         facts.postconditions(),
         &projection,
+        verified_selections,
         &mut stale_at_read_basis,
     );
     let computation_frontier = computation.map(|_| stale_at_read_basis.clone());

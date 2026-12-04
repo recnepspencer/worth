@@ -59,6 +59,15 @@ pub fn mark_keys(
 
     counts: &mut WorthQueryNativeMarkingWork,
 ) -> Result<OrdSet<Arc<RecordedSettlementIdentity>>, CompanionPreflightStop> {
+    mark_keys_where(state, keys, counts, |_, _, _| true)
+}
+
+pub(in super::super) fn mark_keys_where(
+    state: &mut MarkState,
+    keys: &[FactPostingKey],
+    counts: &mut WorthQueryNativeMarkingWork,
+    should_mark: impl Fn(&MarkState, &super::super::mark_state::SettlementMarks, usize) -> bool,
+) -> Result<OrdSet<Arc<RecordedSettlementIdentity>>, CompanionPreflightStop> {
     let mut affected = OrdSet::new();
     for key in keys {
         // Probing the admitted commit's own keys is linear in that commit.
@@ -78,7 +87,9 @@ pub fn mark_keys(
                 continue;
             };
 
-            if existing.dirty_ordinals.contains(&posting.ordinal) {
+            if existing.dirty_ordinals.contains(&posting.ordinal)
+                || !should_mark(state, existing, posting.ordinal)
+            {
                 continue;
             }
 

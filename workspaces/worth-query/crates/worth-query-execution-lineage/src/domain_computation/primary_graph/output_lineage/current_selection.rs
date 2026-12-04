@@ -8,6 +8,8 @@ use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
+use super::invalidation::full_verification::{equality::terminal, FullVerificationDecision};
+use super::invalidation::mark_state::MarkState;
 use super::invalidation::output_availability::observation::{
     bind_owner, publication_admission_stop, SourcePublicationReader,
 };
@@ -23,7 +25,14 @@ use crate::domain_computation::primary_graph::application_attempt::fact::{
 use crate::equality_type_id::EqualityTypeId as TypeId;
 
 type Publication = Arc<RecordedSettlementIdentity>;
-type Frontier = Vec<(Publication, String)>;
+#[derive(PartialEq, Eq)]
+struct SelectedCandidate {
+    settlement: Publication,
+    role: String,
+    entity: Option<EntityId>,
+}
+
+type Frontier = Vec<SelectedCandidate>;
 type Replacement = (Option<TypeId>, [u8; 32]);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -92,11 +101,12 @@ impl SelectedFamilyFrontier {
         let candidates = resolution
             .candidates
             .iter()
-            .map(|candidate| {
-                (
-                    Arc::clone(&candidate.settlement_identity),
-                    candidate.output_role.clone(),
-                )
+            .map(|candidate| SelectedCandidate {
+                settlement: Arc::clone(&candidate.settlement_identity),
+                role: candidate.output_role.clone(),
+                entity: candidate
+                    .correspondence
+                    .active_entity_for_role(&candidate.output_role),
             })
             .collect();
         Arc::new(Self {
@@ -116,6 +126,7 @@ impl SelectedFamilyFrontier {
         execution: &ExecutionRequest<'_, '_>,
         image: &FactReadImage<'_>,
         address: &FamilySelectionAddress,
+        answer: &SelectionAnswer,
     ) -> Result<bool, Stop> {
         let selected = image
             .runtime
@@ -130,31 +141,32 @@ impl SelectedFamilyFrontier {
         }
 
         let owner = self.owner.upgrade().ok_or(Stop::Unavailable)?;
-        let state = owner
+        let (state, historical) = owner
             .selection_image(&selected)
             .map_err(publication_admission_stop)?;
         if state.is_none() && selected.position() != self.selected.position() {
             return Ok(false);
         }
-        if self
-            .publications
-            .iter()
-            .any(|(source, expected)| publication(state.as_deref(), source) != expected.as_ref())
+        let permits_equal_outputs = !answer.entities().is_empty() && self.excluded.is_empty();
+        if !permits_equal_outputs
+            && self.publications.iter().any(|(source, expected)| {
+                publication(state.as_deref(), source) != expected.as_ref()
+            })
         {
             return Ok(false);
         }
         let lineage = self.lineage.upgrade().ok_or(Stop::Unavailable)?;
-        // A later Native position may expose a newer Product generation.
-        // An empty publication image could also be a freshly minted cell
-        // after a failed registration. Include newer indexed heads in both
-        // cases, even when they carry no installed selection witness.
-        let original_ceiling = selected.position() == self.selected.position()
-            && self
-                .publications
+        // A retained Native image bounds historical publications. Its
+        // covered source witnesses also identify scoped publications newer
+        // than the reader's Product generation.
+        let generation = if historical {
+            self.publications
                 .iter()
-                .any(|(_, witness)| witness.is_some());
-        let generation = if original_ceiling {
-            self.coordinate.generation
+                .filter_map(|(source, _)| {
+                    publication(state.as_deref(), source)
+                        .and_then(|witness| witness.generation_on(self.coordinate.occurrence))
+                })
+                .fold(self.coordinate.generation, u64::max)
         } else {
             u64::MAX
         };
@@ -172,37 +184,57 @@ impl SelectedFamilyFrontier {
                 &self.replaced,
             )
             .map_err(publication_admission_stop)?;
-        let same_frontier = resolved.family_installed
-            && !resolved.ambiguous_publication
-            && resolved
-                .candidates
-                .iter()
-                .map(|candidate| {
-                    (
-                        &candidate.settlement_identity,
-                        candidate.output_role.as_str(),
-                    )
-                })
-                .eq(self
-                    .candidates
-                    .iter()
-                    .map(|(identity, role)| (identity, role.as_str())));
-        if !same_frontier {
+        if !resolved.family_installed
+            || resolved.ambiguous_publication
+            || resolved.candidates.len() != self.candidates.len()
+        {
             return Ok(false);
         }
-        for &ordinal in &self.excluded {
-            if !owner.excludes_current_candidate(
-                &resolved.candidates[ordinal],
+        let equality = state.as_deref().filter(|_| permits_equal_outputs);
+        for (ordinal, (actual, observed)) in
+            resolved.candidates.iter().zip(&self.candidates).enumerate()
+        {
+            if actual.output_role != observed.role
+                || actual
+                    .correspondence
+                    .active_entity_for_role(&actual.output_role)
+                    != observed.entity
+            {
+                return Ok(false);
+            }
+            let was_excluded = self.excluded.binary_search(&ordinal).is_ok();
+            let expected = if was_excluded {
+                FullVerificationDecision::Changed
+            } else if same_output(equality, &observed.settlement, &actual.settlement_identity) {
+                continue;
+            } else if permits_equal_outputs && observed.entity.is_some() {
+                // A new settlement may preserve the role and entity before an
+                // equality link is installed. Compare that actual candidate.
+                FullVerificationDecision::Current
+            } else {
+                return Ok(false);
+            };
+            if owner.compare_current_candidate(
+                actual,
                 execution,
                 image.runtime,
                 image.before,
                 &selected,
-            )? {
+            )? != Some(expected)
+            {
                 return Ok(false);
             }
         }
         Ok(true)
     }
+}
+
+fn same_output(equality: Option<&MarkState>, observed: &Publication, actual: &Publication) -> bool {
+    observed == actual
+        || equality.is_some_and(|state| {
+            matches!((terminal(state, observed), terminal(state, actual)),
+                (Ok(observed), Ok(actual)) if observed == actual)
+        })
 }
 
 pub struct ObservedCurrentOutput {
@@ -214,6 +246,17 @@ pub struct ObservedCurrentOutput {
 }
 
 impl ObservedCurrentOutput {
+    pub(crate) fn includes_equal_member(&self, state: &MarkState, identity: &Publication) -> bool {
+        self.frontier.as_ref().is_some_and(|frontier| {
+            !self.answer.entities().is_empty()
+                && frontier.excluded.is_empty()
+                && frontier.candidates.iter().any(|candidate| {
+                    candidate.entity.is_some()
+                        && same_output(Some(state), &candidate.settlement, identity)
+                })
+        })
+    }
+
     pub(crate) fn has_excluded_candidates(&self) -> bool {
         self.frontier
             .as_ref()
@@ -268,7 +311,7 @@ impl ObservedCurrentOutput {
                         return Ok(false);
                     }
                 }
-                frontier.remains_equal(execution, image, &self.address)
+                frontier.remains_equal(execution, image, &self.address, &self.answer)
             }
             _ => Ok(false),
         }
