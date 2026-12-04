@@ -8,6 +8,28 @@ license.workspace = true
 description = "Query host audience facade over the production authority graph."
 publish = false
 
+[features]
+default = ["full"]
+full = [
+    "archives", "external-effects", "gestures-undo", "persistent-naming", "remote-sessions", "schedules", "workflows",
+    "blobs", "directory-home", "multikey-indexes", "rebac", "semantic-git", "signal",
+]
+archives = ["dep:worth-query-package-archive"]
+external-effects = []
+gestures-undo = []
+persistent-naming = ["worth-query-macros/persistent-naming"]
+remote-sessions = []
+schedules = ["worth-query-macros/schedules"]
+workflows = []
+
+# These services share the required Query execution and storage path.
+blobs = []
+directory-home = []
+multikey-indexes = []
+rebac = []
+semantic-git = []
+signal = []
+
 [dependencies]
 serde.workspace = true
 sha2.workspace = true
@@ -22,8 +44,8 @@ worth-query-admission = { path = "../worth-query-admission" }
 worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-execution = { path = "../worth-query-execution" }
 worth-query-installation = { path = "../worth-query-installation" }
-worth-query-macros = { path = "../worth-query-macros" }
-worth-query-package-archive = { path = "../worth-query-package-archive" }
+worth-query-macros = { path = "../worth-query-macros", default-features = false }
+worth-query-package-archive = { path = "../worth-query-package-archive", optional = true }
 worth-query-publication = { path = "../worth-query-publication" }
 
 [dev-dependencies]

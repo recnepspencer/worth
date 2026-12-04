@@ -198,6 +198,7 @@ where
         self.custody.attached().is_some()
     }
 
+    #[cfg(feature = "gestures-undo")]
     pub(crate) fn custody(&self) -> &Arc<OwnedRuntime<Schema, Program>> {
         &self.custody
     }

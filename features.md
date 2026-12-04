@@ -4,6 +4,13 @@ A plain-language map of what WORTH can do. Use this when planning new features, 
 
 Each entry explains **what the feature is for**, **how it works at a high level**, and **when other work needs to tie into it**. When a change adds a public capability, update this catalog and the [Capability Index](docs/capability-index.md) together. Use the index for exact entry points, [Build an Application](docs/build-an-application.md) for runnable examples, and [Use an Application Home](docs/application-home.md) for persistence and lifecycle.
 
+
+### Cargo Features for Query Consumers
+
+Applications can opt out of optional Query Host subsystems at build time while
+keeping the ordinary database, live queries, Semantic Git, and authorization.
+See the [Query consumer feature table](workspaces/worth-query/crates/worth-query-host/README.md#cargo-features).
+
 ---
 
 ## 1. Storage, Persistence & Lifecycle

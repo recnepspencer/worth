@@ -283,6 +283,7 @@ where
     /// serves any request, on a Memory and a Directory Home alike. A Home
     /// opened without one commits each emitted effect to its outbox without
     /// contacting anyone, and refuses to redispatch it.
+    #[cfg(feature = "external-effects")]
     pub fn with_external_effect_transport(
         mut self,
         transport: std::sync::Arc<dyn WorthQueryExternalEffectTransport>,

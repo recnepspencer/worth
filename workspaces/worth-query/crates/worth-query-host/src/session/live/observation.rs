@@ -11,7 +11,9 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 
-use super::{LiveSessionAffinity, SessionLive};
+#[cfg(feature = "schedules")]
+use super::LiveSessionAffinity;
+use super::SessionLive;
 use crate::session::{
     QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession, WorthQueryOwnedLiveSubscription,
     WorthQueryTypedLiveSubscription,
@@ -65,6 +67,7 @@ where
             .map(|opened| {
                 WorthQueryTypedLiveSubscription::from_opened(
                     opened,
+                    #[cfg(feature = "schedules")]
                     LiveSessionAffinity::of(self.session),
                 )
             })

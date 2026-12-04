@@ -129,6 +129,7 @@ pub(in crate::application_home) fn finish_service<
         directory_path: std::sync::OnceLock::new(),
         checkpoint_limits,
         open_disposition,
+        #[cfg(feature = "remote-sessions")]
         scope_access_sequence: std::sync::Mutex::default(),
         root_change: std::sync::Mutex::default(),
         owned: std::sync::Arc::default(),

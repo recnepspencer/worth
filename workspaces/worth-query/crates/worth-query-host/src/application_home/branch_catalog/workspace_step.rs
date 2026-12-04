@@ -26,19 +26,12 @@ use crate::session::{
 
 mod audit;
 mod cursor;
-pub(super) mod labels;
 
 /// Which way a step moves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum StepWay {
     Undo,
     Redo,
-}
-
-pub(crate) fn admit_workspace_head_read<P: InstallableProgram>(
-    session: &WorthQueryHostSession<'_, P::Schema, P>,
-) -> Result<(), UndoDenial> {
-    operate(session, |operation| operation.admit_reading().map(drop)).map_err(denial::from_branch)
 }
 
 /// The session's branch as an undo cursor. Reading it releases a redo tip the

@@ -15,8 +15,10 @@ mod discard;
 mod dispatch_journal;
 pub(crate) mod environment_fork;
 mod failure_close;
+#[cfg(feature = "gestures-undo")]
 pub(crate) mod gesture_authorization;
 mod historical_cursor;
+#[cfg(feature = "external-effects")]
 mod inbound;
 mod maintenance;
 mod opening;
@@ -32,6 +34,7 @@ mod streams;
 pub use streams::HomeStreams;
 mod session_access;
 mod transition;
+#[cfg(feature = "workflows")]
 mod workflow;
 mod world_management;
 pub use checkpoint::{WorthQueryApplicationHomeCheckpointDenial, WorthQueryHomeCheckpointPort};
@@ -54,7 +57,9 @@ pub use historical_cursor::{
     HistoricalCursorStream, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
     RetainedBasisToken, RetainedRevisionReceipt,
 };
-pub(crate) use preview::{fresh_preview_scope, with_default_preview_deadline, DetachedPreviewFork};
+#[cfg(feature = "gestures-undo")]
+pub(crate) use preview::DetachedPreviewFork;
+pub(crate) use preview::{fresh_preview_scope, with_default_preview_deadline};
 pub use preview::{
     PreviewMode, WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure,
     WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,
@@ -70,6 +75,7 @@ pub use retirement::{
     WorthQueryDirectoryOpenRetired, WorthQueryHomeRetirement, WorthQueryHomeRetirementDenialCause,
     WorthQueryHomeRetirementStop,
 };
+#[cfg(feature = "gestures-undo")]
 pub(crate) use runtime::HomeInner;
 pub use runtime::{WorthQueryApplicationHome, WorthQueryHomeOpenDisposition};
 pub use session_access::HomeWorldAccessDenial;
@@ -80,6 +86,7 @@ pub use transition::{
     WorthQueryHomeProgramTransitionOpenRefused, WorthQueryHomeProgramTransitionPlan,
     WorthQueryHomeProgramTransitionStep,
 };
+#[cfg(feature = "workflows")]
 pub use workflow::WorthQueryWorkflowHomeBindingRefused;
 pub use worth_query_execution::facade::application_home_integration::QueryHomeProgramActivationDenial;
 pub use worth_store_application::facade::ApplicationHomeQueryRootDenial;
