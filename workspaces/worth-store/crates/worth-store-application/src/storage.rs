@@ -1,4 +1,5 @@
 //! Physical maintenance on the Store selected by an admitted application Home.
+mod signal_overlay_reclaim;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 pub use worth_store::physical_runtime::{
     BlobFacadeDenial, ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
@@ -12,6 +13,7 @@ pub use worth_store_relational::RelationalStoreColdReadCounters;
 pub struct ApplicationHomeStorage<'home> {
     pub(crate) context: &'home crate::home_context::HomeContext,
     pub(crate) relational: &'home worth_store_relational::RelationalStoreSection,
+    pub(crate) world_checkpoint: Option<worth_runtime_world::facade::WorldCheckpointPort>,
 }
 
 #[derive(Debug)]
@@ -70,14 +72,11 @@ impl<'home> ApplicationHomeStorage<'home> {
         request: &ExecutionRequest<'_, '_>,
         budget: PhysicalReclaimBudget,
     ) -> Result<PhysicalReclaimPass, ApplicationHomeReclaimStopped> {
-        self.context
+        let pass = self
+            .context
             .serving
-            .reclaim_within_request(request, budget)
-            .map_err(|(pass, cause)| ApplicationHomeReclaimStopped {
-                retired_artifacts: pass.retired_artifacts,
-                retired_bytes: pass.retired_bytes,
-                cause,
-            })
+            .reclaim_within_request(request, budget)?;
+        self.reclaim_discarded_signal_overlays(request, budget, pass)
     }
 
     /// Start a bounded diagnostic session on explicit Store-issued targets.
@@ -105,6 +104,16 @@ impl<'home> ApplicationHomeStorage<'home> {
             .start_physical_integrity_scrub(request)
             .map_err(ApplicationHomeScrubDenial::Admission)?;
         Ok(ApplicationHomeScrub { handle })
+    }
+}
+
+impl From<(PhysicalReclaimPass, WorkCeilingDenial)> for ApplicationHomeReclaimStopped {
+    fn from((pass, cause): (PhysicalReclaimPass, WorkCeilingDenial)) -> Self {
+        Self {
+            retired_artifacts: pass.retired_artifacts,
+            retired_bytes: pass.retired_bytes,
+            cause,
+        }
     }
 }
 

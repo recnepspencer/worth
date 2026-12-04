@@ -4,7 +4,7 @@ use worth_execution::ExecutionRequest;
 use worth_foundational::facade::CanonicalDigestId;
 use worth_proof::AdmittedBranchProgramSource;
 use worth_runtime_world::facade::{
-    world_branch_program_source_commitment, ProductBranchObservation,
+    world_branch_program_source_commitment, ProductBranchObservation, RuntimeWorldBranchPort,
 };
 use worth_signal::facade::durability::{
     DisclosureScopeKey, OverlayEntryKey, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
@@ -17,6 +17,7 @@ pub struct DirectorySignalOverlay<'home> {
     serving: &'home ServingPhysicalRuntime,
     basis: SignalOverlayBasis,
     branch: &'home ProductBranchObservation,
+    branch_port: RuntimeWorldBranchPort,
 }
 
 impl<D, I, E, Ctx, T> WorldReadmittedApplicationHome<D, I, E, Ctx, T>
@@ -54,6 +55,7 @@ where
             serving: &self.home.context.serving,
             basis,
             branch,
+            branch_port: self.world().branch_port(),
         })
     }
 }
@@ -73,13 +75,18 @@ impl DirectorySignalOverlay<'_> {
         decode: impl FnOnce(&[u8]) -> Option<R>,
         recompute: impl FnOnce(&ProductBranchObservation) -> Result<R, E>,
     ) -> Result<R, E> {
-        if let Some(value) = self.serving.inspect_signal_overlay_page(
-            self.basis,
-            key.disclosure_scope_key,
-            slot,
-            request,
-            |page| decode(page.lookup(key)?),
-        ) {
+        let cached = if self.branch_is_live() {
+            self.serving.inspect_signal_overlay_page(
+                self.basis,
+                key.disclosure_scope_key,
+                slot,
+                request,
+                |page| decode(page.lookup(key)?),
+            )
+        } else {
+            None
+        };
+        if let Some(value) = cached {
             return Ok(value);
         }
         recompute(self.branch)
@@ -94,6 +101,20 @@ impl DirectorySignalOverlay<'_> {
     ) -> Option<()> {
         let page = SignalOverlayPage::encode(self.basis, scope, entries, request).ok()?;
         self.serving
-            .persist_signal_overlay_page(slot, request, &page)
+            .persist_signal_overlay_page(slot, request, &page, || self.branch_is_live())
+    }
+
+    fn branch_is_live(&self) -> bool {
+        // A retained observation may outlive the reference it read. Check
+        // the exact incarnation without taking a checkout that can refuse
+        // an authoritative branch retirement while optional I/O runs.
+        self.branch_port
+            .installed_product_branch(self.branch.branch_identity().name().as_str())
+            .is_ok_and(|installed| {
+                installed.is_some_and(|current| {
+                    current.lifecycle_incarnation() == self.branch.lifecycle_incarnation()
+                        && !current.is_archived()
+                })
+            })
     }
 }

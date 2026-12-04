@@ -36,8 +36,6 @@ impl ArtifactTreeMedia<'_> {
         directory: &ArtifactTreeDirectory,
         maximum_entries: usize,
     ) -> Result<Vec<ArtifactTreeDirectoryEntry>, ArtifactTreeFailure> {
-        use worth_store_physical_format::store_namespace::NamespaceEntryType;
-
         if maximum_entries == 0 {
             return Err(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
@@ -71,25 +69,7 @@ impl ArtifactTreeMedia<'_> {
                     maximum_entries as u64,
                 ));
             }
-            let entry = entry.map_err(|error| {
-                ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
-            })?;
-            let file_type = entry.file_type().map_err(|error| {
-                ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
-            })?;
-            let entry_type = if file_type.is_file() {
-                NamespaceEntryType::RegularFile
-            } else if file_type.is_dir() {
-                NamespaceEntryType::Directory
-            } else if file_type.is_symlink() {
-                NamespaceEntryType::LinkLike
-            } else {
-                NamespaceEntryType::Other
-            };
-            observed.push(ArtifactTreeDirectoryEntry::new(
-                entry.file_name(),
-                entry_type,
-            ));
+            observed.push(super::directory_listing::classify_entry(entry)?);
         }
         self.owner
             .boundary()
@@ -97,6 +77,42 @@ impl ArtifactTreeMedia<'_> {
             .listing_batch(observed.len());
         attempt.completed(0);
         Ok(observed)
+    }
+
+    /// Inspect one confined entry without allocating a directory inventory.
+    /// The owner must re-admit any later modification of that entry.
+    pub fn first_entry(
+        &self,
+        directory: &ArtifactTreeDirectory,
+    ) -> Result<Option<ArtifactTreeDirectoryEntry>, ArtifactTreeFailure> {
+        let directory = self.open_directory(directory)?;
+        let attempt = begin(self.owner, MediaOperationRole::ListDirectory, 0);
+        if let Some(error) = attempt.fail_before_error() {
+            attempt.denied();
+            return Err(super::directory_listing::listing_failure(&error));
+        }
+        let result = super::listing_provider::open(directory)
+            .map_err(|error| super::directory_listing::listing_failure(&error))
+            .and_then(|mut entries| {
+                entries
+                    .next()
+                    .map(super::directory_listing::classify_entry)
+                    .transpose()
+            });
+        match result {
+            Ok(entry) => {
+                self.owner
+                    .boundary()
+                    .counters()
+                    .listing_batch(usize::from(entry.is_some()));
+                attempt.completed(0);
+                Ok(entry)
+            }
+            Err(error) => {
+                attempt.denied();
+                Err(error)
+            }
+        }
     }
 
     pub fn directory_exists(

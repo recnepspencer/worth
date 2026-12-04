@@ -299,7 +299,9 @@ where
     }
 
     pub fn storage(&self) -> crate::ApplicationHomeStorage<'_> {
-        self.home.storage()
+        let mut storage = self.home.storage();
+        storage.world_checkpoint = self.world.checkpoint_port();
+        storage
     }
 
     pub fn reclaim_expected(

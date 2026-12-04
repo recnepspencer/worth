@@ -1,9 +1,10 @@
+// proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
+// proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/resolution_preparation.rs:155-174 sha256:0d4e6c3b8bccf5ca45f62712de876ba1c645b7d9ae35e6d959bf452554ca72a1
 // proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:37-62 sha256:cb7ce216fc3fffcf443610faba8037aa2d5b8792cdf98a02f7fe3a14b3e68412
 // proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page.rs:25-65 sha256:6123d45b93e518459e5b43d9bc76ad7390f31b267325491cfb7e0de7f3489273
 // proof-mirror: crates/worth-signal/src/durability/overlay/key.rs:73-92 sha256:803fc84db4ee1d8b4257c12bec34a7922b864d80f0ae75a6cf939faad32f4343
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs:36-67 sha256:6d8fcba1206c99eaba304e91a3997544f7b335aa13031ec492ed135205590203
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs:37-72 sha256:6c445dafc1be3b0d077e52338f9ed72da4715b20bb258c5b1509c216727610ab
 // proof-mirror: crates/worth-signal/src/durability/overlay/basis.rs:36-50 sha256:308610d19246498f73817805b70cbc411ac9af6af0b8d2f85efc4c99e66f625d
-// proof-mirror: crates/worth-signal/src/durability/overlay/key.rs:73-92 sha256:803fc84db4ee1d8b4257c12bec34a7922b864d80f0ae75a6cf939faad32f4343
 // proof-mirror: crates/worth-signal/src/durability/overlay/page.rs:116-158 sha256:b1634f94aae7ad46500a423be9821d70b6fbe27c3447cab1f73f2ac4893229ad
 // proof-mirror: crates/worth-execution/src/framing.rs:85-97 sha256:4c1b703eedb8888ce4872dc76d415657acea99b623aef4b624dae7772347fa96
 // proof-mirror: crates/worth-execution/src/framing.rs:137-154 sha256:3dd527dbbff7e4e05c9554cda7f6d3d536171cbb159d9dd6e2b7ec50b35d210a
@@ -13,7 +14,7 @@ module signal_branch_overlay {
   const MUTANT: int
   type Entry = { value: int, allocation: int }
   type Key = { node: int, input: int, scope: int, schema: int }
-  type Page = { branch: int, commit: int, schema: int, stored: int, checksum: int }
+  type Page = { branch: int, commit: int, schema: int, scope: int, stored: int, checksum: int }
   type Observation = { lookup: int, wake: bool }
 
   var state: {
@@ -51,13 +52,13 @@ module signal_branch_overlay {
     { lookup: value, wake: value != derived(input) }
   }
 
-  pure def modelChecksum(branch: int, commit: int, schema: int, stored: int): int =
-    branch + 5 * commit + 131 * schema + 257 * stored
+  pure def modelChecksum(branch: int, commit: int, schema: int, scope: int, stored: int): int =
+    branch + 5 * commit + 131 * schema + 197 * scope + 257 * stored
 
-  pure def admissible(page: Page, branch: int, commit: int, schema: int): bool =
+  pure def admissible(page: Page, branch: int, commit: int, schema: int, scope: int): bool =
     (MUTANT == 9 or page.branch == branch and page.commit == commit)
-    and page.schema == schema
-    and (MUTANT == 8 or page.checksum == modelChecksum(page.branch, page.commit, page.schema, page.stored))
+    and page.schema == schema and page.scope == scope
+    and (MUTANT == 8 or page.checksum == modelChecksum(page.branch, page.commit, page.schema, page.scope, page.stored))
 
   action init = state' = {
     branches: Map(0 -> 0),
@@ -119,8 +120,8 @@ module signal_branch_overlay {
     val commit = state.branches.get(branch)
     val steady = derived(state.authored.get(branch)) + schema
     val stored = steady + (if (MUTANT == 6) state.volatileInputs.get(branch) else 0)
-    val page = { branch: branch, commit: commit, schema: schema, stored: stored,
-      checksum: modelChecksum(branch, commit, schema, stored) }
+    val page = { branch: branch, commit: commit, schema: schema, scope: 0, stored: stored,
+      checksum: modelChecksum(branch, commit, schema, 0, stored) }
     state' = { ...state, pages: state.pages.put(branch, page) }
   }
 
@@ -179,7 +180,7 @@ module signal_branch_overlay {
     val authoritative = derived(input) + schema
     val recovered = if (state.pages.keys().contains(branch)) {
       val page = state.pages.get(branch)
-      if (admissible(page, branch, commit, schema)) page.stored else authoritative
+      if (admissible(page, branch, commit, schema, 0)) page.stored else authoritative
     } else authoritative
     lookup(actual, 0) == input and lookup(actual, 1) == derived(input) and recovered == authoritative
   })
@@ -213,7 +214,7 @@ module signal_branch_overlay {
 
   val NoVolatilePersistence = state.pages.keys().forall(branch => {
     val page = state.pages.get(branch)
-    admissible(page, branch, state.branches.get(branch), state.schemas.get(branch))
+    admissible(page, branch, state.branches.get(branch), state.schemas.get(branch), 0)
       implies page.stored == derived(state.authored.get(branch)) + page.schema
   })
 
@@ -234,12 +235,12 @@ module SignalBranchOverlay {
 // The replay is evaluated against the same rule used by OverlayMatchesFullRecompute.
 module SignalOverlayPageAdmissionTrace {
   import signal_branch_overlay(MUTANT = 0).*
-  type State = { branch: int, commit: int, schema: int, checksum: int, hit: bool }
+  type State = { branch: int, commit: int, schema: int, scope: int, checksum: int, hit: bool }
   var admitted: bool
   action start = admitted' = false
   action replay(step: State): bool = admitted' = admissible(
-    { branch: 0, commit: 0, schema: 0, stored: 0, checksum: step.checksum },
-    step.branch, step.commit, step.schema
+    { branch: 0, commit: 0, schema: 0, scope: 0, stored: 0, checksum: step.checksum },
+    step.branch, step.commit, step.schema, step.scope
   )
   def matches(step: State): bool = admitted == step.hit
 }

@@ -1,3 +1,5 @@
+-- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
+-- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/resolution_preparation.rs:155-174 sha256:0d4e6c3b8bccf5ca45f62712de876ba1c645b7d9ae35e6d959bf452554ca72a1
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:17-62 sha256:c5be903362da976f04d56152666f0b06d07aa3df706bffe35cd87b2ae8ba2bbf
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page.rs:25-65 sha256:6123d45b93e518459e5b43d9bc76ad7390f31b267325491cfb7e0de7f3489273
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/fork_page_position.rs:7-21 sha256:f674c196d4078f9cdfb8c52e1af7cfbf08aa92a17c99f5e16d7a9cf9412f25ee
@@ -12,7 +14,7 @@
 -- proof-mirror: crates/worth-execution/src/framing.rs:137-154 sha256:3dd527dbbff7e4e05c9554cda7f6d3d536171cbb159d9dd6e2b7ec50b35d210a
 -- proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:148-160 sha256:e05dce45e1109317e752ad4126fd5ca1d4de8df7e5e68a78e25cfe12b59b76ad
 -- proof-mirror: crates/worth-signal/src/logic/invalidation/causality/dependency_admission.rs:122-174 sha256:5ff86af1b1460db417deacc39440563d847d7738785d5042b6b8b6e2a80ccfa4
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:30-58 sha256:4373fed368bfee64d60ed763c30a8dd37685d478470a95252e119baffd43f8dd
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:31-60 sha256:7122398cba9e0fff78c8e206e4a25d57a76da1fc8dafa6ae1d58946ee8795b57
 -- The indexed in-memory page representation of Signal's branch storage.
 import Std
 

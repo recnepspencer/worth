@@ -54,6 +54,18 @@ impl WorldProgramActivationHistory {
             .contains_key(&incarnation)
             .then_some(WorldCheckpointBranchStatus::Live)
     }
+    /// Exact discarded branch incarnations preserved by the selected World
+    /// image and its admitted tail. Archived branches keep their custody.
+    pub fn retired_branch_incarnations(
+        &self,
+    ) -> impl Iterator<Item = worth_foundational::facade::DurableProductBranchIncarnation> + '_
+    {
+        self.image
+            .retired_branches
+            .iter()
+            .filter_map(|(branch, retired)| (!retired.is_archived()).then_some(*branch))
+    }
+
     /// Whether durable branch retirement removed this exact branch incarnation.
     pub fn is_branch_retired(
         &self,

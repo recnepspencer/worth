@@ -9,13 +9,13 @@ mod posix;
 mod windows;
 
 #[cfg(not(windows))]
-pub(super) use capability_entries::open;
+pub(super) use capability_entries::{open, DirectoryEntries};
 #[cfg(all(
     any(target_os = "macos", target_os = "linux"),
     feature = "recovery-runtime-owner"
 ))]
 pub(super) use posix::open_with_allocator;
-#[cfg(windows)]
-pub(super) use windows::open;
 #[cfg(all(windows, feature = "recovery-runtime-owner"))]
 pub(super) use windows::open_with_allocator;
+#[cfg(windows)]
+pub(super) use windows::{open, DirectoryEntries};

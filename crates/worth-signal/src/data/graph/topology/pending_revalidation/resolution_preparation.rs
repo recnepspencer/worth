@@ -152,17 +152,46 @@ impl SignalGraph {
                 buckets,
             },
         };
+        let resolutions = preparation.seed_resolutions(producers)?;
+        let maximum_visits = preparation.work.maximum_visits();
+        let fuel = maximum_visits.map_or(usize::MAX, |maximum| {
+            maximum.saturating_sub(preparation.work.visits())
+        });
+        super::dirty_cone::resolve(
+            &mut preparation,
+            resolutions,
+            fuel,
+            |preparation, consumer, producer, pending| {
+                let next = preparation.settle_edge(consumer, producer, pending)?;
+                Ok::<_, PendingRevalidationPreparationDenial>((preparation, next))
+            },
+        )?
+        .ok_or_else(|| match maximum_visits {
+            Some(maximum_visits) => {
+                RetainedStoragePreparationDenial::WorkExhausted { maximum_visits }
+            }
+            None => RetainedStoragePreparationDenial::ChargeOverflow,
+        })?;
+        Ok(preparation.draft)
+    }
+}
+
+impl ResolutionPreparation<'_, '_> {
+    fn seed_resolutions(
+        &mut self,
+        producers: &[NodeId],
+    ) -> Result<Vec<(NodeId, NodeId)>, PendingRevalidationPreparationDenial> {
         // The old outer loop visits initial consumers in ascending order;
         // recursive extensions use the existing ascending-push/LIFO order.
         let mut resolutions = Vec::new();
         for &producer in producers.iter().rev() {
-            let initial = preparation.current_waiters(producer)?;
-            preparation.draft.initial_waiter_count = preparation
+            let initial = self.current_waiters(producer)?;
+            self.draft.initial_waiter_count = self
                 .draft
                 .initial_waiter_count
                 .checked_add(initial.len())
                 .ok_or_else(|| SignalError::invalid_input("waiter count overflow"))?;
-            preparation_work::sequence_growth(preparation.work, resolutions.len(), initial.len())?;
+            preparation_work::sequence_growth(self.work, resolutions.len(), initial.len())?;
             resolutions.extend(
                 initial
                     .into_iter()
@@ -170,28 +199,30 @@ impl SignalGraph {
                     .map(|consumer| (consumer, producer)),
             );
         }
-        while let Some((consumer, resolved_producer)) = resolutions.pop() {
-            preparation.work.visit()?;
-            preparation_work::map_lookup(preparation.work, preparation.draft.buckets.len())?;
-            let bucket = preparation
-                .draft
-                .buckets
-                .get_mut(&resolved_producer)
-                .expect("resolution came from a prepared bucket");
-            preparation_work::bucket_edit(preparation.work, bucket.len())?;
-            bucket.remove(&consumer);
-            if preparation.resolve(consumer, resolved_producer)? {
-                let next = preparation.current_waiters(consumer)?;
-                preparation_work::sequence_growth(preparation.work, resolutions.len(), next.len())?;
-                resolutions.reserve_exact(next.len());
-                resolutions.extend(next.into_iter().map(|subscriber| (subscriber, consumer)));
-            }
-        }
-        Ok(preparation.draft)
+        Ok(resolutions)
     }
-}
 
-impl ResolutionPreparation<'_, '_> {
+    fn settle_edge(
+        &mut self,
+        consumer: NodeId,
+        producer: NodeId,
+        pending: usize,
+    ) -> Result<Option<Vec<NodeId>>, PendingRevalidationPreparationDenial> {
+        self.work.visit()?;
+        preparation_work::map_lookup(self.work, self.draft.buckets.len())?;
+        let bucket = self.draft.buckets.get_mut(&producer).ok_or_else(|| {
+            SignalError::internal("resolution did not come from a prepared bucket")
+        })?;
+        preparation_work::bucket_edit(self.work, bucket.len())?;
+        bucket.remove(&consumer);
+        if !self.resolve(consumer, producer)? {
+            return Ok(None);
+        }
+        let next = self.current_waiters(consumer)?;
+        preparation_work::sequence_growth(self.work, pending, next.len())?;
+        Ok(Some(next))
+    }
+
     fn load_node(&mut self, node: NodeId) -> Result<(), PendingRevalidationPreparationDenial> {
         preparation_work::map_lookup(self.work, self.draft.nodes.len())?;
         if self.draft.nodes.contains_key(&node) {
