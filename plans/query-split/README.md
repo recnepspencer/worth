@@ -4,6 +4,9 @@ The domain split starts from the [execution domain measurements](execution-domai
 [Step 4 owner rulings](owner-rulings.md) record the post-K1–K6 boundaries and
 the remaining churn and coupling gates before Step 5.
 
+The [whole attempt, World, and sessions plan](whole-world-and-sessions-plan.md)
+records the approved Step 4 target and its exact cut lists.
+
 Produced by the scripts in `scripts/test_topology/src_*.py` and `scripts/query_split/`.
 Measured on master `038ff2869d`. Every number here is deterministic for that tree and the
 committed commit list; wall time appears only under Telemetry.
