@@ -5,18 +5,12 @@
 //! observes under a read loan, the loan and the admission end, and the reading
 //! computes on what it owns.
 
-use super::super::application_attempt::retained_decision_facts::StorageControl;
 use super::super::application_contribution::computation::unplaced::run_unplaced_computation;
-use super::super::invariant_projection::locked_reader::NativeReadAccess;
-use super::super::invariant_projection::operation_reader::admitted::{self, SourceAccess};
-use super::super::invariant_projection::read_basis::{
-    CapturedReadFootprint, ReadFootprintRecorder,
-};
-use super::super::invariant_projection::work::WorthQueryInvariantProjectionWorkBudget;
 use super::super::invariant_projection::{
-    admission_denial, WorthQueryInvariantProjectionDenial, WorthQueryOperationProjectionDenialKind,
+    operation_reader::reading_observation::Observed, WorthQueryInvariantProjectionDenial,
+    WorthQueryOperationProjectionDenialKind,
 };
-use super::projection::{InspectProjectionReader, WorthQueryApplicationProjectionAuthority};
+use super::projection::WorthQueryApplicationProjectionAuthority;
 use super::reading::WorthQueryReading;
 use super::reading_key::{ReadingMemoAddress, ReadingMemoKey};
 use super::reading_memo::InstalledReadingMemo;
@@ -27,20 +21,17 @@ use crate::domain_computation::primary_graph::invariant_projection::admission_de
 use crate::ports::TypedAdmittedOperationPort;
 use serde::Serialize;
 use std::any::Any;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
-use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest, WorkLedgerEvent};
+use worth_execution::WorkLedgerEvent;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationValueEncodeDenial,
 };
 use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
 };
-use worth_relational::facade::history::CommitId;
 use {
     crate::domain_computation::primary_graph::{
-        WorthQueryInvariantEntityIdentity, WorthQueryManagedComputationDenial,
-        WorthQueryOperationProjectionDenial,
+        WorthQueryManagedComputationDenial, WorthQueryOperationProjectionDenial,
     },
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
@@ -83,14 +74,6 @@ pub struct AdmittedReading<'a, A, Parameters> {
     pub admission: A,
     pub retained: Option<&'a WorthQueryProductBranchLease>,
     pub parameters: &'a Parameters,
-}
-
-/// What a read loan left behind: owned values only.
-struct Observed<Observation> {
-    observation: Observation,
-    /// `None` when some answer depended on more than addresses can say.
-    footprint: Option<CapturedReadFootprint>,
-    basis: Option<CommitId>,
 }
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
@@ -222,71 +205,6 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             return None;
         }
         Arc::clone(&kept.value).downcast().ok()
-    }
-
-    /// Run one observation under a read loan that ends before this returns.
-    fn observe_admitted<A, Output>(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        admission: &A,
-        product: &WorthQueryProductBranchLease,
-        observe: impl FnOnce(
-            &mut InspectProjectionReader<'_, '_, Schema, A::Operation>,
-            &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
-        ) -> Output,
-    ) -> Result<Observed<Output>, WorthQueryOperationProjectionDenial>
-    where
-        A: TypedAdmittedOperationPort<Schema>,
-    {
-        let refused = |denial: WorthQueryInvariantProjectionDenial| {
-            WorthQueryOperationProjectionDenial::from_invariant(denial, admission.operation())
-        };
-        let basis = product.relational_basis();
-        let snapshot = self
-            .graph
-            .with_runtime(execution, |runtime| {
-                runtime
-                    .snapshots()
-                    .snapshot_for_observation(&basis.observation())
-                    .map_err(admission_denial::from_snapshot_admission_denial)
-            })
-            .map_err(refused)?;
-        let recorder = ReadFootprintRecorder::default();
-        let read = catch_unwind(AssertUnwindSafe(|| {
-            self.read_native_with_access(
-                execution,
-                admission.projection_work_budget().map_or_else(
-                    WorthQueryInvariantProjectionWorkBudget::unbounded,
-                    WorthQueryInvariantProjectionWorkBudget::bounded,
-                ),
-                basis,
-                &snapshot,
-                NativeReadAccess::AcquireRecorded(&recorder),
-                |reader| {
-                    let (output, _reads) = admitted::project(
-                        self,
-                        reader,
-                        admission,
-                        product,
-                        observe,
-                        SourceAccess::none(),
-                    );
-                    output
-                },
-                StorageControl::new(
-                    ExecutionAllocationPolicy::SystemAllocation,
-                    Some(admission.publication_request()),
-                )
-                .with_execution(*execution),
-            )
-        }));
-        self.graph.release_query_snapshot(&snapshot);
-        let read = read.unwrap_or_else(|panic| resume_unwind(panic));
-        Ok(Observed {
-            observation: read.map_err(refused)?.output,
-            footprint: recorder.finish(),
-            basis: basis.observation().commit_id(),
-        })
     }
 }
 

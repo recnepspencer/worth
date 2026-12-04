@@ -1,8 +1,10 @@
 //! The bounded, ephemeral answers one installed reading keeps per home, held
 //! in the shared [`KeptAnswers`] store.
 
+use super::super::invariant_projection::read_basis::reading_epochs::{
+    ReadingTouchEpoch, ReadingTouchEpochs,
+};
 use super::super::invariant_projection::read_basis::{CapturedReadFootprint, KeptAnswers};
-use super::reading_epochs::{ReadingTouchEpoch, ReadingTouchEpochs};
 use super::reading_key::ReadingMemoAddress;
 use std::any::Any;
 use std::num::NonZeroUsize;

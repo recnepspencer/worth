@@ -10,10 +10,8 @@ use worth_relational::facade::{
     publication::{CommitTouchFeed, CommitTouchPublication},
 };
 
-use super::super::{
-    invariant_projection::read_basis::CapturedReadFootprint,
-    output_lineage::invalidation::{fact_key::FactPostingKey, touch_keys},
-};
+use super::super::super::output_lineage::invalidation::{fact_key::FactPostingKey, touch_keys};
+use super::CapturedReadFootprint;
 
 type Listener = dyn Fn(CommitTouchPublication<'_>) + Send + Sync;
 
@@ -24,7 +22,7 @@ const TOUCH_DELIVERY_LIMIT: usize = 1 << 16;
 const POSTING_CAPACITY_FACTOR: usize = 4;
 
 #[derive(Default)]
-pub(super) struct ReadingTouchEpochs {
+pub(in crate::domain_computation::primary_graph) struct ReadingTouchEpochs {
     branches: Mutex<HashMap<BranchId, BranchEpoch>>,
     listener: OnceLock<Arc<Listener>>,
 }
@@ -106,11 +104,14 @@ impl ReadingTouchEpochs {
         self.branches.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn is_listening(&self) -> bool {
+    pub(in crate::domain_computation::primary_graph) fn is_listening(&self) -> bool {
         self.listener.get().is_some()
     }
 
-    pub(super) fn listen(self: &Arc<Self>, feed: CommitTouchFeed<'_>) {
+    pub(in crate::domain_computation::primary_graph) fn listen(
+        self: &Arc<Self>,
+        feed: CommitTouchFeed<'_>,
+    ) {
         self.listener.get_or_init(|| {
             let receiver = Arc::downgrade(self);
             let listener: Arc<Listener> = Arc::new(move |publication| {
@@ -128,7 +129,7 @@ impl ReadingTouchEpochs {
     /// Enroll the addresses while the initial basis and the feed agree.
     /// At a historical basis, or while settlement delivery is pending, the
     /// exact-basis memo is still available.
-    pub(super) fn retain(
+    pub(in crate::domain_computation::primary_graph) fn retain(
         self: &Arc<Self>,
         branch: BranchId,
         basis: Option<CommitId>,
@@ -156,7 +157,7 @@ impl ReadingTouchEpochs {
 }
 
 /// A byte-budgeted cache slot owns its dependency postings until eviction.
-pub(super) struct ReadingTouchEpoch {
+pub(in crate::domain_computation::primary_graph) struct ReadingTouchEpoch {
     owner: Arc<ReadingTouchEpochs>,
     branch: BranchId,
     observed: u64,
@@ -164,7 +165,10 @@ pub(super) struct ReadingTouchEpoch {
 }
 
 impl ReadingTouchEpoch {
-    pub(super) fn retained_bytes(branch: &BranchId, footprint: &CapturedReadFootprint) -> usize {
+    pub(in crate::domain_computation::primary_graph) fn retained_bytes(
+        branch: &BranchId,
+        footprint: &CapturedReadFootprint,
+    ) -> usize {
         // Charge each slot for the shared branch, its cloned addresses and
         // their postings. The footprint's owned allocation is charged too.
         worth_foundational::allocation_layout::vec_bytes::<(BranchId, BranchEpoch)>(
@@ -193,7 +197,10 @@ impl ReadingTouchEpoch {
     }
 
     /// Expected O(addresses), independent of the distance between commits.
-    pub(super) fn holds_at(&self, basis: Option<CommitId>) -> bool {
+    pub(in crate::domain_computation::primary_graph) fn holds_at(
+        &self,
+        basis: Option<CommitId>,
+    ) -> bool {
         let branches = self.owner.branches();
         let branch = &branches[&self.branch];
         branch.head == basis

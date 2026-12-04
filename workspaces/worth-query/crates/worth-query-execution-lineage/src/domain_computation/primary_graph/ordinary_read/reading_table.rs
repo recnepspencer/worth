@@ -14,8 +14,8 @@ use worth_query_installation::facade::{
     WorthQueryInstalledApplicationSchema,
 };
 
+use super::super::invariant_projection::read_basis::reading_epochs::ReadingTouchEpochs;
 use super::reading::WorthQueryReadingMeta;
-use super::reading_epochs::ReadingTouchEpochs;
 use super::reading_memo::{InstalledReadingMemo, WorthQueryReadingDisclosure};
 use crate::equality_type_id::EqualityTypeId;
 

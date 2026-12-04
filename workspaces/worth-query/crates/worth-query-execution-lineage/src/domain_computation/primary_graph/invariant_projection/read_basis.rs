@@ -3,6 +3,7 @@
 use super::*;
 pub mod footprint;
 pub mod kept_answers;
+pub(in crate::domain_computation::primary_graph) mod reading_epochs;
 pub mod selection;
 pub use footprint::{CapturedReadFootprint, ReadFootprintRecorder};
 pub use kept_answers::{KeptAnswer, KeptAnswers};

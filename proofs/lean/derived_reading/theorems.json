@@ -2,7 +2,8 @@
   "imports": [
     "DerivedReading",
     "DerivedReading.Schedule",
-    "DerivedReading.Span"
+    "DerivedReading.Span",
+    "DerivedReading.TouchEpoch"
   ],
   "allowed_axioms": [],
   "theorems": [
@@ -49,6 +50,10 @@
     {
       "name": "DerivedReading.Span.missing_is_not_untouched",
       "type": "∀ {τ : Type} {h : DerivedReading.Span.History τ} {intersects : τ → Bool} {after through bound : Nat}, after ≠ through → h through = none → DerivedReading.Span.verdict h intersects after through bound = DerivedReading.Span.Verdict.unretained"
+    },
+    {
+      "name": "DerivedReading.TouchEpoch.hit_observes_the_same",
+      "type": "∀ {τ α : Type} {h : DerivedReading.Span.History τ} {intersects : τ → Bool} {observe : Nat → α}, DerivedReading.Span.Frames h intersects observe → ∀ (publications : List DerivedReading.TouchEpoch.Publication) (after observed : Nat) {through : Nat}, (publications.foldl (DerivedReading.TouchEpoch.advance h intersects) ⟨after, observed, observed⟩).head = through → (publications.foldl (DerivedReading.TouchEpoch.advance h intersects) ⟨after, observed, observed⟩).blocked ≤ observed → observe through = observe after"
     }
   ]
 }

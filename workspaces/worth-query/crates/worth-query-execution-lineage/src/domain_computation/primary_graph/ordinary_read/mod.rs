@@ -3,7 +3,6 @@ mod memo_footprint;
 pub mod outcome;
 pub mod projection;
 pub mod reading;
-mod reading_epochs;
 pub mod reading_execution;
 mod reading_key;
 pub mod reading_memo;
