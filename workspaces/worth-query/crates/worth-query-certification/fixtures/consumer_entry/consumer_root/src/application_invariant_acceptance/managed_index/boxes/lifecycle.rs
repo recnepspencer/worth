@@ -3,7 +3,7 @@ use super::super::{host, lifecycle};
 use super::{geometry, query, BoxIndex, Calls, Coordinates};
 use crate::application_invariant_acceptance::authentication;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
-use lifecycle::{authenticate, isolated_allocation_case, ALLOCATOR};
+use lifecycle::{authenticate, isolated_allocation_case, size_lease_ledger, ALLOCATOR};
 use stats_alloc::Region;
 use std::sync::{Arc, Mutex};
 use worth_query_host::facade::{
@@ -52,6 +52,14 @@ fn cancelled_build() {
         .execute()
         .unwrap();
     assert_eq!(source.rows().len(), 6);
+    size_lease_ledger(|| {
+        request
+            .query(query::ReadSource {
+                directory: "boxes".into(),
+            })
+            .execute()
+            .unwrap()
+    });
     let reached = Arc::new(Mutex::new(None));
     let observation = Arc::clone(&reached);
     // The retained handle, cancellation wait list and fixture observers outlive

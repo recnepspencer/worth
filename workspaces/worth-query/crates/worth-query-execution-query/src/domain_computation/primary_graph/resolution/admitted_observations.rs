@@ -193,9 +193,7 @@ fn observe_target_in_stage(
     let entity_work = view
         .exact_entity_state_read_work_bound()
         .ok_or_else(stale)?;
-    meter
-        .checkpoint(entity_work)
-        .map_err(|cause| execution_stop(cause.into()))?;
+    admit(meter, entity_work).map_err(|cause| execution_stop(cause.into()))?;
     let (principal, principal_identity) = selected_value(
         execution,
         view,
@@ -221,11 +219,7 @@ fn observe_target_in_stage(
             mapping,
             layout.relation_kind,
             RelationalAdjacencyDirection::Outgoing,
-            |work| {
-                meter
-                    .checkpoint(work)
-                    .map_err(|cause| execution_stop(cause.into()))
-            },
+            |work| admit(meter, work).map_err(|cause| execution_stop(cause.into())),
         )?
         .map_err(borrowed_denial)?;
     Ok(WorthQueryPrincipalTargetObservation {
@@ -259,14 +253,10 @@ fn select_target(
         |visit| {
             match visit {
                 RelationalAdjacencyVisit::Prepare { work, .. } => {
-                    meter
-                        .checkpoint(work)
-                        .map_err(|cause| execution_stop(cause.into()))?;
+                    admit(meter, work).map_err(|cause| execution_stop(cause.into()))?;
                 }
                 RelationalAdjacencyVisit::Relation(id) => {
-                    meter
-                        .checkpoint(relation_work)
-                        .map_err(|cause| execution_stop(cause.into()))?;
+                    admit(meter, relation_work).map_err(|cause| execution_stop(cause.into()))?;
                     if let Some(relation) = view
                         .read_exact_relation_metadata(execution, id)
                         .map_err(borrowed_denial)?
@@ -299,4 +289,17 @@ fn execution_stop(
     AdmittedPrincipalObservationStop::Semantic(
         super::super::resolution_denial::relational_read_denial(cause, "principal target").kind(),
     )
+}
+
+/// An accounted request funds each bounded read; an unaccounted one has no
+/// work counter to charge, so the read still observes its controls.
+fn admit(
+    meter: &mut worth_execution::MapKernelContext<'_, '_>,
+    work: u64,
+) -> Result<(), worth_execution::MapKernelStop> {
+    if meter.has_accounting() {
+        meter.checkpoint(work)
+    } else {
+        meter.poll()
+    }
 }
