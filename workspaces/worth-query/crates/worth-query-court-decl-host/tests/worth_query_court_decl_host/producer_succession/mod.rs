@@ -9,6 +9,7 @@ mod courts;
 mod history_courts;
 mod independent_generator_courts;
 mod locality;
+pub(super) mod realizes_edge_recording;
 mod refusal_courts;
 mod write_fence_courts;
 
