@@ -1,4 +1,4 @@
-use super::corruption::Operator;
+use super::corruption::{unsupported_version, Operator};
 use serde_json::{json, Value};
 
 pub(super) fn require(operator: Operator, store: &str, runtime: &Value, offline: &Value) {
@@ -9,7 +9,7 @@ pub(super) fn require(operator: Operator, store: &str, runtime: &Value, offline:
         .find(|row| row["path"] == "namespace/identity")
         .unwrap();
     assert_eq!(row["family"], "namespace_identity");
-    assert_eq!(row["range"], json!({"offset": 0, "length": 72}));
+    assert_eq!(row["range"], json!({"offset": 0, "length": 108}));
     let outcome = &row["outcome"];
     if matches!(operator, Operator::Clean) {
         assert_eq!(runtime["admission"], "admitted");
@@ -28,7 +28,7 @@ pub(super) fn require(operator: Operator, store: &str, runtime: &Value, offline:
     assert_eq!(offline["consumed"]["namespace_identity_decoders"], 0);
     if matches!(operator, Operator::Encoding | Operator::Schema) {
         assert_eq!(outcome["posture"], "unsupported");
-        assert_eq!(outcome["observed"], 2);
+        assert_eq!(outcome["observed"], unsupported_version(operator));
         let (axis, offset) = if matches!(operator, Operator::Encoding) {
             ("namespace_encoding", 8)
         } else {
@@ -42,13 +42,13 @@ pub(super) fn require(operator: Operator, store: &str, runtime: &Value, offline:
     let (cause, range, field, blast) = match operator {
         Operator::CoveredByte | Operator::ChecksumByte => (
             "checksum_mismatch",
-            json!({"offset": 0, "length": 72}),
+            json!({"offset": 0, "length": 108}),
             json!("checksum"),
             "artifact",
         ),
         Operator::Truncate => (
             "truncation",
-            json!({"offset": 71, "length": 1}),
+            json!({"offset": 107, "length": 1}),
             json!("record_length"),
             "field",
         ),

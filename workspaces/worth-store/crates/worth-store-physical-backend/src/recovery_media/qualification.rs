@@ -3,6 +3,7 @@ pub enum RecoveryFilesystemQualificationError {
     RootUnavailable,
     ExistingStoreRequired,
     RootIdentityChanged,
+    RelocatedStoreRoot,
     BackendProfileUnsupported,
     OwnershipContended,
     OwnershipUnavailable,

@@ -84,9 +84,11 @@ fn store_identity() -> worth_store_physical_format::store_namespace::StableStore
     ])
     .unwrap();
     StoreNamespaceIdentityRecord::decode(
-        &StoreNamespaceIdentityRecord::new(StoreNamespaceVersion::CURRENT, proposed).encode(),
+        &StoreNamespaceIdentityRecord::new(StoreNamespaceVersion::CURRENT, proposed)
+            .encode([1; 32]),
     )
     .unwrap()
+    .0
     .published_identity()
 }
 

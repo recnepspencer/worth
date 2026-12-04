@@ -24,7 +24,7 @@ pub(crate) mod tree_reference;
 pub(crate) mod wal;
 
 pub(crate) use current_selector::read_current_selector;
-pub(crate) use namespace_identity::read_namespace_identity;
+pub(crate) use namespace_identity::{read_namespace_identity, NAMESPACE_IDENTITY_BYTES};
 pub(crate) use previous_selector::read_previous_selector;
 pub(crate) use root_manifest::{read_root_manifest, OfflineRootManifestFacts};
 pub(crate) use selector::{OfflineSelectorFacts, SelectorRole, ROOT_SELECTOR_BYTES};

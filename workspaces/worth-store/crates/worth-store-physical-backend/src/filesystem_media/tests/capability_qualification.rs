@@ -45,8 +45,9 @@ fn admitted_identity_and_live_owner_must_share_one_capability_basis() {
         FilesystemMediaAdmissionAuthority::for_test(),
     )
     .unwrap();
-    let identity = super::super::namespace_identity_admission::admit_store_identity(&owner_a)
-        .expect("establish owner A identity");
+    let identity =
+        super::super::namespace_identity_admission::admit_fixture_store_identity(&owner_a)
+            .expect("establish owner A identity");
     let owner_b = FilesystemMediaOwner::admit(
         &parent.path().join("b"),
         FilesystemMediaAdmissionAuthority::for_test(),

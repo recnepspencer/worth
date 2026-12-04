@@ -17,13 +17,13 @@ fn literal_root_protocol_goldens_are_fixed() {
     let current = current_selector_bytes();
     let previous = previous_selector_bytes();
     let root = root_manifest_bytes();
-    assert_eq!(namespace.len(), 72);
+    assert_eq!(namespace.len(), 108);
     assert_eq!(
-        &namespace[40..72],
+        &namespace[76..108],
         &[
-            0xd7, 0xbf, 0x45, 0x2a, 0x49, 0x16, 0xb2, 0x9c, 0xdc, 0x46, 0x0a, 0x8a, 0x54, 0xa3,
-            0xe8, 0x6f, 0xbe, 0x47, 0xfa, 0x87, 0xb5, 0xda, 0x5f, 0x1c, 0x93, 0x3f, 0x26, 0xfd,
-            0x6a, 0x66, 0x7e, 0x93,
+            0xb1, 0x9f, 0x57, 0x39, 0xf6, 0xb2, 0xa2, 0xbe, 0x21, 0xce, 0xa9, 0x99, 0xb7, 0xad,
+            0x46, 0xb9, 0xbf, 0xe0, 0x2f, 0x49, 0xb5, 0x97, 0x9e, 0x84, 0x9f, 0x01, 0x18, 0x98,
+            0x65, 0xec, 0xdd, 0xcf
         ]
     );
     assert_eq!(current.len(), 107);
@@ -78,7 +78,7 @@ fn clean_root_protocol_observation_and_counters_are_exact() {
     let counters = report.counters();
     assert_eq!(counters.entries_visited(), 8);
     assert_eq!(counters.missing_artifacts(), 3);
-    assert_eq!(counters.bytes_read(), 670);
+    assert_eq!(counters.bytes_read(), 706);
     assert_eq!(counters.files_opened(), if cfg!(windows) { 28 } else { 16 });
     assert_eq!(
         counters.open_file_high_water(),
@@ -207,7 +207,7 @@ fn namespace_literal_reader_matches_declaration_facts() {
         declaration.family(),
         worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily::NamespaceIdentity
     );
-    assert_eq!(declaration.version().format_version(), 1);
+    assert_eq!(declaration.version().format_version(), 2);
     assert_eq!(declaration.checksums().len(), 1);
     let checksum = declaration.checksums()[0];
     assert_eq!(
@@ -222,14 +222,14 @@ fn namespace_literal_reader_matches_declaration_facts() {
         ),
         (
             worth_store_physical_format::integrity_declarations::PhysicalIntegrityCoverageBoundary::Fixed(0),
-            worth_store_physical_format::integrity_declarations::PhysicalIntegrityCoverageBoundary::Fixed(40)
+            worth_store_physical_format::integrity_declarations::PhysicalIntegrityCoverageBoundary::Fixed(76)
         )
     );
     assert_eq!(
         (checksum.field().start(), checksum.field().end()),
         (
-            worth_store_physical_format::integrity_declarations::PhysicalIntegrityCoverageBoundary::Fixed(40),
-            worth_store_physical_format::integrity_declarations::PhysicalIntegrityCoverageBoundary::Fixed(72)
+            worth_store_physical_format::integrity_declarations::PhysicalIntegrityCoverageBoundary::Fixed(76),
+            worth_store_physical_format::integrity_declarations::PhysicalIntegrityCoverageBoundary::Fixed(108)
         )
     );
 }

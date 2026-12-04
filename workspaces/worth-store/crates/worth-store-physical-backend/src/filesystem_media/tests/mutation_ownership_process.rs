@@ -83,6 +83,7 @@ pub(super) fn ensure_stable_identity(owner: &FilesystemMediaOwner) -> [u8; 16] {
             read_exact_positioned(&handle, &mut bytes);
             StoreNamespaceIdentityRecord::decode(&bytes)
                 .expect("published identity must decode")
+                .0
                 .proposed_identity()
                 .bytes()
         }
@@ -113,7 +114,16 @@ fn publish_new_identity(owner: &FilesystemMediaOwner) -> [u8; 16] {
         StagedNamespaceFileOutcome::Created(staged) => staged,
         other => panic!("identity staging failed: {other:?}"),
     };
-    let completed = match staged.write_all(&record.encode()) {
+    let completed = match staged.write_all(
+        &record.encode(
+            crate::filesystem_media::profile_observation::observe_profile(
+                owner.root_directory_handle(),
+                owner.boundary(),
+            )
+            .expect("observe the owned root before publishing")
+            .root_identity(),
+        ),
+    ) {
         StagedNamespaceWriteOutcome::Completed(completed) => completed,
         other => panic!("identity write failed: {other:?}"),
     };

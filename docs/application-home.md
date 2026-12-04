@@ -466,6 +466,10 @@ The interim D13 application-checkpoint restore surface has been retired.
 Applications reopen their Directory Home directly through
 `WorthQueryApplicationHomeRequest`.
 
+Ordinary reopen requires the original filesystem directory. Renaming the same
+directory on the same filesystem preserves its physical identity. A recursive
+copy creates a different directory and open returns `RelocatedStoreRoot`.
+
 ## Bound the working set
 
 A Home larger than memory stays usable when you give it a `ResidencyBudget`.

@@ -70,7 +70,7 @@ fn persisted_identity_is_read_after_the_exclusive_lease_is_acquired() {
 
     std::fs::write(
         root.join("namespace").join("identity"),
-        replacement_record.encode(),
+        replacement_record.encode([1; 32]),
     )
     .expect("adversarial identity replacement after lease acquisition");
     let admitted = qualified
@@ -105,7 +105,7 @@ fn initialize_store(
 ) -> worth_store_physical_format::store_namespace::StableStoreIdentity {
     let owner = FilesystemMediaOwner::admit(root, FilesystemMediaAdmissionAuthority::for_test())
         .expect("ordinary media owner");
-    let identity = namespace_identity_admission::admit_store_identity(&owner)
+    let identity = namespace_identity_admission::admit_fixture_store_identity(&owner)
         .expect("persisted identity")
         .stable_identity();
     let _ = owner.close();

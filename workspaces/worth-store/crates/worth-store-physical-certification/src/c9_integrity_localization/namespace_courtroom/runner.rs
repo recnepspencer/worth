@@ -48,10 +48,10 @@ pub(in crate::c9_integrity_localization) fn run(observer: &Path) {
         )
         .unwrap();
     let pristine = std::fs::read(root.join(IDENTITY)).unwrap();
-    assert_eq!(pristine.len(), 72);
+    assert_eq!(pristine.len(), 108);
     assert_eq!(&pristine[..8], b"WSTNSID\0");
     assert_eq!(&pristine[24..40], &manifest.store_identity());
-    assert_eq!(&pristine[40..72], &Sha256::digest(&pristine[..40])[..]);
+    assert_eq!(&pristine[76..108], &Sha256::digest(&pristine[..76])[..]);
     let pristine_tree = ProcessTreeSnapshot::observe(&root).unwrap();
 
     for operator in Operator::ALL {

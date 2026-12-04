@@ -4,13 +4,13 @@ use sha2::{Digest, Sha256};
 fn encoded_identity(byte: u8) -> Vec<u8> {
     let proposed = ProposedStoreIdentity::from_nonzero_bytes([byte; 16]).expect("nonzero identity");
     StoreNamespaceIdentityRecord::new(StoreNamespaceVersion::CURRENT, proposed)
-        .encode()
+        .encode([1; 32])
         .to_vec()
 }
 
 fn resign(mut bytes: Vec<u8>) -> Vec<u8> {
-    let digest = Sha256::digest(&bytes[..40]);
-    bytes[40..].copy_from_slice(&digest);
+    let digest = Sha256::digest(&bytes[..76]);
+    bytes[76..].copy_from_slice(&digest);
     bytes
 }
 

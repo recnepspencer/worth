@@ -7,6 +7,11 @@ mod preparation;
 mod profile;
 mod recovered_serving;
 mod recovery_refusal;
+mod serving_open_refusal;
+
+pub use serving_open_refusal::{
+    ApplicationHomeServingOpenCause, ApplicationHomeServingOpenRefusal,
+};
 
 #[cfg(feature = "certification-test-authority")]
 pub use profile::ApplicationHomeCertificationProfile;
@@ -46,6 +51,7 @@ pub struct ApplicationHomePhysicalRefusal {
     detail: String,
     kind: ApplicationHomePhysicalRefusalKind,
     recovery_effects: Option<u64>,
+    serving_open: Option<Box<ApplicationHomeServingOpenRefusal>>,
 }
 
 impl ApplicationHomePhysicalRefusal {
@@ -55,7 +61,19 @@ impl ApplicationHomePhysicalRefusal {
             detail: detail.into(),
             kind: ApplicationHomePhysicalRefusalKind::PhysicalStep,
             recovery_effects: None,
+            serving_open: None,
         }
+    }
+
+    fn from_serving_open(refusal: ApplicationHomeServingOpenRefusal) -> Self {
+        let mut physical = Self::new(Stage::ServingOpen, format!("{:?}", refusal.cause()));
+        physical.serving_open = Some(Box::new(refusal));
+        physical
+    }
+
+    /// The Store outcome for a refused serving open.
+    pub fn serving_open(&self) -> Option<&ApplicationHomeServingOpenRefusal> {
+        self.serving_open.as_deref()
     }
 
     /// Recovery effects already performed when the physical refusal was decided.
@@ -81,6 +99,7 @@ pub enum ApplicationHomePhysicalRefusalKind {
     PhysicalStep,
     DiscardPending,
     MutationOwnerContended,
+    RelocatedStoreRoot,
     UnsupportedRootSchema { observed: u32 },
 }
 

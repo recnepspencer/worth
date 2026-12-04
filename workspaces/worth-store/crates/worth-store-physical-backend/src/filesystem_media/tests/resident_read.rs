@@ -41,7 +41,7 @@ fn discovery(
     let root = parent.path().join("store");
     let owner = FilesystemMediaOwner::admit(&root, FilesystemMediaAdmissionAuthority::for_test())
         .expect("real backend owner");
-    namespace_identity_admission::admit_store_identity(&owner).expect("persisted identity");
+    namespace_identity_admission::admit_fixture_store_identity(&owner).expect("persisted identity");
     owner.close();
     prepare(&root);
     let parts = recovery_qualification::qualify_existing_recovery(&root)

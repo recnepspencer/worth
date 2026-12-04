@@ -284,16 +284,16 @@ impl FilesystemMediaOwner {
             return worth_proof::TransitionOutcome::failed(close_after_ownership(owner, cause))
                 .into();
         }
-        let admitted_identity =
-            match super::namespace_identity_admission::admit_store_identity(&owner) {
-                Ok(identity) => identity,
-                Err(cause) => {
-                    return worth_proof::TransitionOutcome::failed(close_after_ownership(
-                        owner, cause,
-                    ))
+        let admitted_identity = match super::namespace_identity_admission::admit_store_identity(
+            &owner,
+            profile.root_identity(),
+        ) {
+            Ok(identity) => identity,
+            Err(cause) => {
+                return worth_proof::TransitionOutcome::failed(close_after_ownership(owner, cause))
                     .into()
-                }
-            };
+            }
+        };
         owner
             .boundary()
             .bind_store(admitted_identity.stable_identity());
