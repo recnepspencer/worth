@@ -22,7 +22,10 @@ pub(super) fn compile<'a>(
         match &definition.kind {
             DerivedIndexKind::EntityField { field_locator } => {
                 for plan in plans.entity_plans.values() {
-                    if definition.unique_entity_kind.is_some_and(|kind| kind != plan.kind_id) {
+                    if definition
+                        .unique_entity_kind
+                        .is_some_and(|kind| kind != plan.kind_id)
+                    {
                         continue;
                     }
                     allocate::scope(plan, field_locator, pay)?;
@@ -261,6 +264,48 @@ pub(super) fn compile<'a>(
                     1,
                     pay,
                 )?;
+            }
+            DerivedIndexKind::AuthorizationPathMaterialization(path) => {
+                // Every step's relation lifecycle and endpoint moves change
+                // product edges; a stage entity's lifecycle changes the
+                // edges it carries and an inclusive step's identity edge.
+                for relation_kind in path.relation_kinds() {
+                    allocate::set(
+                        &mut routing.maintenance,
+                        Route::RelationKind(relation_kind),
+                        1,
+                        pay,
+                    )?;
+                    allocate::push(
+                        &mut routing.relation_topology,
+                        relation_kind,
+                        definition.index_id,
+                        1,
+                        pay,
+                    )?;
+                    allocate::push(
+                        &mut routing.relations,
+                        relation_kind,
+                        definition.index_id,
+                        1,
+                        pay,
+                    )?;
+                }
+                for entity_kind in path.entity_kinds() {
+                    allocate::set(
+                        &mut routing.maintenance,
+                        Route::EntityKind(entity_kind),
+                        1,
+                        pay,
+                    )?;
+                    allocate::push(
+                        &mut routing.entities,
+                        entity_kind,
+                        definition.index_id,
+                        1,
+                        pay,
+                    )?;
+                }
             }
         }
     }

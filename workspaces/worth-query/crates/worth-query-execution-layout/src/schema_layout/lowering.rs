@@ -374,6 +374,7 @@ impl WorthQueryPrimaryGraphLayout {
                 bootstrap_publication,
                 persistent_names,
                 reachability: Default::default(),
+                materializations: super::path_materializations::collect(schema.members()),
             },
             registry,
         ))

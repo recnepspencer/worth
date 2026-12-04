@@ -129,10 +129,12 @@ pub fn admit_supported_consequences<'a>(
                     || change.kind_id == join.left().external_entity_kind()
                     || change.kind_id == join.right().external_entity_kind()
             }),
-            // A closure reads relation membership and entity lifecycle only.
+            // A closure or a materialized path reads relation membership
+            // and entity lifecycle only.
             DerivedIndexKind::EntityField { .. }
             | DerivedIndexKind::RelationField { .. }
-            | DerivedIndexKind::RelationReachability { .. } => false,
+            | DerivedIndexKind::RelationReachability { .. }
+            | DerivedIndexKind::AuthorizationPathMaterialization(_) => false,
         };
         if unsupported {
             return Err(

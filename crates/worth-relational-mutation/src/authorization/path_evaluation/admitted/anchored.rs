@@ -69,6 +69,24 @@ pub(in crate::internal_port::authorization) fn evaluate_path<
         closures,
     };
     let mut state = State::new(plan.principal(), counters, admission)?;
+    // A materialized path answers from one stored pair (and, when allowed,
+    // rebuilds the least witness); its closures never truncate.
+    if let Some(found) = super::materialized::point_check(
+        execution,
+        &context,
+        (plan.principal(), plan.scope()),
+        path,
+        &mut state,
+    )? {
+        let witness = found.map(RelationalAuthorizationPathWitness::new);
+        let dependencies = state.finish()?;
+        return Ok(RelationalAuthorizationPathObservation::new(
+            witness.is_some(),
+            witness,
+            dependencies,
+            true,
+        ));
+    }
     if saturation_required(path) {
         return forward(execution, &context, plan, path, state);
     }

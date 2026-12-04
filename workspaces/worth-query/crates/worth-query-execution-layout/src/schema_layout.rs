@@ -15,6 +15,7 @@ mod aspect_contract;
 mod content;
 mod current_publication_ownership;
 mod incoming_sum_indexes;
+mod path_materializations;
 mod reachability_indexes;
 pub use reachability_indexes::WorthQueryCompiledStepPlan;
 pub use aggregate_identity::{ComponentSetBinding, ComponentSetDescription};
@@ -126,6 +127,7 @@ pub struct WorthQueryPrimaryGraphLayout {
     pub bootstrap_publication: bootstrap_publication::BootstrapPublicationLayout,
     persistent_names: Option<persistent_naming::WorthQueryPersistentNameLayout>,
     reachability: reachability_indexes::ReachabilityIndexes,
+    materializations: path_materializations::PathMaterializations,
 }
 
 impl WorthQueryPrimaryGraphLayout {

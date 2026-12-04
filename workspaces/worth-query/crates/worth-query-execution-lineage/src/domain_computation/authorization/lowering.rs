@@ -120,6 +120,21 @@ const fn lower_comparison(
     }
 }
 
+/// One path of `ability`'s policy: a materialized ability's single path
+/// reads its maintained materialization (#777), and evaluation falls back to
+/// the steps whenever the materialization cannot answer.
+pub fn lower_ability_path(
+    layout: &WorthQueryPrimaryGraphLayout,
+    ability: &str,
+    path: &ApplicationAuthorizationPath,
+) -> Result<RelationalAuthorizationPathPlan, WorthQueryOperationAuthorizationDenial> {
+    let lowered = lower_authorization_path(layout, path)?;
+    Ok(match layout.materialization(ability) {
+        Some(index) => lowered.reading_materialization(index),
+        None => lowered,
+    })
+}
+
 pub fn lower_authorization_traversal(
     layout: &WorthQueryPrimaryGraphLayout,
     traversal: &worth_query_declaration::facade::application_schema::ApplicationAuthorizationTraversal,

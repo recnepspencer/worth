@@ -6,6 +6,7 @@ use contracts::publication::patch::data::authoritative_patch_envelope::Published
 use worth_relational_branch::internal_port::indexes::data::relation_join_index::RelationJoinIndexOwnerPort as _;
 use worth_relational_branch::internal_port::indexes::data::{
     ReachabilityOverBudget,
+    PathEdgeKey, PathVertex,
     DerivedIndexArtifacts, DerivedIndexEntries,
 };
 use worth_relational_contracts::internal_port as contracts;
@@ -293,6 +294,29 @@ impl ReplaySurfaceDigestBuilderExt for ReplayDigestBuilder {
                     }
                 }
             }
+            DerivedIndexEntries::AuthorizationPathMaterialization(path) => {
+                let graph = path.graph();
+                self = self
+                    .tag(7)
+                    .u32(u32::from(path.steps()))
+                    .usize(graph.edges().relation_count());
+                for (key, (source, target)) in graph.edges().iter() {
+                    self = match key {
+                        PathEdgeKey::Relation { relation, slot } => {
+                            self.tag(1).relation_id(relation).u32(slot)
+                        }
+                        PathEdgeKey::Identity { entity, step } => {
+                            self.tag(2).entity_id(entity).u32(u32::from(step))
+                        }
+                    };
+                    self = vertex(vertex(self, source), target);
+                }
+                self = self.u64(graph.pair_count());
+                for (from, to, depth) in graph.iter_pairs() {
+                    self = vertex(vertex(self, from), to).u64(u64::from(depth));
+                }
+                self
+            }
             DerivedIndexEntries::RelationJoin(rows) => {
                 self = self.tag(4).usize(rows.len());
                 for (key, entries) in rows.iter() {
@@ -324,4 +348,9 @@ impl ReplaySurfaceDigestBuilderExt for ReplayDigestBuilder {
             }
         }
     }
+}
+
+/// One product-graph vertex: its layer, then its entity.
+fn vertex(builder: ReplayDigestBuilder, vertex: PathVertex) -> ReplayDigestBuilder {
+    builder.u32(u32::from(vertex.layer)).entity_id(vertex.entity)
 }

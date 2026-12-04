@@ -298,6 +298,17 @@ pub enum ApplicationSchemaMember {
         policy: String,
         paths: Vec<ApplicationAuthorizationPath>,
     },
+    /// Opt-in full materialization of one hot ability's allow path: the
+    /// (principal, scope) pairs it reaches are kept as a maintained index
+    /// named `index`; past `max_pairs` it is over budget and the path is
+    /// evaluated step by step. Validation requires a single
+    /// allow path of single steps and transitive steps over relations that
+    /// declare a reachability closure no deeper than the step.
+    AbilityMaterialization {
+        ability: String,
+        index: String,
+        max_pairs: u64,
+    },
     Unit {
         unit: String,
     },

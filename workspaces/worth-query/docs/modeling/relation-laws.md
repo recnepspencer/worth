@@ -711,6 +711,14 @@ pub struct Contains;
   closure, in any of them, is refused at declaration with
   `RecursiveAuthorizationRelationRequiresIndex`, which names the rule and
   the declaration to add.
+- A hot ability can opt in to full materialization:
+  `.materialized_ability(Ability::reference(), "index_name", max_pairs)`.
+  Its single allow path (single steps, and transitive steps over relations
+  whose closure is no deeper than the step) is then kept as one maintained
+  index, so a check reads one stored pair and a listing one range. Any
+  other shape is refused at declaration with
+  `InvalidAbilityMaterialization`. Past `max_pairs` the materialization goes
+  over budget and the path is evaluated step by step, as for a closure.
 - The closure lives on the ordinary derived-index lifecycle: branches and
   forks, historical snapshots, checkpoints, cold residency, recovery and
   merges see the closure of their own commit.

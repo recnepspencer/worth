@@ -36,6 +36,10 @@ pub fn empty_entries(
         DerivedIndexKind::RelationReachability { .. } => {
             super::relation_reachability::empty(work).map(DerivedIndexEntries::RelationReachability)
         }
+        DerivedIndexKind::AuthorizationPathMaterialization(path) => {
+            super::path_materialization::empty(path, work)
+                .map(DerivedIndexEntries::AuthorizationPathMaterialization)
+        }
         DerivedIndexKind::RelationJoin(_) => {
             prepare_empty_map::<RelationJoinKey, RelationJoinEntry>(work)?;
             let bytes = super::cold_projection::funding::tree_bytes::<(
@@ -124,6 +128,23 @@ pub(super) fn update_entries(
                 super::relation_reachability::Contract::from_kind(definition.index_id, kind)
                     .expect("matched reachability definition");
             super::relation_reachability::refresh(
+                execution,
+                entries,
+                contract,
+                changes,
+                after,
+                index_row_touches,
+                work,
+            )
+        }
+        (
+            kind @ DerivedIndexKind::AuthorizationPathMaterialization(_),
+            DerivedIndexEntries::AuthorizationPathMaterialization(entries),
+        ) => {
+            let contract =
+                super::path_materialization::Contract::from_kind(definition.index_id, kind)
+                    .expect("matched path materialization definition");
+            super::path_materialization::refresh(
                 execution,
                 entries,
                 contract,

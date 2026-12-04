@@ -113,6 +113,7 @@ fn a_link_past_the_declared_depth_commits_and_checks_fall_back_until_it_is_cut()
             .diagnostics()
             .reachability_closures()
             .expect("inspectable");
+        let closures: Vec<_> = closures.iter().filter(|state| !state.materialized).collect();
         assert_eq!(closures.len(), 1);
         assert_eq!(
             (closures[0].relation.as_str(), closures[0].index.as_str()),

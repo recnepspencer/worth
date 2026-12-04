@@ -81,6 +81,29 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
         });
         self
     }
+
+    /// Opt `ability` in to full materialization: its allow path's
+    /// (principal, scope) pairs are kept in the maintained index `index`, so
+    /// a check is one stored pair and a listing one range. While the index
+    /// would hold more than `max_pairs` product pairs it is over budget and
+    /// the path is evaluated step by step (counted as a fallback); no commit
+    /// is refused for it. The ability must have exactly one allow path, of single
+    /// steps and of transitive steps over relations that declare a
+    /// `recursive(..)` closure no deeper than the step.
+    pub fn materialized_ability<Ability, Scope>(
+        mut self,
+        ability: ApplicationAbilityRef<Schema, Ability, Scope>,
+        index: &str,
+        max_pairs: u64,
+    ) -> Self {
+        self.members
+            .push(ApplicationSchemaMember::AbilityMaterialization {
+                ability: ability.name().to_string(),
+                index: index.to_owned(),
+                max_pairs,
+            });
+        self
+    }
 }
 
 impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {

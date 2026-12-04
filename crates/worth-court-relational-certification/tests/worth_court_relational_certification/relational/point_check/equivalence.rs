@@ -16,30 +16,26 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::authorization::{
-    RelationalAuthorizationObservationPlan, RelationalAuthorizationPathPlan,
-    RelationalAuthorizationSubjectReachPlan, RelationalAuthorizationTraversal,
+    RelationalAuthorizationObservationPlan, RelationalAuthorizationSubjectReachPlan,
     RelationalAuthorizationTraversalDirection as Direction,
     RelationalAuthorizationTraversalMode as Mode, RelationalAuthorizationTraversalSide as Side,
 };
 use worth_relational::facade::identity::EntityId;
-use worth_relational::facade::indexes::{DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_testkit_relational::durable_publication::memory_runtime;
 use worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request;
 
+use super::case_setup::{install_closure, install_materialization, path_for, retire};
 use super::deny_differential::assert_deny_paths_agree;
 use super::witness_model::model_witness;
-use super::{
-    crowd, current_snapshot, delete_relation, entity, named, relation, relations, ENTITY_KIND,
-    RELATION_KIND,
-};
+use super::{crowd, current_snapshot, delete_relation, entity, relation, relations, ENTITY_KIND};
 
 #[derive(Clone, Debug)]
 pub(super) struct Step {
     pub(super) direction: Direction,
     pub(super) mode: Mode,
     /// The end a compiled plan fixes for this step; any end must decide alike.
-    side: Side,
+    pub(super) side: Side,
 }
 
 #[derive(Clone, Debug)]
@@ -58,7 +54,9 @@ pub(super) struct Case {
     /// must end at `node`.
     pub(super) pin: Option<(usize, usize)>,
     /// Answer transitive steps from a maintained reachability closure.
-    indexed: bool,
+    pub(super) indexed: bool,
+    /// Answer the whole path from a maintained materialization of it.
+    pub(super) materialized: bool,
     /// Entities deleted after the graph is written (never the principal or
     /// the scope); their relations stop being live with them.
     retired: Vec<usize>,
@@ -120,6 +118,7 @@ fn case() -> impl Strategy<Value = Case> {
                         .filter(|node| *node != principal && *node != scope)
                         .collect(),
                     indexed,
+                    materialized: false,
                     entities,
                     edges,
                     predicate: predicate.filter(|(ordinal, _)| *ordinal <= steps.len()),
@@ -160,6 +159,7 @@ fn forward_transitive_case(include_self: bool, max_depth: u32, edges: &[(usize, 
         crowd: Some((3, 30, true)),
         pin: None,
         indexed: false,
+        materialized: false,
         retired: Vec::new(),
     }
 }
@@ -196,8 +196,46 @@ fn an_inclusive_closure_deny_read_ignores_a_cycle_back_to_its_root() {
     assert!(run(&case).1, "the deny differential compared this case");
 }
 
+/// A case every step of which a materialization covers: no predicate or
+/// pin, no universal step, and transitive steps as deep as the closure's
+/// declared depth.
+pub(super) fn materialized(case: Case) -> Case {
+    let steps = case
+        .steps
+        .into_iter()
+        .map(|step| Step {
+            mode: match step.mode {
+                Mode::Single | Mode::All => Mode::Single,
+                Mode::Transitive { include_self, .. } => Mode::Transitive {
+                    include_self,
+                    max_depth: super::case_setup::CLOSURE_DEPTH,
+                },
+            },
+            ..step
+        })
+        .collect();
+    Case {
+        steps,
+        predicate: None,
+        pin: None,
+        indexed: true,
+        materialized: true,
+        ..case
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 48, ..ProptestConfig::default() })]
+
+    /// The whole path reads its maintained materialization, kept through the
+    /// generated relation deletions and entity retirements: decision and
+    /// least witness agree with the model.
+    #[test]
+    fn materialized_point_check_matches_forward_witness_semantics(
+        case in case().prop_map(materialized)
+    ) {
+        check(&case);
+    }
 
     #[test]
     fn anchored_point_check_matches_forward_witness_semantics(case in case()) {
@@ -225,6 +263,9 @@ fn run(case: &Case) -> (usize, bool) {
     let execution = &ExecutionRequest::serial(&host_request);
     let runtime: RelationalRuntime = memory_runtime();
     let closure = case.indexed.then(|| install_closure(&runtime));
+    let materialization = case
+        .materialized
+        .then(|| install_materialization(&runtime, case));
     let mut names = BTreeMap::new();
     let entities: Vec<EntityId> = (0..case.entities)
         .map(|ordinal| {
@@ -277,7 +318,7 @@ fn run(case: &Case) -> (usize, bool) {
         }
     }
     live.retain(|(source, target)| !retired.contains(source) && !retired.contains(target));
-    let path = path_for(case, &entities, &names, closure);
+    let path = path_for(case, &entities, &names, (closure, materialization));
     let principal = entities[case.principal];
     let scope = entities[case.scope];
     let snapshot = current_snapshot(&runtime);
@@ -293,6 +334,18 @@ fn run(case: &Case) -> (usize, bool) {
     let evidence = runtime
         .observe_authorization(plan, execution)
         .expect("observable");
+    if let Some(index) = materialization {
+        use worth_relational::facade::authorization::RelationalAuthorizationReachabilityDependency as Read;
+        let probe = Read::Pair {
+            index,
+            from: principal,
+            to: scope,
+        };
+        assert!(
+            evidence.paths()[0].reachability_reads().contains(&probe),
+            "a covered path reads its materialization: {case:?}"
+        );
+    }
     let observed = evidence.paths()[0]
         .witness()
         .map(|witness| witness.entities().to_vec());
@@ -314,7 +367,7 @@ fn run(case: &Case) -> (usize, bool) {
 
     let mut deny_compared = false;
     if closure.is_some() {
-        let live_path = path_for(case, &entities, &names, None);
+        let live_path = path_for(case, &entities, &names, (None, None));
         let at = &snapshot;
         deny_compared =
             assert_deny_paths_agree(execution, &runtime, at, principal, &live_path, &path, case);
@@ -335,64 +388,4 @@ fn run(case: &Case) -> (usize, bool) {
         .expect("subject reach is observable");
     assert_eq!(reach.contains(scope), expected.is_some(), "case {case:?}");
     (evidence.counters().adjacency_edges_inspected, deny_compared)
-}
-
-fn path_for(
-    case: &Case,
-    entities: &[EntityId],
-    names: &BTreeMap<EntityId, String>,
-    closure: Option<DerivedIndexId>,
-) -> RelationalAuthorizationPathPlan {
-    let traversals = case.steps.iter().map(|step| {
-        let traversal = RelationalAuthorizationTraversal::with_mode(
-            RELATION_KIND,
-            ENTITY_KIND,
-            ENTITY_KIND,
-            step.direction,
-            step.mode,
-        )
-        .reading_from(step.side);
-        match (closure, step.mode) {
-            (Some(index), Mode::Transitive { .. }) => traversal.reading_reachability_index(index),
-            _ => traversal,
-        }
-    });
-    let predicates = case
-        .predicate
-        .iter()
-        .map(|(ordinal, entity)| named(*ordinal, &names[&entities[*entity]]));
-    let path = RelationalAuthorizationPathPlan::new(traversals, predicates);
-    match case.pin {
-        Some((hops, node)) => path.pin_resource_path(hops, entities[node]),
-        None => path,
-    }
-}
-
-/// A closure over the certification relation, maintained from the first
-/// commit on. Its declared ceiling is far above any generated graph.
-fn install_closure(runtime: &RelationalRuntime) -> DerivedIndexId {
-    runtime
-        .index_authority()
-        .register(DerivedIndexDefinition {
-            index_id: DerivedIndexId(0),
-            name: "certification-closure".into(),
-            kind: DerivedIndexKind::RelationReachability {
-                relation_kind: RELATION_KIND,
-                entity_kind: ENTITY_KIND,
-                max_depth: 64,
-                max_pairs: 1 << 20,
-            },
-            branch_scoped: true,
-            unique_entity_kind: None,
-        })
-        .expect("the closure installs")
-        .index_id
-}
-
-fn retire(execution: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime, entity: EntityId) {
-    let commit =
-        worth_testkit_relational::ordinary_records::delete_entity(execution, runtime, entity);
-    worth_testkit_relational::aspect_storage::publications::release_test_commit_snapshot(
-        runtime, &commit,
-    );
 }

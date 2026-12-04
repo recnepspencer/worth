@@ -52,7 +52,8 @@ fn packet_for_definition(
         DerivedIndexKind::RelatedEntityOrdering { .. } => PreparationRecordDomain::Mixed,
         DerivedIndexKind::RelationJoin(_)
         | DerivedIndexKind::IncomingRelationFieldAggregate { .. }
-        | DerivedIndexKind::RelationReachability { .. } => PreparationRecordDomain::Mixed,
+        | DerivedIndexKind::RelationReachability { .. }
+        | DerivedIndexKind::AuthorizationPathMaterialization(_) => PreparationRecordDomain::Mixed,
     };
     IndexPreparationPacket {
         header: IndexPreparationHeader {

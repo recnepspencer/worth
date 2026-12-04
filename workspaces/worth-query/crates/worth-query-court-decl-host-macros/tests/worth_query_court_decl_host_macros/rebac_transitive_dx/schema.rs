@@ -59,6 +59,12 @@ worth_query_policy!(pub FolderPolicy in TransitiveSchema);
 worth_query_policy!(pub StrictSubPolicy in TransitiveSchema);
 worth_query_policy!(pub ClearancePolicy in TransitiveSchema);
 worth_query_policy!(pub AdminPolicy in TransitiveSchema);
+// Folder reads through the declared closure, fully materialized, and the
+// same path walked step by step (#777 layer 2c).
+worth_query_ability!(pub ReadMaterialized scoped_to Document, in TransitiveSchema);
+worth_query_ability!(pub ReadTwin scoped_to Document, in TransitiveSchema);
+worth_query_policy!(pub MaterializedPolicy in TransitiveSchema);
+worth_query_policy!(pub TwinPolicy in TransitiveSchema);
 
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(

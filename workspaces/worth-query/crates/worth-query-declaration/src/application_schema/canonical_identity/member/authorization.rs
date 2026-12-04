@@ -49,6 +49,16 @@ pub(super) fn append_authorization_member(
                 append_authorization_path(basis, &format!("{prefix}.path[{index}]"), path);
             }
         }
+        ApplicationSchemaMember::AbilityMaterialization {
+            ability,
+            index,
+            max_pairs,
+        } => {
+            basis.text(format!("{prefix}.kind"), "ability-materialization");
+            basis.text(format!("{prefix}.ability"), ability);
+            basis.text(format!("{prefix}.index"), index);
+            basis.u64(format!("{prefix}.max-pairs"), *max_pairs);
+        }
         _ => unreachable!("authorization member router supplied another member family"),
     }
 }
