@@ -1,6 +1,5 @@
 //! Locate authored retirement candidates using the current publication roster.
 use super::*;
-use contracts::identity::data::record_ids::EntityId;
 use std::collections::BTreeSet;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
 

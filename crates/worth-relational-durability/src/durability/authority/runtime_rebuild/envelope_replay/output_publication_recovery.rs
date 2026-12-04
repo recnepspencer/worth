@@ -251,7 +251,14 @@ fn authenticate_origins(
             worth_relational_branch::internal_port::history::data::codec_retirement_closure::replay_lineage::authenticate(
                 execution, durable, predecessor, history, context,
             )
-            .map_err(|cause| super::commit_stop::replay_commit_stop(stopped(cause), "invalid output publication source lineage".into()))
+            .map_err(|cause| {
+                use worth_relational_branch::internal_port::history::data::codec_retirement_closure::CodecRetirementClosureStop as Stop;
+                let mut detail = String::from("invalid output publication source lineage");
+                if let Stop::Payload(cause) = &cause {
+                    detail = format!("{detail}: {cause}");
+                }
+                super::commit_stop::replay_commit_stop(stopped(cause), detail)
+            })
         })
         .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?
         .0

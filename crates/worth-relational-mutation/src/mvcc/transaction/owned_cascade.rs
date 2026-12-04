@@ -105,7 +105,7 @@ impl EndpointDeletionContracts {
     }
 
     fn needs_internal_removal(&self) -> bool {
-        self.cascades || self.rejects_live_incidence || self.requires_same_commit_removal
+        self.cascades || self.requires_same_commit_removal
     }
 }
 
