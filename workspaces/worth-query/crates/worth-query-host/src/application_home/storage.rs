@@ -24,7 +24,7 @@ pub use worth_store_application::facade::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
     ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
-    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
+    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass, RelationalStoreColdReadCounters,
 };
 
 /// Borrowed storage capabilities of this Home.
@@ -42,6 +42,11 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
     /// Physical blobs, reclamation, and scrubbing for a Directory Home.
     fn directory(&self) -> Option<ApplicationHomeStorage<'home>> {
         self.home.directory.as_ref().map(|home| home.storage())
+    }
+
+    /// Physical demand from the selected Relational checkpoint and journal.
+    pub fn relational_cold_reads(&self) -> Option<RelationalStoreColdReadCounters> {
+        self.directory().map(|storage| storage.relational_cold_reads())
     }
 
     /// Read-only causal counters of the Store media a Directory Home serves

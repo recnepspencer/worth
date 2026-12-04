@@ -1268,6 +1268,8 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "sized-chunks",
+ "smallvec",
+ "stats_alloc",
  "worth-execution",
  "worth-foundational",
  "worth-harness",

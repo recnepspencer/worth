@@ -31,6 +31,7 @@ impl RuntimeIndexingSubsystem {
             state,
             Some(InstalledIndexImage {
                 image,
+                native_installed: false,
                 history_routes,
             }),
         );

@@ -8,3 +8,4 @@ import ManagedMultikeyIndex.TopK
 import ManagedMultikeyIndex.TopKBM25
 import ManagedMultikeyIndex.PinnedSnapshot
 import ManagedMultikeyIndex.PersistedPages
+import ManagedMultikeyIndex.PostingTree

@@ -111,6 +111,7 @@ pub fn rebuild_claimed<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S
                     actual,
                     build_identity,
                     source.view(application.installed_schema().value_bindings()),
+                    None,
                 )
             })
             .map_err(Denial::Session)?

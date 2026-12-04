@@ -9,7 +9,7 @@
 //! and the runtime incarnation, so a retry of the same value in one
 //! incarnation resolves to the batches already written.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sha2::{Digest, Sha256};
 
@@ -65,15 +65,18 @@ pub(super) struct MemberWritePlan {
 
 struct PlannedMemberBatch {
     batch: RecordAppendBatch,
+    isolated: bool,
     /// Key and length of each record, in batch order.
     contents: Vec<([u8; 32], u64)>,
 }
 
+type MemberContents = Vec<([u8; 32], Vec<u8>)>;
+
 /// Unique new contents, grouped into batches within the batch capacity.
 #[derive(Default)]
 struct BatchGrouping {
-    closed: Vec<Vec<([u8; 32], Vec<u8>)>>,
-    open: Vec<([u8; 32], Vec<u8>)>,
+    closed: Vec<(MemberContents, bool)>,
+    open: MemberContents,
     open_bytes: u64,
     open_extents: usize,
 }
@@ -93,25 +96,34 @@ impl MemberWritePlan {
         let mut written = BTreeMap::new();
         let mut grouping = BatchGrouping::default();
         let mut sources = Vec::with_capacity(members.len());
-        for member in members.into_members() {
+        let members = members.into_members();
+        let isolated = members
+            .iter()
+            .filter_map(|member| match member {
+                AnchoredRecordMember::NewIsolated { key, .. } => Some(*key),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>();
+        for member in members {
             let (key, bytes) = match member {
                 AnchoredRecordMember::Carried { locator } => {
                     sources.push(MemberSource::Carried(locator));
                     continue;
                 }
-                AnchoredRecordMember::New { key, bytes } => (key, bytes),
+                AnchoredRecordMember::New { key, bytes }
+                | AnchoredRecordMember::NewIsolated { key, bytes } => (key, bytes),
             };
             let next = written.len();
             let index = *written.entry(key).or_insert(next);
             sources.push(MemberSource::Written(index));
             if index == next {
-                grouping.push(key, bytes, capacity)?;
+                grouping.push(key, bytes, capacity, isolated.contains(&key))?;
             }
         }
         let batches = grouping
             .into_batches()
             .into_iter()
-            .map(PlannedMemberBatch::build)
+            .map(|(contents, isolated)| PlannedMemberBatch::build(contents, isolated))
             .collect::<Result<_, _>>()?;
         Ok((
             Self {
@@ -143,7 +155,11 @@ impl MemberWritePlan {
                     self.incarnation,
                     index,
                 ),
-                placement,
+                placement: if planned.isolated {
+                    placement.for_isolated_member()
+                } else {
+                    placement
+                },
                 deadline,
             },
             planned.contents,
@@ -158,9 +174,10 @@ impl BatchGrouping {
         key: [u8; 32],
         bytes: Vec<u8>,
         capacity: BatchCapacity,
+        isolated: bool,
     ) -> Result<(), Failure> {
         let length = bytes.len() as u64;
-        let extent = usize::from(capacity.is_extent(length));
+        let extent = usize::from(capacity.is_extent(length) || (isolated && length != 0));
         if extent > capacity.extents {
             return Err(Failure::Batch(
                 crate::physical_runtime::RecordAppendDenial::ArenaAllocationUnavailable(
@@ -171,13 +188,16 @@ impl BatchGrouping {
                 ),
             ));
         }
+        if isolated {
+            self.close_open();
+            self.closed.push((vec![(key, bytes)], true));
+            return Ok(());
+        }
         let full = self.open.len() == capacity.records
             || self.open_bytes + length > capacity.bytes
             || self.open_extents + extent > capacity.extents;
-        if !self.open.is_empty() && full {
-            self.closed.push(std::mem::take(&mut self.open));
-            self.open_bytes = 0;
-            self.open_extents = 0;
+        if full {
+            self.close_open();
         }
         self.open.push((key, bytes));
         self.open_bytes += length;
@@ -185,16 +205,22 @@ impl BatchGrouping {
         Ok(())
     }
 
-    fn into_batches(mut self) -> Vec<Vec<([u8; 32], Vec<u8>)>> {
+    fn close_open(&mut self) {
         if !self.open.is_empty() {
-            self.closed.push(self.open);
+            self.closed.push((std::mem::take(&mut self.open), false));
+            self.open_bytes = 0;
+            self.open_extents = 0;
         }
+    }
+
+    fn into_batches(mut self) -> Vec<(MemberContents, bool)> {
+        self.close_open();
         self.closed
     }
 }
 
 impl PlannedMemberBatch {
-    fn build(contents: Vec<([u8; 32], Vec<u8>)>) -> Result<Self, Failure> {
+    fn build(contents: MemberContents, isolated: bool) -> Result<Self, Failure> {
         let mut builder = RecordAppendBatch::builder();
         let mut keys = Vec::with_capacity(contents.len());
         for (key, bytes) in contents {
@@ -205,6 +231,7 @@ impl PlannedMemberBatch {
         batch.anchored_member_extent_budget = true;
         Ok(Self {
             batch,
+            isolated,
             contents: keys,
         })
     }

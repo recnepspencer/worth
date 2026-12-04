@@ -1,3 +1,6 @@
+// proof-mirror: crates/worth-relational-indexes/src/multikey_postings/posting_index.rs:153-206 sha256:ceb27ee6aff673ce38c7618638a6996828fa0e2c24cf203448aa289f755c08b7
+// proof-mirror: crates/worth-relational-indexes/src/multikey_postings/bm25_topk.rs:136-303 sha256:a27ddc508808bc76101c939ced3df21e5b71dad728e2dfb397de80a3a415b9fb
+// proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:151-334 sha256:0a2f4324923aa0daa4df5666658df8555a2d8f8df075b7333ac3deddbd871b16
 // -*- mode: Bluespec; -*-
 /**
  * Issue #610: Multi-key (posting-list) managed index, quantized integer BM25
@@ -23,6 +26,7 @@ module ManagedMultikeyIndex {
   pure val DOC_LENS: Set[int] = Set(4, 20, 50)
   pure val BLOCKS: Set[int] = Set(0, 1)
   pure val DOMAIN_ID: int = 610
+  pure val SELECTED_LINEAGE: int = 17
   pure val MAX_BASIS: int = 12
 
   // Two blocks: block 0 covers rows {1, 2}, block 1 covers rows {3, 4}.
@@ -67,6 +71,7 @@ module ManagedMultikeyIndex {
   type IndexStamp = {
     basis: int,
     branchIncarnation: int,
+    branchLineage: int,
     domainIdentity: int,
     domainVersion: int,
   }
@@ -190,8 +195,10 @@ module ManagedMultikeyIndex {
     p.block * 1009 + p.authDocCount * 97 + p.authDocLenSum * 53 + pSum + dSum + sSum
   }
 
-  pure def commitRoot(blockPages: int -> SealedPage): int =
-    commitPage(blockPages.get(0)) * 65537 + commitPage(blockPages.get(1)) * 131 + 17
+  pure def commitRoot(stamp: IndexStamp, blockPages: int -> SealedPage): int =
+    commitPage(blockPages.get(0)) * 65537 + commitPage(blockPages.get(1)) * 131 +
+      stamp.basis * 47 + stamp.branchIncarnation * 59 + stamp.branchLineage * 67 +
+      stamp.domainIdentity * 71 + stamp.domainVersion * 73
 
   // Compute per-key bounded BlockSummary { maxTf, minDocLen, docCount }.
   pure def summarizeKeyInPage(
@@ -461,8 +468,10 @@ module ManagedMultikeyIndex {
     k: int
   ): { topK: List[ScoredRow], prunedAny: bool } = {
     val stats = corpusStatsFromBlocks(bps)
-    val r0 = scanBlockTopK([], bps.get(0), bps, qKeys, stats, k)
-    val r1 = scanBlockTopK(r0.topK, bps.get(1), bps, qKeys, stats, k)
+    val first = if (blockBm25UpperBound(bps.get(0), bps, qKeys, stats) >=
+      blockBm25UpperBound(bps.get(1), bps, qKeys, stats)) 0 else 1
+    val r0 = scanBlockTopK([], bps.get(first), bps, qKeys, stats, k)
+    val r1 = scanBlockTopK(r0.topK, bps.get(1 - first), bps, qKeys, stats, k)
     { topK: r1.topK, prunedAny: r0.pruned or r1.pruned }
   }
 
@@ -473,15 +482,16 @@ module ManagedMultikeyIndex {
     QUERY_KEY_SETS.forall(q => TOP_K_VALUES.forall(k =>
       prunedBm25TopKWithTrace(bps, q, k).topK == exactBm25TopK(tbl, q, k)))
 
-  // O(1) root stamp + commitment check (matches Lean validateRootStampAndCommit).
+  // Stamp and the ordered page roster are covered by the root commitment.
   pure def rootStampAndDigestValid(
     img: DurableRootImage,
     expInc: int,
     expVer: int,
     dataBasis: int
   ): bool = and {
-    img.storedDigest == commitRoot(img.blockPages),
+    img.storedDigest == commitRoot(img.stamp, img.blockPages),
     img.stamp.branchIncarnation == expInc,
+    img.stamp.branchLineage == SELECTED_LINEAGE,
     img.stamp.domainIdentity == DOMAIN_ID,
     img.stamp.domainVersion == expVer,
     img.stamp.basis <= dataBasis,
@@ -512,13 +522,14 @@ module ManagedMultikeyIndex {
     val initStamp: IndexStamp = {
       basis: 0,
       branchIncarnation: 1,
+      branchLineage: SELECTED_LINEAGE,
       domainIdentity: DOMAIN_ID,
       domainVersion: 1,
     }
     val initDurable: DurableRootImage = {
       stamp: initStamp,
       blockPages: initBps,
-      storedDigest: commitRoot(initBps),
+      storedDigest: commitRoot(initStamp, initBps),
     }
     all {
       lifecycle' = "Ready",
@@ -1088,13 +1099,14 @@ module ManagedMultikeyIndex {
       val stamp: IndexStamp = {
         basis: basis,
         branchIncarnation: currentIncarnation,
+        branchLineage: SELECTED_LINEAGE,
         domainIdentity: DOMAIN_ID,
         domainVersion: currentDomainVersion,
       }
       val staged: DurableRootImage = {
         stamp: stamp,
         blockPages: bps,
-        storedDigest: commitRoot(bps),
+        storedDigest: commitRoot(stamp, bps),
       }
       all {
         hasStagedCheckpoint' = true,
@@ -1256,7 +1268,7 @@ module ManagedMultikeyIndex {
     val badImg: DurableRootImage = { ...img, blockPages: img.blockPages.set(b, badPage) }
     all {
       hasDurableIndexRoot,
-      img.storedDigest == commitRoot(img.blockPages),
+      img.storedDigest == commitRoot(img.stamp, img.blockPages),
       durableIndexStore' = durableIndexStore.set(durableIndexRootId, badImg),
       lifecycle' = lifecycle,
       rows' = rows,

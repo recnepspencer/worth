@@ -34,6 +34,7 @@ pub(super) fn read(
             execution,
         )?);
         funding::work(execution, locator.length)?;
+        source.observe_region_member_read(*locator);
         bytes.push(
             source
                 .read_member(*locator, limit)

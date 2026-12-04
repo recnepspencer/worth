@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use super::posting_index::{MultikeyPostingIndex, PostingBlock};
+use super::posting_index::MultikeyPostingIndex;
+use super::posting_tree::{PostingNode, PostingTree};
 
 /// Bounded inline per-term summary for one posting block (`Copy + Eq`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -44,26 +45,46 @@ pub const fn idf_quant(total_docs: u64, df: u64) -> u64 {
     if df == 0 || total_docs == 0 {
         return 0;
     }
-    let num = (total_docs as u128).saturating_mul(2).saturating_add(1).saturating_mul(100);
+    let num = (total_docs as u128)
+        .saturating_mul(2)
+        .saturating_add(1)
+        .saturating_mul(100);
     let den = (df as u128).saturating_mul(2).saturating_add(1);
-    (num / den) as u64
+    min_u64(num / den)
 }
 
 /// Quantized integer BM25 TF saturation (`k1 = 1.2`, `b = 0.75`, `BM25.lean: tfNormQuant`).
 pub const fn tf_norm_quant(tf: u64, doc_len: u64, avg_doc_len: u64) -> u64 {
-    let avg = if avg_doc_len == 0 { 1u128 } else { avg_doc_len as u128 };
-    let tf_u = tf as u128;
-    let dl_u = doc_len as u128;
-    let num = 8800u128.saturating_mul(avg).saturating_mul(tf_u);
-    let den = 40u128
-        .saturating_mul(avg)
-        .saturating_mul(tf_u)
-        .saturating_add(12u128.saturating_mul(avg))
-        .saturating_add(36u128.saturating_mul(dl_u));
-    if den == 0 {
-        0
+    let avg = if avg_doc_len == 0 {
+        1
     } else {
-        (num / den) as u64
+        avg_doc_len as u128
+    };
+    let product = avg * tf as u128;
+    let length_penalty = 12 * avg + 36 * doc_len as u128;
+    if let Some(numerator) = product.checked_mul(8800) {
+        return (numerator / (40 * product + length_penalty)) as u64;
+    }
+
+    // Compare q * (40 * product + length_penalty) <= 8800 * product
+    // without rounding or overflowing the full products.
+    let mut lower = 0;
+    let mut upper = 221;
+    while lower + 1 < upper {
+        let q = (lower + upper) / 2;
+        match product.checked_mul(8800 - 40 * q) {
+            Some(rhs) if rhs < q * length_penalty => upper = q,
+            _ => lower = q,
+        }
+    }
+    lower as u64
+}
+
+const fn min_u64(value: u128) -> u64 {
+    if value > u64::MAX as u128 {
+        u64::MAX
+    } else {
+        value as u64
     }
 }
 
@@ -71,7 +92,7 @@ pub const fn tf_norm_quant(tf: u64, doc_len: u64, avg_doc_len: u64) -> u64 {
 pub const fn bm25_term_score(tf: u64, doc_len: u64, stats: Bm25CorpusStats, term_df: u64) -> u64 {
     let idf = idf_quant(stats.total_docs, term_df) as u128;
     let norm = tf_norm_quant(tf, doc_len, stats.avg_doc_len) as u128;
-    (idf.saturating_mul(norm) / 100) as u64
+    min_u64(idf * norm / 100)
 }
 
 /// Sound upper bound on any row's single-term BM25 score inside a block
@@ -107,196 +128,176 @@ pub fn bm25_row_score<K: Ord>(
     sum
 }
 
-/// Branch-and-bound top-k quantized BM25 search over `index`.
-///
-/// - Deduplicates `query_keys` before scoring.
-/// - Folds `Bm25CorpusStats` and per-term `df` over **authorized** rows only
-///   (`authorize(row_id) == true`), preventing unauthorized rows from leaking
-///   into IDF, `avg_doc_len`, or top-k rankings.
-/// - Visits posting blocks in descending sound upper-bound order and prunes
-///   any block whose sound upper bound cannot beat the current k-th threshold.
-pub fn top_k_bm25<K: Ord + Clone, R: Copy + Ord>(
+/// Block-max top-k over one complete, already disclosed Source image.
+/// The root supplies corpus statistics and per-term DF. The frontier starts
+/// with one subtree per query term; expanding a bound never reads its postings.
+/// Once the best remaining bound is below the threshold, all remaining
+/// subtrees are skipped. Equality must be visited for the stable row tiebreak.
+pub fn top_k_bm25<K: Ord + Clone, R: Copy + Ord, E>(
     index: &MultikeyPostingIndex<K, R>,
     query_keys: &[K],
     k: usize,
-    authorize: impl Fn(R) -> bool,
-) -> TopKResult<R> {
-    let unique_keys: Vec<K> = query_keys.iter().cloned().collect::<BTreeSet<_>>().into_iter().collect();
-    let (stats, df_map) = fold_authorized_stats(index, &unique_keys, &authorize);
-    if k == 0 || unique_keys.is_empty() || stats.total_docs == 0 {
-        return TopKResult {
-            hits: Vec::new(),
-            stats,
-            blocks_visited: 0,
-            blocks_pruned: 0,
-        };
+    mut checkpoint: impl FnMut(u64) -> Result<(), E>,
+) -> Result<TopKResult<R>, E> {
+    let stats = index.corpus_stats();
+    let mut result = TopKResult {
+        hits: Vec::new(),
+        stats,
+        blocks_visited: 0,
+        blocks_pruned: 0,
+    };
+    if k == 0 || stats.total_docs == 0 {
+        return Ok(result);
     }
 
-    // Build max-heap of (sound_multi_term_ub, key_idx, block_idx).
-    // For each block [min_row..=max_row] of term `key_idx`, another query term
-    // can only contribute if it has a posting block overlapping [min_row..=max_row].
-    let mut work_heap: BinaryHeap<(u64, Reverse<usize>, Reverse<usize>)> = BinaryHeap::new();
-    for (key_idx, key) in unique_keys.iter().enumerate() {
-        let df = df_map.get(key).copied().unwrap_or(0);
-        if df == 0 {
-            continue;
-        }
-        for (block_idx, block) in index.blocks_for_key(key).iter().enumerate() {
-            let Some((min_row, max_row)) = block_row_bounds(block) else {
-                continue;
-            };
-            let self_ub = block_bm25_upper_bound(block.summary, stats, df);
-            let mut combined_ub = self_ub;
-            for (other_idx, other_key) in unique_keys.iter().enumerate() {
-                if other_idx == key_idx {
-                    continue;
-                }
-                let other_df = df_map.get(other_key).copied().unwrap_or(0);
-                if other_df == 0 {
-                    continue;
-                }
-                let overlap_ub = index
-                    .blocks_for_key(other_key)
-                    .iter()
-                    .filter(|ob| {
-                        block_row_bounds(ob)
-                            .is_some_and(|(o_min, o_max)| o_min <= max_row && min_row <= o_max)
-                    })
-                    .map(|ob| block_bm25_upper_bound(ob.summary, stats, other_df))
-                    .max()
-                    .unwrap_or(0);
-                combined_ub = combined_ub.saturating_add(overlap_ub);
-            }
-            work_heap.push((combined_ub, Reverse(key_idx), Reverse(block_idx)));
+    let mut unique = BTreeSet::new();
+    for key in query_keys {
+        checkpoint(1)?;
+        unique.insert(key);
+    }
+    let mut terms = Vec::new();
+    for key in unique {
+        checkpoint(1)?;
+        if let Some(root) = index.postings.get(key) {
+            terms.push(root.as_ref());
+            result.blocks_pruned += root.block_count;
         }
     }
 
-    // Track exact scores of evaluated authorized candidates so multi-term rows are scored once.
-    let mut scored_rows: BTreeSet<R> = BTreeSet::new();
-    let mut top_hits: Vec<ScoredRow<R>> = Vec::with_capacity(k + 1);
-    let mut blocks_visited = 0usize;
-    let mut blocks_pruned = 0usize;
-
-    while let Some((block_ub, Reverse(key_idx), Reverse(block_idx))) = work_heap.pop() {
-        if top_hits.len() == k && block_ub < top_hits[k - 1].score {
-            blocks_pruned += 1 + work_heap.len();
+    let mut frontier = BinaryHeap::new();
+    for (term, root) in terms.iter().enumerate() {
+        let bound = combined_bound(&terms, term, root, stats, &mut checkpoint)?;
+        frontier.push(Frontier { bound, term, root });
+    }
+    let mut scored = BTreeSet::new();
+    let mut hits = BinaryHeap::<RankedHit<R>>::new();
+    while let Some(Frontier { bound, term, root }) = frontier.pop() {
+        checkpoint(1)?;
+        if hits.len() == k
+            && hits
+                .peek()
+                .is_some_and(|&Reverse((score, _))| bound < score)
+        {
             break;
         }
-        blocks_visited += 1;
-        let block = &index.blocks_for_key(&unique_keys[key_idx])[block_idx];
-        for entry in &block.entries {
-            if !scored_rows.insert(entry.row_id) || !authorize(entry.row_id) {
-                continue;
+        match &root.node {
+            PostingNode::Branch(children) => {
+                for child in children {
+                    let bound = combined_bound(&terms, term, child, stats, &mut checkpoint)?;
+                    frontier.push(Frontier {
+                        bound,
+                        term,
+                        root: child,
+                    });
+                }
             }
-            let score = score_row_across_terms(index, entry.row_id, entry.doc_len, &unique_keys, stats, &df_map);
-            if score == 0 {
-                continue;
-            }
-            insert_top_k(&mut top_hits, ScoredRow { row_id: entry.row_id, score }, k);
-        }
-    }
-
-    TopKResult {
-        hits: top_hits,
-        stats,
-        blocks_visited,
-        blocks_pruned,
-    }
-}
-
-fn block_row_bounds<R: Copy>(block: &PostingBlock<R>) -> Option<(R, R)> {
-    Some((block.entries.first()?.row_id, block.entries.last()?.row_id))
-}
-
-fn fold_authorized_stats<K: Ord + Clone, R: Copy + Ord>(
-    index: &MultikeyPostingIndex<K, R>,
-    unique_keys: &[K],
-    authorize: &impl Fn(R) -> bool,
-) -> (Bm25CorpusStats, BTreeMap<K, u64>) {
-    let mut total_docs = 0u64;
-    let mut total_len = 0u128;
-    for (&row_id, meta) in index.docs() {
-        if authorize(row_id) {
-            total_docs += 1;
-            total_len = total_len.saturating_add(u128::from(meta.doc_len));
-        }
-    }
-    let avg_doc_len = if total_docs == 0 {
-        0
-    } else {
-        (total_len / u128::from(total_docs)) as u64
-    };
-    let mut df_map = BTreeMap::new();
-    for key in unique_keys {
-        let mut df = 0u64;
-        for block in index.blocks_for_key(key) {
-            for entry in &block.entries {
-                if authorize(entry.row_id) {
-                    df += 1;
+            PostingNode::Leaf(block) => {
+                result.blocks_pruned -= 1;
+                result.blocks_visited += 1;
+                for entry in &block.entries {
+                    checkpoint(1)?;
+                    if scored.insert(entry.row_id) {
+                        let score =
+                            score_row(&terms, entry.row_id, entry.doc_len, stats, &mut checkpoint)?;
+                        if score > 0 {
+                            insert_top_k(&mut hits, Reverse((score, Reverse(entry.row_id))), k);
+                        }
+                    }
                 }
             }
         }
-        df_map.insert(key.clone(), df);
     }
-    (
-        Bm25CorpusStats {
-            total_docs,
-            avg_doc_len,
-        },
-        df_map,
-    )
+    result.hits = hits
+        .into_sorted_vec()
+        .into_iter()
+        .map(|Reverse((score, Reverse(row_id)))| ScoredRow { row_id, score })
+        .collect();
+    Ok(result)
 }
 
-fn score_row_across_terms<K: Ord, R: Copy + Ord>(
-    index: &MultikeyPostingIndex<K, R>,
-    row_id: R,
-    doc_len: u64,
-    unique_keys: &[K],
+fn combined_bound<R: Copy + Ord, E>(
+    terms: &[&PostingTree<R>],
+    own_term: usize,
+    root: &PostingTree<R>,
     stats: Bm25CorpusStats,
-    df_map: &BTreeMap<K, u64>,
-) -> u64 {
-    let mut total = 0u64;
-    for key in unique_keys {
-        let df = df_map.get(key).copied().unwrap_or(0);
-        if df == 0 {
-            continue;
-        }
-        if let Some(tf) = lookup_row_tf(index, key, row_id) {
-            total = total.saturating_add(bm25_term_score(tf, doc_len, stats, df));
+    checkpoint: &mut impl FnMut(u64) -> Result<(), E>,
+) -> Result<u64, E> {
+    let mut sum = 0u64;
+    for (term, other) in terms.iter().enumerate() {
+        let summary = if term == own_term {
+            root.summary
+        } else {
+            other.overlapping_summary(root.bounds, checkpoint)?
+        };
+        sum = sum.saturating_add(block_bm25_upper_bound(
+            summary,
+            stats,
+            other.summary.doc_count,
+        ));
+    }
+    Ok(sum)
+}
+
+fn score_row<R: Copy + Ord, E>(
+    terms: &[&PostingTree<R>],
+    row: R,
+    doc_len: u64,
+    stats: Bm25CorpusStats,
+    checkpoint: &mut impl FnMut(u64) -> Result<(), E>,
+) -> Result<u64, E> {
+    let mut score = 0u64;
+    for root in terms {
+        if let Some(entry) = root.find(row, checkpoint)? {
+            score = score.saturating_add(bm25_term_score(
+                entry.tf,
+                doc_len,
+                stats,
+                root.summary.doc_count,
+            ));
         }
     }
-    total
+    Ok(score)
 }
 
-fn lookup_row_tf<K: Ord, R: Copy + Ord>(
-    index: &MultikeyPostingIndex<K, R>,
-    key: &K,
-    row_id: R,
-) -> Option<u64> {
-    let blocks = index.blocks_for_key(key);
-    let idx = blocks
-        .iter()
-        .position(|b| b.entries.last().is_some_and(|last| row_id <= last.row_id))?;
-    let pos = blocks[idx]
-        .entries
-        .binary_search_by_key(&row_id, |e| e.row_id)
-        .ok()?;
-    Some(blocks[idx].entries[pos].tf)
+struct Frontier<'a, R> {
+    bound: u64,
+    term: usize,
+    root: &'a PostingTree<R>,
 }
 
-fn insert_top_k<R: Copy + Ord>(hits: &mut Vec<ScoredRow<R>>, candidate: ScoredRow<R>, k: usize) {
-    let pos = hits
-        .binary_search_by(|existing| {
-            candidate
-                .score
-                .cmp(&existing.score)
-                .then_with(|| existing.row_id.cmp(&candidate.row_id))
-        })
-        .unwrap_or_else(|pos| pos);
-    if pos < k {
-        hits.insert(pos, candidate);
-        if hits.len() > k {
-            hits.truncate(k);
-        }
+impl<R: Copy + Ord> Ord for Frontier<'_, R> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.bound, Reverse(self.term), Reverse(self.root.bounds)).cmp(&(
+            other.bound,
+            Reverse(other.term),
+            Reverse(other.root.bounds),
+        ))
+    }
+}
+
+impl<R: Copy + Ord> PartialOrd for Frontier<'_, R> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<R: Copy + Ord> PartialEq for Frontier<'_, R> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl<R: Copy + Ord> Eq for Frontier<'_, R> {}
+
+// The least competitive hit is the heap head, including the row tiebreak.
+type RankedHit<R> = Reverse<(u64, Reverse<R>)>;
+
+fn insert_top_k<R: Ord>(hits: &mut BinaryHeap<RankedHit<R>>, candidate: RankedHit<R>, k: usize) {
+    if hits.len() < k {
+        hits.push(candidate);
+    } else if let Some(mut worst) = hits.peek_mut()
+        && candidate < *worst
+    {
+        *worst = candidate;
     }
 }

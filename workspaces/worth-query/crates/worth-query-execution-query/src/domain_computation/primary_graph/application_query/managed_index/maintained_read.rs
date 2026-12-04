@@ -1,4 +1,5 @@
 //! Fresh public Source READ precedes the existing managed-provider purpose.
+mod checkpoint;
 pub mod fold;
 use super::{
     adapter::InstalledIndexProvider,
@@ -74,9 +75,7 @@ where
         allocation,
         native,
     )?;
-    let root = observation
-        .payload()
-        .downcast_ref::<ManagedSourceRoot<S, I>>()
+    let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
         .ok_or(Denial::ForeignAssociation)?;
     if !root.is_installed_by(adapter) {
         return Err(Denial::ForeignAssociation);
@@ -217,11 +216,10 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                 .map_err(Denial::GraphRead)?;
             let (observation, _, proof) = if access.head_security.is_some() {
                 execute_authorized_read(execution, application, &plan, |runtime, _, source_plan| {
-                    Ok(runtime.read_truth().observe_managed_index_source(
-                        execution,
-                        source_plan.basis.snapshot_handle(),
-                        program,
-                        selector.subject(),
+                    Ok(checkpoint::observe(
+                        execution, runtime, source_plan.basis.snapshot_handle(), program,
+                        selector.subject(), plan.graph_work.identity(), adapter,
+                        application.installed_schema().value_bindings(),
                     ))
                 })
                 .map_err(|denial| {
@@ -238,22 +236,19 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                     &plan,
                     native,
                     |runtime, _, source_plan| {
-                        Ok(runtime.read_truth().observe_managed_index_source(
-                            execution,
-                            source_plan.basis.snapshot_handle(),
-                            program,
-                            selector.subject(),
-                        ))
+                        Ok(checkpoint::observe(
+                        execution, runtime, source_plan.basis.snapshot_handle(), program,
+                        selector.subject(), plan.graph_work.identity(), adapter,
+                        application.installed_schema().value_bindings(),
+                    ))
                     },
                 )
                 .map_err(|stop| {
                     SourceQueryObservationStop::Read(map_selected_read_stop(stop, plan.query.name()))
                 })?
             };
-            let observation = observation.map_err(Denial::NativeSource)?;
-            let root = observation
-                .payload()
-                .downcast_ref::<ManagedSourceRoot<S, I>>()
+            let (observation, observed_work) = observation?;
+            let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
                 .ok_or(Denial::ForeignAssociation)?;
             if root.rows.len() > plan.controls.maximum_result_count().get() {
                 return Err(Denial::NativeSource(ManagedIndexSourcePreparationDenial::Source(
@@ -262,8 +257,6 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                     ),
                 )));
             }
-            // This read looked up one exact complete association. It did not
-            // enumerate Source candidates or project/recount cached rows.
             let storage = MaterialCompletion::new(execution, allocation);
             storage.work(1)?;
             storage.arc::<ManagedIndexSourceObservation>()?;
@@ -273,13 +266,7 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                 .graph_work
                 .complete_query_read(
                     proof,
-                    WorthQueryObservedGraphReadWork {
-                        examined_candidates: 0,
-                        projected_records: 0,
-                        projected_fields: 0,
-                        relation_records_examined: 0,
-                        ordering_comparisons: 0,
-                    },
+                    observed_work,
                     release,
                 )
                 .map_err(Denial::GraphRead)?;

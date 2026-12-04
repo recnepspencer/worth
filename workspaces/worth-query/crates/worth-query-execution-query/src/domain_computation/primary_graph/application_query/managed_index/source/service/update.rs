@@ -27,8 +27,7 @@ where
         )],
         inherited: bool,
     ) -> Result<(Payload, ManagedIndexSourceChanges), Denial> {
-        let before = retained
-            .downcast_ref::<ManagedSourceRoot<S, I>>()
+        let before = ManagedSourceRoot::<S, I>::from_payload(retained.as_ref())
             .ok_or(Denial::ForeignSource)?;
         if changed.is_empty() && !inherited {
             return Ok((Arc::clone(retained), ManagedIndexSourceChanges::default()));

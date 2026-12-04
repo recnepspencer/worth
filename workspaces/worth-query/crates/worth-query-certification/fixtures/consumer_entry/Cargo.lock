@@ -1832,6 +1832,7 @@ dependencies = [
  "serde",
  "sha2",
  "sized-chunks",
+ "smallvec",
  "worth-execution",
  "worth-foundational",
  "worth-relational-branch",

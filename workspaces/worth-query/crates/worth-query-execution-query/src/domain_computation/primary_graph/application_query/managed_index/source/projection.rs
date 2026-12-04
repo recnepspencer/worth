@@ -1,5 +1,6 @@
 //! Materialize the compiled Source shape through the current Native loan.
 mod acquisition;
+mod checkpoint;
 mod tree;
 use super::occurrences::MaterialDenial;
 use crate::domain_computation::primary_graph::{

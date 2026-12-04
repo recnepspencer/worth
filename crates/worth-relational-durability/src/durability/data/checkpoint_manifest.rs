@@ -90,6 +90,7 @@ impl RelationalCheckpointManifest {
             lineage_basis: self.lineage_basis.clone(),
             naming: self.naming.clone(),
             derived_indexes: self.derived_indexes,
+            managed_indexes: self.managed_indexes,
             allocations: Default::default(),
         }
     }
@@ -123,6 +124,7 @@ pub struct RelationalCheckpointManifestDraft {
     /// `CHK24`: paged per-branch persistent-naming and group state.
     pub naming: worth_relational_lineage::internal_port::lineage::naming_pages::CheckpointNamingState,
     pub derived_indexes: RelationalDurableMemberLocator,
+    pub managed_indexes: Option<RelationalDurableMemberLocator>,
     pub(in crate::internal_port::durability) allocations: ManifestMetadataAllocations,
 }
 
@@ -233,6 +235,7 @@ impl RelationalCheckpointManifestDraft {
             members.push(row.member);
         }
         members.push(self.derived_indexes);
+        members.extend(self.managed_indexes);
         members.extend_from_slice(&self.record_identity.pages);
         members.extend(self.commits.page_members());
         members.extend(naming_members);

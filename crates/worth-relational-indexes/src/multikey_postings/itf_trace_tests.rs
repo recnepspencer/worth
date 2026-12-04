@@ -1,4 +1,4 @@
-//! Quint ITF trace emission court for Issue #610 (`ManagedMultikeyIndexTrace.qnt`).
+//! Quint ITF trace for posting snapshots, probes, and checkpoint replay.
 //!
 //! Exercises the real Rust `MultikeyPostingIndex`, `probe_and`/`probe_or`/`probe_range`,
 //! `top_k_bm25`, `seal_persisted_pages`, and `reopen_persisted_pages` implementations and
@@ -7,11 +7,11 @@
 //!
 //! Verify trace fidelity with:
 //! ```text
-//! WORTH_DST_TRACE_DIR=/tmp/worth_610_itf cargo test -j 4 -p worth-relational-indexes --lib \
-//!   -- managed_multikey_index_emits_quint_itf_trace --nocapture
+//! WORTH_DST_TRACE_DIR=target/posting-traces cargo nextest run -j 4 -p worth-relational-indexes \
+//!   -E "test(managed_multikey_index_emits_quint_itf_trace)"
 //! python3 tools/quint/run_quint.py trace \
 //!   specs/quint/managed_multikey_index/ManagedMultikeyIndexTrace.qnt \
-//!   /tmp/worth_610_itf/managed_multikey_index_real_court.itf.json
+//!   target/posting-traces/managed_multikey_index_real_court.itf.json
 //! ```
 use super::*;
 use std::collections::BTreeMap;
@@ -24,112 +24,13 @@ struct RowEntry {
     authorized: bool,
 }
 
-#[derive(Clone)]
 struct PinCustody {
     captured_root: Option<MultikeyPostingIndex<u32, u64>>,
     expected_rows: BTreeMap<u64, RowEntry>,
 }
 
-struct TraceRow {
-    took: &'static str,
-    row: u64,
-    k1: u32,
-    tf1: u64,
-    k2: u32,
-    tf2: u64,
-    two_keys: bool,
-    doc_len: u64,
-    authorized: bool,
-    allow_cold_build: bool,
-    pin_id: usize,
-    block: usize,
-    query_keys: Vec<u32>,
-    top_k: usize,
-    probe_kind: &'static str,
-    expected_basis: u64,
-    lifecycle_status: &'static str,
-    top_k_result: Vec<ScoredRow<u64>>,
-    probe_result: Vec<u64>,
-    pinned_read_result: &'static str,
-}
-
-fn default_row(
-    took: &'static str,
-    basis: u64,
-    lifecycle: &'static str,
-    last_top_k: &[ScoredRow<u64>],
-    last_probe: &[u64],
-    last_pin: &'static str,
-) -> TraceRow {
-    TraceRow {
-        took,
-        row: 1,
-        k1: 1,
-        tf1: 1,
-        k2: 1,
-        tf2: 1,
-        two_keys: false,
-        doc_len: 4,
-        authorized: true,
-        allow_cold_build: false,
-        pin_id: 0,
-        block: 0,
-        query_keys: vec![],
-        top_k: 1,
-        probe_kind: "and",
-        expected_basis: basis,
-        lifecycle_status: lifecycle,
-        top_k_result: last_top_k.to_vec(),
-        probe_result: last_probe.to_vec(),
-        pinned_read_result: last_pin,
-    }
-}
-
-fn format_itf(rows: &[TraceRow]) -> String {
-    let mut out = String::from(
-        "{\n  \"#meta\": { \"format\": \"ITF\", \"description\": \"Issue #610 real Rust MultikeyPostingIndex court trace\" },\n  \"vars\": [\"took\",\"row\",\"k1\",\"tf1\",\"k2\",\"tf2\",\"twoKeys\",\"docLen\",\"authorized\",\"allowColdBuild\",\"pinId\",\"block\",\"queryKeys\",\"topK\",\"probeKind\",\"expectedBasis\",\"lifecycleStatus\",\"topKResult\",\"probeResult\",\"pinnedReadResult\"],\n  \"states\": [\n",
-    );
-    for (idx, r) in rows.iter().enumerate() {
-        let qk: Vec<String> = r.query_keys.iter().map(|k| format!("{{\"#bigint\":\"{k}\"}}")).collect();
-        let pr: Vec<String> = r.probe_result.iter().map(|id| format!("{{\"#bigint\":\"{id}\"}}")).collect();
-        let tk: Vec<String> = r
-            .top_k_result
-            .iter()
-            .map(|h| {
-                format!(
-                    "{{\"row\":{{\"#bigint\":\"{}\"}},\"score\":{{\"#bigint\":\"{}\"}}}}",
-                    h.row_id, h.score
-                )
-            })
-            .collect();
-        let comma = if idx + 1 < rows.len() { "," } else { "" };
-        out.push_str(&format!(
-            "    {{\"#meta\":{{\"index\":{idx}}},\"took\":\"{}\",\"row\":{{\"#bigint\":\"{}\"}},\"k1\":{{\"#bigint\":\"{}\"}},\"tf1\":{{\"#bigint\":\"{}\"}},\"k2\":{{\"#bigint\":\"{}\"}},\"tf2\":{{\"#bigint\":\"{}\"}},\"twoKeys\":{},\"docLen\":{{\"#bigint\":\"{}\"}},\"authorized\":{},\"allowColdBuild\":{},\"pinId\":{{\"#bigint\":\"{}\"}},\"block\":{{\"#bigint\":\"{}\"}},\"queryKeys\":{{\"#set\":[{}]}},\"topK\":{{\"#bigint\":\"{}\"}},\"probeKind\":\"{}\",\"expectedBasis\":{{\"#bigint\":\"{}\"}},\"lifecycleStatus\":\"{}\",\"topKResult\":[{}],\"probeResult\":{{\"#set\":[{}]}},\"pinnedReadResult\":\"{}\"}}{comma}\n",
-            r.took,
-            r.row,
-            r.k1,
-            r.tf1,
-            r.k2,
-            r.tf2,
-            r.two_keys,
-            r.doc_len,
-            r.authorized,
-            r.allow_cold_build,
-            r.pin_id,
-            r.block,
-            qk.join(","),
-            r.top_k,
-            r.probe_kind,
-            r.expected_basis,
-            r.lifecycle_status,
-            tk.join(","),
-            pr.join(","),
-            r.pinned_read_result
-        ));
-    }
-    out.push_str("  ]\n}\n");
-    out
-}
+mod wire;
+use wire::{default_row, format_itf, TraceRow};
 
 fn auth_before(entry: Option<&RowEntry>) -> Option<&[(u32, u64)]> {
     entry.and_then(|e| e.authorized.then_some(e.raw_emit.as_slice()))
@@ -156,12 +57,29 @@ fn managed_multikey_index_emits_quint_itf_trace() {
     let mut last_probe: Vec<u64> = Vec::new();
     let mut last_pin: &'static str = "none";
 
+    macro_rules! trace_row {
+        ($action:literal) => {
+            default_row(
+                $action,
+                basis,
+                lifecycle,
+                &last_top_k,
+                &last_probe,
+                last_pin,
+            )
+        };
+    }
+
     let mut trace: Vec<TraceRow> = Vec::new();
-    trace.push(default_row("init", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+    trace.push(trace_row!("init"));
 
     // Step 1: insertRow(1, k1=1, tf1=4, k2=2, tf2=2, twoKeys=true, docLen=4, authorized=true)
     {
-        let next = RowEntry { raw_emit: vec![(1, 4), (2, 2)], doc_len: 4, authorized: true };
+        let next = RowEntry {
+            raw_emit: vec![(1, 4), (2, 2)],
+            doc_len: 4,
+            authorized: true,
+        };
         index.apply_row_delta(1, None, auth_after(Some(&next)));
         basis += 1;
         wal.push(WalRowDelta {
@@ -171,14 +89,25 @@ fn managed_multikey_index_emits_quint_itf_trace() {
             after_postings: Some((vec![(1, 4), (2, 2)], 4)),
         });
         table.insert(1, next);
-        let mut r = default_row("insertRow", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.row = 1; r.k1 = 1; r.tf1 = 4; r.k2 = 2; r.tf2 = 2; r.two_keys = true; r.doc_len = 4; r.authorized = true;
+        let mut r = trace_row!("insertRow");
+        r.row = 1;
+        r.k1 = 1;
+        r.tf1 = 4;
+        r.k2 = 2;
+        r.tf2 = 2;
+        r.two_keys = true;
+        r.doc_len = 4;
+        r.authorized = true;
         trace.push(r);
     }
 
     // Step 2: insertRow(3, k1=1, tf1=1, k2=3, tf2=2, twoKeys=true, docLen=50, authorized=true)
     {
-        let next = RowEntry { raw_emit: vec![(1, 1), (3, 2)], doc_len: 50, authorized: true };
+        let next = RowEntry {
+            raw_emit: vec![(1, 1), (3, 2)],
+            doc_len: 50,
+            authorized: true,
+        };
         index.apply_row_delta(3, None, auth_after(Some(&next)));
         basis += 1;
         wal.push(WalRowDelta {
@@ -188,14 +117,25 @@ fn managed_multikey_index_emits_quint_itf_trace() {
             after_postings: Some((vec![(1, 1), (3, 2)], 50)),
         });
         table.insert(3, next);
-        let mut r = default_row("insertRow", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.row = 3; r.k1 = 1; r.tf1 = 1; r.k2 = 3; r.tf2 = 2; r.two_keys = true; r.doc_len = 50; r.authorized = true;
+        let mut r = trace_row!("insertRow");
+        r.row = 3;
+        r.k1 = 1;
+        r.tf1 = 1;
+        r.k2 = 3;
+        r.tf2 = 2;
+        r.two_keys = true;
+        r.doc_len = 50;
+        r.authorized = true;
         trace.push(r);
     }
 
     // Step 3: insertRow(2, k1=1, tf1=4, docLen=4, authorized=false)
     {
-        let next = RowEntry { raw_emit: vec![(1, 4)], doc_len: 4, authorized: false };
+        let next = RowEntry {
+            raw_emit: vec![(1, 4)],
+            doc_len: 4,
+            authorized: false,
+        };
         index.apply_row_delta(2, None, auth_after(Some(&next)));
         basis += 1;
         wal.push(WalRowDelta {
@@ -205,8 +145,15 @@ fn managed_multikey_index_emits_quint_itf_trace() {
             after_postings: None,
         });
         table.insert(2, next);
-        let mut r = default_row("insertRow", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.row = 2; r.k1 = 1; r.tf1 = 4; r.k2 = 1; r.tf2 = 1; r.two_keys = false; r.doc_len = 4; r.authorized = false;
+        let mut r = trace_row!("insertRow");
+        r.row = 2;
+        r.k1 = 1;
+        r.tf1 = 4;
+        r.k2 = 1;
+        r.tf2 = 1;
+        r.two_keys = false;
+        r.doc_len = 4;
+        r.authorized = false;
         trace.push(r);
     }
 
@@ -214,43 +161,62 @@ fn managed_multikey_index_emits_quint_itf_trace() {
     {
         last_probe = probe_and(&index, &[1, 2]);
         assert_eq!(last_probe, vec![1]);
-        let mut r = default_row("runProbeQuery", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.probe_kind = "and"; r.k1 = 1; r.k2 = 2;
+        let mut r = trace_row!("runProbeQuery");
+        r.probe_kind = "and";
+        r.k1 = 1;
+        r.k2 = 2;
         trace.push(r);
     }
 
     // Step 5: runTopKQuery({1, 2}, k=1) -> top hit is row 1
     {
-        let res = top_k_bm25(&index, &[1, 2], 1, |_| true);
+        let res = top_k_bm25(&index, &[1, 2], 1, |_| Ok::<_, ()>(())).unwrap();
         last_top_k = res.hits;
         assert_eq!(last_top_k.len(), 1);
         assert_eq!(last_top_k[0].row_id, 1);
-        let mut r = default_row("runTopKQuery", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.query_keys = vec![1, 2]; r.top_k = 1;
+        let mut r = trace_row!("runTopKQuery");
+        r.query_keys = vec![1, 2];
+        r.top_k = 1;
         trace.push(r);
     }
 
     // Step 6: pinSnapshot (pinId = 0) captures immutable root at basis 3
     {
-        pins.push(PinCustody { captured_root: Some(index.clone()), expected_rows: table.clone() });
-        trace.push(default_row("pinSnapshot", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        pins.push(PinCustody {
+            captured_root: Some(index.edit()),
+            expected_rows: table.clone(),
+        });
+        trace.push(trace_row!("pinSnapshot"));
     }
 
     // Step 7: updateRow(1, k1=3, tf1=4, twoKeys=false, docLen=20, authorized=true)
     {
         let prev = table.get(&1).cloned();
-        let next = RowEntry { raw_emit: vec![(3, 4)], doc_len: 20, authorized: true };
+        let next = RowEntry {
+            raw_emit: vec![(3, 4)],
+            doc_len: 20,
+            authorized: true,
+        };
         index.apply_row_delta(1, auth_before(prev.as_ref()), auth_after(Some(&next)));
         basis += 1;
         wal.push(WalRowDelta {
             basis_version: basis,
             row_id: 1,
-            before_postings: prev.as_ref().and_then(|e| e.authorized.then_some(e.raw_emit.clone())),
+            before_postings: prev
+                .as_ref()
+                .and_then(|e| e.authorized.then_some(e.raw_emit.clone())),
             after_postings: Some((vec![(3, 4)], 20)),
         });
         table.insert(1, next);
-        let mut r = default_row("updateRow", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.row = 1; r.k1 = 3; r.tf1 = 4; r.k2 = 1; r.tf2 = 1; r.two_keys = false; r.doc_len = 20; r.authorized = true;
+        let mut r = trace_row!("updateRow");
+        r.row = 1;
+        r.k1 = 3;
+        r.tf1 = 4;
+        r.k2 = 1;
+        r.tf2 = 1;
+        r.two_keys = false;
+        r.doc_len = 20;
+        r.authorized = true;
         trace.push(r);
     }
 
@@ -266,8 +232,10 @@ fn managed_multikey_index_emits_quint_itf_trace() {
         );
         assert_eq!(pinned_root, &expected);
         last_pin = "hit_mem_root";
-        let mut r = default_row("readAtPinnedSnapshot", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.pin_id = 1; r.authorized = true; r.allow_cold_build = false;
+        let mut r = trace_row!("readAtPinnedSnapshot");
+        r.pin_id = 1;
+        r.authorized = true;
+        r.allow_cold_build = false;
         trace.push(r);
     }
 
@@ -276,29 +244,34 @@ fn managed_multikey_index_emits_quint_itf_trace() {
         let stamp = PersistedMultikeyIndexStamp {
             basis_version: basis,
             branch_incarnation: incarnation,
+            branch_lineage: [1; 32],
             domain_identity: "domain.610".to_owned(),
             domain_version,
         };
         staged = Some(seal_persisted_pages(&index, stamp).expect("seal"));
-        trace.push(default_row("ckptWriteSealedPages", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("ckptWriteSealedPages"));
     }
 
     // Step 10: ckptPublishDataRoot
     {
         durable_data_basis = basis;
         let _ = durable_data_basis;
-        trace.push(default_row("ckptPublishDataRoot", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("ckptPublishDataRoot"));
     }
 
     // Step 11: ckptPublishIndexRoot
     {
         durable_index_root = staged.take();
-        trace.push(default_row("ckptPublishIndexRoot", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("ckptPublishIndexRoot"));
     }
 
     // Step 12: insertRow(4, k1=2, tf1=2, twoKeys=false, docLen=20, authorized=true) at basis 5
     {
-        let next = RowEntry { raw_emit: vec![(2, 2)], doc_len: 20, authorized: true };
+        let next = RowEntry {
+            raw_emit: vec![(2, 2)],
+            doc_len: 20,
+            authorized: true,
+        };
         index.apply_row_delta(4, None, auth_after(Some(&next)));
         basis += 1;
         wal.push(WalRowDelta {
@@ -308,15 +281,22 @@ fn managed_multikey_index_emits_quint_itf_trace() {
             after_postings: Some((vec![(2, 2)], 20)),
         });
         table.insert(4, next);
-        let mut r = default_row("insertRow", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.row = 4; r.k1 = 2; r.tf1 = 2; r.k2 = 1; r.tf2 = 1; r.two_keys = false; r.doc_len = 20; r.authorized = true;
+        let mut r = trace_row!("insertRow");
+        r.row = 4;
+        r.k1 = 2;
+        r.tf1 = 2;
+        r.k2 = 1;
+        r.tf2 = 1;
+        r.two_keys = false;
+        r.doc_len = 20;
+        r.authorized = true;
         trace.push(r);
     }
 
     // Step 13: ckptPublishDataRoot at basis 5 (index root stays at basis 4 -> WAL catch-up)
     {
         durable_data_basis = basis;
-        trace.push(default_row("ckptPublishDataRoot", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("ckptPublishDataRoot"));
     }
 
     // Step 14: crashAndReopen -> Ready via WAL delta replay (basis 4 -> basis 5)
@@ -325,6 +305,7 @@ fn managed_multikey_index_emits_quint_itf_trace() {
         let ctx = AuthorityReopenContext {
             authoritative_data_basis: durable_data_basis,
             expected_incarnation: incarnation,
+            expected_lineage: [1; 32],
             expected_domain_identity: "domain.610".to_owned(),
             expected_domain_version: domain_version,
         };
@@ -337,13 +318,13 @@ fn managed_multikey_index_emits_quint_itf_trace() {
             other => panic!("expected Ready via WAL catch-up, got {other:?}"),
         }
         pins.clear();
-        trace.push(default_row("crashAndReopen", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("crashAndReopen"));
     }
 
     // Step 15: bumpDomainVersion (1 -> 2)
     {
         domain_version += 1;
-        trace.push(default_row("bumpDomainVersion", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("bumpDomainVersion"));
     }
 
     // Step 16: crashAndReopen -> fail-closed Rebuilding (Arch Law 18) on domain version mismatch
@@ -352,6 +333,7 @@ fn managed_multikey_index_emits_quint_itf_trace() {
         let ctx = AuthorityReopenContext {
             authoritative_data_basis: durable_data_basis,
             expected_incarnation: incarnation,
+            expected_lineage: [1; 32],
             expected_domain_identity: "domain.610".to_owned(),
             expected_domain_version: domain_version,
         };
@@ -362,7 +344,7 @@ fn managed_multikey_index_emits_quint_itf_trace() {
         lifecycle = "Rebuilding";
         incarnation += 1;
         let _ = incarnation;
-        trace.push(default_row("crashAndReopen", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("crashAndReopen"));
     }
 
     // Step 17: rebuildFromAuthority -> Ready
@@ -374,15 +356,17 @@ fn managed_multikey_index_emits_quint_itf_trace() {
                 .map(|(r, e)| (*r, e.raw_emit.as_slice(), e.doc_len)),
         );
         lifecycle = "Ready";
-        trace.push(default_row("rebuildFromAuthority", basis, lifecycle, &last_top_k, &last_probe, last_pin));
+        trace.push(trace_row!("rebuildFromAuthority"));
     }
 
     // Step 18: runProbeQuery("range", 1, 3) -> {1, 3, 4}
     {
         last_probe = probe_range(&index, Bound::Included(&1), Bound::Included(&3));
         assert_eq!(last_probe, vec![1, 3, 4]);
-        let mut r = default_row("runProbeQuery", basis, lifecycle, &last_top_k, &last_probe, last_pin);
-        r.probe_kind = "range"; r.k1 = 1; r.k2 = 3;
+        let mut r = trace_row!("runProbeQuery");
+        r.probe_kind = "range";
+        r.k1 = 1;
+        r.k2 = 3;
         trace.push(r);
     }
 

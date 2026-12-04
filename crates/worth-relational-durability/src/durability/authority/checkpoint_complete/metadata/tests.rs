@@ -298,6 +298,7 @@ fn metadata_member_directories_preserve_dictionary_ranges_and_alias_custody() {
         &dictionary,
         &lineage,
         &original,
+        &[],
         &|_| true,
         &|_: &IndexBasisCheckpoint| true,
         None,
@@ -349,7 +350,6 @@ fn metadata_member_directories_preserve_dictionary_ranges_and_alias_custody() {
     drop(aliases);
     assert_eq!(budget.charged_memory_bytes(), 0);
 }
-
 mod prior_symbol_fixtures;
 
 #[test]
@@ -371,12 +371,11 @@ fn dictionary_pages_carry_prior_cold_symbols_merge_new_and_fail_closed() {
     let (yes, all) = (&|_: &BranchId| true, &|_: &IndexBasisCheckpoint| true);
     verify_prior_symbol_carry_and_merge(|interner, prior| {
         let dict = OriginalSymbolDictionary::capture(interner, &[], &request)?;
-        capture_metadata_members(&dict, &lineage, &indexes, yes, all, prior, &request)
+        capture_metadata_members(&dict, &lineage, &indexes, &[], yes, all, prior, &request)
     });
     let base_interner = interner_with(None, &["alpha"]);
     let base_dict = OriginalSymbolDictionary::capture(&base_interner, &[], &request).unwrap();
-    let base =
-        capture_metadata_members(&base_dict, &lineage, &indexes, yes, all, None, &request).unwrap();
+    let base = capture_metadata_members(&base_dict, &lineage, &indexes, &[], yes, all, None, &request).unwrap();
     let prior = manifest_with_symbols(base.symbols.clone(), base.symbol_buckets.clone(), 2);
     let cancel = CancellationSource::new();
     cancel.cancel();
@@ -386,6 +385,7 @@ fn dictionary_pages_carry_prior_cold_symbols_merge_new_and_fail_closed() {
             &base_dict,
             &lineage,
             &indexes,
+            &[],
             yes,
             all,
             Some(&prior),

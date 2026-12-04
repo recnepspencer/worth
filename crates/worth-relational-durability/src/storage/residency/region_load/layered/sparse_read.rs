@@ -162,6 +162,7 @@ pub(super) fn read_member(
         execution,
     )?;
     funding::work(execution, locator.length)?;
+    source.observe_region_member_read(locator);
     source
         .read_member(locator, limit)
         .map_err(|cause| unavailable(cold, cause).into())

@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:75-207 sha256:8750a3c2077588b5d125f7e014052304d0cb659055cbf9f4b1771a2a91d2b6c8
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:30-334 sha256:d6b3a08161448da21ee5afcec3faf821784fe568b9d44468bba415a2f9fde43f
 import ManagedMultikeyIndex.TimeM
 import ManagedMultikeyIndex.CanonicalEmit
 import ManagedMultikeyIndex.PostingList
@@ -40,6 +40,7 @@ abbrev Digest := Nat
 structure IndexStamp where
   basis : Nat
   branchIncarnation : Nat
+  branchLineage : Nat := 0
   domainIdentity : Nat
   domainVersion : Nat
   deriving DecidableEq, Repr
@@ -47,6 +48,36 @@ structure IndexStamp where
 /-- Collision-resistance / sound-commitment hypothesis for `commit`. -/
 def CommitInjective (commit : OrderedPostingIndex → Digest) : Prop :=
   ∀ p1 p2, commit p1 = commit p2 → p1 = p2
+
+/-- Metadata used to route and bound a leaf before loading its body. -/
+structure PostingHeader where
+  key : Key
+  ordinal : Nat
+  low : RowId
+  high : RowId
+  maxTf : Nat
+  minLength : Nat
+  count : Nat
+  bodyDigest : Digest
+  deriving DecidableEq, Repr
+
+structure ManifestCommitmentInput where
+  stamp : IndexStamp
+  postings : List PostingHeader
+  documents : List Digest
+  deriving DecidableEq, Repr
+
+/-- Changing a routing or scoring header cannot preserve the original root
+    commitment, even when every leaf identity and body remains available.
+    Injectivity is the modeled cryptographic collision-resistance assumption. -/
+theorem rejects_changed_posting_directory
+    (commit : ManifestCommitmentInput → Digest)
+    (collisionFree : ∀ first second, commit first = commit second → first = second)
+    (original : ManifestCommitmentInput) (changed : List PostingHeader)
+    (different : changed ≠ original.postings) :
+    commit { original with postings := changed } ≠ commit original := by
+  intro accepted
+  exact different (congrArg ManifestCommitmentInput.postings (collisionFree _ _ accepted))
 
 /-- Persisted derived index root loaded on cold reopen. Integrity is checked by
     recomputing `commit img.pages` against `img.storedDigest`. -/
@@ -59,6 +90,7 @@ structure PersistedRoot where
 /-- Authoritative reopen context established from the durable data root. -/
 structure AuthorityContext where
   expectedIncarnation : Nat
+  expectedLineage : Nat := 0
   expectedDomainId : Nat
   expectedDomainVersion : Nat
   dataBasis : Nat
@@ -81,12 +113,12 @@ inductive ReopenResult where
   | rebuilding
   deriving DecidableEq, Repr
 
-/-- `O(1)` root stamp + commitment validation performed on cold reopen
-    (with lazy per-page verification on fault-in, matching Issue #692). -/
+/-- Root stamp and commitment admission. The hash invocation is atomic in this model. -/
 def validateRootStampAndCommit (commit : OrderedPostingIndex → Digest)
     (ctx : AuthorityContext) (img : PersistedRoot) : Bool :=
   decide (img.storedDigest = commit img.pages) &&
   decide (img.stamp.branchIncarnation = ctx.expectedIncarnation) &&
+  decide (img.stamp.branchLineage = ctx.expectedLineage) &&
   decide (img.stamp.domainIdentity = ctx.expectedDomainId) &&
   decide (img.stamp.domainVersion = ctx.expectedDomainVersion) &&
   decide (img.stamp.basis ≤ ctx.dataBasis)
@@ -123,7 +155,7 @@ def replayWalStep {Row : Type} (emit : Row → RowPostings) (base : OrderedPosti
   foldlStepM (fun idx e => applyRowDeltaStep emit e.row e.beforeRow e.afterRow idx) base wal
 
 /-- Cold reopen:
-    1. `1` `O(1)` root stamp + commitment check step (lazy per-page check on fault-in).
+    1. One modeled root admission step. Physical hashing costs scale with input bytes.
     2. On any mismatch or `indexBasis > dataBasis`, discard derived index and
        return `ReopenResult.rebuilding` (Arch Law 18).
     3. Otherwise replay only `unappliedWal img.stamp.basis ctx.dataBasis wal`. -/
@@ -254,7 +286,7 @@ theorem reopenIndex_equiv_rebuild {Row : Type}
   have hDigestMatch : img.storedDigest = commit img.pages := by
     unfold validateRootStampAndCommit at hValid
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hValid
-    exact hValid.1.1.1.1
+    exact hValid.1.1.1.1.1
   have hPagesEq : img.pages = rebuild emit roster checkpointTable := by
     apply hInj
     rw [← hDigestMatch, hCommitted]
@@ -318,9 +350,8 @@ theorem reopenIndex_rebuilds_on_ahead_of_authority {Row : Type}
   have hNotLe : ¬ (img.stamp.basis ≤ ctx.dataBasis) := by omega
   simp [reopenIndexStep, validateRootStampAndCommit, hNotLe]
 
-/-- Step-bound theorem: cold reopen performs at most `1` `O(1)` root stamp +
-    commitment check step plus `walDeltaSteps` for unapplied WAL tail entries
-    (with lazy per-page verification on fault-in, matching Issue #692). -/
+/-- Abstract count of root admission and replay operations. Hashing and page
+    decoding are separate physical work. -/
 theorem reopenIndex_steps_bound {Row : Type}
     (commit : OrderedPostingIndex → Digest)
     (emit : Row → RowPostings) (ctx : AuthorityContext)
@@ -351,5 +382,25 @@ theorem skipping_wal_on_reopen_diverges :
   have h1 := congrArg (fun idx => lookupPosting idx 7 1) hEq
   simp [rebuild, applyWalToTable, Table.update, emitCanonical, canonicalizeEmit,
     insertCanonical, insertPostingEntry, lookupPosting] at h1
+
+theorem foreign_lineage_refused (commit : OrderedPostingIndex → Digest)
+    (ctx : AuthorityContext) (img : PersistedRoot)
+    (foreign : img.stamp.branchLineage ≠ ctx.expectedLineage) :
+    validateRootStampAndCommit commit ctx img = false := by
+  simp [validateRootStampAndCommit, foreign]
+
+def maxPageBytes : Nat := 64 * 1024
+
+def appendBounded (encoded incoming : Nat) : Option Nat :=
+  if incoming > maxPageBytes - encoded then none else some (encoded + incoming)
+
+theorem bounded_append_keeps_wire_limit (encoded incoming output : Nat)
+    (admitted : encoded ≤ maxPageBytes)
+    (appended : appendBounded encoded incoming = some output) : output ≤ maxPageBytes := by
+  unfold appendBounded at appended
+  split at appended
+  · simp at appended
+  · simp at appended
+    omega
 
 end ManagedMultikeyIndex.PersistedPages

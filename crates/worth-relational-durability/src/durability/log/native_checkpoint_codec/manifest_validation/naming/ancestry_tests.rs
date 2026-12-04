@@ -111,6 +111,7 @@ fn manifest_with_graph(
         )),
         naming,
         derived_indexes: member_frame::locator(b"derived-indexes"),
+        managed_indexes: None,
         allocations: Default::default(),
     }
     .seal_ordinary()

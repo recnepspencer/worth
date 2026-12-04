@@ -61,7 +61,10 @@ fn apply_row_delta_matches_rebuild_across_insert_update_retract_delete() {
         let rebuilt = MultikeyPostingIndex::rebuild(
             table.iter().map(|(r, (dl, ps))| (*r, ps.as_slice(), *dl)),
         );
-        assert_eq!(index, rebuilt, "delta diverged from rebuild after row {row_id}");
+        assert_eq!(
+            index, rebuilt,
+            "delta diverged from rebuild after row {row_id}"
+        );
     }
     assert!(!probe_exact(&index, &2).contains(&1));
 }
@@ -83,19 +86,28 @@ fn probes_exact_and_or_range_match_reference() {
     assert_eq!(probe_and(&index, &[]), Vec::<u64>::new());
     assert_eq!(probe_or(&index, &[20, 40]), vec![1, 2, 3, 4]);
     assert_eq!(probe_or(&index, &[40, 99]), vec![3]);
-    assert_eq!(probe_range(&index, Bound::Included(&20), Bound::Included(&30)), vec![1, 2, 3, 4]);
-    assert_eq!(probe_range(&index, Bound::Included(&35), Bound::Included(&45)), vec![3]);
-    assert_eq!(probe_range(&index, Bound::Included(&30), Bound::Included(&10)), Vec::<u64>::new());
+    assert_eq!(
+        probe_range(&index, Bound::Included(&20), Bound::Included(&30)),
+        vec![1, 2, 3, 4]
+    );
+    assert_eq!(
+        probe_range(&index, Bound::Included(&35), Bound::Included(&45)),
+        vec![3]
+    );
+    assert_eq!(
+        probe_range(&index, Bound::Included(&30), Bound::Included(&10)),
+        Vec::<u64>::new()
+    );
 }
 
 #[test]
 fn bm25_top_k_prunes_blocks_matches_brute_force_and_isolates_unauthorized_rows() {
-    // 160 rows across 5 posting blocks (32 rows/block).
+    // The leading blocks hold the high-impact rows.
     let mut rows = Vec::new();
-    for r in 1u64..=160 {
-        let (dl, ps) = if r <= 5 {
+    for r in 1u64..=10_000 {
+        let (dl, ps) = if r <= 10 {
             (4, vec![(1u32, 10u64), (2, 4)])
-        } else if r == 10 || r == 20 {
+        } else if r == 11 || r == 20 {
             // Unauthorized trap rows with huge tf and tiny doc_len inside block 0.
             (1, vec![(1, 500), (2, 500)])
         } else {
@@ -103,17 +115,25 @@ fn bm25_top_k_prunes_blocks_matches_brute_force_and_isolates_unauthorized_rows()
         };
         rows.push((r, dl, ps));
     }
+    let authorized = |r: u64| r != 11 && r != 20;
     let table = make_row_map(&rows);
     let index = MultikeyPostingIndex::rebuild(
-        table.iter().map(|(r, (dl, ps))| (*r, ps.as_slice(), *dl)),
+        table
+            .iter()
+            .filter(|(r, _)| authorized(**r))
+            .map(|(r, (dl, ps))| (*r, ps.as_slice(), *dl)),
     );
-    let authorized = |r: u64| r != 10 && r != 20;
 
-    let res = top_k_bm25(&index, &[1, 2, 1], 3, authorized);
-    assert_eq!(res.hits.len(), 3);
+    let res = top_k_bm25(&index, &[1, 2, 1], 10, |_| Ok::<_, ()>(())).unwrap();
+    eprintln!(
+        "BM25 posting blocks evaluated {} of {}",
+        res.blocks_visited,
+        res.blocks_visited + res.blocks_pruned
+    );
+    assert_eq!(res.hits.len(), 10);
     assert!(
-        res.blocks_pruned > 0,
-        "expected branch-and-bound pruning on 5-block corpus, got visited={} pruned={}",
+        res.blocks_visited * 4 <= res.blocks_pruned,
+        "expected branch-and-bound pruning on the skewed corpus, got visited={} pruned={}",
         res.blocks_visited,
         res.blocks_pruned
     );
@@ -121,33 +141,14 @@ fn bm25_top_k_prunes_blocks_matches_brute_force_and_isolates_unauthorized_rows()
         assert!(authorized(hit.row_id), "unauthorized row leaked into top-k");
     }
 
-    let auth_rows: Vec<_> = rows.iter().filter(|(r, _, _)| authorized(*r)).collect();
-    let total_docs = auth_rows.len() as u64;
-    let avg_doc_len = (auth_rows.iter().map(|(_, dl, _)| *dl).sum::<u64>() / total_docs).max(1);
-    let expected_stats = Bm25CorpusStats {
-        total_docs,
-        avg_doc_len,
-    };
-    assert_eq!(res.stats, expected_stats);
-
-    let mut df_map = BTreeMap::new();
-    for qk in [1u32, 2] {
-        let df = auth_rows
-            .iter()
-            .filter(|(_, _, ps)| ps.iter().any(|(k, tf)| *k == qk && *tf > 0))
-            .count() as u64;
-        df_map.insert(qk, df);
-    }
-    let mut brute: Vec<ScoredRow<u64>> = auth_rows
+    let disclosed: Vec<_> = rows
         .iter()
-        .filter_map(|(r, dl, ps)| {
-            let score = bm25_row_score(*dl, ps, &[1, 2], expected_stats, &df_map);
-            (score > 0).then_some(ScoredRow { row_id: *r, score })
-        })
+        .filter(|(r, _, _)| authorized(*r))
+        .cloned()
         .collect();
-    brute.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.row_id.cmp(&b.row_id)));
-    brute.truncate(3);
-    assert_eq!(res.hits, brute);
+    let (stats, hits) = super::search_oracle::brute_force(&disclosed, &[1, 2, 1], 10);
+    assert_eq!(res.stats, stats);
+    assert_eq!(res.hits, hits);
 
     // Mutating unauthorized rows must not alter corpus stats or top-k rankings.
     let mut modified_rows = rows;
@@ -158,9 +159,12 @@ fn bm25_top_k_prunes_blocks_matches_brute_force_and_isolates_unauthorized_rows()
         }
     }
     let modified_index = MultikeyPostingIndex::rebuild(
-        modified_rows.iter().map(|(r, dl, ps)| (*r, ps.as_slice(), *dl)),
+        modified_rows
+            .iter()
+            .filter(|(r, _, _)| authorized(*r))
+            .map(|(r, dl, ps)| (*r, ps.as_slice(), *dl)),
     );
-    let res2 = top_k_bm25(&modified_index, &[1, 2], 3, authorized);
+    let res2 = top_k_bm25(&modified_index, &[1, 2], 10, |_| Ok::<_, ()>(())).unwrap();
     assert_eq!(res.stats, res2.stats);
     assert_eq!(res.hits, res2.hits);
 }
@@ -171,27 +175,31 @@ fn persisted_pages_clean_reopen_wal_catchup_and_fail_closed_rebuilding() {
         (1u64, 10u64, vec![(1u32, 2u64), (2, 1)]),
         (2, 20, vec![(2, 3)]),
     ];
-    let index_v5 = MultikeyPostingIndex::rebuild(
-        base_rows.iter().map(|(r, dl, ps)| (*r, ps.as_slice(), *dl)),
-    );
+    let index_v5 =
+        MultikeyPostingIndex::rebuild(base_rows.iter().map(|(r, dl, ps)| (*r, ps.as_slice(), *dl)));
     let stamp = PersistedMultikeyIndexStamp {
         basis_version: 5,
         branch_incarnation: 1,
+        branch_lineage: [1; 32],
         domain_identity: "domain.610".to_owned(),
         domain_version: 1,
     };
     let sealed = seal_persisted_pages(&index_v5, stamp).expect("seal succeeds");
+    let bytes = rmp_serde::to_vec(&sealed).expect("encode the sealed image");
+    let sealed: PersistedMultikeyIndexRoot<u32, u64> =
+        rmp_serde::from_slice(&bytes).expect("decode the sealed image");
 
     // 1. Clean reopen at matching basis (0 WAL deltas).
     let ctx_v5 = AuthorityReopenContext {
         authoritative_data_basis: 5,
         expected_incarnation: 1,
+        expected_lineage: [1; 32],
         expected_domain_identity: "domain.610".to_owned(),
         expected_domain_version: 1,
     };
     assert_eq!(
         reopen_persisted_pages(&ctx_v5, Some(&sealed), &[]),
-        PersistedIndexReopenOutcome::Ready(index_v5.clone())
+        PersistedIndexReopenOutcome::Ready(index_v5)
     );
 
     // 2. Lagging index root (basis 5 < data basis 7) with untruncated WAL prefix (basis 5)
@@ -252,17 +260,66 @@ fn persisted_pages_clean_reopen_wal_catchup_and_fail_closed_rebuilding() {
 
     // 5. Corrupted page payload -> Rebuilding (digest mismatch).
     let mut corrupt_page = sealed.clone();
-    corrupt_page.pages[0].payload[0] ^= 0xFF;
+    corrupt_page.posting_pages[0][0] ^= 0xFF;
     assert_eq!(
         reopen_persisted_pages(&ctx_v5, Some(&corrupt_page), &[]),
         PersistedIndexReopenOutcome::Rebuilding
     );
 
+    let mut relabeled = sealed.clone();
+    relabeled.manifest.posting_headers[0].key = 999;
+    assert_eq!(
+        reopen_persisted_pages(&ctx_v5, Some(&relabeled), &[]),
+        PersistedIndexReopenOutcome::Rebuilding
+    );
+    let mut understated = sealed.manifest.clone();
+    understated.posting_headers[0].summary.max_tf = 0;
+    assert!(
+        !understated.admits(&ctx_v5),
+        "an understated BM25 bound must be refused before reading the leaf"
+    );
+    assert!(sealed.manifest.admits(&ctx_v5));
+
+    let wrong_lineage = AuthorityReopenContext {
+        expected_lineage: [2; 32],
+        ..ctx_v5.clone()
+    };
+    assert_eq!(
+        reopen_persisted_pages(&wrong_lineage, Some(&sealed), &[]),
+        PersistedIndexReopenOutcome::Rebuilding
+    );
+    assert_eq!(
+        reopen_persisted_pages(&ctx_v7, Some(&sealed), &wal[2..]),
+        PersistedIndexReopenOutcome::Rebuilding
+    );
+
     // 6. Corrupted root digest -> Rebuilding.
     let mut corrupt_root = sealed;
-    corrupt_root.root_digest[0] ^= 0x01;
+    corrupt_root.manifest.root_digest[0] ^= 0x01;
     assert_eq!(
         reopen_persisted_pages(&ctx_v5, Some(&corrupt_root), &[]),
         PersistedIndexReopenOutcome::Rebuilding
     );
+}
+
+#[test]
+fn posting_tree_shrinks_after_repeated_child_merges_while_retained_root_survives() {
+    let mut index =
+        MultikeyPostingIndex::rebuild((1u64..=2500).map(|row| (row, [(1u32, 4)].as_slice(), 20)));
+    let retained = index.edit();
+    let mut present: std::collections::BTreeSet<_> = (1..=2500).collect();
+    for offset in 0..2500 {
+        // 73 and 2500 are coprime: visit every row, interleaving disjoint paths.
+        let row = 1 + (73 * offset) % 2500;
+        index.apply_row_delta(row, Some(&[(1, 4)]), None);
+        present.remove(&row);
+        if offset % 13 == 0 {
+            assert!(probe_exact(&index, &1)
+                .into_iter()
+                .eq(present.iter().copied()));
+        }
+    }
+    assert_eq!(index.doc_count(), 0);
+    assert_eq!(index.key_count(), 0);
+    assert!(probe_exact(&retained, &1).into_iter().eq(1..=2500));
 }
