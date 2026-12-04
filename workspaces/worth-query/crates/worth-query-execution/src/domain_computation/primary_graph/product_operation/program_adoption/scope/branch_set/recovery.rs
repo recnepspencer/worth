@@ -2,7 +2,8 @@ use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusa
 use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::super::super::operation_recovery::{
@@ -141,7 +142,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
     ) -> Result<RecoveryOutcome<BranchSetAdoption>, RecoveryFailure<BranchSetAdoption>> {
         let phase_request =
-            match phase.execution_request_for(self.inner.runtime.product_runtime_ref()) {
+            match execution_request_for(phase, self.inner.runtime.product_runtime_ref()) {
                 Ok(request) => request,
                 Err(_) => {
                     return Err(recovery.fail(RecoveryStage::Operation(

@@ -3,17 +3,19 @@ use worth_query_declaration::facade::{
     application_query::ApplicationQueryParameterSet,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationQuery};
 
-use super::{WorthQueryProductQueryControls, WorthQuerySelectedProductOperation};
+use super::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationQueryAccessContext,
     WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryAdmissionDenialKind,
     WorthQueryApplicationQueryControls, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
 
 impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime, Schema> {
     /// A recorded coordinate can select a basis whose disposable indexes a
@@ -81,8 +83,8 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
                 security,
                 product,
                 application_basis,
-                controls.maximum_results,
-                controls.request,
+                controls.maximum_results(),
+                controls.request(),
             )
             .with_original_settled_producer(producer),
         ))
@@ -158,7 +160,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope>,
     {
-        let request = match phase.execution_request_for(&self.application().runtime.product_runtime) {
+        let request = match execution_request_for(phase, &self.application().runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name())),
         };

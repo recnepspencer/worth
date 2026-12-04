@@ -2,7 +2,8 @@
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::basis::WorthQueryProductBranch;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -54,8 +55,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             });
         move || {
             self.with_application_advancement(request, |phase| {
-                let execution = phase
-                    .execution_request_for(&self.runtime.product_runtime)
+                let execution = execution_request_for(&phase, &self.runtime.product_runtime)
                     .expect("the contender uses this runtime's request execution");
                 let Some(prepared) = prepared else {
                     let selected = self

@@ -4,13 +4,15 @@ use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use {
     crate::domain_computation::primary_graph::{
         WorthQueryApplicationOutputDemandSource, WorthQueryApplicationProjection,
         WorthQueryApplicationQueryAccessContext, WorthQueryApplicationReadObservation,
-        WorthQueryPrincipalResolutionMode, WorthQueryProductQueryControls,
+        WorthQueryPrincipalResolutionMode,
     },
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
@@ -39,9 +41,8 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         let Original::Recorded(data) = &recipe.original else {
             return Err(unavailable());
         };
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 Denial::new(Kind::ExecutionRequest(cause.into()), "recorded discovery")
             })?;
         let binding = self

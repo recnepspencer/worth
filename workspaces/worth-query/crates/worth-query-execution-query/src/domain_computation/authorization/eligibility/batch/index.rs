@@ -235,7 +235,10 @@ where
     let [field_key] = locator.field_path().fields() else {
         return Ok(None);
     };
-    let snapshot = selected.application_basis().snapshot_handle();
+    let snapshot = selected
+        .request_basis()
+        .application_basis()
+        .snapshot_handle();
     let aspect_key = locator.aspect().aspect_key().clone();
     let projection =
         ProjectionAspectScope::from_requirements([ProjectionAspectRequirement::fields(

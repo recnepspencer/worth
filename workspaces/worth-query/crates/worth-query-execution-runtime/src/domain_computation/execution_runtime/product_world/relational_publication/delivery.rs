@@ -5,7 +5,7 @@ impl WorthQueryProductSharedRoot {
     #[doc(hidden)]
     pub fn deliver_performed_relational_change(
         &self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
 
         lowering: &worth_runtime_bridge::facade::BridgeConditionalSignalBasisBinding,
         dependency_ordinal: usize,
@@ -18,7 +18,8 @@ impl WorthQueryProductSharedRoot {
             WorthQueryPerformedRelationalProductChangeDeliveryDenial as Denial,
             WorthQueryPerformedRelationalProductChangeDeliveryDenialKind as Kind,
         };
-        if let Err(cause) = phase.request_for_owner(self.owner_identity) {
+        if let Err(cause) = crate::advancement_phase::request_for_owner(phase, self.owner_identity)
+        {
             return Err(Denial::new(
                 Kind::ExecutionRequest(cause.into()),
                 "delivery phase belongs to another installed runtime",
@@ -60,7 +61,7 @@ impl WorthQueryProductSharedRoot {
     #[doc(hidden)]
     pub fn deliver_performed_relational_change_with_bridge(
         &self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
         bridge: &worth_query_execution_contracts::facade::ConditionalExecutionOwner<'_>,
         lowering: &worth_runtime_bridge::facade::BridgeConditionalSignalBasisBinding,
         dependency_ordinal: usize,
@@ -73,16 +74,17 @@ impl WorthQueryProductSharedRoot {
             WorthQueryPerformedRelationalProductChangeDeliveryDenial as Denial,
             WorthQueryPerformedRelationalProductChangeDeliveryDenialKind as Kind,
         };
-        let execution = match phase.request_for_owner(self.owner_identity) {
-            Ok(execution) => execution,
-            Err(cause) => {
-                return Err(Denial::new(
-                    Kind::ExecutionRequest(cause.into()),
-                    "delivery phase belongs to another installed runtime",
-                    change,
-                ));
-            }
-        };
+        let execution =
+            match crate::advancement_phase::request_for_owner(phase, self.owner_identity) {
+                Ok(execution) => execution,
+                Err(cause) => {
+                    return Err(Denial::new(
+                        Kind::ExecutionRequest(cause.into()),
+                        "delivery phase belongs to another installed runtime",
+                        change,
+                    ));
+                }
+            };
         if !self.accepts_performed_change(&change) {
             return Err(Denial::new(
                 Kind::ForeignProductRoot,

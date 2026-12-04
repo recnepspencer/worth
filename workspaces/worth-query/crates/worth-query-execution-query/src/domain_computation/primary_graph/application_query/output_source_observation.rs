@@ -1,8 +1,9 @@
 //! Governed source read inside the original producer reader and native borrow.
 use super::*;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::{
-    SharedSelectedProductOperation, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQueryPrincipalResolutionMode,
+    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionMode,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -45,7 +46,7 @@ pub struct SourceQueryReaderAccess<'a, Schema: 'static> {
     pub application:
         &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     pub shared:
-        &'a SharedSelectedProductOperation<'a, Schema>,
+        &'a SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'a, Schema>>,
     pub principal:
         &'a WorthQueryAuthenticatedExternalPrincipal<Schema>,
     pub request: &'a WorthQueryRequestScope,

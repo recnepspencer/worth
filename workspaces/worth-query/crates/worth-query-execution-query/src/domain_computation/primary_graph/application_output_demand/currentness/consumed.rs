@@ -17,7 +17,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         if read.consumed_outputs.is_empty() {
             return Ok(());
         }
-        let snapshot = self.application_basis().snapshot_handle();
+        let snapshot = self.request_basis().application_basis().snapshot_handle();
         let selected = relational
             .read_truth()
             .positioned_snapshot(snapshot)

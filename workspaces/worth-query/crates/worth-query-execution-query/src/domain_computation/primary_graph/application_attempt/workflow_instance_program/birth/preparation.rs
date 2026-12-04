@@ -1,7 +1,8 @@
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 pub struct WorthQueryWorkflowBirthAdapter;
 
 impl WorthQueryWorkflowBirthAdapter {
@@ -71,9 +72,9 @@ impl WorthQueryWorkflowBirthAdapter {
                 "birth requires the exact admitted creator capability, input and branch",
             ));
         }
-        let execution = phase
-            .execution_request_for(&selected.application().runtime.product_runtime)
-            .map_err(|_| denied("foreign birth phase"))?;
+        let execution =
+            execution_request_for(phase, &selected.application().runtime.product_runtime)
+                .map_err(|_| denied("foreign birth phase"))?;
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read = selected.begin_instance_read_set(&execution, installed, admission)?;
         workflow_read_set::into_required_workflow_birth::<Binding, Role, Spec, _, _, _, _>(

@@ -1,7 +1,9 @@
 //! Ordinary authenticated decisions borrow Query reads at their exact admitted product.
 
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use super::*;
 use crate::domain_computation::primary_graph::application_query::SourceQueryReaderAccess;
@@ -35,7 +37,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 WorthQueryMutationHandlerWork::NotStarted,
             )
         };
-        let execution = match phase.execution_request_for(&self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 return refused(MutationHandlerExecutionDenial::ForeignAdvancementPhase(
@@ -131,7 +133,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 WorthQueryMutationHandlerWork::NotStarted,
             )
         };
-        let execution = match phase.execution_request_for(&self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 return refused(MutationHandlerExecutionDenial::ForeignAdvancementPhase(
@@ -171,7 +173,9 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         let (applied, access) = match applied {
             Some((before_pin, candidate, participants, assembly)) => (
                 Some((before_pin, candidate)),
-                access.with_applied_participants(participants).with_applied_managed_sources(assembly),
+                access
+                    .with_applied_participants(participants)
+                    .with_applied_managed_sources(assembly),
             ),
             None => {
                 let mut access = access;
@@ -207,12 +211,9 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
     ) -> Result<
-        crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation<
-            '_,
-            S,
-        >,
+        crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, S>>,
         MutationHandlerExecutionDenial,
-    > {
+    >{
         use crate::domain_computation::provider_session::ManagedGraphWorkSessionPrimaryExt;
         work.mutation_lease_typed()
             .ok_or(DecisionQueryPreparationStop::MissingProduct)

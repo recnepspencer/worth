@@ -1,8 +1,7 @@
 //! A managed computation with no installed owner, run on data its caller owns.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_for;
 
 use super::super::execution_denial::managed_advancement_denial;
 use super::{
@@ -23,9 +22,8 @@ pub fn run_unplaced_computation<Value, Stopped>(
         &mut WorthQueryManagedComputationCheckpoint<'_>,
     ) -> Result<Value, WorthQueryManagedComputationDenial<Stopped>>,
 ) -> Result<Value, WorthQueryManagedComputationDenial<Stopped>> {
-    let request = phase
-        .execution_for(runtime)
-        .map_err(|cause| managed_advancement_denial(cause.into()))?;
+    let request =
+        execution_for(phase, runtime).map_err(|cause| managed_advancement_denial(cause.into()))?;
     WorthQueryManagedComputationExecution::new(&request).checkpointed(|checkpoint| {
         checkpoint.poll()?;
         let value = catch_unwind(AssertUnwindSafe(|| body(checkpoint)))

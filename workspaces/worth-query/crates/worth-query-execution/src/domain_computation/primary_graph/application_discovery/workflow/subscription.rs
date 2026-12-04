@@ -12,7 +12,8 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowSpe
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
@@ -66,9 +67,11 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         let support = self.admit_history_interest::<W, B>(
             data, phase, vocabulary, principal, input, request, target,
         )?;
-        phase
-            .execution_request_for(self.application().inner.runtime.product_runtime_ref())
-            .map_err(Denial::Phase)?;
+        execution_request_for(
+            phase,
+            self.application().inner.runtime.product_runtime_ref(),
+        )
+        .map_err(Denial::Phase)?;
         let source = self
             .application()
             .inner
@@ -122,9 +125,11 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         if support != interest.support {
             return Err(Denial::PolicyMismatch);
         }
-        let execution = phase
-            .execution_request_for(self.application().inner.runtime.product_runtime_ref())
-            .map_err(Denial::Phase)?;
+        let execution = execution_request_for(
+            phase,
+            self.application().inner.runtime.product_runtime_ref(),
+        )
+        .map_err(Denial::Phase)?;
         execution.consult().map_err(Denial::Work)?;
         let Some(subscription) = interest.subscription.as_ref() else {
             return Ok(WorthQueryWorkflowHistoryMark::Closed);

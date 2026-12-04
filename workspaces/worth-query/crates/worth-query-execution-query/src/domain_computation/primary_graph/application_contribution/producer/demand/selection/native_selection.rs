@@ -1,5 +1,6 @@
 //! Sole producer source/lifecycle selection on the original native borrow.
 use super::*;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
@@ -19,7 +20,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         retained_program_basis: Option<
             &crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation,
         >,
-        selected_override: Option<&crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation<'_, Schema>>,
+        selected_override: Option<&crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>>,
         purpose: SelectionPurpose,
         native: &mut crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess<'_>,
     ) -> Result<SelectedWithEntry<'_, Schema>, WorthQueryOutputDemandDenial>

@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_contribution::request_execution::WorthQueryForeignAdvancementPhase;
+use crate::advancement_phase::WorthQueryForeignAdvancementPhase;
 use worth_relational::facade::runtime::RelationalRetentionPassProgress;
 
 /// Actual completed prefix. Maintenance can stop after reclaiming some records.

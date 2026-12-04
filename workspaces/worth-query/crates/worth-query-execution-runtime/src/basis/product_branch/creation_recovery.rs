@@ -124,7 +124,7 @@ impl WorthQueryProductBranchCreationRecovery {
     /// Release the original effects and cleanup within the admitted advancement.
     pub fn release_obligations_in_advancement(
         self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
         minimum_age_ticks: u64,
     ) -> Result<
         WorthQueryProductBranchCreationRecoveryRelease,
@@ -147,7 +147,7 @@ impl WorthQueryProductBranchCreationRecovery {
 
     fn release_obligations_with(
         mut self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'_>,
         minimum_age_ticks: u64,
         finish_cleanup: impl FnOnce(
             WorthQueryProductBranchOwnerCleanup,
@@ -159,7 +159,8 @@ impl WorthQueryProductBranchCreationRecovery {
         WorthQueryProductBranchCreationRecoveryRelease,
         WorthQueryProductBranchCreationRecoveryReleaseFailure,
     > {
-        let execution = match phase.execution_request_for(&self.runtime) {
+        let execution = match crate::advancement_phase::execution_request_for(phase, &self.runtime)
+        {
             Ok(execution) => execution,
             Err(_) => {
                 return Err(

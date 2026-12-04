@@ -203,15 +203,22 @@ pub use worth_query_execution_contracts::facade::{
 pub use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 pub use {
     super::application_entry::mutation::{
-        CandidateWriter, DecisionReader, HandlerInterruption, MutationHandlerExecutionDenial,
-        NamingScope, OperationHandler, WorthQueryCompletedMutationCandidate,
-        WorthQueryDecisionPlan, WorthQueryMutationHandlerExecutionReport,
-        WorthQueryMutationHandlerProjectionWork, WorthQueryMutationHandlerWork,
-        WorthQueryOperationDurableCapability, WorthQueryOperationHomeRetirementDenial,
-        WorthQueryOperationHomeRetirementProgress, WorthQuerySavepointDenial,
+        MutationHandlerExecutionDenial, WorthQueryCompletedMutationCandidate,
+        WorthQueryMutationHandlerExecutionReport, WorthQueryMutationHandlerProjectionWork,
+        WorthQueryMutationHandlerWork,
+    },
+    worth_query_execution_contracts::facade::{
+        WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
     },
     worth_query_execution_lineage::facade::handler_outcome::{
         HandlerExecutionDenial, HandlerFailure, HandlerResult,
+    },
+    worth_query_execution_lineage::facade::primary_graph::handler::{
+        WorthQueryDecisionPlan, WorthQueryOperationDurableCapability,
+    },
+    worth_query_execution_query::facade::primary_graph::handler::{
+        CandidateWriter, DecisionReader, HandlerInterruption, NamingScope, OperationHandler,
+        WorthQuerySavepointDenial,
     },
 };
 pub use {

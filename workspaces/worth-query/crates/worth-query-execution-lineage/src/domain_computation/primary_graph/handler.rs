@@ -41,3 +41,9 @@ impl From<worth_query_admission::facade::authenticated_principal::WorthQueryRequ
 }
 
 pub(crate) mod outcome;
+
+pub mod decision_plan;
+mod durable_capability;
+
+pub use decision_plan::WorthQueryDecisionPlan;
+pub use durable_capability::WorthQueryOperationDurableCapability;

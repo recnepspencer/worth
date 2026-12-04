@@ -13,7 +13,8 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec, application_schema::ApplicationSchema,
 };
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_installation::facade::WorthQueryInstalledApplicationWorkflowSpec;
 
 use super::WorthQueryWorkflowApplicationRuntime;
@@ -95,13 +96,13 @@ where
         &'vocabulary WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         crate::basis::WorthQueryProductBranchAdmissionDenial,
     > {
-        let phase_request = phase
-            .execution_request_for(self.runtime.inner.runtime.product_runtime_ref())
-            .map_err(|_| {
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
-                    AdmissionRefusal::ForeignPhase,
-                )
-            })?;
+        let phase_request =
+            execution_request_for(phase, self.runtime.inner.runtime.product_runtime_ref())
+                .map_err(|_| {
+                    crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
+                        AdmissionRefusal::ForeignPhase,
+                    )
+                })?;
         let execution = &phase_request;
         match self
             .runtime

@@ -1,8 +1,9 @@
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication;
 use worth_query_installation::facade::ApplicationSchema;
 
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::MatchedRequiredPredecessors;
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 
 use super::super::*;
 
@@ -25,7 +26,9 @@ where
 {
     Ordinary,
     Selected {
-        shared: &'selection SharedSelectedProductOperation<'runtime, Schema>,
+        shared: &'selection SharedSelectedProductOperation<
+            WorthQuerySelectedProductOperation<'runtime, Schema>,
+        >,
         matched_predecessors: Option<MatchedRequiredPredecessors<'predecessors>>,
         readiness: super::super::required_wave::performed::PublicationReadiness,
     },

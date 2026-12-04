@@ -9,7 +9,8 @@ use worth_foundational::facade::{
     DurableCompositeCommitIdentity, DurableCompositePublicationAttemptIdentity,
 };
 use worth_query_execution_attempt::facade::ports::RecoveryHandleBindingInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::{
@@ -28,8 +29,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         binding: &mut WorthQueryRecoveryHandleBinding,
         claim: WorthQueryRecoveryMintClaim,
     ) -> Result<WorthQueryRecoveryRegistrySlot, Denial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
         let _minting = self.runtime.recovery_handles.lock_minting();
         self.settle_recovery_custody(&execution)?;
@@ -136,8 +136,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<(), Denial> {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
         self.settle_recovery_custody(&execution)
     }

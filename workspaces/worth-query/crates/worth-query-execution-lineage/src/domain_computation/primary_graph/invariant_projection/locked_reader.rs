@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::marker::PhantomData;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::Arc;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 
 use worth_query_installation::facade::{ApplicationReadableScalarValueBinding, ApplicationSchema};
 
@@ -116,8 +116,7 @@ where
         WorthQueryCompletedInvariantProjection<Schema, Output>,
         WorthQueryInvariantProjectionDenial,
     > {
-        let phase_request = phase
-            .request_for_source(self.graph.relational_runtime_instance_id())
+        let phase_request = request_for_source(phase, self.graph.relational_runtime_instance_id())
             .map_err(|_| {
                 WorthQueryInvariantProjectionDenial::from_kind(
                     crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::ForeignPhase,

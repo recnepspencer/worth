@@ -1,10 +1,10 @@
 //! Compiled bodies retain descriptions and static functions, not live owners.
 use super::OperationBodyHandler;
-use crate::domain_computation::primary_graph::application_entry::mutation::{
+use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationHomeRetirementDenial as Denial,
     WorthQueryOperationHomeRetirementProgress as Progress,
 };
-use worth_execution::ExecutionRequest;
 
 impl<Schema, Binding> OperationBodyHandler<Schema, Binding> {
     pub fn preflight_inert_body_retirement(

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::RecoveredProgramOutputSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_declaration::facade::application_program::{
@@ -164,14 +164,14 @@ where
         ),
     > {
         let retained = (|| {
-            let execution = phase
-                .execution_request_for(self.runtime().inner.runtime.product_runtime_ref())
-                .map_err(|cause| {
-                    WorthQueryOutputDemandDenial::new(
-                        WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                        "source promotion",
-                    )
-                })?;
+            let execution =
+                execution_request_for(phase, self.runtime().inner.runtime.product_runtime_ref())
+                    .map_err(|cause| {
+                        WorthQueryOutputDemandDenial::new(
+                            WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                            "source promotion",
+                        )
+                    })?;
             execution.check_live().map_err(|stop| {
                 let kind = match stop {
                     worth_execution::MapKernelStop::Cancelled => {

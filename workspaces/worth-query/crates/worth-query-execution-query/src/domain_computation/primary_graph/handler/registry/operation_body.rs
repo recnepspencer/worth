@@ -5,7 +5,8 @@ use super::super::super::operation_body::{
 use super::{
     denial, ApplicationMutationBinding, ApplicationSchema, ApplicationSchemaBindingIdentity,
     DenialKind, OperationHandler, PendingMutationHandlerRegistry,
-    WorthQueryInstalledApplicationMutationBinding, WorthQueryPrimaryGraphInstallationDenial,
+    WorthQueryInstalledApplicationMutationBinding, WorthQueryOperationDurableCapability,
+    WorthQueryPrimaryGraphInstallationDenial,
 };
 use worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding;
 
@@ -100,9 +101,8 @@ impl<Schema: ApplicationSchema> PendingMutationHandlerRegistry<Schema> {
         // A compiled body supplies emission custody exactly when it declares
         // an ordinary effect; it supplies no other durable capability.
         if emits && let Some(entry) = self.entries.get_mut(Binding::IDENTITY) {
-            entry.durable_capabilities = Some(&[
-                super::super::super::application_entry::mutation::WorthQueryOperationDurableCapability::ExternalEmission,
-            ]);
+            entry.durable_capabilities =
+                Some(&[WorthQueryOperationDurableCapability::ExternalEmission]);
         }
         Ok(())
     }

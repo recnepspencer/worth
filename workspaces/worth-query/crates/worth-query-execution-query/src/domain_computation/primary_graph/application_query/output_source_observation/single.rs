@@ -82,7 +82,12 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                     |runtime| {
                         runtime
                             .read_truth()
-                            .positioned_snapshot(selected.application_basis().snapshot_handle())
+                            .positioned_snapshot(
+                                selected
+                                    .request_basis()
+                                    .application_basis()
+                                    .snapshot_handle(),
+                            )
                             .map_err(|_| Stop::ForeignClosure)
                     },
                 )?;

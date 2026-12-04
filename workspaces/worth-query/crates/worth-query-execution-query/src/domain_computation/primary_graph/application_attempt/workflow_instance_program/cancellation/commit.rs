@@ -1,7 +1,8 @@
 use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use worth_foundational::facade::{AspectValue, InternedString};
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -28,7 +29,7 @@ where
     where
         Input: Clone + Send + Sync + 'static,
     {
-        if let Err(cause) = phase.execution_request_for(&self.runtime.product_runtime) {
+        if let Err(cause) = execution_request_for(phase, &self.runtime.product_runtime) {
             return WorkflowInstanceCancellationOutcome::Application(
                 worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                     .into_commit_outcome()

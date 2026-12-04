@@ -4,9 +4,8 @@ use crate::domain_computation::application_aftermath::dispatch_journal::QueryDis
 use worth_foundational::facade::InboundSourceControl;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_contracts::facade::WorthQueryInboundSourcePosture;
-use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductRuntimeInternalPort as _,
-};
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_execution_runtime::facade::WorthQueryInboundSourceControlDenial;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -39,8 +38,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .ok_or(Denial::ForeignVerifier)?;
         self.with_host_advancement(|phase| {
             let product = &self.runtime.product_runtime;
-            let execution = phase
-                .execution_request_for(product)
+            let execution = execution_request_for(&phase, product)
                 .map_err(|cause| Denial::Execution(cause.into()))?;
             let journal = &self.runtime.dispatch_journal;
             if product.owner_ref().owner_identity().durable().is_some() && !journal.is_durable() {

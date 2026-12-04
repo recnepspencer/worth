@@ -8,7 +8,8 @@ use crate::domain_computation::primary_graph::{
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_attempt::facade::ports::RecoveryHandleBindingInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -29,8 +30,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             >,
         Input: Clone + serde::Serialize + Send + Sync + 'static,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
         self.settle_recovery_custody(&execution)?;
         let read = self

@@ -24,7 +24,12 @@ where
 {
     let truth = runtime.read_truth();
     let view = truth
-        .project_snapshot(selected.application_basis().snapshot_handle())
+        .project_snapshot(
+            selected
+                .request_basis()
+                .application_basis()
+                .snapshot_handle(),
+        )
         .ok_or_else(|| {
             WorthQueryOutputDemandDenial::new(
                 WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
@@ -61,7 +66,10 @@ where
             && origin_is_verified(
                 application,
                 runtime,
-                selected.application_basis().snapshot_handle(),
+                selected
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle(),
                 candidate,
             )?;
         // Existing live output determines Preserve even when its producing
@@ -74,7 +82,10 @@ where
                 compare_retained_output_dependencies(
                     execution,
                     runtime,
-                    selected.application_basis().snapshot_handle(),
+                    selected
+                        .request_basis()
+                        .application_basis()
+                        .snapshot_handle(),
                     identity_current,
                     candidate.observed_source_facts.as_deref(),
                 )?,
@@ -84,7 +95,10 @@ where
                 compare_retained_output_witness(
                     execution,
                     runtime,
-                    selected.application_basis().snapshot_handle(),
+                    selected
+                        .request_basis()
+                        .application_basis()
+                        .snapshot_handle(),
                     witness,
                 )?,
                 OutputDependencySelection::Reuse

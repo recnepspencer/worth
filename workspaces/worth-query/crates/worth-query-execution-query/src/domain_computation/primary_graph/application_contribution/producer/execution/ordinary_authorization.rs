@@ -1,9 +1,9 @@
 //! Ordinary authorization returns before producer completion and publication.
 use super::*;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::{
-    SharedSelectedProductOperation, WorthQueryAdmittedApplicationOperation,
-    WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
-    WorthQuerySelectedProductOperation,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationEntityIdentity,
+    WorthQueryAuthenticatedPrincipal, WorthQuerySelectedProductOperation,
 };
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationScopeBinding,
@@ -24,7 +24,7 @@ where
     Schema: ApplicationSchema + 'static,
     Binding: WorthQueryApplicationProducerBinding<Schema>,
 {
-    pub shared: SharedSelectedProductOperation<'runtime, Schema>,
+    pub shared: SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'runtime, Schema>>,
     pub principal: Principal<Schema, Binding>,
     pub admission: Admission<Schema, Binding>,
     pub scope: WorthQueryApplicationEntityIdentity<

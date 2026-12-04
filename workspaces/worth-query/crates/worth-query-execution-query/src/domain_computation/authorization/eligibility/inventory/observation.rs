@@ -13,7 +13,8 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::runtime_time::WorthQueryRuntimeTimeReading;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
 use worth_relational::facade::identity::EntityId;
@@ -66,9 +67,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Field::Value: Clone,
     {
         let (field, value) = question.scope_selection();
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
                     field.entity(),
                     cause,

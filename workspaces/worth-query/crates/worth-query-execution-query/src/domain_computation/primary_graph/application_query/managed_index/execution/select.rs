@@ -69,11 +69,11 @@ where
         return Err(Denial::ForeignAssociation);
     }
     graph.with_runtime(execution, |runtime| {
-        root.source.authorization.validate_current(runtime, execution, selected.application_basis().snapshot_handle())
+        root.source.authorization.validate_current(runtime, execution, selected.request_basis().application_basis().snapshot_handle())
     }).map_err(|stop| Denial::SourceVerification(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::output_observation(stop)))?;
     let material = graph.with_runtime(execution, |runtime| {
         runtime.read_truth().public_managed_index_cache_payload(
-            execution, selected.application_basis().snapshot_handle(), &root.cache,
+            execution, selected.request_basis().application_basis().snapshot_handle(), &root.cache,
         )
     }).map_err(|cause| match cause {
         worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial::RootUnavailable =>

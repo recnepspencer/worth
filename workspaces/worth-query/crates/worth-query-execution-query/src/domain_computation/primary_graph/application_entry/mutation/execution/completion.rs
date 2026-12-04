@@ -1,7 +1,9 @@
 //! Projection, admission and candidate construction stay on the advancement owner.
-use super::super::WorthQueryDecisionPlan;
 use super::*;
 use crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution;
+use worth_query_execution_lineage::facade::primary_graph::handler::decision_plan::{
+    DecisionCompletion, WorthQueryDecisionPlan,
+};
 
 type Report<Schema, Binding> = WorthQueryMutationHandlerExecutionReport<
     WorthQueryCompletedMutationCandidate<Schema, Binding>,
@@ -125,7 +127,7 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationMutationBinding<Schema>,
 {
-    decision: super::super::decision_plan::DecisionCompletion<Binding::Decision, Binding::Denial>,
+    decision: DecisionCompletion<Binding::Decision, Binding::Denial>,
     complete: Completion<'authority, Schema, Binding>,
     projection: Projection<Schema, Binding>,
 }

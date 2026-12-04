@@ -184,7 +184,10 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         source.validate_affinity(
             runtime.runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
-            self.application_basis().identity().branch_id(),
+            self.request_basis()
+                .application_basis()
+                .identity()
+                .branch_id(),
             source.model_root(),
             &selected,
             &source.query_identifier(),

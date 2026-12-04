@@ -229,7 +229,12 @@ pub(super) fn observe_ability_on<Schema: ApplicationSchema, Scope>(
     principal_entity_id: EntityId,
     requirement: &WorthQueryInstalledAbilityRequirement,
 ) -> Result<WorthQueryInstalledPolicyDecision, Denial> {
-    let snapshot = site.selected.application_basis().snapshot_handle().clone();
+    let snapshot = site
+        .selected
+        .request_basis()
+        .application_basis()
+        .snapshot_handle()
+        .clone();
     with_relational(
         site.runtime,
         site.execution,
@@ -277,7 +282,12 @@ pub(super) fn scan_abilities_on<'r, Schema: ApplicationSchema, Scope, T>(
         |_, relational| {
             let subject = WorthQueryInstalledPolicySubject {
                 relational,
-                snapshot: site.selected.application_basis().snapshot_handle().clone(),
+                snapshot: site
+                    .selected
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle()
+                    .clone(),
                 principal_entity_id,
                 scope_identity: scope,
                 binding_identity: site.binding_identity,

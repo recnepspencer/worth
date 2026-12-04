@@ -15,7 +15,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             crate::domain_computation::primary_graph::output_reuse::RetainedFactVerification::new(
                 &execution,
                 relational,
-                self.application_basis().snapshot_handle(),
+                self.request_basis().application_basis().snapshot_handle(),
                 None,
             );
         self.require_current_settlements_in_extent(

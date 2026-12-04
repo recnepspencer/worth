@@ -65,7 +65,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     > {
         let selected_observation = selected.product().observation();
 
-        let selected_snapshot = selected.application_basis().snapshot_handle();
+        let selected_snapshot = selected
+            .request_basis()
+            .application_basis()
+            .snapshot_handle();
 
         // A disclosure-owner denial and its Query translation can own the
         // query name simultaneously. Reserve both before that owner runs.
@@ -96,8 +99,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 basis_selection,
                 native,
             )?;
-        if !selected.application_basis().selected_program_inspected()
-
+        if !selected
+            .request_basis()
+            .application_basis()
+            .selected_program_inspected()
         {
             return Err(denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::StaleBasis,
@@ -138,7 +143,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 &session,
                 native,
             )?;
-        selected_access.require_applied_source_after_authorization(self, execution, query.name())?;
+        selected_access.require_applied_source_after_authorization(
+            self,
+            execution,
+            query.name(),
+        )?;
         Ok(PreparedApplicationQueryPermission {
             issuer: self,
             query,

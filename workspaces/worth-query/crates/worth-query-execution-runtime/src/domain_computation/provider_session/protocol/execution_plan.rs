@@ -268,7 +268,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
     /// The separate receiver owns the run, product and provider ports.
     pub fn admit_session(
         self,
-        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'run>,
     ) -> Result<
         (
             super::WorthQueryProviderSessionGrant,
@@ -276,7 +276,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
         ),
         WorthQueryProviderSessionFailure,
     > {
-        self.require_current_home(phase.world_owner())?;
+        self.require_current_home(crate::advancement_phase::world_owner(phase))?;
         self.request_for_session(phase)?;
         let home_owner = match &self.product {
             WorthQueryProviderProductAffinity::Standalone => match &self.run {

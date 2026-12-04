@@ -1,5 +1,7 @@
 //! Current authorization and retry ownership for a producer's nested source reads.
 use super::*;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::{
     provider::WorthQueryApplicationBranchCommitLane, WorthQueryOutputDemandDenial,
     WorthQueryOutputDemandDenialKind,
@@ -10,7 +12,7 @@ pub mod ordinary;
 impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
     pub fn ordinary(
         application: &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
-        shared: &'a SharedSelectedProductOperation<'a, S>,
+        shared: &'a SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'a, S>>,
         principal: &'a WorthQueryAuthenticatedExternalPrincipal<S>,
         request: &'a WorthQueryRequestScope,
     ) -> Self {

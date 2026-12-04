@@ -2,7 +2,8 @@
 use super::WorthQueryApplicationProductBranches;
 use crate::basis::WorthQueryProductBranch;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
@@ -47,8 +48,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial> {
         let runtime = self.application.inner.runtime.product_runtime_ref();
-        let execution = phase
-            .execution_request_for(runtime)
+        let execution = execution_request_for(phase, runtime)
             .map_err(WorthQueryProductBranchInventoryDenial::ForeignPhase)?;
         use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
         let observed = runtime
@@ -68,8 +68,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<Vec<WorthQueryProductBranch>, WorthQueryProductBranchInventoryDenial> {
         let runtime = self.application.inner.runtime.product_runtime_ref();
-        let execution = phase
-            .execution_request_for(runtime)
+        let execution = execution_request_for(phase, runtime)
             .map_err(WorthQueryProductBranchInventoryDenial::ForeignPhase)?;
         self.recoverable_workspace_gestures(&execution)
     }

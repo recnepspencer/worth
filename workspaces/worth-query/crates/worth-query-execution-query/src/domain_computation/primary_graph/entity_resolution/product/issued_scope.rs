@@ -20,7 +20,10 @@ impl<Schema, Scope> WorthQueryIssuedSelectedScope<'_, '_, Schema, Scope> {
     }
 
     pub fn issued_snapshot(&self) -> &worth_relational::facade::snapshots::SnapshotHandle {
-        self.selected.application_basis().snapshot_handle()
+        self.selected
+            .request_basis()
+            .application_basis()
+            .snapshot_handle()
     }
 
     pub fn request(&self) -> &WorthQueryRequestScope {

@@ -49,15 +49,15 @@ mod domain_computation_primary_graph_product_operation_shared_query_basis_court_
     use crate::domain_computation::primary_graph::application_query::resource_lifecycle::WorthQueryApplicationBasisLease;
     use worth_relational::facade::mvcc::CompanionPreflightStop;
     use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::shared_query_basis::SharedSelectedProductOperation;
+    use worth_query_execution_query::facade::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         #[doc(hidden)]
         pub fn prepare_shared_query_basis_for_test(
             self,
-        ) -> Result<SharedSelectedProductOperation<'runtime, Schema>, (Self, CompanionPreflightStop)>
-        {
+        ) -> Result<SharedSelectedProductOperation<worth_query_execution_query::facade::primary_graph::WorthQuerySelectedProductOperation<'runtime, Schema>>, (Self, CompanionPreflightStop)>
+{
             let application = self.application;
             self.inner
                 .prepare_shared_query_basis_for_test()
@@ -68,7 +68,7 @@ mod domain_computation_primary_graph_product_operation_shared_query_basis_court_
         #[doc(hidden)]
         pub fn retain_selected_query_basis_admitted_for_test(
             &self,
-            shared: &SharedSelectedProductOperation<'_, Schema>,
+            shared: &SharedSelectedProductOperation<worth_query_execution_query::facade::primary_graph::WorthQuerySelectedProductOperation<'_, Schema>>,
         ) -> Result<
             (
                 WorthQueryProductObservationLease,
@@ -157,12 +157,12 @@ mod domain_computation_primary_graph_product_operation_context_court_doors_for_t
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_product_operation_query_retained_court_doors_for_test_doors {
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::query::WorthQueryProductQueryControls;
-    use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial;
-    use crate::domain_computation::primary_graph::WorthQueryApplicationQueryControls;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
+    use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial;
+    use crate::domain_computation::primary_graph::WorthQueryApplicationQueryControls;
+    use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
+    use worth_query_installation::facade::ApplicationSchema;
     impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         #[doc(hidden)]
         pub fn retained_query_controls_for_test(

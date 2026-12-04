@@ -1,4 +1,6 @@
 use super::*;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -6,7 +8,8 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 /// A caller's Ready or an exactly requested upstream Ready anchors the wave.
 /// `shared` and `positioned` retain its admitted Product/native proof basis.
 pub struct RequiredWaveSelection<'runtime, Schema> {
-    pub shared: SharedSelectedProductOperation<'runtime, Schema>,
+    pub shared:
+        SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'runtime, Schema>>,
     pub positioned: PositionedRelationalSnapshot,
     pub anchor_ready: SelectedReadyReadmission,
     pub branch: WorthQueryProductBranch,
@@ -62,7 +65,9 @@ impl<'runtime, Schema: ApplicationSchema + 'static> RequiredWaveSelection<'runti
         }
     }
     pub fn from_basis(
-        shared: SharedSelectedProductOperation<'runtime, Schema>,
+        shared: SharedSelectedProductOperation<
+            WorthQuerySelectedProductOperation<'runtime, Schema>,
+        >,
         positioned: PositionedRelationalSnapshot,
         anchor_ready: SelectedReadyReadmission,
         branch: WorthQueryProductBranch,
@@ -167,7 +172,7 @@ pub fn select_required_basis<'runtime, Schema>(
     branch: WorthQueryProductBranch,
 ) -> Result<
     (
-        SharedSelectedProductOperation<'runtime, Schema>,
+        SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'runtime, Schema>>,
         PositionedRelationalSnapshot,
     ),
     WorthQueryOutputDemandDenial,
@@ -192,7 +197,10 @@ where
             )
         })?;
     let product = selected.product().read_lease_ref();
-    let snapshot = selected.application_basis().snapshot_handle();
+    let snapshot = selected
+        .request_basis()
+        .application_basis()
+        .snapshot_handle();
     let positioned = runtime
         .runtime
         .primary_provider

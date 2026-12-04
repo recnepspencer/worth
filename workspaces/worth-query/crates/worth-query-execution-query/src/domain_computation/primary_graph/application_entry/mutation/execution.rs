@@ -7,12 +7,10 @@ use worth_query_installation::facade::ApplicationSchema;
 mod candidate;
 mod completion;
 mod decision_query_runtime;
-mod input_capture;
 mod preparation;
 mod projection;
 pub use candidate::build_handler_candidate;
 pub use completion::PreparedMutationHandler;
-pub use input_capture::PreparedMutationInputs;
 
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryPrimaryGraphApplicationRuntime,

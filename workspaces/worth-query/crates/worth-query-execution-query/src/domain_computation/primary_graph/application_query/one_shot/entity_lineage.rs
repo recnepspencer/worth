@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_query_declaration::facade::application_query::{
     ApplicationHistoryQueryBinding, ApplicationHistoryTarget, ApplicationQueryObservableInfluence,
 };
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_installation::facade::WorthQueryInstalledGraphReadContract;
 use worth_relational::facade::{
     change_source::RelationalObservationReadDenial,
@@ -63,9 +64,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             limits,
         } = capture;
         let name = plan.query.name();
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
                 denial(
                     WorthQueryApplicationOneShotDenialKind::ForeignPlan,
                     name,

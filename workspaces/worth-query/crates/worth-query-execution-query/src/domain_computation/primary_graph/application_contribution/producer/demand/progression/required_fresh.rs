@@ -3,7 +3,9 @@
 //! The disclosure stays intact for Schedule -> Execute. A paid shallow source
 //! copy moves to the registry's retained readmission owner. This child is
 //! registered only with the selected execution continuation.
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_query_installation::facade::ApplicationSchema;
@@ -19,7 +21,7 @@ use crate::domain_computation::primary_graph::application_output_demand::DemandA
 use crate::domain_computation::primary_graph::application_output_demand::OutputRefreshPredecessor;
 use crate::domain_computation::primary_graph::application_output_demand::SelectedRequiredRefreshClaim;
 
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -34,7 +36,7 @@ where
             FamilySourceValue<Schema, Family>,
         >,
         readiness: required_wave::performed::FreshReadiness,
-        shared: &'owner SharedSelectedProductOperation<'_, Schema>,
+        shared: &'owner SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
         claim: SelectedRequiredRefreshClaim,
         installed: &super::super::super::registry::InstalledProducerProvider<Schema>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
@@ -54,9 +56,8 @@ where
         FamilySourceQuery<Schema, Family>: 'static,
         WorthQueryAdmittedOutputDemand<Schema, Family>: Send,
 {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "advancement phase",
@@ -159,7 +160,7 @@ where
             FamilySourceQuery<Schema, Family>,
             FamilySourceValue<Schema, Family>,
         >,
-        shared: &SharedSelectedProductOperation<'_, Schema>,
+        shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
         claim: &SelectedRequiredRefreshClaim,
     ) -> Result<WorthQueryAdmittedOutputDemand<Schema, Family>, WorthQueryOutputDemandDenial>
     where

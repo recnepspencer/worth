@@ -3,7 +3,8 @@ use super::effect_validation::denial;
 use crate::domain_computation::authorization::delegation_progression::binding::program::WorthQueryDelegationActivationEffect;
 use crate::domain_computation::authorization::WorthQueryDelegationActivationBinding;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
+
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};
@@ -48,14 +49,14 @@ impl<Schema, Operation, Input, Scope> GovernanceReadSet<Schema, Operation, Input
         WorthQueryDelegationActivationProgram<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
     > {
-        phase
-            .request_for_source(self.lease.handle().relational_runtime_instance_id())
-            .map_err(|_| {
+        request_for_source(phase, self.lease.handle().relational_runtime_instance_id()).map_err(
+            |_| {
                 denial(
                     WorthQueryApplicationAttemptDenialKind::ForeignPhase,
                     "delegation-activation-phase",
                 )
-            })?;
+            },
+        )?;
         self.materialize_governance::<DelegationActivation, ()>(())
     }
 }

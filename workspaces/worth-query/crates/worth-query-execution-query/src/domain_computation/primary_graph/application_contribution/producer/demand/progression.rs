@@ -1,6 +1,7 @@
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -57,9 +58,8 @@ where
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 denial(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "foreign advancement phase",
@@ -106,9 +106,8 @@ where
                 > + 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
                 denial(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "foreign advancement phase",
@@ -200,14 +199,12 @@ where
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| {
-                denial(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "the phase belongs to another installed runtime",
-                )
-            })?;
+        execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
+            denial(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "the phase belongs to another installed runtime",
+            )
+        })?;
         self.readmit_recorded_prerequisites(
             execution,
             principal,
