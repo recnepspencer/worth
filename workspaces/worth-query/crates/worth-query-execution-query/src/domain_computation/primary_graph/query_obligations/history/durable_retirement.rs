@@ -1,9 +1,9 @@
 //! Durable retirement reservation and acknowledged terminal posture.
 use super::journal::*;
 use super::*;
-use crate::domain_computation::primary_graph::application_installation::WorthQueryProgramSupportRetirementFailure as Failure;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::CanonicalDigestId;
+use worth_query_execution_contracts::facade::WorthQueryProgramSupportRetirementFailure as Failure;
 
 pub trait QueryObligationHistoryDurableRetirementExt {
     fn begin_retirement_in_request(

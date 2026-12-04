@@ -7,11 +7,11 @@ use crate::domain_computation::primary_graph::{
     WorthQueryInvariantEntityIdentity, WorthQueryManagedComputationCheckpoint,
     WorthQueryManagedComputationDenial,
 };
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_declaration::facade::{
     application_program::{FeatureDependsOn, FeatureKeyValue},
     application_schema::{fragment::Relation, ApplicationSchema},
 };
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 
 /// How a family of features is refreshed in a session.
 ///

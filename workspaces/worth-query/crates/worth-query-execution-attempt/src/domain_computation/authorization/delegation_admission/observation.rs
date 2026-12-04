@@ -1,7 +1,7 @@
 //! Delegation-lineage and policy observation for one bound capability context.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::collections::BTreeSet;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationRule;
 
@@ -30,9 +30,10 @@ impl ObservedDelegationTransition {
 }
 use super::{WorthQueryDelegationDecisionFact, WorthQueryObservedCapabilityDecision};
 use crate::domain_computation::authorization::{
-    WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind, WorthQueryRetainedCapabilityRequest,
+    WorthQueryAuthorizationDecisionFact, WorthQueryRetainedCapabilityRequest,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn observe_lineage(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -72,7 +73,7 @@ pub(super) fn observe_lineage(
             })
             .transpose()
             .map_err(|cause| {
-                crate::domain_computation::authorization::denial::relational_read_denial(
+                worth_query_execution_runtime::facade::relational_read_denial(
                     cause,
                     installed.contract().name(),
                 )

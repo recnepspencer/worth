@@ -5,7 +5,7 @@ use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 pub struct SemanticSource {
     pub runtime_authority: u64,
     pub schema: ApplicationSchemaBindingIdentity,
-    pub scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    pub scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     pub output_binding: super::super::output_binding_identity::OutputBindingIdentity,
 }
 

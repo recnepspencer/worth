@@ -9,7 +9,7 @@ use worth_query_execution::court_doors_for_test::equality_type_id::EqualityTypeI
 fn an_open_ordinary_interest_is_required_until_its_last_handle_closes() {
     let registry = WorthQueryOutputDemandRegistry::default();
     let output = key("ordinary-interest", 1, 1);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let admit = || {
         registry
             .admit_for_test(
@@ -42,7 +42,7 @@ fn an_open_ordinary_interest_is_required_until_its_last_handle_closes() {
 fn closing_a_required_interest_removes_it_from_the_required_set() {
     let registry = WorthQueryOutputDemandRegistry::default();
     let output = key("required-interest", 1, 1);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let first = registry
         .admit_for_test(
             output.clone(),

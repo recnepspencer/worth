@@ -62,15 +62,13 @@ pub use observed_source::{
     WorthQueryBoundSourceExpectation, WorthQueryCheckpointSourceIdentity,
     WorthQueryObservedRootSelection, WorthQueryObservedSource, WorthQueryObservedSourceEpoch,
     WorthQueryObservedSourceFootprint, WorthQueryObservedSourceSelection,
-    WorthQueryRetainedObservedParameters, WorthQueryRuntimeSourceIdentity,
-    WorthQuerySourceExpectationDenial, WorthQuerySourceExpectationDenialKind,
-    WorthQuerySourceExpectationKind,
+    WorthQueryRetainedObservedParameters, WorthQuerySourceExpectationDenial,
+    WorthQuerySourceExpectationDenialKind,
 };
 pub use one_shot::{
     WorthQueryAdmittedOneShotStop, WorthQueryApplicationBatchReadDenial,
     WorthQueryApplicationOneShotDenial, WorthQueryApplicationOneShotDenialKind,
 };
-pub use projection::projected_tree::content_comparison::ProjectionContentComparisonFault;
 pub use projection::retained_projection::{
     compare_original_projections, ProjectionComparisonDenial,
 };

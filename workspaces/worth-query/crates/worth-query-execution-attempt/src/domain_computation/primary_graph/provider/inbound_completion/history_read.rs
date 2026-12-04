@@ -11,9 +11,9 @@ use worth_relational::facade::history::{
 use worth_relational::facade::publication::{PublishedAuthoritativePatch, RecordStructuralChange};
 
 use super::read::{decode_completion_row, field, WorthQueryCanonicalCompletionRow};
-use super::WorthQueryInboundCompletionReadDenial as Denial;
 use super::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryInboundCompletionLayout;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
 
 impl WorthQueryPrimaryGraphProvider {
     /// Inspect only the changed records in one independently World-paired

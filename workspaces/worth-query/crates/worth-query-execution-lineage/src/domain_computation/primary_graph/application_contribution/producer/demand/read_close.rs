@@ -11,7 +11,7 @@ pub enum WorthQueryOutputReadCloseDenial {
     ForeignDemand,
     NativePublicationRetained,
     ProducerRecoveryRetained,
-    Recovery(crate::domain_computation::WorthQueryProductUnpublishedRecoveryReleaseDenial),
+    Recovery(worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial),
     Owner(
         crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupDenial,
     ),

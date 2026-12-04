@@ -88,10 +88,10 @@ pub(super) fn snapshot_read_set_failure(
 }
 
 pub fn storage_read_set_failure(
-    failure: super::super::application_attempt::retained_decision_facts::StoreDenial,
+    failure: worth_query_execution_runtime::facade::StoreDenial,
 ) -> WorthQueryDecisionReadSetFailure {
-    use super::super::application_attempt::retained_decision_facts::StoreDenial as Store;
     use crate::domain_computation::WorthQueryDecisionReadSetDenialKind as Kind;
+    use worth_query_execution_runtime::facade::StoreDenial as Store;
     match failure {
         Store::ExecutionRequest(stop) => {
             use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
@@ -130,7 +130,7 @@ fn provider_rejected() -> WorthQueryDecisionReadSetFailure {
 }
 
 pub fn fact_read_set_failure(
-    denial: crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 ) -> WorthQueryDecisionReadSetFailure {
     denial.into_decision_read_set_failure()
 }

@@ -1,13 +1,11 @@
 //! The members one mutation moved across owners that stay live.
-use super::{
-    AuthoredCorrectionCandidateDenial, Denial, Posture, PreparedAuthoredIdentity,
-    WorthQuerySelectedCorrectionSource,
-};
+use super::{Denial, Posture, PreparedAuthoredIdentity, WorthQuerySelectedCorrectionSource};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::{
     application_aftermath::{ApplicationCorrectionBinding, DeclaredAuthoredCorrection},
     application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial;
 use worth_relational::facade::{
     identity::EntityId,
     transactions::{CreatedEntityRef, EntityReference, WorkerIntentBatch},

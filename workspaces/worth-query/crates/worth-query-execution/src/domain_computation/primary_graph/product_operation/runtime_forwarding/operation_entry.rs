@@ -9,13 +9,13 @@ mod domain_computation_primary_graph_product_operation_operation {
     use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
     use crate::domain_computation::primary_graph::WorthQueryApprovedElevation;
     use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
-    use crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
     use worth_query_declaration::facade::application_operation::ApplicationEncodedInput;
     use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
     use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
     use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
+    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_installation::facade::WorthQueryInstalledApplicationCapability;
     use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;

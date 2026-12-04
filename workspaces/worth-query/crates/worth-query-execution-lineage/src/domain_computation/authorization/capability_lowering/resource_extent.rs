@@ -1,12 +1,10 @@
 //! Lower the indexed grant head and prove its context-anchored continuation to scope.
-use crate::domain_computation::{
-    authorization::{
-        capability_binding_lowering::kind, capability_registry::WorthQueryCapabilityContextAnchor,
-        lowering::lower_authorization_traversal, WorthQueryOperationAuthorizationDenial,
-    },
-    primary_graph::WorthQueryPrimaryGraphLayout,
-};
+use crate::domain_computation::authorization::capability_binding_lowering::kind;
+use crate::domain_computation::authorization::capability_registry::WorthQueryCapabilityContextAnchor;
+use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 use worth_query_declaration::facade::application_capability::ErasedApplicationCapabilityContract;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_relational::facade::authorization::RelationalAuthorizationTraversal;
 
 pub fn lower(

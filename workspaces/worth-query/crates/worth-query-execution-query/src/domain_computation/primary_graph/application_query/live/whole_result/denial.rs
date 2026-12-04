@@ -9,7 +9,6 @@ use super::recipe::FootprintStop;
 use super::{
     WorthQueryApplicationWholeResultLiveLease, WorthQueryApplicationWholeResultLiveOutcome,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::{
     authorized_read::WorthQueryAuthorizedApplicationReadDenial,
     read_execution::WorthQueryApplicationReadExecutionDenialKind as ReadKind,
@@ -17,11 +16,11 @@ use crate::domain_computation::primary_graph::application_query::{
     WorthQueryApplicationQueryAdmissionDenial,
     WorthQueryApplicationQueryAdmissionDenialKind as AdmissionKind,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
 use crate::domain_computation::WorthQueryProviderSessionControlStopKind as ControlStop;
 use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn map_open_live_admission_denial(
     denial: WorthQueryLiveAdmissionDenial,

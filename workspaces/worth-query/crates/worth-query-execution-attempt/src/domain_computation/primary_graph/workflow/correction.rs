@@ -1,9 +1,9 @@
 //! A correction preserves its source workflow's current continuation and custody.
 use super::{instance::WorkflowInstanceState, operation_output::WorkflowOperationOrigin};
-use crate::domain_computation::primary_graph::application_attempt::{
-    observe_field_value, WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
+use crate::domain_computation::primary_graph::application_attempt::observe_field_value;
 use worth_foundational::facade::AspectValue;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 pub mod settlement;
 
 /// Descriptive disposition of one exact target, not authority to advance a workflow.

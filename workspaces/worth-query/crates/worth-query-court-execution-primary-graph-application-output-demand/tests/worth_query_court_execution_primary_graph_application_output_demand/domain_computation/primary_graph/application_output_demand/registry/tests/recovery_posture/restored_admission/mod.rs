@@ -16,7 +16,7 @@ fn repeated_restored_admission_joins_one_semantic_source_record() {
         .expect("the fixture's default product occurrence is live");
     let observation = product.observation_for_test().clone();
     let occurrence = observation.lifecycle_incarnation();
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(
         root(1),
     );
     let registry = WorthQueryOutputDemandRegistry::default();

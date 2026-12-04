@@ -6,7 +6,7 @@ pub mod inbound_occurrence {
     };
     pub mod admission_denial;
     pub mod receipt;
-    pub use receipt::{WorthQueryInboundPendingReason, WorthQueryInboundReceipt};
+    pub use receipt::WorthQueryInboundReceipt;
     pub mod progress_error;
     pub use admission_denial::WorthQueryInboundAdmissionDenial;
     pub mod publication_retry;
@@ -44,9 +44,6 @@ pub use operation_control::attempt_registration::source_publication::receipt::{
     WorthQuerySourcePublicationHeadForTest, WorthQuerySourcePublicationImageForTest,
 };
 pub use operation_control::WorthQueryApplicationAttemptOperationControl;
-
-pub mod recorded_completion_denial;
-pub use recorded_completion_denial::WorthQueryRecordedCompletionDenial;
 
 pub use inbound_occurrence::WorthQueryInboundAdmissionDenial;
 pub use inbound_publication::outcome::WorthQueryInboundPublicationDenial;

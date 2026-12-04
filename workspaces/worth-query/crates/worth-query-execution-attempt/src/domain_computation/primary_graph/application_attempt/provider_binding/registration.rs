@@ -2,8 +2,8 @@ use super::super::provider_execution::{
     progression_denied, ProviderAttemptRegistrationContextCore,
     WorthQueryProviderProgressionOutcome, WorthQueryRegisteredProviderAttempt,
 };
-use super::super::WorthQueryApplicationCommitDenialStage as DenialStage;
 use super::WorthQueryPreparedApplicationProviderAttempt;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as DenialStage;
 
 pub mod provider_registration;
 use provider_registration::ApplicationAttemptRegistrationStop as RegistrationStop;
@@ -184,8 +184,8 @@ pub(super) fn register_provider_attempt<'run>(
         )
     {
         let _ = staged.abort();
-        use crate::ports::AuthoredCorrectionCandidateDenial;
         use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption as Stop;
+        use worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial;
         return Err(match denial {
             AuthoredCorrectionCandidateDenial::Identity(detail) => {
                 WorthQueryProviderProgressionOutcome::Denied(

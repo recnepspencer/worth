@@ -32,10 +32,10 @@ pub use crate::domain_computation::primary_graph::causal_inspection::{
     CausalObservationEvidenceIdentity, CausalObservationMissingReferencePosture,
     CausalObservationOutcome, CausalObservationTargetHandle, CausalResultShapeContextHandle,
     DeniedCausalInspection, DeniedQueryCausalInspectionArtifact, DiagnosticComparisonDenial,
-    FactlessCurrentness, IndexedSelectionReobserveDenial, OutputFieldCaptureFailure,
-    OwnEffectOnReads, QueryCausalEvidenceReferenceArtifact, QueryCausalInspectionArtifact,
+    FactlessCurrentness, OutputFieldCaptureFailure, OwnEffectOnReads,
+    QueryCausalEvidenceReferenceArtifact, QueryCausalInspectionArtifact,
     QueryCausalTemporalAsyncExplanation, QueryCausalTemporalAsyncExplanationKind,
-    QueryObservationReceipt, QueryObservationReceiptFamily, RebaseVerificationReason, StoreDenial,
+    QueryObservationReceipt, QueryObservationReceiptFamily, RebaseVerificationReason,
     WorthQueryApplicationDisclosureContractDenial, WorthQueryApplicationEvidenceFamily,
     WorthQueryApplicationFactKey, WorthQueryApplicationInspectionCanonicalRefusal,
     WorthQueryApplicationInspectionDenial, WorthQueryApplicationInspectionOwnerRefusal,
@@ -72,3 +72,5 @@ pub use crate::domain_computation::primary_graph::causal_inspection::{
     WorthQuerySourceReferenceOnlyInspectionRequest,
 };
 pub use crate::domain_computation::primary_graph::managed_bridge::causal_reporting::WorthQueryBridgeCausalReportingDenial;
+pub use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
+pub use worth_query_execution_runtime::facade::StoreDenial;

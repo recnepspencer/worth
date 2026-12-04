@@ -1,6 +1,7 @@
 //! Resolve the requested typed output root through the actual selected owner.
 use super::*;
 use worth_query_declaration::facade::application_program::ApplicationOutputGraphShape;
+use worth_query_execution_contracts::facade::WorthQuerySelectedProgramOwnerDenial;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S>>
     WorthQueryProgramApplicationRuntime<S, P>
@@ -11,7 +12,7 @@ impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S>>
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         observation: &crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation,
     ) -> Result<(), WorthQuerySelectedProgramOwnerDenial> {
-        use WorthQuerySelectedProgramOwnerDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQuerySelectedProgramOwnerDenial as Denial;
         let selected = self
             .runtime()
             .select_application_read_observation(phase, observation)

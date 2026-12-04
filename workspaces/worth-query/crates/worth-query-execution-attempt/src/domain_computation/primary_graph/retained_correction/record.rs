@@ -60,7 +60,7 @@ pub struct RecordedPreImageField {
 pub struct MaterialCapture {
     pub original: DurableCompositePublicationAttemptIdentity,
     /// The writer of the attempt's coupled group this material belongs to (public #368).
-    pub member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+    pub member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     pub program: [u8; 32],
     pub mutation: String,
     pub key: [u8; 32],
@@ -101,7 +101,7 @@ pub struct RecordedOutputField {
 #[serde(deny_unknown_fields)]
 pub struct MaterialReady {
     pub original: DurableCompositePublicationAttemptIdentity,
-    pub member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+    pub member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     pub commit: RelationalCommitReceipt,
     pub roles: Vec<RecordedOutputRole>,
     pub output_fields: Vec<RecordedOutputField>,

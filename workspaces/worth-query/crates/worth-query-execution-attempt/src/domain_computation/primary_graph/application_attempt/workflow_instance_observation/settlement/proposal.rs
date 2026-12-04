@@ -3,11 +3,12 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 
 use crate::domain_computation::primary_graph::application_attempt::{
     observe_adjacency, observe_field_value, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::instance::WorkflowTransitionLocator;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn observe_retained_workflow_proposal_identity(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

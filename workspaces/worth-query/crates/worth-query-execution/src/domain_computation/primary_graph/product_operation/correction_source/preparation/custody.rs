@@ -23,7 +23,9 @@ pub(super) enum PreparedCorrectionCustody {
     },
 }
 impl WorthQueryPreparedCorrectionSource {
-    pub(crate) fn source_member(&self) -> crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember {
+    pub(crate) fn source_member(
+        &self,
+    ) -> worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember {
         match &self.custody {
             PreparedCorrectionCustody::Memory { material, .. } => material.member(),
             PreparedCorrectionCustody::Home { source, .. } => source.material.ready.member,

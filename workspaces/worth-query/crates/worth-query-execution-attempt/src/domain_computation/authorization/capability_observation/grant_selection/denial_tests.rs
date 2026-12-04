@@ -11,7 +11,7 @@ fn grant_selection_names_deadlines_and_every_ceiling_as_operational_stops() {
         WorthQueryProviderSessionControlStopKind as Control,
         WorthQueryProviderSessionDenialKind as Session,
     };
-    use WorthQueryOperationAuthorizationDenialKind as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Denial;
     assert_eq!(
         grant_lookup_denial_kind(Kind::Execution(Cause::Cancelled)),
         Denial::Stopped(Err(Control::Cancelled))

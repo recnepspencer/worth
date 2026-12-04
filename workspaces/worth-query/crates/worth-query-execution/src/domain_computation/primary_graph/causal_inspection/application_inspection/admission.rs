@@ -43,9 +43,9 @@ pub enum InspectionAdmissionDenial {
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
     Authorization(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial),
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
-    CurrentAuthorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind),
+    CurrentAuthorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind),
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
-    Capability(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial),
+    Capability(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]

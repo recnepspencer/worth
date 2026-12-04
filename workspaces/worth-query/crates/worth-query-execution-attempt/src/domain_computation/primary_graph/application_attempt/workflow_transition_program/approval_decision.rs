@@ -1,6 +1,6 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::{
-    WorkflowDeadlineAdmission, WorkflowPreparationTime, deadline_elapsed,
+    deadline_elapsed, WorkflowDeadlineAdmission, WorkflowPreparationTime,
 };
 use crate::domain_computation::primary_graph::application_installation::workflow_approval_authentication_intent;
 use worth_query_declaration::facade::{
@@ -8,6 +8,7 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
+use worth_query_execution_contracts::facade::WorkflowApprovalDecision;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -233,26 +234,41 @@ where
             facts,
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )?;
-        return Ok(reads.replay_only_denial(
-            &layout, instance.entity_id(), replays.with_probe_identity(probe_identity),
-            denial(
-                WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
-                required.node_path(),
-            ),
-        ).with_approval_replay(approval_projection, meaning.identity));
+        return Ok(reads
+            .replay_only_denial(
+                &layout,
+                instance.entity_id(),
+                replays.with_probe_identity(probe_identity),
+                denial(
+                    WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
+                    required.node_path(),
+                ),
+            )
+            .with_approval_replay(approval_projection, meaning.identity));
     }
     let admission = reads.bind_workflow_deadline(
-        execution, time, &layout, instance.entity_id(), observed.live_membership.is_some(),
+        execution,
+        time,
+        &layout,
+        instance.entity_id(),
+        observed.live_membership.is_some(),
     );
     let Some(live_membership) = observed.live_membership else {
-        return Ok(reads.replay_only_denial(
-            &layout, instance.entity_id(), replays,
-            if matches!(admission, Ok(WorkflowDeadlineAdmission::Latched)) {
-                deadline_elapsed()
-            } else {
-                denial(WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled, required.node_path())
-            },
-        ).with_approval_replay(approval_projection, meaning.identity));
+        return Ok(reads
+            .replay_only_denial(
+                &layout,
+                instance.entity_id(),
+                replays,
+                if matches!(admission, Ok(WorkflowDeadlineAdmission::Latched)) {
+                    deadline_elapsed()
+                } else {
+                    denial(
+                        WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
+                        required.node_path(),
+                    )
+                },
+            )
+            .with_approval_replay(approval_projection, meaning.identity));
     };
     // A decision recorded before the budget is spent or the deadline
     // passes still replays after it.
@@ -261,7 +277,11 @@ where
         Ok(WorkflowDeadlineAdmission::Open) => observed.ensure_step_left(),
         Ok(WorkflowDeadlineAdmission::Elapsed) => {
             deadline = Some(super::advance::timeout::prepare(
-                &mut reads, execution, (&layout, &compiled), instance.entity_id(), &mut observed,
+                &mut reads,
+                execution,
+                (&layout, &compiled),
+                instance.entity_id(),
+                &mut observed,
                 std::mem::take(&mut facts),
             )?);
             Err(deadline_elapsed())
@@ -272,10 +292,10 @@ where
     let allowance = match allowance {
         Ok(allowance) => allowance,
         Err(refused) => {
-            return Ok(reads.replay_only_denial(
-                &layout, instance.entity_id(), replays,
-                refused,
-            ).with_approval_replay(approval_projection, meaning.identity).with_deadline(deadline));
+            return Ok(reads
+                .replay_only_denial(&layout, instance.entity_id(), replays, refused)
+                .with_approval_replay(approval_projection, meaning.identity)
+                .with_deadline(deadline));
         }
     };
     let selected = match select_current_transition(
@@ -288,10 +308,9 @@ where
             if denial.kind()
                 == WorthQueryApplicationAttemptDenialKind::WorkflowTransitionNodeUnsupported =>
         {
-            return Ok(reads.replay_only_denial(
-                &layout, instance.entity_id(), replays,
-                denial,
-            ).with_approval_replay(approval_projection, meaning.identity));
+            return Ok(reads
+                .replay_only_denial(&layout, instance.entity_id(), replays, denial)
+                .with_approval_replay(approval_projection, meaning.identity));
         }
         Err(denial) => return Err(denial),
     };

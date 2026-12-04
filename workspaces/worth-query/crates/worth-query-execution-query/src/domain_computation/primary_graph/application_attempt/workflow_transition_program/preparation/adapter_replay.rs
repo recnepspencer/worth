@@ -27,7 +27,7 @@ pub fn resolve_assessment_replay<Schema, Operation, Input, Scope, Query>(
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     Option<WorkflowProgressOutcome>,
-    crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial,
 >
 where
     Schema: ApplicationSchema,
@@ -69,7 +69,7 @@ pub fn resolve_condition_replay<Schema, Operation, Input, Scope>(
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     Option<WorkflowProgressOutcome>,
-    crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial,
 >
 where
     Schema: ApplicationSchema,
@@ -98,7 +98,7 @@ pub fn resolve_operation_replay<Schema, Operation, Input, Scope, Binding>(
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     Option<WorkflowProgressOutcome>,
-    crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial,
 >
 where
     Schema: ApplicationSchema,

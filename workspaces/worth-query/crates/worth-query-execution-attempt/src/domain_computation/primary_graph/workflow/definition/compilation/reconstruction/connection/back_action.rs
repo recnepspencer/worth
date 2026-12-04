@@ -2,9 +2,9 @@
 use super::super::observed_optional_text;
 use super::{
     invalid_connection, CompiledWorkflowConnectionKind, EntityId,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-    WorthQueryWorkflowLayout,
+    WorthQueryApplicationObservedFact, WorthQueryWorkflowLayout,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 pub(super) fn observe(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,

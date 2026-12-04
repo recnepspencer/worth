@@ -12,6 +12,7 @@ use worth_query_declaration::facade::application_schema::fragment::select_field;
 use schema::fragment::{self};
 use schema::{ApplicationScalarValueBinding, ApplicationSchema};
 mod composition_refusal;
+mod registered_output_equivalence;
 mod scalar;
 use worth_foundational::facade::{AbsenceLaw, AspectShape, WorthValue};
 use worth_query_declaration::facade::{
@@ -58,7 +59,10 @@ impl schema::ApplicationSchema for Actual {
     const NAME: &'static str = "Actual";
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration() -> Result<schema::ApplicationSchemaDeclaration<Self>, schema::ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<
+        schema::ApplicationSchemaDeclaration<Self>,
+        schema::ApplicationSchemaDeclarationDenial,
+    > {
         schema::ApplicationSchemaDeclarationBuilder::from_fragment(Model::<0>)?.build()
     }
 }
@@ -68,7 +72,10 @@ impl schema::ApplicationSchema for Changed {
     const NAME: &'static str = "Changed";
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration() -> Result<schema::ApplicationSchemaDeclaration<Self>, schema::ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<
+        schema::ApplicationSchemaDeclaration<Self>,
+        schema::ApplicationSchemaDeclarationDenial,
+    > {
         schema::ApplicationSchemaDeclarationBuilder::from_fragment(Model::<1>)?.build()
     }
 }
@@ -78,23 +85,26 @@ impl schema::ApplicationSchema for Missing {
     const NAME: &'static str = "Missing";
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration() -> Result<schema::ApplicationSchemaDeclaration<Self>, schema::ApplicationSchemaDeclarationDenial> {
+    fn declaration() -> Result<
+        schema::ApplicationSchemaDeclaration<Self>,
+        schema::ApplicationSchemaDeclarationDenial,
+    > {
         schema::ApplicationSchemaDeclarationBuilder::from_fragment(Model::<3>)?.build()
     }
 }
 
 fn installed() -> domain::WorthQueryInstalledApplicationSchema<Actual> {
     let declaration = Actual::declaration().unwrap();
-    let package = domain::WorthQueryPortableDomainPackage::new(domain::WorthQueryPortableDomainIdentity::new(
-        Actual::OWNER,
-        Actual::MAJOR,
-        Actual::MINOR,
-    ))
+    let package = domain::WorthQueryPortableDomainPackage::new(
+        domain::WorthQueryPortableDomainIdentity::new(Actual::OWNER, Actual::MAJOR, Actual::MINOR),
+    )
     .application_schema(declaration.clone())
     .validate()
     .unwrap();
     let admitted =
-        domain::WorthQueryInstallationAdmissionProfile::new("typed-readiness", "fixture").admit(package).unwrap();
+        domain::WorthQueryInstallationAdmissionProfile::new("typed-readiness", "fixture")
+            .admit(package)
+            .unwrap();
     domain::WorthQueryInstalledPackageIndex::build(
         domain::WorthQueryInstallationRuntimeIdentity::fresh(),
         domain::WorthQueryInstallationGeneration::initial(),
@@ -108,7 +118,10 @@ pub fn query() -> CanonicalQueryBundle {
     let request = DetailQueryBuilder::new(RootEntityKey::new("Entity").unwrap())
         .project(
             AspectFieldSelector::new(
-                select_field::<Model<0>, _, _, String, _, _>(Model::<0>, Node::<0>, Identity, "Key").aspect(),
+                select_field::<Model<0>, _, _, String, _, _>(
+                    Model::<0>, Node::<0>, Identity, "Key",
+                )
+                .aspect(),
                 "Key",
             )
             .unwrap(),
@@ -119,7 +132,10 @@ pub fn query() -> CanonicalQueryBundle {
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                select_field::<Model<0>, _, _, String, _, _>(Model::<0>, Node::<0>, Identity, "Key").aspect(),
+                select_field::<Model<0>, _, _, String, _, _>(
+                    Model::<0>, Node::<0>, Identity, "Key",
+                )
+                .aspect(),
                 "Key",
                 "key",
             )
@@ -129,11 +145,18 @@ pub fn query() -> CanonicalQueryBundle {
         .unwrap()
         .into_raw();
     canonicalize_request(
-        AuthoredQueryBundleRequest::for_ordinary_read(request, shape, QueryBindingDescriptor::new()).unwrap(),
+        AuthoredQueryBundleRequest::for_ordinary_read(
+            request,
+            shape,
+            QueryBindingDescriptor::new(),
+        )
+        .unwrap(),
     )
     .unwrap()
 }
-pub fn builder(declaration: &schema::ErasedApplicationSchemaDeclaration) -> WorthQueryOutputReadinessContractBuilder {
+pub fn builder(
+    declaration: &schema::ErasedApplicationSchemaDeclaration,
+) -> WorthQueryOutputReadinessContractBuilder {
     WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
         select_field::<Model<0>, _, _, String, _, _>(Model::<0>, Node::<0>, Identity, "Key"),
@@ -162,13 +185,26 @@ fn typed_field_uses_complete_optional_aspect_and_real_nested_codec() {
     .unwrap();
     field.seal_for_test(&installed).unwrap();
     assert_eq!((*field.aspect_for_test()).absence(), AbsenceLaw::Optional);
-    let AspectShape::Struct(shape) = (*field.aspect_for_test()).shape() else { panic!("struct aspect") };
+    let AspectShape::Struct(shape) = (*field.aspect_for_test()).shape() else {
+        panic!("struct aspect")
+    };
     assert_eq!(shape.fields().len(), 2);
-    let record = shape.fields().iter().find(|f| f.key().as_str() == "Record").unwrap();
-    let sibling = shape.fields().iter().find(|f| f.key().as_str() == "Sibling").unwrap();
+    let record = shape
+        .fields()
+        .iter()
+        .find(|f| f.key().as_str() == "Record")
+        .unwrap();
+    let sibling = shape
+        .fields()
+        .iter()
+        .find(|f| f.key().as_str() == "Sibling")
+        .unwrap();
     assert_eq!(record.absence(), AbsenceLaw::Required);
     assert_eq!(sibling.absence(), AbsenceLaw::Optional);
-    assert!(record.codec().is_some(), "the actual nested canonical grammar participates");
+    assert!(
+        record.codec().is_some(),
+        "the actual nested canonical grammar participates"
+    );
     let changed = Changed::declaration().unwrap();
     let changed_field =
         FieldExpectation::declared_for_test(changed.erased(), select_field::<Model<1>, _, _, <crate::domain_computation::primary_graph::application_contribution::conditional::output_readiness_contract::typed::tests::changed::Record as RecordSelection>::Value, _, _>(Model::<1>, Node::<1>, Publication::<1>, "Record"))
@@ -178,9 +214,16 @@ fn typed_field_uses_complete_optional_aspect_and_real_nested_codec() {
         (*changed_field.aspect_for_test()),
         "nested rename changes consumed readiness contract"
     );
-    let value = Payload { nested: vec![Choice::Selected { label: "δ".into(), count: 17 }] };
+    let value = Payload {
+        nested: vec![Choice::Selected {
+            label: "δ".into(),
+            count: 17,
+        }],
+    };
     let encoded = Binding::encode(&value).unwrap();
-    let schema::ApplicationValue::String(text) = encoded else { panic!("canonical text") };
+    let schema::ApplicationValue::String(text) = encoded else {
+        panic!("canonical text")
+    };
     assert_eq!(
         text.raw_text().expect("canonical text is textual"),
         r#"{"nested":[{"Selected":{"label":"δ","count":17}}]}"#
@@ -190,7 +233,10 @@ fn typed_field_uses_complete_optional_aspect_and_real_nested_codec() {
 #[test]
 fn actual_missing_changed_and_wrong_concrete_bindings_refuse_at_field_locus() {
     let installed = installed();
-    for declaration in [Missing::declaration().unwrap().into_erased(), Changed::declaration().unwrap().into_erased()] {
+    for declaration in [
+        Missing::declaration().unwrap().into_erased(),
+        Changed::declaration().unwrap().into_erased(),
+    ] {
         let denial = FieldExpectation::declared_for_test(
             &declaration,
             select_field::<Model<0>, _, _, <Record as RecordSelection>::Value, _, _>(
@@ -202,7 +248,7 @@ fn actual_missing_changed_and_wrong_concrete_bindings_refuse_at_field_locus() {
         )
         .unwrap_err();
         assert_eq!(
-            denial.field_locus_for_test(),
+            denial.field_locus(),
             Some(&schema::ApplicationFieldBindingLocus::new(
                 "Entity",
                 select_field::<Model<0>, _, _, <Record as RecordSelection>::Value, _, _>(
@@ -223,30 +269,8 @@ fn actual_missing_changed_and_wrong_concrete_bindings_refuse_at_field_locus() {
     )
     .unwrap();
     let denial = twin.seal_for_test(&installed).unwrap_err();
-    assert_eq!(denial.field_locus_for_test().unwrap().field(), "Record");
-    assert!(denial.detail_for_test().contains("installed value binding"));
-}
-
-#[test]
-fn readiness_carries_registered_output_equivalence_into_its_conditional_contract() {
-    struct Comparison;
-    impl domain::WorthQueryComparatorFamily for Comparison {
-        const PORTABLE_IDENTITY: &'static str = "readiness.test.comparison";
-    }
-    let installed = installed();
-    let declaration = installed.installed_declaration();
-    let comparison = domain::WorthQueryOutputEquivalenceRequirement::registered::<Comparison>();
-    let contract = builder(declaration)
-        .field_dependency(
-            declaration,
-            select_field::<Model<0>, _, _, String, _, _>(Model::<0>, Node::<0>, Identity, "Key"),
-            WorthQueryReadinessFieldUse::DeliveryAndEligibility,
-        )
-        .unwrap()
-        .with_output_equivalence(comparison.clone())
-        .build_typed::<(), (), ()>()
-        .unwrap();
-    assert_eq!(contract.definition().semantics().conditional_nodes[0].output_equivalence(), &comparison);
+    assert_eq!(denial.field_locus().unwrap().field(), "Record");
+    assert!(denial.detail().contains("installed value binding"));
 }
 
 #[test]
@@ -295,8 +319,14 @@ fn canonical_order_and_distinct_delivery_eligibility_are_preserved() {
         .build_typed::<(), (), ()>()
         .unwrap();
     assert_eq!((*first.fields_for_test()), (*reversed.fields_for_test()));
-    assert_eq!((*first.delivery_fields_for_test()), (*reversed.delivery_fields_for_test()));
-    assert_eq!(first.definition().clone().into_portable(), reversed.definition().clone().into_portable());
+    assert_eq!(
+        (*first.delivery_fields_for_test()),
+        (*reversed.delivery_fields_for_test())
+    );
+    assert_eq!(
+        first.definition().clone().into_portable(),
+        reversed.definition().clone().into_portable()
+    );
     let node = &first.definition().semantics().conditional_nodes[0];
     let ordinal = first
         .delivery_ordinal(

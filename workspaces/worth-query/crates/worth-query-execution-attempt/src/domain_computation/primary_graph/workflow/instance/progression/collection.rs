@@ -3,8 +3,9 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowCon
 use super::{
     denial, CompiledWorkflowDefinition, CompiledWorkflowNodeKind, SettledWorkflowTransition,
     WorkflowInstanceProgress, WorkflowTransitionProgressObservation,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl WorkflowInstanceProgress {
     pub fn reconstruct(

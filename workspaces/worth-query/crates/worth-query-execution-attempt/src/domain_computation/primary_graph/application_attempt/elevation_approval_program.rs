@@ -12,7 +12,6 @@ use super::elevation_lifecycle_facts::{
     WorthQueryExpectedLifecycleRelation,
 };
 use super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
 };
@@ -20,6 +19,8 @@ use crate::domain_computation::application_contract_admission::{
     application_contract_exactly_matches_program_targets, graph_reads_exactly_match_targets,
 };
 use crate::domain_computation::authorization::WorthQueryElevationApprovalBinding;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 super::governance_materialization::governance_program! {
     /// Exact approval mutation derived from Query-owned lifecycle authority.

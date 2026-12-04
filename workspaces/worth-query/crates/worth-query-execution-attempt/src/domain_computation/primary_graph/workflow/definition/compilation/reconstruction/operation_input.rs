@@ -3,15 +3,12 @@
 use std::collections::HashMap;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowDataFlow;
 
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    },
-    workflow::definition::compilation::plan::{
-        CompiledWorkflowConnection, CompiledWorkflowConnectionKind, CompiledWorkflowNode,
-        CompiledWorkflowNodeKind,
-    },
+use crate::domain_computation::primary_graph::workflow::definition::compilation::plan::{
+    CompiledWorkflowConnection, CompiledWorkflowConnectionKind, CompiledWorkflowNode,
+    CompiledWorkflowNodeKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// O(nodes + connections) cold work; never re-proved by warm dispatch.
 pub(super) fn admit(

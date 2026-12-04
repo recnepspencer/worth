@@ -76,10 +76,6 @@ pub mod read_observation {
 }
 pub mod resolution;
 pub mod resolution_denial;
-pub mod retained_correction {
-    pub mod retention_denial;
-    pub use retention_denial::WorthQueryCorrectionRetentionDenial;
-}
 pub mod root;
 pub mod root_path_selection;
 pub mod source_disclosure {
@@ -119,13 +115,12 @@ pub mod provider {
     pub mod branch_commit_coordination;
     pub mod committed_dispatch_outbox;
     pub mod idempotency {
-        pub mod denial;
         pub mod snapshot_resolution {
-            pub use super::WorthQueryProviderIdempotencyResolutionDenial;
+
             pub mod original_receipt;
             pub use original_receipt::*;
         }
-        pub use denial::WorthQueryProviderIdempotencyResolutionDenial;
+
         pub use snapshot_resolution::*;
     }
     pub mod invariant_execution_failure;
@@ -152,11 +147,9 @@ pub mod provider {
     pub use committed_dispatch_outbox::{
         WorthQueryCommittedDispatchOutboxObservation,
         WorthQueryCommittedDispatchOutboxOwnerObservation,
-        WorthQueryCommittedDispatchOutboxReadDenial, WorthQueryCommittedDispatchOutboxReadWork,
+        WorthQueryCommittedDispatchOutboxReadWork,
     };
-    pub use idempotency::{
-        WorthQueryProviderIdempotencyResolutionDenial, WorthQueryRecoveredApplicationCommitReceipt,
-    };
+    pub use idempotency::WorthQueryRecoveredApplicationCommitReceipt;
     pub use mutation_work::WorthQueryPrimaryMutationWorkEvidence;
     pub use original_attempt_completion::OriginalCompletionSlot;
     pub use outstanding_dispatch::WorthQueryOutstandingInFlightDenial;
@@ -181,11 +174,7 @@ pub use worth_query_execution_foundation::facade::primary_graph::{
 pub use worth_query_execution_layout::facade::schema_layout;
 pub use worth_query_execution_runtime::facade::basis_identities::WorthQueryApplicationBasisIdentity;
 
-pub use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryOperationAuthorizationRefusalKind, WorthQueryOperationScopeBinding,
-    WorthQueryOperationScopeEntityBinding,
-};
+pub use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
 
 pub use aggregate_identity::*;
 pub use application_attempt::*;
@@ -222,7 +211,6 @@ pub use freshness::{
     WorthQueryPrincipalFreshnessEvidence,
 };
 pub use handler::{DecisionContextUse, HandlerInterruption};
-pub use index_currency::WorthQueryPrimaryIndexCurrencyDenial;
 pub use initial_schema_denial::*;
 pub use invariant_projection::*;
 pub use observations::principal_target_reads_on_this_thread_for_test;
@@ -232,19 +220,14 @@ pub use output_lineage::{SourceInvalidationOwner, WorthQueryApplicationOutputLin
 pub use provider::{
     WorthQueryApplicationBranchCommitCoordination, WorthQueryCommittedDispatchOutboxBinding,
     WorthQueryCommittedDispatchOutboxObservation,
-    WorthQueryCommittedDispatchOutboxOwnerObservation, WorthQueryCommittedDispatchOutboxReadDenial,
-    WorthQueryCommittedDispatchOutboxReadWork, WorthQueryPrimaryGraphCommittedApplication,
-    WorthQueryPrimaryMutationWorkEvidence, WorthQueryProviderIdempotencyResolutionDenial,
+    WorthQueryCommittedDispatchOutboxOwnerObservation, WorthQueryCommittedDispatchOutboxReadWork,
+    WorthQueryPrimaryGraphCommittedApplication, WorthQueryPrimaryMutationWorkEvidence,
     WorthQueryRecoveredApplicationCommitReceipt, WorthQueryUnpublishedIdempotencyDisposition,
 };
 pub use resolution::WorthQueryPrincipalResolutionMode;
 pub use resolution_denial::*;
-pub use retained_correction::WorthQueryCorrectionRetentionDenial;
 pub use root::{WorthQueryPrimaryGraph, WorthQueryPrimaryGraphIntegrationHandle};
 pub use schema_layout::{WorthQueryPrimaryGraphLayout, WorthQueryPrimaryPrincipalBindingLayout};
 pub use source_facts::{validate_source_principal_facts, SourceFactsAllocation};
 pub use value_decode::*;
-pub use workflow::{
-    WorkflowOperationOrigin, WorthQueryWorkflowCompilationReuseCounters,
-    WorthQueryWorkflowInstanceProgressCounters,
-};
+pub use workflow::WorkflowOperationOrigin;

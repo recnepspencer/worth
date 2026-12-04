@@ -4,9 +4,8 @@ use worth_query_admission::facade::{
 };
 use worth_query_installation::facade::WorthQueryApplicationQueryInstallationDenialKind;
 
-use crate::domain_computation::primary_graph::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// The specific reason a query read was refused at admission.
 ///

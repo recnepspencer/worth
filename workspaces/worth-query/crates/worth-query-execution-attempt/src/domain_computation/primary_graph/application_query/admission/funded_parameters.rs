@@ -3,9 +3,8 @@ mod stage;
 use crate::domain_computation::primary_graph::application_contribution::execution_denial::{
     publication_execution_kind, scope_stop_kind,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 pub use worth_query_execution_lineage::facade::primary_graph::application_query::admission::funded_parameters::CapturedApplicationQueryParameters;
 use stage::{checkpoint, run_stage};
 use worth_execution::{

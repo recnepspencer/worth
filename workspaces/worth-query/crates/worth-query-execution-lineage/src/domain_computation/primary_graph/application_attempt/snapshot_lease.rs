@@ -138,7 +138,7 @@ impl WorthQueryApplicationSnapshotLease {
     pub fn share_original(
         mut self,
         control: super::retained_decision_facts::StorageControl<'_, '_>,
-    ) -> Result<(Self, Self), super::retained_decision_facts::StoreDenial> {
+    ) -> Result<(Self, Self), worth_query_execution_runtime::facade::StoreDenial> {
         let memory = control.policy().reserve_memory(
             (worth_foundational::allocation_layout::arc_bytes::<SharedOriginalSnapshot>()
                 .expect("sized Arc layout")) as u64,

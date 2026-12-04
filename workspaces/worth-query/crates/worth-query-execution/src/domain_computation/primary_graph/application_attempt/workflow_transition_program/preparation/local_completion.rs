@@ -174,7 +174,7 @@ where
 }
 fn local_mismatch(subject: &str) -> WorthQueryApplicationAttemptDenial {
     WorthQueryApplicationAttemptDenial::new(
-        super::super::super::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
         subject,
     )
 }

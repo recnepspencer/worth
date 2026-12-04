@@ -27,7 +27,7 @@ impl WorthQueryPrimaryGraphProvider {
     /// Forget the reservation of an effect its environment keeps inside.
     pub fn release_contained_dispatch(
         &self,
-        correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) {
         let mut basis = self
             .receipt_basis_retention

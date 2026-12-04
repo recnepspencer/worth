@@ -6,7 +6,7 @@ pub(super) fn select_recovery_key(
     state: &super::super::DemandRegistryState,
     requested_key: &WorthQueryOutputDemandKey,
     requested_source: &super::super::SourceEpoch,
-    source_scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
     expected_source_commit: Option<&worth_runtime_world::facade::CompositeCommitIdentity>,
 ) -> Result<Option<WorthQueryOutputDemandKey>, WorthQueryOutputDemandDenial> {
@@ -65,7 +65,7 @@ pub(super) fn select_existing_key(
     state: &super::super::DemandRegistryState,
     requested_key: &WorthQueryOutputDemandKey,
     selected_output: Option<&SelectedOutputAdmission<'_>>,
-    source_scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
     admission_kind: DemandAdmissionKind,
     expected_source_commit: Option<&worth_runtime_world::facade::CompositeCommitIdentity>,

@@ -1,6 +1,7 @@
 //! Only admitted retained influence may classify actual canonical managed history.
 use super::CapturedManagedInfluence;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial;
 use worth_relational::facade::{
     history::{
         RelationalAuthoredManagedSourceImpact, RelationalAuthoredWriteDenial,
@@ -9,11 +10,6 @@ use worth_relational::facade::{
     runtime::RelationalRuntime,
 };
 
-#[derive(Debug)]
-pub enum ManagedHistoryRelevanceDenial {
-    Native(RelationalAuthoredWriteDenial),
-    Provider(crate::domain_computation::primary_graph::application_query::managed_index::WorthQueryManagedIndexWorkDenial),
-}
 impl CapturedManagedInfluence {
     pub fn history_impact(
         &self,

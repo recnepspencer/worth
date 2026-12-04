@@ -7,11 +7,11 @@ use crate::domain_computation::{
 use graph::application_attempt::provider_execution::outcome::{
     progression_denied, WorthQueryProviderProgressionOutcome,
 };
-use graph::application_attempt::WorthQueryApplicationCommitDenialStage as DenialStage;
 use graph::provider::{CoupledProducerAssembly, WorthQueryPrimaryGraphProvider};
 use graph::WorthQueryApplicationCommitDenial as Denial;
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as DenialStage;
 
 pub fn progress_invariant_candidate<'run>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

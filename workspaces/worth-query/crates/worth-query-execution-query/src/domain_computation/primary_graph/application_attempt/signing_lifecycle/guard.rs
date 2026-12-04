@@ -46,7 +46,7 @@ pub fn validate_incoming<Schema>(
                         )
                         .map_err(|cause| {
                             attempt(
-                                super::super::super::WorthQueryApplicationAttemptDenial::from(
+                                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
                                     cause,
                                 ),
                             )

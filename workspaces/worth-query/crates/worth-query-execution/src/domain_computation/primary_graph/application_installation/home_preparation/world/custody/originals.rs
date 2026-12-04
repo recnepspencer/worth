@@ -225,9 +225,9 @@ fn is_generated_materialization_original(
 }
 
 pub(super) fn original_binding_denial(
-    cause: crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
 ) -> QueryHomeCustodyReadmissionDenial {
-    use crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial as Source;
+    use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Source;
     use QueryHomeCustodyReadmissionDenial as Denial;
     match cause {
         Source::ForeignAffinity => Denial::ForeignOriginalAffinity,

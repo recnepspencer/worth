@@ -3,11 +3,10 @@
 use super::super::capability_registry::{
     RuleId, WorthQueryCapabilityDecisionRuleBindings, WorthQueryInstalledCapabilityPlan,
 };
-use super::super::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
 use super::invalid_policy;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn decision_denial_causes(
     bindings: &WorthQueryCapabilityDecisionRuleBindings,

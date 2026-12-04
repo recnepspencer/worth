@@ -11,11 +11,11 @@ use worth_query_installation::facade::{
 };
 
 use crate::domain_computation::authorization::admission::admit_request;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryApprovedElevation, WorthQueryAuthenticatedPrincipal,
     WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod preparation;
 

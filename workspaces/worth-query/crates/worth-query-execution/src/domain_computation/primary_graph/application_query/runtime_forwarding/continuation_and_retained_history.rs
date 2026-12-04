@@ -3,7 +3,7 @@
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_query_continuation_mod {
     use worth_query_declaration::facade::application_schema::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::continuation::denial::WorthQueryApplicationContinuationDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationContinuationDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::WorthQueryAdmittedApplicationQueryPlan;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::WorthQueryApplicationProjection;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::continuation::WorthQueryApplicationContinuationPageResult;

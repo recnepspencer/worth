@@ -1,9 +1,7 @@
 //! Mapping a provider rejection stage into the application commit outcome.
 
-use super::super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialStage,
-    WorthQueryApplicationCommitOutcome,
-};
+use super::super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome};
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 pub fn denied(stage: WorthQueryApplicationCommitDenialStage) -> WorthQueryApplicationCommitOutcome {
     WorthQueryApplicationCommitOutcome::Denied(

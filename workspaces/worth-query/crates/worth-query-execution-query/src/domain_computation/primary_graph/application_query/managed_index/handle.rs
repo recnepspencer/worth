@@ -1,14 +1,13 @@
 //! Cleanup and status for the same runtime-owned registration used by queries.
-use super::{
-    denial::{ReceiverCause, WorthQueryManagedIndexDenial},
-    execution::ProviderExecutionDenial,
-    retention::{ManagedIndexState, WorthQueryManagedIndexLifecycle},
-};
+use super::denial::{ReceiverCause, WorthQueryManagedIndexDenial};
+use super::execution::ProviderExecutionDenial;
+use super::retention::ManagedIndexState;
 use crate::domain_computation::primary_graph::application_query::derived_view::ManagedDerivedViewRegistry;
 use std::sync::{Arc, Weak};
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::WorthQueryManagedIndexLifecycle;
 
 /// A Query-issued registration handle, with no provider root or read permission.
 ///

@@ -1,7 +1,4 @@
 //! Request-local typed connection values; no durable producer input is retained.
-use super::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use crate::domain_computation::primary_graph::admitted_capture::checkpoint;
 use crate::equality_type_id::EqualityTypeId;
 use std::any::Any;
@@ -14,6 +11,8 @@ use worth_query_declaration::facade::{
     },
     application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 pub mod preimage;
 pub mod source_arguments;
 pub use preimage::CoupledPreImage;

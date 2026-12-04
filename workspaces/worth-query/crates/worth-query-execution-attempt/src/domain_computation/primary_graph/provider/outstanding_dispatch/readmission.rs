@@ -1,8 +1,7 @@
 //! Reconstruct finite outstanding membership from original outboxes minus canonical terminals.
-use super::super::{
-    WorthQueryCommittedDispatchOutboxReadDenial as Denial, WorthQueryPrimaryGraphProvider,
-};
+use super::super::WorthQueryPrimaryGraphProvider;
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_runtime_world::facade::{
     RuntimeWorldInspectionPort, RuntimeWorldObservationPort, WorldObservedHomePublication,
 };

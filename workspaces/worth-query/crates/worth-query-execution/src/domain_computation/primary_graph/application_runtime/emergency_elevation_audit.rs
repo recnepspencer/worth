@@ -6,14 +6,13 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use {
-    crate::domain_computation::primary_graph::{
-        WorthQueryOperationAuthorizationDenial as Denial,
-        WorthQueryOperationAuthorizationDenialKind as DenialKind,
-        WorthQueryOperationAuthorizationRefusalKind as Refusal, WorthQuerySelectedProductOperation,
-    },
-    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind as DenialKind,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
 
 pub(crate) type EmergencyElevationAudit = Box<
     dyn Fn(

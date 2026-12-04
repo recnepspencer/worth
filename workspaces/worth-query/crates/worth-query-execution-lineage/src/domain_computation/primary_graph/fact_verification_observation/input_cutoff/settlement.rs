@@ -1,8 +1,7 @@
 //! Fixed-size descriptions of the original native no-row answer at a cutoff.
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::{
-    FullVerificationReason, SourceSettlementCurrentness,
-};
+use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 use worth_relational::facade::{
     history::CommitId, identity::VersionId, runtime::PositionedRelationalSnapshot,
 };

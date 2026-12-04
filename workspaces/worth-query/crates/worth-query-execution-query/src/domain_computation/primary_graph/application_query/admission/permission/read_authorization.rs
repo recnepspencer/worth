@@ -67,9 +67,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 let decisions = native.with_runtime(
                     graph,
                     execution,
-                    || crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(
-                        crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(
-                            crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::ForeignRuntime,
+                    || worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+                            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::ForeignRuntime,
                         ),
                         query.name(),
                     ),

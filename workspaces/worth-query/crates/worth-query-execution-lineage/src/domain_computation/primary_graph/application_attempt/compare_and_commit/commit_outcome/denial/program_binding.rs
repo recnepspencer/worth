@@ -4,8 +4,9 @@ use worth_query_declaration::facade::application_program::{
 
 use super::{
     WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage, WorthQueryProgramActivationUnresolved,
+    WorthQueryProgramActivationUnresolved,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 impl WorthQueryApplicationCommitDenial {
     pub fn required_output_preparation_missing(binding: &'static str) -> Self {

@@ -1,5 +1,6 @@
 //! Retain principal currentness from the installed layout under one admission.
 
+use worth_query_execution_contracts::facade::PrincipalCurrentnessCaptureStop;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -7,11 +8,6 @@ use super::WorthQueryAuthenticatedPrincipal;
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::authorization::WorthQueryPrincipalCurrentnessDependency;
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
-
-pub enum PrincipalCurrentnessCaptureStop {
-    MissingGraph,
-    MissingBinding,
-}
 
 pub fn capture_principal_currentness_admitted<Schema, Principal, PrincipalIdentity>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
@@ -21,7 +17,7 @@ pub fn capture_principal_currentness_admitted<Schema, Principal, PrincipalIdenti
 where
     Schema: ApplicationSchema,
 {
-    use PrincipalCurrentnessCaptureStop as Stop;
+    use worth_query_execution_contracts::facade::PrincipalCurrentnessCaptureStop as Stop;
     // The selected binding header, runtime graph header and the base-six
     // lookup-bound loop all precede the variable comparison charge. Each
     // loop iteration grows the minimum key count, so usize::BITS is a finite

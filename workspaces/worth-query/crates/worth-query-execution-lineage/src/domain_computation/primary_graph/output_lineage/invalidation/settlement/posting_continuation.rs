@@ -1,8 +1,8 @@
 //! Completed selected native rebase, paired with its exact normalized body.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
-use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use worth_query_execution_runtime::facade::StoreDenial;
 
 #[derive(Debug)]
 pub struct PostingRebaseBasis {

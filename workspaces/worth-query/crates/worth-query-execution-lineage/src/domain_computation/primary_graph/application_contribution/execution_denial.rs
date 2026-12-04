@@ -12,13 +12,13 @@ use worth_execution::{
 
 use super::partitioned_computation::{
     WorthQueryComputationPartitionStop, WorthQueryPartitionedComputationDenial,
-    WorthQueryReductionInputDenial as ReductionInput,
 };
 use super::{
     WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationDenial,
     WorthQueryManagedComputationInterruption, WorthQueryManagedComputationResourceDenial,
     WorthQueryMemoryLimitLevel,
 };
+use worth_query_execution_contracts::facade::WorthQueryReductionInputDenial as ReductionInput;
 
 type Resource = WorthQueryManagedComputationResourceDenial;
 

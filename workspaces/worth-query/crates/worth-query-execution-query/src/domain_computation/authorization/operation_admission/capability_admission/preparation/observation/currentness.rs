@@ -1,8 +1,8 @@
 //! Exact-snapshot currentness observation for one prepared capability admission.
 use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 mod approval_currentness;
 use approval_currentness::{
@@ -17,14 +17,13 @@ use super::request_resolution::resolve_capability_request;
 use super::{ObservedCapabilityAdmission, ObservedSeal, WorthQueryResolvedCapabilityRequest};
 use crate::domain_computation::authorization::capability_observation::WorthQueryObservedCapabilityDecision;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryPrincipalCurrentnessDependency,
-};
+use crate::domain_computation::authorization::WorthQueryPrincipalCurrentnessDependency;
 use crate::domain_computation::primary_graph::{
     validate_freshness_at_snapshot, WorthQueryApprovedElevation,
     WorthQueryPrimaryPrincipalBindingLayout, WorthQueryPrincipalResolutionMode,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::super::PreparedCapabilityAdmission;
 
@@ -299,13 +298,13 @@ where
         match cause.kind() {
         // A stopped re-read (work, deadline, cancellation) keeps its stop;
         // only a principal that no longer resolves is stale.
-        crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenialKind::Stopped(
+        worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind::Stopped(
             stop,
         ) => denial::authorization_denial(
             WorthQueryOperationAuthorizationDenialKind::Stopped(stop),
             prepared.principal().binding(),
         ),
-        crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenialKind::Refused(
+        worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind::Refused(
             _,
         ) => denial::stale_principal(prepared.principal().binding()),
     }

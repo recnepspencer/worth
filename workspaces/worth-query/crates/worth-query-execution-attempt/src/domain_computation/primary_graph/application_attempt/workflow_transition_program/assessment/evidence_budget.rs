@@ -3,9 +3,8 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::workflow::{
     schema::WorthQueryWorkflowLayout, workflow_evidence_retained_bytes,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn admit(
     layout: &WorthQueryWorkflowLayout,

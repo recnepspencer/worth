@@ -4,14 +4,12 @@ use worth_relational::facade::indexes::{BoundedEntityFieldLookupRequest, Bounded
 use worth_relational::facade::runtime::{ProjectionAspectRequirement, ProjectionAspectScope};
 use worth_relational::facade::storage::RecordLifecycleState;
 
-use super::{
-    WorthQueryProductIdempotencyAffinity, WorthQueryProviderIdempotencyResolution,
-    WorthQueryProviderIdempotencyResolutionDenial,
-};
+use super::{WorthQueryProductIdempotencyAffinity, WorthQueryProviderIdempotencyResolution};
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcomeIdentity;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryProviderIdempotencyLayout;
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial;
 pub mod original_binding;
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::provider::idempotency::snapshot_resolution::original_receipt;
 pub use original_receipt::RecordedOriginalBinding;

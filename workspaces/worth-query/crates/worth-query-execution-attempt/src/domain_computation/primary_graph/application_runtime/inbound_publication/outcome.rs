@@ -78,7 +78,9 @@ pub enum WorthQueryInboundPublicationDenial {
     ForeignProductWorld,
     OriginalPublicationCommitMismatch,
     ProductAdmission,
-    CompletionPreparation(crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial),
+    CompletionPreparation(
+        worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial,
+    ),
     TerminalIndexUnavailable,
     CorrelationAlreadyOwned,
     PublicationPermit,

@@ -12,8 +12,8 @@ use super::*;
 use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationQueryControls;
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial;
 use crate::domain_computation::primary_graph::WorthQueryObservedSource;
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionMode;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
 
 mod access;
 

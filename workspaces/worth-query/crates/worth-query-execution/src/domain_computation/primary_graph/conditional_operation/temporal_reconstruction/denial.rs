@@ -3,8 +3,8 @@ use super::super::{
     WorthQueryConditionalRuntimeInstallationDenialKind,
 };
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionRefusalKind as ResolutionRefusal;
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
 
 pub(in crate::domain_computation::primary_graph::conditional_operation) fn bridge_reconstruction_denial(
@@ -59,9 +59,9 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) fn recon
 }
 
 pub(super) fn principal(
-    denial: crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial,
 ) -> WorthQueryConditionalRuntimeInstallationDenial {
-    use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenialKind as Kind;
+    use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind as Kind;
     match denial.kind() {
         Kind::Stopped(stop) => read_stopped(stop),
 

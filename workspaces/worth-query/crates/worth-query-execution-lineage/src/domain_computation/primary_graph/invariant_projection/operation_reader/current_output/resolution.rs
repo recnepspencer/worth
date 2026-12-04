@@ -33,10 +33,10 @@ use super::WorthQueryCurrentOutputSelection;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::application_contribution::WorthQueryProducerOutputFamily;
 use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOperationInvariantProjectionReader;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputCorrespondence;
 use crate::domain_computation::primary_graph::WorthQueryInvariantEntityIdentity;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
@@ -245,7 +245,7 @@ where
                 execution,
                 self.runtime_authority.as_u64(),
                 self.binding_identity,
-                crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(
+                worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
                     producer.entity_id(),
                 ),
                 Family::IDENTITY,

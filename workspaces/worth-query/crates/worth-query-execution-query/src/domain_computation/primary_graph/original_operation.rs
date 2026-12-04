@@ -15,7 +15,7 @@ use {
 #[derive(Debug)]
 pub enum WorthQueryOriginalOperationDenial {
     OwnershipMaterialUnavailable,
-    Principal(super::WorthQueryPrincipalResolutionDenial),
+    Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial),
     Scope(super::WorthQueryEntityResolutionDenial),
     QueryAdmission(super::WorthQueryApplicationQueryAdmissionDenial),
     QueryExecution(super::WorthQueryApplicationOneShotDenial),

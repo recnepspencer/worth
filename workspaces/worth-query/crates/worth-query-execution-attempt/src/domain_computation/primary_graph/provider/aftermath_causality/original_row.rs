@@ -1,6 +1,6 @@
 //! Original causal meaning is bounded by the exact Native creation delta.
 use super::*;
-use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 impl WorthQueryPrimaryGraphProvider {
@@ -13,7 +13,7 @@ impl WorthQueryPrimaryGraphProvider {
         outcome: crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcomeIdentity,
     ) -> Result<Option<WorthQueryCanonicalCorrectionFact>, WorthQueryAftermathCausalityReadDenial>
     {
-        use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::InconsistentCanonicalRelationships;
+        use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial::InconsistentCanonicalRelationships;
         execution
             .consult()
             .map_err(|cause| aftermath_read_stop(cause.into()))?;
@@ -66,7 +66,7 @@ fn decode_created(
     row: &worth_relational::facade::durability::ReadmittedRelationalCreatedEntity<'_>,
     owner: worth_foundational::facade::WorldOwnerCoordinate,
 ) -> Result<WorthQueryCanonicalCorrectionFact, WorthQueryAftermathCausalityReadDenial> {
-    use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::InconsistentCanonicalRelationships;
+    use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial::InconsistentCanonicalRelationships;
     let fields = required_fields(layout)?;
     let aspect = layout.key_locator.aspect().aspect_key();
     let values = fields
@@ -93,7 +93,7 @@ impl WorthQueryPrimaryGraphProvider {
         owner: worth_foundational::facade::WorldOwnerCoordinate,
     ) -> Result<Option<WorthQueryCanonicalCorrectionFact>, WorthQueryAftermathCausalityReadDenial>
     {
-        use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::InconsistentCanonicalRelationships as Denied;
+        use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial::InconsistentCanonicalRelationships as Denied;
         let layout = self.graph.layout_ref().provider_aftermath_causality();
         let semantic = effect.semantic_result();
         let mut matching = semantic

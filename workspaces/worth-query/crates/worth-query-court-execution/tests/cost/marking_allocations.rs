@@ -266,7 +266,7 @@ fn register_population(
             let source = SemanticSource::new_for_test(
                 runtime.runtime_instance_id(),
                 schema.clone(),
-                WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity),
+                WorthQueryOperationScopeEntityBinding::from_entity(entity),
                 OutputBindingIdentity::declared_for_test("mark-allocation-court"),
             );
             let identity = RecordedSettlementIdentity::retain_for_test(&source, coordinate, 0);

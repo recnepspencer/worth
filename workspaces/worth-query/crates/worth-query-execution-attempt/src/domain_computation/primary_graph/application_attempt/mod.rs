@@ -1,11 +1,10 @@
 pub use fact::AppliedSourceAlignment;
-pub use fact::IndexedSelectionReobserveDenial;
 pub use fact::ManagedSourceRead;
 pub use fact::ManagedSourceReadKey;
 pub use fact::SourcePublicationRead;
 pub use fact::SourceReadAuthorization;
 pub use fact::SourceReadAuthorizationKey;
-pub use output_field_capture::{OutputFieldCaptureFailure, StoreDenial};
+pub use output_field_capture::OutputFieldCaptureFailure;
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::{
     commit_authority_binding, commit_outcome_identity, commit_terminal, denial, observation,
     output_field_capture, read_phase, read_scope, retained_decision_facts, snapshot_lease,
@@ -87,23 +86,18 @@ pub use commit_terminal::{
 pub use compare_and_commit::{
     WorthQueryApplicationCleanupRequired, WorthQueryApplicationCommitDeferred,
     WorthQueryApplicationCommitDeferredKind, WorthQueryApplicationCommitDenial,
-    WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
-    WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitPublicationSource,
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationCommitRecoveryKind,
-    WorthQueryApplicationCommittedChanges, WorthQueryApplicationLandedCommit,
-    WorthQueryApplicationManagedCleanup, WorthQueryApplicationManagedCleanupFailure,
-    WorthQueryApplicationManagedCleanupReceipt, WorthQueryApplicationNoEffect,
-    WorthQueryApplicationNoEffectCause, WorthQueryApplicationStaleAttempt,
-    WorthQueryApplicationUncommitted, WorthQueryApplicationUnresolvedCommitEvidence,
-    WorthQueryCleanupDispatchDenial, WorthQueryCleanupDispatchPosture,
-    WorthQueryCommittedProductPublication,
+    WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitOutcome,
+    WorthQueryApplicationCommitPublicationSource, WorthQueryApplicationCommitReceipt,
+    WorthQueryApplicationCommitRecoveryKind, WorthQueryApplicationCommittedChanges,
+    WorthQueryApplicationLandedCommit, WorthQueryApplicationManagedCleanup,
+    WorthQueryApplicationManagedCleanupFailure, WorthQueryApplicationManagedCleanupReceipt,
+    WorthQueryApplicationNoEffect, WorthQueryApplicationNoEffectCause,
+    WorthQueryApplicationStaleAttempt, WorthQueryApplicationUncommitted,
+    WorthQueryApplicationUnresolvedCommitEvidence, WorthQueryCleanupDispatchDenial,
+    WorthQueryCleanupDispatchPosture, WorthQueryCommittedProductPublication,
 };
 pub use compare_and_commit::{
     WorthQueryCommittedReceiptProjection, WorthQueryProgramActivationUnresolved,
-};
-pub use denial::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryApplicationUnobservedWrite,
 };
 pub use effect_program::{
     OutputRoleUse, WorthQueryAdmittedApplicationEmissionBatch,
@@ -157,7 +151,6 @@ pub use provider_execution::application_resource_request;
 pub use provider_execution::WorthQueryApplicationAttemptAffinity;
 pub use provider_execution::WorthQueryPerformedExternalRedispatchSeal;
 pub use provider_execution::{
-    WorthQueryDurableDispatchRecordDenial, WorthQueryExternalDispatchAttemptDenial,
     WorthQueryExternalDispatchPreparationDenial, WorthQueryExternalRedispatchDenial,
     WorthQueryExternalTransportInstallationDenial,
 };
@@ -200,8 +193,5 @@ pub mod signed_creation;
 pub use workflow_proposal_program::PublishedWorkflowProposalRef;
 
 pub use workflow_definition_program::PublishedWorkflowDefinitionRef;
-pub use workflow_transition_program::WorkflowApprovalDecision;
-
-pub(crate) mod elevation_closure;
 
 pub(crate) mod authored_resolution_purpose;

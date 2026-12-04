@@ -88,9 +88,9 @@ pub fn native_denial(
     error: worth_relational::facade::mvcc::TransactionCommitError,
 ) -> WorthQueryOutputDemandDenial {
     use crate::domain_computation::primary_graph::{
-        WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialStage,
-        WorthQueryApplicationCommitOutcome,
+        WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
     };
+    use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
     let denied = WorthQueryApplicationCommitDenial::invariant_execution_denied(WorthQueryApplicationCommitDenialStage::InvariantExecution,
         crate::domain_computation::primary_graph::provider::invariant_execution_failure::map_validation_failure(error));
     match super::super::super::execution::commit_receipt(

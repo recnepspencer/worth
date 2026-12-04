@@ -1,5 +1,6 @@
 //! One conditional's portable definition and its exact local field expectations.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryApplicationConditionalPackageContract {

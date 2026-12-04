@@ -10,7 +10,7 @@ pub(super) use canonical::{
 
 use super::super::WorthQueryAftermathDerivationFailure;
 use super::identity::ExternalEffectPostureIdentity;
-use super::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 pub(super) fn attempt_identity(
     predecessor: &ExternalEffectPostureIdentity,

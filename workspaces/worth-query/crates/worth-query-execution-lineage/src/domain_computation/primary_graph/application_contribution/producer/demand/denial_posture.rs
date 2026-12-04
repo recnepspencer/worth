@@ -1,7 +1,7 @@
 //! Retry meaning of typed output-demand stops.
 
 use super::{WorthQueryOutputDemandDenialKind, WorthQueryOutputDemandRecoveryPosture};
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 impl WorthQueryOutputDemandDenialKind {
     pub fn default_recovery_posture(&self) -> WorthQueryOutputDemandRecoveryPosture {
@@ -17,7 +17,7 @@ impl WorthQueryOutputDemandDenialKind {
             },
             Self::AuthoredStageRefused { .. } | Self::ConflictingIntent { .. } => Terminal,
             Self::PublicationReceipt(stop) => {
-                use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind as Read;
+                use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind as Read;
                 match stop {
                     Read::ForeignAdmission
                     | Read::OriginalEffectReleased
@@ -125,10 +125,10 @@ impl WorthQueryOutputDemandDenialKind {
     /// basis the branch has no room to observe now is a retryable product
     /// selection stop, as it is for the demand's own selection.
     pub const fn of_request_authorization(
-        kind: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+        kind: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
     ) -> Self {
-        use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind as Kind;
         use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
+        use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
         match kind {
             Kind::Stopped(Err(Control::Cancelled)) => Self::Cancelled,
             Kind::Stopped(Err(Control::TimedOut)) => Self::TimedOut,
@@ -141,10 +141,10 @@ impl WorthQueryOutputDemandDenialKind {
     /// The request's principal did not resolve: the request's interruption or
     /// budgets, or the principal it names. Never the producer's own stop.
     pub const fn of_principal_resolution(
-        kind: crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenialKind,
+        kind: worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind,
     ) -> Self {
-        use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenialKind as Kind;
         use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
+        use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind as Kind;
         match kind {
             Kind::Stopped(Err(Control::Cancelled)) => Self::Cancelled,
             Kind::Stopped(Err(Control::TimedOut)) => Self::TimedOut,

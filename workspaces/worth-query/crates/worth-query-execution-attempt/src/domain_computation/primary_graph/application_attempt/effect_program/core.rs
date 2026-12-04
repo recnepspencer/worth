@@ -63,7 +63,7 @@ pub(super) struct EffectCore<'a> {
     creation_partition: &'a mut Option<WorthQueryApplicationCreationPartition>,
     /// The admitted principal every relation link is checked against for
     /// self-grant; it carries no authority.
-    principal: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    principal: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
 }
 impl<S, O, I, Scope> WorthQueryApplicationEffectProgramBuilder<S, O, I, Scope> {
     #[inline(always)]

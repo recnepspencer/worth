@@ -25,5 +25,3 @@ pub(crate) use registered::ProviderAttemptRegistrationContextCore;
 pub use registered::{
     WorthQueryProviderAttemptRegistrationContext, WorthQueryRegisteredProviderAttempt,
 };
-
-pub use external_dispatch::durable_attempt::WorthQueryDurableDispatchRecordDenial;

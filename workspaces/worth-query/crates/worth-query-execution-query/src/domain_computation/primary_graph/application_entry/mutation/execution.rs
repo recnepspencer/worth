@@ -15,9 +15,9 @@ pub use completion::PreparedMutationHandler;
 pub use input_capture::PreparedMutationInputs;
 
 use crate::domain_computation::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationAttemptDenial,
-    WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryAdmittedApplicationOperation, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use {
     super::{
         WorthQueryCompletedMutationCandidate, WorthQueryMutationHandlerExecutionReport,

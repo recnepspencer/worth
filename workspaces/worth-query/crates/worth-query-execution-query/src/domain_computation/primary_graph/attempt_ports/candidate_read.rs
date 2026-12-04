@@ -8,14 +8,11 @@ use worth_relational::facade::{
     snapshots::SnapshotHandle,
 };
 
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact as Fact,
-    },
-    application_contribution::producer::demand::selection::native_selection::current_verification::applied::VerifiedAppliedParent,
-    application_query::observed_source::applied_support::AppliedQuerySupport,
-    provider::ParentRead,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
+use crate::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied::VerifiedAppliedParent;
+use crate::domain_computation::primary_graph::application_query::observed_source::applied_support::AppliedQuerySupport;
+use crate::domain_computation::primary_graph::provider::ParentRead;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl CandidateReadSupportPort for AppliedQuerySupport {
     fn subject(&self) -> &str {

@@ -1,7 +1,7 @@
 use worth_foundational::facade::{AspectValue, BoundaryProtocolVersion, InternedString};
 
 use super::restoration::{decode_fields, hex_bytes};
-use super::Denial;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 
 #[test]
 fn durable_field_restore_accepts_the_exact_committed_shape() {

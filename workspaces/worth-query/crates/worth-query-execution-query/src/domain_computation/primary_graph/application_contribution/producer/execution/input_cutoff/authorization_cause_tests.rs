@@ -1,12 +1,12 @@
 //! Producer source refusal classification preserves interruption and authorization.
 use super::*;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial as Authorization,
+use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as AuthKind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
 use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Authorization;
 
 #[test]
 fn entry_custody_producer_source_cancellation_and_expiry_keep_their_causes() {

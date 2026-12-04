@@ -17,7 +17,7 @@ pub enum PreparedMutationProjection<Schema, Operation> {
 }
 impl<Schema: ApplicationSchema, Operation> PreparedMutationProjection<Schema, Operation> {
     /// What an applied decision read, kept when it refuses (PR C §1.7).
-    pub fn refusal_proofs(&self) -> Option<crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::RefusalProofs> {
+    pub fn refusal_proofs(&self) -> Option<crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::RefusalProofs>{
         match self {
             Self::Applied { decision, .. } => {
                 // The decision's source facts (an optional resolution or an
@@ -47,7 +47,7 @@ impl<Schema: ApplicationSchema, Operation> PreparedMutationProjection<Schema, Op
         execution: &worth_execution::ExecutionRequest<'request, 'authority>,
         admission: WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
         allocation: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<crate::domain_computation::primary_graph::WorthQueryApplicationReadAttempt<'request, 'authority, Schema, Operation, Input, Scope, crate::domain_computation::primary_graph::application_attempt::WorthQueryProjectedApplicationMutation>, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>{
+    ) -> Result<crate::domain_computation::primary_graph::WorthQueryApplicationReadAttempt<'request, 'authority, Schema, Operation, Input, Scope, crate::domain_computation::primary_graph::application_attempt::WorthQueryProjectedApplicationMutation>, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>{
         match self {
             Self::Committed(projection) => runtime
                 .begin_projected_application_read_attempt_with_request(

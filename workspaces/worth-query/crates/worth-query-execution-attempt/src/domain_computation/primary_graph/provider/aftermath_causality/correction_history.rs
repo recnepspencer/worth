@@ -1,9 +1,9 @@
 //! Exact lineage postings and consumption reads; never whole-history reconstruction.
 use super::*;
 use crate::domain_computation::application_aftermath::WorthQueryRecordedCorrectionSource;
-use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
 use worth_foundational::facade::AspectFieldLocator;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::indexes::{BoundedEntityFieldBoundary, DerivedIndexId};
 pub mod page_allocation;
@@ -276,14 +276,18 @@ impl WorthQueryPrimaryGraphProvider {
         fact: &WorthQueryCanonicalCorrectionFact,
     ) -> Option<WorthQueryRecordedCorrectionSource> {
         let completed = self.observe_completed_application(&fact.child)?;
-        Some(WorthQueryRecordedCorrectionSource::from_untrusted_parts(ARCHIVE_DECODE,
+        Some(WorthQueryRecordedCorrectionSource::from_untrusted_parts(
+            ARCHIVE_DECODE,
             completed
                 .committed_product_publication()
                 .composite_commit()
                 .clone(),
             fact.child.clone(),
-            crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::of_writer(
-                completed.commit_evidence().idempotency().authored_stage_identity(),
+            worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::of_writer(
+                completed
+                    .commit_evidence()
+                    .idempotency()
+                    .authored_stage_identity(),
             ),
         ))
     }

@@ -1,12 +1,9 @@
 //! The typed owner evidence a denial carries beside its kind.
 
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage,
-};
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::denial_cause::DenialCause;
 
@@ -102,7 +99,11 @@ impl WorthQueryApplicationCommitDenial {
             Some(DenialCause::ProviderSession(failure)) => failure.allocation_denial(),
             Some(DenialCause::InvariantExecution(failure)) => failure.allocation_denial(),
             Some(DenialCause::DecisionReadSet(failure)) => failure.allocation_denial(),
-            Some(DenialCause::SourceRebase(crate::domain_computation::primary_graph::provider::PreparedRebaseDenial::Retention(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::Allocation(denial)))) => Some(denial),
+            Some(DenialCause::SourceRebase(
+                crate::domain_computation::primary_graph::provider::PreparedRebaseDenial::Retention(
+                    worth_query_execution_runtime::facade::StoreDenial::Allocation(denial),
+                ),
+            )) => Some(denial),
             _ => None,
         }
     }
@@ -110,7 +111,14 @@ impl WorthQueryApplicationCommitDenial {
         &self,
     ) -> Option<worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption>
     {
-        match self.cause.as_deref() { Some(DenialCause::SourceRebase(crate::domain_computation::primary_graph::provider::PreparedRebaseDenial::Retention(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::RequestInterruption(stop)))) => Some(*stop), _ => None }
+        match self.cause.as_deref() {
+            Some(DenialCause::SourceRebase(
+                crate::domain_computation::primary_graph::provider::PreparedRebaseDenial::Retention(
+                    worth_query_execution_runtime::facade::StoreDenial::RequestInterruption(stop),
+                ),
+            )) => Some(*stop),
+            _ => None,
+        }
     }
     pub fn source_rebase_temporary_reservation_error(
         &self,

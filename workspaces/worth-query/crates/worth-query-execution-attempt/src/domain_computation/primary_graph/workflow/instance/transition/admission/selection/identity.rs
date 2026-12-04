@@ -4,9 +4,8 @@ use worth_relational::facade::identity::EntityId;
 
 use super::{CompiledWorkflowDefinition, CompiledWorkflowNode};
 use crate::domain_computation::canonical_operation_material;
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn transition_identity(
     compiled: &CompiledWorkflowDefinition,

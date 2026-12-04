@@ -1,4 +1,5 @@
 pub use super::advance::timeout::PreparedWorkflowDeadline;
+use worth_query_execution_contracts::facade::WorkflowApprovalDecision;
 pub(crate) mod internal_port;
 pub mod operation;
 pub use operation::{
@@ -27,7 +28,7 @@ pub mod required_assessment;
 #[path = "publication/required_proposal.rs"]
 pub mod required_proposal;
 pub use actor::RequiredWorkflowActor;
-pub use approval::{RequiredWorkflowApproval, WorkflowApprovalDecision};
+pub use approval::RequiredWorkflowApproval;
 pub use evidence_readiness::RequiredWorkflowEvidence;
 pub use required_assessment::RequiredWorkflowAssessment;
 pub use required_proposal::RequiredWorkflowProposal;
@@ -111,7 +112,7 @@ pub enum PreparedWorkflowAdvance<Schema, Operation, Input, Scope> {
         approval_identity: Option<[u8; 32]>,
         approval_authentication: Option<PreparedWorkflowApprovalAuthentication<Schema>>,
         replays: PreparedWorkflowTransitionReplays,
-        denial: super::super::WorthQueryApplicationAttemptDenial,
+        denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
         deadline: Option<PreparedWorkflowDeadline>,
     },
 }
@@ -319,7 +320,6 @@ impl<Schema, Operation, Input, Scope> PreparedWorkflowAdvance<Schema, Operation,
     }
 }
 
-
 impl<Schema, Operation, Input, Scope> PreparedWorkflowAdvance<Schema, Operation, Input, Scope> {
     pub(super) fn with_deadline(mut self, publication: Option<PreparedWorkflowDeadline>) -> Self {
         let Self::ReplayOnly { deadline, .. } = &mut self else {
@@ -334,12 +334,16 @@ impl<Schema, Operation, Input, Scope> PreparedWorkflowAdvance<Schema, Operation,
         projection: PreparedWorkflowApprovalProjection,
         identity: [u8; 32],
     ) -> Self {
-        let Self::ReplayOnly { approval, approval_identity, .. } = &mut self else {
+        let Self::ReplayOnly {
+            approval,
+            approval_identity,
+            ..
+        } = &mut self
+        else {
             unreachable!("approval replay follows replay admission");
         };
         *approval = Some(projection);
         *approval_identity = Some(identity);
         self
     }
-
 }

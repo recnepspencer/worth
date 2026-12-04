@@ -1,9 +1,7 @@
 //! Capacity, budget, and identity-exhaustion commit denials.
 
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage,
-};
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 impl WorthQueryApplicationCommitDenial {
     pub const fn active_snapshot_capacity_exhausted(

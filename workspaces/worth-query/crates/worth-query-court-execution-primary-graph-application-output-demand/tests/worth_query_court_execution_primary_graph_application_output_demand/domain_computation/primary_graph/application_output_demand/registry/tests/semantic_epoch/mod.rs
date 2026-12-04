@@ -6,7 +6,7 @@ fn unchanged_source_after_unrelated_world_work_joins_the_active_demand() {
     let registry = WorthQueryOutputDemandRegistry::default();
     let older = key_with_identity("producer", 5, 1, 90);
     let later_same_source = key_with_identity("producer", 6, 1, 90);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     (*(*registry.state_for_test())
         .lock()
         .unwrap()
@@ -46,7 +46,7 @@ fn semantic_join_deterministically_selects_the_latest_active_generation() {
     let oldest = key_with_identity("producer", 5, 1, 90);
     let latest = key_with_identity("producer", 6, 1, 90);
     let requested = key_with_identity("producer", 7, 1, 90);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let mut state = (*registry.state_for_test()).lock().unwrap();
     for key in [&oldest, &latest] {
         (*state.records_mut_for_test()).insert_for_test(key.clone(), {
@@ -88,7 +88,7 @@ fn changed_source_can_return_after_its_prior_cycle_was_superseded() {
     let source_a = key_with_identity("producer", 5, 1, 90);
     let source_b = key_with_identity("producer", 6, 1, 91);
     let returned_a = key_with_identity("producer", 7, 1, 90);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     (*(*registry.state_for_test())
         .lock()
         .unwrap()
@@ -142,7 +142,7 @@ fn changed_source_can_return_after_its_prior_cycle_was_superseded() {
 
 #[test]
 fn unrelated_world_generation_does_not_order_equal_custody_sources() {
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let older = worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::BoundOutputSource::new_for_test(scope, key_with_identity("producer", 5, 1, 90).source_into_for_test());
     let later_same_source = worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::BoundOutputSource::new_for_test(scope, key_with_identity("producer", 6, 1, 90).source_into_for_test());
 
@@ -156,7 +156,7 @@ fn unrelated_world_generation_does_not_order_equal_custody_sources() {
 fn distinct_source_queries_are_not_ordered_or_semantically_joined() {
     let first = key_with_query_identity("producer", 5, 1, 90, 1);
     let second = key_with_query_identity("producer", 6, 1, 90, 2);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let first_root = worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::BoundOutputSource::new_for_test(scope, (*first.source_for_test()).clone());
     let second_root = worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::BoundOutputSource::new_for_test(scope, (*second.source_for_test()).clone());
 
@@ -181,7 +181,7 @@ fn recovery_rejoins_the_older_key_that_retains_newer_semantic_custody() {
     let older = key_with_identity("producer", 5, 1, 90);
     let retained = key_with_identity("producer", 6, 1, 90);
     let newer_non_owner = key_with_identity("producer", 7, 1, 90);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let mut retained_record = record(occurrence, DemandState::Scheduled, 0);
     (*retained_record.required_interests_mut_for_test()) = 1;
     (*retained_record.source_scope_mut_for_test()) = Some(scope);

@@ -1,21 +1,19 @@
 //! Independent operation admission through the caller's original Native loan.
 use super::validation::{denial, validate_conventional_preflight, ConventionalPreflightEntrance};
 use crate::domain_computation::authorization::admission::operation_observation::ObservedConventionalOperationRuntimeExt as _;
-use crate::domain_computation::{
-    authorization::{
-        WorthQueryOperationAuthorizationDenial as Denial,
-        WorthQueryOperationAuthorizationDenialKind as Kind,
-        WorthQueryOperationAuthorizationRefusalKind as Refusal,
-        WorthQueryRetainedAuthorizationDecisionFacts,
-    },
-    primary_graph::{
-        WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
-        WorthQueryPrimaryGraphApplicationRuntime,
-    },
-    provider_session::WorthQueryGraphWorkSessionIdentity,
+use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
+use crate::domain_computation::primary_graph::{
+    WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
+    WorthQueryPrimaryGraphApplicationRuntime,
 };
+use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind as Kind,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
+};
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
 use worth_query_installation::facade::{ApplicationSchema, InstalledOperationView};
 use worth_relational::facade::{runtime::RelationalRuntime, snapshots::SnapshotHandle};
 

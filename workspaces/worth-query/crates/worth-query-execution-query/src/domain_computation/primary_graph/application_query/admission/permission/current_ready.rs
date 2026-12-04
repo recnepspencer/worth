@@ -39,7 +39,7 @@ fn validate_current_request(
     super::super::super::admission_preparation::validate_admission_request(request, query)?;
     if request.clock().now() >= valid_until {
         return Err(denial(WorthQueryApplicationQueryAdmissionDenialKind::Authorization(
-            crate::domain_computation::authorization::WorthQueryAdmissionLapse::AuthenticationExpired.denial_kind(),
+            worth_query_execution_contracts::facade::WorthQueryAdmissionLapse::AuthenticationExpired.denial_kind(),
         ), query));
     }
     Ok(())
@@ -112,12 +112,11 @@ where
         Ok(Some(sealed))
     }
 
-
     pub fn require_current_principal(
         &self,
         control: crate::domain_computation::primary_graph::product_operation::current_read::CurrentReadControl<'_>,
     ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
-        let principal = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(
+        let principal = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
             self.access.principal().principal_entity_id(),
         );
         if !control.admits_principal(&principal) {

@@ -1,17 +1,16 @@
 //! Atomic case transitions share concrete row preflight and pending-clear ownership.
 use super::super::case_transition::{check_case_slots, in_cases};
 use super::super::fragment::prepare_fields;
+use super::WorthQueryApplicationRealizedEffect as Effect;
 use super::*;
-use super::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-    WorthQueryApplicationRealizedEffect as Effect,
-};
 use crate::domain_computation::primary_graph::fragment_view::{ErasedCandidate, FragmentDenial};
 use std::collections::BTreeMap;
 use worth_foundational::facade::{AbsenceLaw, AspectKey, AspectShape, PortableAspectContractBasis};
 use worth_query_declaration::facade::application_schema::fragment::{
     AspectDefinition, GroupDefinition,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_query_installation::facade::ApplicationOperationProgramTarget as TargetKind;
 impl EffectCore<'_> {
     pub fn write_case_record(

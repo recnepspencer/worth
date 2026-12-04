@@ -15,7 +15,8 @@ pub mod operation_reader {
         ApplicationReadableScalarValueBinding, ApplicationRelationRef, ApplicationSchema,
         OperationReads,
     };
-    use {crate::domain_computation::primary_graph::{WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionDenial, WorthQueryInvariantRelation}, worth_query_execution_lineage::facade::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial};
+    use crate::domain_computation::primary_graph::{WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionDenial, WorthQueryInvariantRelation};
+    use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
     pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::*;
     pub mod managed_index;
     pub mod original;

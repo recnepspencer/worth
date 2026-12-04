@@ -1,12 +1,12 @@
 //! Fresh principal observations at one issued native root and one request meter.
 
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_foundational::facade::AspectFieldLocator;
 use worth_foundational::facade::AspectValue;
 use worth_foundational::facade::AuthoritativeRecordAspectState;
 use worth_foundational::facade::ContractValidatedAspectValue;
 use worth_foundational::facade::ContractValidatedAspectValueView;
 use worth_foundational::facade::FieldKey;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::runtime::RelationalAdjacencyDirection;
@@ -20,8 +20,8 @@ use super::super::observations::WorthQueryPrincipalMappingObservation;
 use super::super::observations::WorthQueryPrincipalTargetObservation;
 
 use super::super::schema_layout::WorthQueryPrimaryPrincipalBindingLayout;
-use super::super::WorthQueryPrincipalResolutionDenialKind;
 use super::admitted_lookup::CheckedMappingCandidate;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind;
 
 #[derive(Debug)]
 pub enum AdmittedPrincipalObservationStop {

@@ -2,9 +2,8 @@
 use crate::domain_computation::primary_graph::application_attempt::fact::source_read_authorization::applied::SourceReadAuthorizationAppliedExt;
 mod publication;
 use super::*;
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact as Fact,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime},
     snapshots::SnapshotHandle,
@@ -140,7 +139,7 @@ impl AppliedManagedSourceSupport {
             || self.source.obligation() != self.association.access_contract().source_obligation()
         {
             return Err(WorthQueryApplicationAttemptDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact,
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact,
                 "applied managed Source affinity",
             ));
         }

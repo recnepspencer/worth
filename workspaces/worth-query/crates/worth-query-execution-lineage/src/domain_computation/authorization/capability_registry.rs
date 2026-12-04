@@ -8,8 +8,8 @@ use worth_runtime_bridge::facade::BridgeAuthorizationInstallationBatch;
 
 use super::capability_lowering::compile_capability_plan;
 pub use super::capability_lowering::WorthQueryInstalledCapabilityPlan;
-use super::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod delegation;
 pub use delegation::{

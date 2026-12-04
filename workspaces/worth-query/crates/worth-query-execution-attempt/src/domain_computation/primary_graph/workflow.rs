@@ -33,4 +33,3 @@ pub use adoption::{
     WorkflowAdoptionReadDenial, WorthQueryWorkflowDefinitionDisposition,
     WorthQueryWorkflowDispositions, WorthQueryWorkflowInstanceDisposition,
 };
-pub use instance::WorthQueryWorkflowInstanceProgressCounters;

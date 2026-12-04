@@ -6,9 +6,9 @@ use worth_relational::facade::runtime::AdjacencyStructuralRevisionDenial;
 use worth_relational::facade::runtime::RelationalFieldRevision;
 
 use crate::domain_computation::primary_graph::application_attempt::reobserve_indexed_entity_selection;
-use crate::domain_computation::primary_graph::application_attempt::IndexedSelectionReobserveDenial;
 use crate::domain_computation::primary_graph::application_attempt::Movement;
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
+use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
 
 use super::adjacency;
 use super::retirement;

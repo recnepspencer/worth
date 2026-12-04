@@ -6,14 +6,15 @@ use worth_relational::facade::identity::{EntityId, KindId, PartitionId, VersionI
 use super::{denial, observed_text, observed_u64};
 pub mod aspect_presence;
 pub mod traversal;
-use crate::domain_computation::primary_graph::application_attempt::{
-    observation::{observe_field, WorthQueryApplicationFieldObservation},
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
+use crate::domain_computation::primary_graph::application_attempt::observation::{
+    observe_field, WorthQueryApplicationFieldObservation,
 };
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::workflow::evidence_dependency::{
     decode_direction, WorkflowEvidenceDependencyKind,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn observe_evidence_dependencies(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

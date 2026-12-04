@@ -17,10 +17,8 @@ use worth_query_installation::facade::ApplicationSchema;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
-use super::super::recovery_handle::{
-    WorthQueryRecoveryHandle,
-    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
-};
+use super::super::recovery_handle::WorthQueryRecoveryHandle;
+use worth_query_execution_runtime::facade::{WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind};
 use super::disclose::WorthQueryRecoveryDisclosureAdmission;
 use worth_query_execution_attempt::facade::domain_computation::application_aftermath::recovery_progression::expiry::deny_if_expired;
 
@@ -103,7 +101,7 @@ where
 }
 
 fn admission_authorization_denial(
-    denial: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
 ) -> WorthQueryRecoveryHandleDenial {
     WorthQueryRecoveryHandleDenial::new(WorthQueryRecoveryHandleDenialKind::AdmissionAuthorization(
         denial.kind(),

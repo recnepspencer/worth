@@ -50,15 +50,14 @@ pub use result::{
     WorthQueryPerformedSourceInspection,
 };
 pub use stop::{
-    DiagnosticComparisonDenial, FactlessCurrentness, IndexedSelectionReobserveDenial,
-    OutputFieldCaptureFailure, OwnEffectOnReads, RebaseVerificationReason, StoreDenial,
-    WorthQueryApplicationDisclosureContractDenial, WorthQueryApplicationInspectionCanonicalRefusal,
-    WorthQueryApplicationInspectionDenial, WorthQueryApplicationInspectionOwnerRefusal,
-    WorthQueryApplicationInspectionResourceRefusal, WorthQueryApplicationInspectionStage,
-    WorthQueryApplicationInspectionStopKind, WorthQueryApplicationQueryGovernanceDenialKind,
-    WorthQueryApplicationQueryInstallationDenial, WorthQueryApplicationQueryInstallationDenialKind,
-    WorthQueryInspectionReadTerminalDenial, WorthQueryManagedGraphReadDenial,
-    WorthQueryManagedGraphWorkSessionStartDenial,
+    DiagnosticComparisonDenial, FactlessCurrentness, OutputFieldCaptureFailure, OwnEffectOnReads,
+    RebaseVerificationReason, WorthQueryApplicationDisclosureContractDenial,
+    WorthQueryApplicationInspectionCanonicalRefusal, WorthQueryApplicationInspectionDenial,
+    WorthQueryApplicationInspectionOwnerRefusal, WorthQueryApplicationInspectionResourceRefusal,
+    WorthQueryApplicationInspectionStage, WorthQueryApplicationInspectionStopKind,
+    WorthQueryApplicationQueryGovernanceDenialKind, WorthQueryApplicationQueryInstallationDenial,
+    WorthQueryApplicationQueryInstallationDenialKind, WorthQueryInspectionReadTerminalDenial,
+    WorthQueryManagedGraphReadDenial, WorthQueryManagedGraphWorkSessionStartDenial,
 };
 
 pub(crate) use worth_query_execution_query::facade::domain_computation::primary_graph::causal_inspection::application_inspection::target;

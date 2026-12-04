@@ -24,7 +24,6 @@ pub use recorded_completion::RecordedCompletionCausality;
 pub use classification::{ExternalEffectClassification, ExternalRailTransportFault};
 pub use correlation::{
     derive_external_effect_correlation_identity, ExternalEffectCorrelationBasis,
-    ExternalEffectCorrelationIdentity,
 };
 pub use dispatch::{
     WorthQueryExternalDispatchCausalRelation, WorthQueryExternalDispatchPosture,

@@ -2,13 +2,13 @@
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 pub mod installation;
 use crate::domain_computation::primary_graph::application_query::ObservedQueryExpressionContext;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind as DenialKind;
 pub use installation::install;
 use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationBodyExternalEffectRecipe as Recipe,
     ApplicationOperationBodyExternalEmission as Meaning,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as DenialKind;
 
 /// Minted only by the native body evaluator. It is not caller-supplied
 /// availability, an effect count, or an alternate publication permit.
@@ -138,7 +138,7 @@ fn invalid_payload(
     kind: DenialKind,
 ) -> crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial {
     use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
-    use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
     HandlerExecutionDenial::new(WorthQueryApplicationAttemptDenial::new(
         kind,
         &recipe.meaning().effect,

@@ -79,7 +79,7 @@ pub(super) struct WorthQueryAdmittedOperationData {
         crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
     pub(super) source_partition_identity: Option<[u8; 32]>,
     pub(super) source_expectation_kind:
-        Option<crate::domain_computation::primary_graph::WorthQuerySourceExpectationKind>,
+        Option<worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind>,
     pub(super) source_facts:
         Vec<crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact>,
     pub(super) query_context: Option<
@@ -108,14 +108,12 @@ impl WorthQueryAdmittedOperation {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         home_owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
         data: WorthQueryAdmittedOperationData,
-    ) -> Result<
-        Self,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
-    > {
+    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    {
         let memory = execution
             .reserve_retained_memory(std::mem::size_of::<WorthQueryAdmittedOperationData>() as u64)
             .map_err(|stop| {
-                crate::domain_computation::authorization::denial::relational_read_denial(
+                worth_query_execution_runtime::facade::relational_read_denial(
                     stop.into(),
                     &data.operation,
                 )

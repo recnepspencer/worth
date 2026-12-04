@@ -2,7 +2,7 @@
 
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityFieldBinding, ApplicationCapabilityRequestProjection,
@@ -14,14 +14,13 @@ use super::super::request_resolution::{
     resolve_capability_request, resolve_erased_selector, WorthQueryResolvedCapabilityRequest,
 };
 use super::WorthQueryAdmittedApplicationCapabilityAccess;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
 use crate::domain_computation::primary_graph::{
     WorthQueryEntityResolutionTruth, WorthQueryPrimaryGraphApplicationRuntime,
     WorthQueryPrincipalResolutionMode, WorthQueryResolvedEntity,
 };
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 mod delegation;
 mod elevation;
@@ -186,7 +185,12 @@ where
                 field.field(),
                 value,
             )
-            .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(field.field(), cause))
+            .map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                    field.field(),
+                    cause,
+                )
+            })
     }
 
     fn resolution_truth(
@@ -199,7 +203,11 @@ where
                 self.snapshot,
                 WorthQueryPrincipalResolutionMode::Ordinary,
             )
-            .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(subject, cause))
+            .map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                    subject, cause,
+                )
+            })
     }
 }
 

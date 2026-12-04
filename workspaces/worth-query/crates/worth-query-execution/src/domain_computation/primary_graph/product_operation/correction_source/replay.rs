@@ -98,7 +98,9 @@ pub(super) fn select_input<Schema: ApplicationSchema, C: ApplicationCorrectionBi
             super::lineage::reverse_identity(source)?
         }
     };
-    if lineage.role() != worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole::RecordedReverse {
+    if lineage.role()
+        != worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole::RecordedReverse
+    {
         return Ok(WorthQueryCorrectionActionInputSelection::IntentDrift);
     }
     let intent = WorthQueryCorrectionIntent::from_disclosed_source::<Schema, C>(

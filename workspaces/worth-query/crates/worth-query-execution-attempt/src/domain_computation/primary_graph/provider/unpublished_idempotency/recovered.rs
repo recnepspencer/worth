@@ -1,9 +1,10 @@
 //! Original source admission is retryable and distinct from live retained results.
-use super::super::idempotency::{
-    released_original::{self, OriginalBinding, WorthQueryReleasedApplicationEffect},
-    WorthQueryProviderIdempotencyResolutionDenial as Denial,
+use super::super::idempotency::released_original;
+use super::super::idempotency::released_original::{
+    OriginalBinding, WorthQueryReleasedApplicationEffect,
 };
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -140,8 +141,8 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             Option<worth_relational::facade::durability::ObservedRelationalMemoryCommit>,
             Option<Arc<OriginalBinding>>,
         ),
-        crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind,
-    >{
+        worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind,
+    > {
         let Some(receipt) = receipt else {
             return Ok((None, None));
         };
@@ -166,7 +167,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             };
             Ok((Some(native), binding))
         });
-        prepared.map_err(|cause| crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_provider(cause).kind())
+        prepared.map_err(|cause| worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_provider(cause).kind())
     }
     /// A bare key's recovered original, matched by its recorded root intent.
     pub(in crate::domain_computation::primary_graph::provider) fn recovered_key_fate(
@@ -312,10 +313,14 @@ pub(super) fn finish_recovered_release(
     if original.native_semantic_result().is_none() {
         return;
     }
-    if let Some(entry) = store.recovered.values_mut().find(|entry| match &entry.fate {
-        OriginalFate::Unpublished(current) => current == handle,
-        OriginalFate::Released(_) => false,
-    }) {
+    if let Some(entry) = store
+        .recovered
+        .values_mut()
+        .find(|entry| match &entry.fate {
+            OriginalFate::Unpublished(current) => current == handle,
+            OriginalFate::Released(_) => false,
+        })
+    {
         entry.fate = OriginalFate::Released(original);
     }
 }

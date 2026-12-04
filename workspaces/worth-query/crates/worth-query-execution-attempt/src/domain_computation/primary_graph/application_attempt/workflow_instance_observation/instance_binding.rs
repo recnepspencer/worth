@@ -4,9 +4,10 @@ use worth_relational::facade::identity::EntityId;
 use super::{
     denial, observe_adjacency, observe_field_value, CompiledWorkflowDefinition,
     PublishedWorkflowInstanceRef, WorkflowInstanceState, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact, WorthQueryWorkflowLayout,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// An ended instance is named before any field it left behind can mismatch.
 pub fn deny_ended(
@@ -37,8 +38,13 @@ pub(crate) fn deny_ended_with_deadline(
         &layout.instance.state,
     )?;
     match ended_state_denial(&state) {
-        Some(cause) if !allow_elapsed_deadline
-            || cause.kind() != WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed => Err(cause),
+        Some(cause)
+            if !allow_elapsed_deadline
+                || cause.kind()
+                    != WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed =>
+        {
+            Err(cause)
+        }
         Some(_) | None => Ok(()),
     }
 }

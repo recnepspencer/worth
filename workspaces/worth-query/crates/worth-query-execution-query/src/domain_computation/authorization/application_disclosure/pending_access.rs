@@ -24,7 +24,7 @@ pub fn prepare_pending_disclosure<Schema, Scope, Capability, Operation, Input, E
     validate_current_request: impl FnOnce() -> Result<(), E>,
     mismatch: impl Fn() -> E,
     incarnation_refusal: impl FnOnce(
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     ) -> E,
 ) -> Result<WorthQueryPendingApplicationQueryGovernance, E>
 where
@@ -59,7 +59,7 @@ fn prepare_with_capture<Schema, Scope, Capability, Operation, Input, E, Capture>
     validate_current_request: impl FnOnce() -> Result<(), E>,
     mismatch: impl Fn() -> E,
     incarnation_refusal: impl FnOnce(
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     ) -> E,
     missing_disclosure: impl FnOnce() -> E,
     capture: impl FnOnce(
@@ -86,9 +86,9 @@ where
         Ok(authority) => Some(authority),
         Err(worth_proof::HomeIncarnationDenial::ForeignHome) => None,
         Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(incarnation_refusal(
-            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(
-                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability disclosure"))),
+            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability disclosure"))),
     };
     validate_original_request(capability.request_scope())?;
     if issuing_runtime != Some(runtime.runtime.authority_identity())

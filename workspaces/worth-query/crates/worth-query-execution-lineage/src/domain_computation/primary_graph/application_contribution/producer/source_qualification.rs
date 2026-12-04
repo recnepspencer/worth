@@ -11,10 +11,10 @@ use std::sync::Arc;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_runtime_world::facade::ProductBranchIncarnation;
 
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
-use crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity;
 use crate::domain_computation::primary_graph::output_family_identity::OutputFamilyIdentity;
 use crate::ports::SourceReadClosurePort;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
+use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
 
 /// Only native source qualification constructs this stable family address.
 #[derive(Clone, Debug, Eq, PartialEq)]

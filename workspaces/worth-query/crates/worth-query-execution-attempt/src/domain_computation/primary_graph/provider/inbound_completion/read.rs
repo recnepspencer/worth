@@ -4,22 +4,13 @@ use worth_foundational::facade::{
     AspectFieldLocator, AspectValue, BoundaryProtocolIdentity, BoundaryProtocolVersion,
     InternedString,
 };
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial;
 use worth_relational::facade::{
     history::{CommitId, RelationalCommitReceipt},
     runtime::RelationalRuntime,
 };
 
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundCompletionReadDenial {
-    SourceRead(super::super::WorthQueryCommittedDispatchOutboxReadDenial),
-    ReadRequest(worth_relational::facade::transactions::RelationalExecutionDenialCause),
-    AmbiguousCorrelation,
-    Malformed,
-    CommitUnavailable,
-    ReconstructionWorkExhausted,
-}
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryCanonicalCompletionRow {
@@ -60,7 +51,7 @@ fn decode_completion_values(
     completed: RelationalCommitReceipt,
     original_receipt: impl FnOnce(CommitId) -> Option<RelationalCommitReceipt>,
 ) -> Result<WorthQueryCanonicalCompletionRow, WorthQueryInboundCompletionReadDenial> {
-    use WorthQueryInboundCompletionReadDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
     let values: &[AspectValue; COMPLETION_FIELDS] =
         values.try_into().map_err(|_| Denial::Malformed)?;
     let original_id = number(&values[12])?;
@@ -130,7 +121,7 @@ type DecodedProvenance = (
 fn decode_provenance_fields(
     values: &[AspectValue; COMPLETION_FIELDS],
 ) -> Result<DecodedProvenance, WorthQueryInboundCompletionReadDenial> {
-    use WorthQueryInboundCompletionReadDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
     match raw_string(&values[17])?.as_str() {
         "authenticated-inbound" => {
             if !raw_string(&values[18])?.is_empty() || !raw_string(&values[19])?.is_empty() {
@@ -212,7 +203,7 @@ fn digest_bytes(value: &AspectValue) -> Result<[u8; 32], WorthQueryInboundComple
 }
 
 fn decode_hex(value: &str) -> Result<Vec<u8>, WorthQueryInboundCompletionReadDenial> {
-    use WorthQueryInboundCompletionReadDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
     if !value.len().is_multiple_of(2) || !value.is_ascii() {
         return Err(Denial::Malformed);
     }

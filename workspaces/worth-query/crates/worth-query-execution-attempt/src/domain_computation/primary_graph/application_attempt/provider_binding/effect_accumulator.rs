@@ -10,16 +10,17 @@ use super::effect_lowering::{
 };
 use super::{
     invalid_emission_denial, WorthQueryAdmittedApplicationEmissionBatch,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationRealizedEffect,
+    WorthQueryApplicationRealizedEffect,
 };
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEmission;
 use crate::domain_computation::WorthQueryProvisionalEffectStep;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod commit_projections;
 pub mod expected_steps;
-pub mod persistent_names;
 #[cfg(test)]
 mod ordering_tests;
+pub mod persistent_names;
 pub mod registration_intents;
 use commit_projections::materialize_commit_projections;
 pub use expected_steps::WorthQueryExpectedEffectStepPreparationWork;
@@ -61,10 +62,13 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
         let creation = effects[..application_effect_count]
             .iter()
             .find_map(|effect| match effect {
-                WorthQueryApplicationRealizedEffect::CreateEntity { partition, .. } => Some(*partition),
+                WorthQueryApplicationRealizedEffect::CreateEntity { partition, .. } => {
+                    Some(*partition)
+                }
                 _ => None,
             });
-        let mutation_partition = super::application_mutation_partition(mutation_partition, creation);
+        let mutation_partition =
+            super::application_mutation_partition(mutation_partition, creation);
         Self {
             facts: ObservedFactIndex::completed(facts, routes),
             contracts,
@@ -117,11 +121,16 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
 }
 
 impl WorthQueryRegisteredProviderEffects {
-    pub(super) fn bind_savepoint_transaction(&mut self, transaction: Option<Box<crate::ports::SavepointTransaction>>) {
+    pub(super) fn bind_savepoint_transaction(
+        &mut self,
+        transaction: Option<Box<crate::ports::SavepointTransaction>>,
+    ) {
         self.savepoint_transaction = transaction;
     }
 
-    pub(super) fn take_savepoint_transaction(&mut self) -> Option<Box<crate::ports::SavepointTransaction>> {
+    pub(super) fn take_savepoint_transaction(
+        &mut self,
+    ) -> Option<Box<crate::ports::SavepointTransaction>> {
         self.savepoint_transaction.take()
     }
 

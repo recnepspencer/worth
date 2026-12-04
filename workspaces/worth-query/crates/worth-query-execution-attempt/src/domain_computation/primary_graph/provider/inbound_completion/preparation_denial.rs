@@ -1,7 +1,7 @@
 //! Completion preparation retains an execution refusal at its original phase.
-use super::WorthQueryInboundCompletionPreparationDenial as Denial;
 use crate::domain_computation::primary_graph::provider::relational_execution_denial;
-use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage as Stage;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Denial;
 use worth_relational::facade::transactions::{
     CommitExecutionDenialKind, TransactionCommitError as Error,
 };

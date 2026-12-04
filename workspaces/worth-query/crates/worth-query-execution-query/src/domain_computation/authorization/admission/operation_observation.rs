@@ -4,9 +4,7 @@ use super::{
     validation::denial, WorthQueryConventionalAuthorizationObservation,
     WorthQueryObservedConventionalOperation,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
     WorthQueryPrincipalCurrentnessDependency, WorthQueryRetainedAuthorizationDecisionFacts,
 };
 use crate::domain_computation::primary_graph::{
@@ -15,7 +13,10 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrincipalResolutionMode,
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationScalarValueBinding, ApplicationSchema, WorthQueryInstalledApplicationOperation,
     WorthQueryInstalledApplicationOperationAuthorization,
@@ -77,7 +78,8 @@ where
         scope: OperationScopeObservation<'_>,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
-        let inconsistent = || WorthQueryOperationAuthorizationDenial::inconsistent(operation.operation());
+        let inconsistent =
+            || WorthQueryOperationAuthorizationDenial::inconsistent(operation.operation());
         let snapshot = graph_work
             .mutation_snapshot()
             .ok_or_else(inconsistent)?
@@ -171,9 +173,12 @@ where
         let entity_resolution = graph.retain_entity_resolution_context();
         let expected_external_identity =
             WorthQueryExternalPrincipalIdentityBinding::encode(principal.external_identity())
-                .map_err(|cause| WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
-                    principal.binding(), cause,
-                ))?;
+                .map_err(|cause| {
+                    WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
+                        principal.binding(),
+                        cause,
+                    )
+                })?;
         let decision_facts = {
             validate_freshness_at_snapshot(
                 execution,
@@ -185,7 +190,7 @@ where
             )
             .map_err(|cause| {
                 denial(
-                    super::super::denial::principal_currentness(cause),
+                    worth_query_execution_runtime::facade::principal_currentness(cause),
                     principal.binding(),
                 )
             })?;
@@ -203,7 +208,7 @@ where
             scope_present.map_err(|cause| {
                     match cause.kind() {
                         crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenialKind::Stopped(cause) => {
-                            super::super::denial::relational_read_denial(
+                            worth_query_execution_runtime::facade::relational_read_denial(
                                 cause,
                                 scope_identity.entity_name(),
                             )

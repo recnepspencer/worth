@@ -11,7 +11,7 @@ mod domain_computation_authorization_delegation_progression_mod {
     use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;
     use worth_query_execution_query::facade::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
     use worth_query_execution_query::facade::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
-    use worth_query_execution_query::facade::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
+    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -74,7 +74,7 @@ mod domain_computation_authorization_delegation_progression_replay {
     use worth_query_execution_query::facade::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
     use crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome;
     use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyBinding;
-    use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {

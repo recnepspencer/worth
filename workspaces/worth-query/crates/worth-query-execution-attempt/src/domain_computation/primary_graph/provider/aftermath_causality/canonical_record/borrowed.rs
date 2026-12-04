@@ -1,5 +1,8 @@
 //! Compare the existing canonical grammar without owned row/receipt decoding.
 use super::super::{lineage_fields, source_fields, WorthQueryAftermathCausalityLayout};
+use crate::domain_computation::application_aftermath::{
+    WorthQueryCommittedAftermathCausality, WorthQueryRecordedCorrectionSource,
+};
 use crate::domain_computation::primary_graph::provider::correction_witness::{
     admit, run, CorrectionWitnessDenial as Denial,
 };
@@ -8,15 +11,10 @@ use worth_foundational::facade::{
     AspectFieldLocator, AspectValue, AuthoritativeRecordAspectState,
     ContractValidatedAspectValueView,
 };
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
 use worth_relational::facade::{
     runtime::RelationalRuntime, snapshots::SnapshotHandle, storage::RecordLifecycleState,
     transactions::RecordRef,
-};
-use {
-    crate::domain_computation::application_aftermath::{
-        WorthQueryCommittedAftermathCausality, WorthQueryRecordedCorrectionSource,
-    },
-    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
 };
 
 pub fn matches_reverse(

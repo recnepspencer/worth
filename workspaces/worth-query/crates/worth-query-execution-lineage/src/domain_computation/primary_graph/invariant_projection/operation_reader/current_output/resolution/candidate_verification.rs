@@ -1,15 +1,15 @@
 //! One selected candidate verified at the reader's own snapshot.
 
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use std::sync::Arc;
 use std::sync::OnceLock;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::*;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::output_lineage::WorthQueryCurrentOutputCandidate;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub enum VerifiedCandidate {
     Current {

@@ -11,12 +11,13 @@ use worth_relational::facade::{
 };
 
 use super::super::WorthQueryPrimaryGraphProvider;
-use super::{hex, string, WorthQueryInboundCompletionPreparationDenial as Denial};
+use super::{hex, string};
 use crate::domain_computation::application_aftermath::WorthQueryExternalEffectDispatch;
 use crate::domain_computation::primary_graph::{
     InstalledTransportCompletion, WorthQueryCommittedDispatchOutboxObservation,
     WorthQueryInstalledTransportCompletionBinding,
 };
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Denial;
 
 impl WorthQueryPrimaryGraphProvider {
     /// Prepare the same one terminal Relational mutation used by authenticated

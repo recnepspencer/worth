@@ -5,8 +5,8 @@ use worth_runtime_world::facade::{
 };
 
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
-use crate::domain_computation::primary_graph::provider::WorthQueryInboundTerminalIndexDenial as Denial;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn verify_completed_inbound_for_cleanup(

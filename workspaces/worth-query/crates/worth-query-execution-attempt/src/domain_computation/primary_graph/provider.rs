@@ -65,11 +65,8 @@ pub mod inbound_cost;
 pub mod managed_cleanup_control;
 pub mod publication_fault_control;
 pub use inbound_completion::WorthQueryCanonicalCompletionRow;
-pub use inbound_completion::WorthQueryInboundCompletionPreparationDenial;
-pub use inbound_completion::WorthQueryInboundCompletionReadDenial;
 pub mod inbound_terminal_index;
 pub use inbound_terminal_index::WorthQueryCanonicalInboundCompletion;
-pub use inbound_terminal_index::WorthQueryInboundTerminalIndexDenial;
 pub mod coupled_members;
 pub mod coupled_root;
 pub use coupled_root::{WorthQueryCoupledRoot, WorthQuerySettlementCoupledRoot};
@@ -114,12 +111,10 @@ pub use application_decision_fact::CompletedApplicationFacts;
 pub use application_decision_fact::WorthQueryPrimaryGraphApplicationDecisionFact;
 
 pub use committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxObservation;
-pub use committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadDenial;
 pub use committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadWork;
 pub use idempotency::WorthQueryProductIdempotencyAffinity;
 pub use idempotency::WorthQueryProviderGuardedWorkflowOperationCustody;
 pub use idempotency::WorthQueryProviderIdempotencyResolution;
-pub use idempotency::WorthQueryProviderIdempotencyResolutionDenial;
 pub use mutation_work::WorthQueryPrimaryMutationWorkEvidence;
 pub use mutation_work::WorthQueryTouchedRecordIdentity;
 pub use session_commit::WorthQueryCommittedDispatchOutboxBinding;
@@ -372,10 +367,6 @@ pub mod history_retirement;
 #[path = "provider_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
 
-pub(crate) mod aftermath_read_denial;
-
 pub(crate) mod completion_provenance;
-
-pub(crate) mod external_dispatch_attempt_ordinal;
 
 pub(crate) mod home_retirement_denial;

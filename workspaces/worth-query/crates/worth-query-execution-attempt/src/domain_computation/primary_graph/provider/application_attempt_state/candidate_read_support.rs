@@ -1,8 +1,7 @@
 //! Whole-edit support preserves the query or output owner's actual evidence.
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact as Fact,
-};
+use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
 use crate::ports::CandidateReadSupportPort;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime},
     snapshots::SnapshotHandle,
@@ -101,7 +100,7 @@ impl CandidateReadSupport {
 /// budgets, allocation, storage, native execution, authority, and any
 /// managed-index stop other than its controlled unavailability.
 pub fn is_hard_comparison_stop(
-    cause: &crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    cause: &worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 ) -> bool {
     !is_unavailable_comparison(cause)
 }
@@ -111,12 +110,12 @@ pub fn is_hard_comparison_stop(
 /// unavailability. A managed-index request, storage, capacity, provider or
 /// coverage stop is hard.
 pub fn is_unavailable_comparison(
-    cause: &crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    cause: &worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 ) -> bool {
-    use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind as Kind;
     use worth_query_execution_contracts::facade::managed_index_denial::{
         WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial as Work,
     };
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
     let native = cause.relational_execution_cause().is_some()
         || cause.allocation_denial().is_some()
         || cause.native_query_read_stop().is_some();

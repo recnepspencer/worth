@@ -4,7 +4,7 @@
 mod domain_computation_application_aftermath_recovery_handle_mint {
     use worth_query_installation::facade::ApplicationSchema;
     use crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt;
-    use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::denial::WorthQueryRecoveryHandleDenial;
+    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
     use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::handle::WorthQueryRecoveryHandle;
     use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::mint::WorthQueryRecoveryClaimStatus;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
@@ -46,9 +46,18 @@ mod domain_computation_application_aftermath_recovery_handle_recorded_status {
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub fn resolve_admitted_recovery_claim_status<Operation, Input, Scope>(&self, phase: &WorthQueryAdvancementPhase<'_>, admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>, binding: WorthQueryApplicationIdempotencyBinding) -> Result<Option<WorthQueryRecoveryClaimStatus>, worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryHandleDenial>
+        pub fn resolve_admitted_recovery_claim_status<Operation, Input, Scope>(
+            &self,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
+            binding: WorthQueryApplicationIdempotencyBinding,
+        ) -> Result<
+            Option<WorthQueryRecoveryClaimStatus>,
+            worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial,
+        >
         where
-        Input: Clone + Send + Sync + 'static,{
+            Input: Clone + Send + Sync + 'static,
+        {
             self.inner
                 .resolve_admitted_recovery_claim_status::<Operation, Input, Scope>(
                     phase, admission, binding,

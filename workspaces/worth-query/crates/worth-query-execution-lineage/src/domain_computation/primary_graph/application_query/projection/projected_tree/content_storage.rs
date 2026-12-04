@@ -11,7 +11,9 @@ pub struct ContentScratch<'a> {
         &worth_relational::facade::content::RelationalContentFrame,
     ) -> Result<bool, ()>,
     pub reserve: &'a mut dyn FnMut(u64) -> Result<Option<ExecutionMemoryReservation>, ()>,
-    pub fault: &'a mut dyn FnMut(super::ProjectionContentComparisonFault),
+    pub fault: &'a mut dyn FnMut(
+        worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
+    ),
 }
 
 impl ProjectionContentStorageFault {

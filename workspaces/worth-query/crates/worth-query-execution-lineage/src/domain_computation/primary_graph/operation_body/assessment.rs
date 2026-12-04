@@ -38,7 +38,7 @@ impl WorthQueryCurrentBodyRequirementAssessment {
 /// A native body assessment preserves phase, projection and observation refusal.
 #[derive(Debug)]
 pub enum WorthQueryOperationBodyAssessmentDenial {
-    Source(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial),
+    Source(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
     Phase(WorthQueryForeignAdvancementPhase),
     Projection(WorthQueryOperationProjectionDenial),
     Observation(HandlerExecutionDenial),

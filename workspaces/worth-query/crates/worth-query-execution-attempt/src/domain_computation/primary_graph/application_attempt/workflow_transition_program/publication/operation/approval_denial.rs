@@ -1,13 +1,13 @@
 //! Workflow approval readmission keeps request stops distinct from authority refusal.
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryOperationAuthorizationDenial,
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::{
+    WorthQueryApplicationAttemptDenial, WorthQueryOperationAuthorizationDenial,
 };
 pub fn denial(
     denial: WorthQueryOperationAuthorizationDenial,
 ) -> WorthQueryApplicationAttemptDenial {
-    use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
     let kind = match denial.kind() {
         WorthQueryOperationAuthorizationDenialKind::Refused(
             AuthorizationRefusal::StalePrincipal,

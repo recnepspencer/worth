@@ -1,6 +1,5 @@
 //! Runtime, root and original-observation checks for detached fixed outputs.
 use super::{RootConnection, WorthQueryProgramApplicationRuntime};
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationRequiredOutputConnection, WorthQueryOutputDemandDenial,
     WorthQueryOutputDemandDenialKind, WorthQueryPreparedRequiredOutputSource,
@@ -10,6 +9,7 @@ use worth_query_declaration::facade::application_program::{
     ApplicationOutputGraphShape, ApplicationProgramDefinition,
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_query_execution_lineage::facade::ports::PreparedRequiredOutputSourceInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;

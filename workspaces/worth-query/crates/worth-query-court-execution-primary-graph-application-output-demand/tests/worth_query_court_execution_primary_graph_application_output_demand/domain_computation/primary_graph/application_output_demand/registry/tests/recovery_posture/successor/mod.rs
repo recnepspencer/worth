@@ -12,7 +12,7 @@ fn stale_ready_successor_admission_forces_a_new_execution_cycle() {
     let occurrence = receipt.product_branch().occurrence_for_test();
     let registry = WorthQueryOutputDemandRegistry::default();
     let demand_key = key("preserve", 8, 1);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let wake = Arc::new(DemandWake::new_for_test(Mutex::new(0), Condvar::new()));
     (*(*registry.state_for_test()).lock().unwrap().records_mut_for_test()).insert_for_test(
         demand_key.clone(),
@@ -94,7 +94,7 @@ fn stopped_ready_record_rejects_successor_without_reviving_custody() {
     let occurrence = receipt.product_branch().occurrence_for_test();
     let registry = WorthQueryOutputDemandRegistry::default();
     let demand_key = key("preserve", 8, 1);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     let mut output = WorthQueryOutputProgress::new_for_test(WorthQueryOutputCheckpoint::Ready(
         ReadyCompletion::for_test(WorthQueryCompletedOutputDemand::new_for_test(WorthQueryAcceptedOutputAuthority::Committed(receipt.clone()), worth_query_execution::facade::domain_computation::WorthQueryOutputReadinessDeliveryEvidence::for_test_for_test())),
     ));
@@ -144,7 +144,7 @@ fn failed_successor_admission_preserves_ready_custody() {
     let registry = WorthQueryOutputDemandRegistry::default();
     let ready_key = key_with_identity("preserve", 8, 1, 80);
     let stale_request = key_with_identity("preserve", 7, 1, 70);
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1));
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1));
     (*(*registry.state_for_test()).lock().unwrap().records_mut_for_test()).insert_for_test(
         ready_key.clone(),
         { let __source_scope = Some(scope); let mut __base = record(

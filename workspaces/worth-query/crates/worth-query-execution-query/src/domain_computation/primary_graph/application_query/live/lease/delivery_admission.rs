@@ -1,23 +1,24 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::{
     application_query::ApplicationQueryLiveCauseBinding, application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition;
 
 use super::WorthQueryApplicationLiveLease;
-use crate::domain_computation::primary_graph::{
-    application_query::{
-        authorized_read::{execute_authorized_read, refresh_governed_authorization},
-        live::scope_identity::read_scope_identity,
-        WorthQueryApplicationProjection, WorthQueryApplicationQueryAccessContext,
-        WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryAdmissionDenialKind,
-        WorthQueryApplicationQueryControls,
-    },
-    WorthQueryAuthenticatedPrincipal, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind,
+use crate::domain_computation::primary_graph::application_query::authorized_read::{
+    execute_authorized_read, refresh_governed_authorization,
 };
+use crate::domain_computation::primary_graph::application_query::live::scope_identity::read_scope_identity;
+use crate::domain_computation::primary_graph::application_query::{
+    WorthQueryApplicationProjection, WorthQueryApplicationQueryAccessContext,
+    WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryAdmissionDenialKind,
+    WorthQueryApplicationQueryControls,
+};
+use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<
         Schema,
@@ -67,7 +68,9 @@ where
                 crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(Err(
                     crate::domain_computation::WorthQueryProviderSessionControlStopKind::TimedOut,
                 )) => self.deadline_exceeded_outcome(),
-                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_) => {
                     super::super::outcome::WorthQueryApplicationLiveOutcome::Unavailable
                 }
             })?;

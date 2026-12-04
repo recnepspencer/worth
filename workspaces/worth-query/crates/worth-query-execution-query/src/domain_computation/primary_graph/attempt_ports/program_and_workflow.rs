@@ -2,7 +2,6 @@
 
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 
-
 impl<Schema> worth_query_execution_attempt::facade::ports::CommitAuthorizationRuntimePort<Schema>
     for crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -31,7 +30,7 @@ where
             Input,
             Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     > {
         if let Some(authority) = approval_authority {
             self.readmit_workflow_approval_authority(execution, authority, admission)?;

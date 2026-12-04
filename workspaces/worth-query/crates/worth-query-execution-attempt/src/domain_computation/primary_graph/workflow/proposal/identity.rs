@@ -129,7 +129,7 @@ impl WorkflowProposalMeaning {
         &mut self,
     ) -> Result<
         Option<std::sync::Arc<super::super::captured_input::WorkflowCapturedInputSupport>>,
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     > {
         self.captured_identity
             .map(|identity| {

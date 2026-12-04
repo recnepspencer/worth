@@ -130,7 +130,7 @@ pub fn publish(
     let registration = publication
         .prepare_executed_registration(source_owner, adoption, required.work_membership())
         .map_err(|stop| {
-            use super::super::invalidation::SettlementRegistrationStop as Stop;
+            use worth_query_execution_contracts::facade::SettlementRegistrationStop as Stop;
             let cause = match stop {
                 Stop::Admission(stop) => {
                     crate::domain_computation::primary_graph::output_reuse::retained_fact_denial(

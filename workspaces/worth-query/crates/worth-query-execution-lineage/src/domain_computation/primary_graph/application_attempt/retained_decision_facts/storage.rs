@@ -1,8 +1,8 @@
-use super::{
-    directory::RunDirectory, run::Run, AdmittedFactKey, RetainedFact, Slot, StoreDenial,
-    AUTHOR_CHUNK,
-};
+use super::directory::RunDirectory;
+use super::run::Run;
+use super::{AdmittedFactKey, RetainedFact, Slot, AUTHOR_CHUNK};
 use worth_execution::{ExecutionArray, ExecutionArrayBuilder};
+use worth_query_execution_runtime::facade::StoreDenial;
 
 pub struct RetainedFactStore<T> {
     seed: Option<Run<T>>,

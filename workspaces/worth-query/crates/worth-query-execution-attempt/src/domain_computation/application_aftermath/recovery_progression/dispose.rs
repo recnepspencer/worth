@@ -4,10 +4,12 @@ use crate::domain_computation::managed_run::RecoveryClaimDisposition;
 
 use super::super::recovery_handle::{
     RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleBinding,
-    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
     WorthQueryRecoveryTransitionDenial,
 };
 use super::authority::{admit_funded_effect, WorthQueryRecoveryEffectAuthority};
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+};
 
 /// Proof that dispose completed and the handle is gone.
 #[derive(Debug)]

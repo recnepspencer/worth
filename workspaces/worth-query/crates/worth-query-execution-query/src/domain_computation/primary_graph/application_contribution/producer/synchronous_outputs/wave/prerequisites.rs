@@ -196,7 +196,7 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             .ok_or_else(|| super::super::occurrences::refusal(subject, "prerequisite capacity"))?;
         let memory = context.execution.allocation_policy().reserve_memory(bytes).map_err(|cause| {
             SynchronousOutputFailure(CoupledSourceReadStop::capture(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::allocation_denied(
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::allocation_denied(
                     subject, cause)))
         })?;
         let mut parents = Vec::new();
@@ -205,7 +205,7 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             .map_err(|_| super::super::occurrences::refusal(subject, "prerequisite allocation"))?;
         let _canonical_memory = context.execution.allocation_policy().reserve_memory(bytes).map_err(|cause| {
             SynchronousOutputFailure(CoupledSourceReadStop::capture(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::allocation_denied(
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::allocation_denied(
                     subject, cause)))
         })?;
         let mut canonical_parents = Vec::new();

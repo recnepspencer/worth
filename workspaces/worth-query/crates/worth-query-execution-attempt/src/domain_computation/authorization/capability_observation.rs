@@ -3,12 +3,11 @@
 pub mod recorded_actor;
 use super::capability_registry::WorthQueryInstalledCapabilityPlan;
 use super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use super::{
-    WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind,
-};
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use super::WorthQueryAuthorizationDecisionFact;
 use crate::domain_computation::authorization::WorthQueryRuntimeTimeSample;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_relational::facade::authorization::RelationalAuthorizationObservationPlan;
 use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
 

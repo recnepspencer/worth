@@ -29,16 +29,15 @@ pub mod causal_inspection;
 pub mod application_inspection {
     pub use crate::domain_computation::primary_graph::causal_inspection::{
         CausalInspectionReason, CausalObservationMissingReferencePosture,
-        DiagnosticComparisonDenial, FactlessCurrentness, IndexedSelectionReobserveDenial,
-        OutputFieldCaptureFailure, OwnEffectOnReads, RebaseVerificationReason, StoreDenial,
-        WorthQueryApplicationDisclosureContractDenial, WorthQueryApplicationEvidenceFamily,
-        WorthQueryApplicationFactKey, WorthQueryApplicationInspectionCanonicalRefusal,
-        WorthQueryApplicationInspectionDenial, WorthQueryApplicationInspectionOwnerRefusal,
-        WorthQueryApplicationInspectionRequest, WorthQueryApplicationInspectionResourceRefusal,
-        WorthQueryApplicationInspectionStage, WorthQueryApplicationInspectionStopKind,
-        WorthQueryApplicationMaterializationPolicy, WorthQueryApplicationMaterializationRequest,
-        WorthQueryApplicationProducerConnection, WorthQueryApplicationProducerEvaluation,
-        WorthQueryApplicationQueryGovernanceDenialKind,
+        DiagnosticComparisonDenial, FactlessCurrentness, OutputFieldCaptureFailure,
+        OwnEffectOnReads, RebaseVerificationReason, WorthQueryApplicationDisclosureContractDenial,
+        WorthQueryApplicationEvidenceFamily, WorthQueryApplicationFactKey,
+        WorthQueryApplicationInspectionCanonicalRefusal, WorthQueryApplicationInspectionDenial,
+        WorthQueryApplicationInspectionOwnerRefusal, WorthQueryApplicationInspectionRequest,
+        WorthQueryApplicationInspectionResourceRefusal, WorthQueryApplicationInspectionStage,
+        WorthQueryApplicationInspectionStopKind, WorthQueryApplicationMaterializationPolicy,
+        WorthQueryApplicationMaterializationRequest, WorthQueryApplicationProducerConnection,
+        WorthQueryApplicationProducerEvaluation, WorthQueryApplicationQueryGovernanceDenialKind,
         WorthQueryApplicationQueryInstallationDenial,
         WorthQueryApplicationQueryInstallationDenialKind, WorthQueryApplicationQueryObservation,
         WorthQueryApplicationRichMaterialization, WorthQueryChangedInspectionRequest,
@@ -67,6 +66,8 @@ pub mod application_inspection {
         WorthQueryReferenceOnlyInspectionRequest, WorthQuerySourceInspectionRequest,
         WorthQuerySourceReferenceOnlyInspectionRequest,
     };
+    pub use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
+    pub use worth_query_execution_runtime::facade::StoreDenial;
     pub use worth_runtime_bridge::facade::{
         BridgeConditionalLoweringProjectionIdentity, BridgeConditionalSemanticObservation,
     };

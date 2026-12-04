@@ -1,6 +1,6 @@
 //! A refused completion stays ready for the next bounded maintenance pass.
 use super::super::installed_transport::InstalledTransportPublicationDenial as Denial;
-use crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial as Preparation;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Preparation;
 use worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason as Pending;
 
 impl Denial {
@@ -16,7 +16,7 @@ impl Denial {
                 }
                 Preparation::AllocationDenied { stage, kind, requested_payload_bytes } => Pending::AllocationDenied { stage, kind, requested_payload_bytes },
                 Preparation::StagingAllocationDenied { kind, requested_payload_bytes } => Pending::AllocationDenied {
-                    stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::EffectLowering,
+                    stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::EffectLowering,
                     kind, requested_payload_bytes,
                 },
                 Preparation::StagingCardinalityOverflow => Pending::StagingCardinalityOverflow,

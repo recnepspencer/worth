@@ -8,11 +8,12 @@ use worth_query_installation::facade::{
 
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryApplicationObservedFact,
     WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
 };
 use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 super::governance_materialization::governance_program! {
     /// Exact `Active -> Revoked` effect minted only from Query-owned transition authority.

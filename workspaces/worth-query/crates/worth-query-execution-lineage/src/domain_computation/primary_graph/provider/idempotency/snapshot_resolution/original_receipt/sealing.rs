@@ -40,10 +40,15 @@ impl worth_proof::AuthorityMarker for MemoryOriginalReceiptInputs {}
 impl WorthQueryRecoveredApplicationCommitReceipt {
     pub(crate) fn from_readmitted(
         original: QueryReadmitted<OriginalReceiptInputs>,
-    ) -> Result<Self, super::super::WorthQueryProviderIdempotencyResolutionDenial> {
+    ) -> Result<
+        Self,
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
+    > {
         original.consume(|original| {
-            let old_head = RecordedProductBranchReference::Home(original.publication.before().clone());
-            let new_head = RecordedProductBranchReference::Home(original.publication.after().clone());
+            let old_head =
+                RecordedProductBranchReference::Home(original.publication.before().clone());
+            let new_head =
+                RecordedProductBranchReference::Home(original.publication.after().clone());
             let recorded = from_rows(
                 original.rows,
                 RecordedPublication {
@@ -71,7 +76,10 @@ impl WorthQueryRecoveredApplicationCommitReceipt {
 
     pub(crate) fn from_memory(
         original: QueryReadmitted<MemoryOriginalReceiptInputs>,
-    ) -> Result<Self, super::super::WorthQueryProviderIdempotencyResolutionDenial> {
+    ) -> Result<
+        Self,
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
+    > {
         original.consume(|original| {
             let old_head =
                 RecordedProductBranchReference::Memory(original.publication.before().clone());
@@ -79,7 +87,7 @@ impl WorthQueryRecoveredApplicationCommitReceipt {
                 RecordedProductBranchReference::Memory(original.publication.after().clone());
             let owner = new_head
                 .memory()
-                .ok_or(super::super::WorthQueryProviderIdempotencyResolutionDenial::Unavailable)?
+                .ok_or(worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial::Unavailable)?
                 .owner();
             let native = original.publication.native();
             let recorded = from_rows(

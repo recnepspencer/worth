@@ -1,13 +1,12 @@
 //! Original owner causes and their backing survive the complete fresh request.
 use super::{admission::InspectionAdmissionDenial, request::binding::InspectionBindingDenial};
-use worth_execution::{ExecutionMemoryReservation, WorkCeilingDenial};
-use {
-    crate::domain_computation::primary_graph::{
-        admitted_capture::CaptureStop, WorthQueryApplicationQueryAdmissionDenial,
-        WorthQueryEntityResolutionDenial, WorthQueryPrincipalResolutionDenial,
-    },
-    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+use crate::domain_computation::primary_graph::admitted_capture::CaptureStop;
+use crate::domain_computation::primary_graph::{
+    WorthQueryApplicationQueryAdmissionDenial, WorthQueryEntityResolutionDenial,
 };
+use worth_execution::{ExecutionMemoryReservation, WorkCeilingDenial};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
 mod captured_domain;
 mod kind;
 mod resource;
@@ -16,13 +15,12 @@ mod canonical;
 pub use canonical::WorthQueryApplicationInspectionCanonicalRefusal;
 mod owner;
 pub use owner::{
-    DiagnosticComparisonDenial, FactlessCurrentness, IndexedSelectionReobserveDenial,
-    OutputFieldCaptureFailure, OwnEffectOnReads, RebaseVerificationReason, StoreDenial,
-    WorthQueryApplicationDisclosureContractDenial, WorthQueryApplicationInspectionOwnerRefusal,
-    WorthQueryApplicationInspectionStage, WorthQueryApplicationQueryGovernanceDenialKind,
-    WorthQueryApplicationQueryInstallationDenial, WorthQueryApplicationQueryInstallationDenialKind,
-    WorthQueryInspectionReadTerminalDenial, WorthQueryManagedGraphReadDenial,
-    WorthQueryManagedGraphWorkSessionStartDenial,
+    DiagnosticComparisonDenial, FactlessCurrentness, OutputFieldCaptureFailure, OwnEffectOnReads,
+    RebaseVerificationReason, WorthQueryApplicationDisclosureContractDenial,
+    WorthQueryApplicationInspectionOwnerRefusal, WorthQueryApplicationInspectionStage,
+    WorthQueryApplicationQueryGovernanceDenialKind, WorthQueryApplicationQueryInstallationDenial,
+    WorthQueryApplicationQueryInstallationDenialKind, WorthQueryInspectionReadTerminalDenial,
+    WorthQueryManagedGraphReadDenial, WorthQueryManagedGraphWorkSessionStartDenial,
 };
 #[cfg(test)]
 mod output_tests;
@@ -203,12 +201,12 @@ impl WorthQueryApplicationInspectionDenial {
         }
         match &self.cause {
             InspectionCause::Admission(InspectionAdmissionDenial::Capability(denial))
-                if denial.kind() == crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation) => Kind::StaleIncarnation,
-            InspectionCause::Admission(InspectionAdmissionDenial::CurrentAuthorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation)))
+                if denial.kind() == worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation) => Kind::StaleIncarnation,
+            InspectionCause::Admission(InspectionAdmissionDenial::CurrentAuthorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation)))
             | InspectionCause::Admission(InspectionAdmissionDenial::Security(crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(crate::basis::WorthQueryProductBranchAdmissionRefusalKind::StaleIncarnation))) => Kind::StaleIncarnation,
             InspectionCause::Admission(InspectionAdmissionDenial::Authorization(denial))
-                if denial.kind() == crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation)) => Kind::StaleIncarnation,
-            InspectionCause::Query(denial) if denial.kind() == crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation)) => Kind::StaleIncarnation,
+                if denial.kind() == crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation)) => Kind::StaleIncarnation,
+            InspectionCause::Query(denial) if denial.kind() == crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation)) => Kind::StaleIncarnation,
             InspectionCause::Selection(crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(crate::basis::WorthQueryProductBranchAdmissionRefusalKind::StaleIncarnation)) => Kind::StaleIncarnation,
             InspectionCause::Unavailable => Kind::Unavailable,
             InspectionCause::Advancement(_) | InspectionCause::Binding(CaptureStop::Request(_)) => {
@@ -323,11 +321,11 @@ mod court_doors_for_test;
 #[cfg(test)]
 mod incarnation_projection_tests {
     use super::*;
-    use crate::domain_computation::authorization::{
-        WorthQueryOperationAuthorizationDenial as Denial,
+    use worth_query_execution_contracts::facade::{
         WorthQueryOperationAuthorizationDenialKind as Kind,
         WorthQueryOperationAuthorizationRefusalKind as Refusal,
     };
+    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
     #[test]
     fn stale_disclosure_is_distinct_from_foreign_runtime_in_public_inspection_stop_kind() {
         // Error metadata only: no capability, runtime or Home is fabricated.

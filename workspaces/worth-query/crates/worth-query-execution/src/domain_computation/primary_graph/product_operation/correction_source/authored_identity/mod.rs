@@ -5,7 +5,6 @@ pub(crate) mod candidate;
 mod candidate_tests;
 mod live_owner_members;
 use super::{WorthQueryCorrectionDerivationDenial as Denial, WorthQuerySelectedCorrectionSource};
-pub(in crate::domain_computation::primary_graph) use candidate::AuthoredCorrectionCandidateDenial;
 pub(super) use live_owner_members::PreparedAuthoredCorrection;
 use worth_foundational::facade::{
     AspectFieldLocator, AspectKey, AspectValue, CanonicalFieldPath, FieldKey, LocatorAuthority,

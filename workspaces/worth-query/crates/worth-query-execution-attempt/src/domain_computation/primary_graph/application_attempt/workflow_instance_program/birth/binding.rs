@@ -2,10 +2,11 @@ use super::super::super::{
     WorthQueryApplicationEffectProgram, WorthQueryApplicationIdempotencyBinding,
     WorthQueryApplicationRealizedEffect,
 };
-use super::{mismatch, WorkflowBirthAuthority, WorthQueryApplicationAttemptDenial};
+use super::{mismatch, WorkflowBirthAuthority};
 use crate::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryApplicationCreationPartition;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use {
     crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -114,7 +115,7 @@ impl<Schema, Operation, Input, Scope>
         )?;
         self.core.effects.try_reserve(effects.len()).map_err(|_| {
             WorthQueryApplicationAttemptDenial::new(
-                super::super::super::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
                 "workflow birth effect allocation failed",
             )
         })?;

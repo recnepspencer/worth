@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::application_attempt::idempotency::
 use crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination;
 use worth_query_declaration::facade::application_operation::ApplicationEditIntentIdentity;
 pub(super) type Denial =
-    crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial;
+    worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 pub(super) type Resolution =
     crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolution;
 
@@ -103,7 +103,7 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
         .application_branch_commit_lane(product.observation());
     let coordination = lane.enter();
     let capacity = || {
-        Denial::from_provider(crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial::RetentionCapacityExhausted)
+        Denial::from_provider(worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial::RetentionCapacityExhausted)
     };
     let bytes = stages
         .len()

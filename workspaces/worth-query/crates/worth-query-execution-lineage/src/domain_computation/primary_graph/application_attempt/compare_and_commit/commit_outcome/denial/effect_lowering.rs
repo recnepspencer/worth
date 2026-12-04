@@ -1,12 +1,10 @@
 //! Typed refusals decided while lowering a program's effects.
 
-use super::{
-    denial_cause::DenialCause, WorthQueryApplicationCommitDenial,
-    WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
-};
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
+use super::denial_cause::DenialCause;
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl WorthQueryApplicationCommitDenial {
     /// Carries exact missing-observation and unique-value refusals through lowering.

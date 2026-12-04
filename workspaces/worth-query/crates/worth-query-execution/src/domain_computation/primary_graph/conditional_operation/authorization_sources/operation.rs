@@ -2,13 +2,12 @@
 //! each time a due wake re-enters it.
 
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAuthenticatedPrincipal, WorthQueryOperationAuthorizationDenial,
-};
+use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_schema::{ApplicationSchema, TypedMutationPreconditions},
 };
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     WorthQueryInstalledApplicationCapability, WorthQueryInstalledApplicationOperation,
 };

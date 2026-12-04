@@ -35,12 +35,12 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_installation::facade::WorthQueryPrincipalBindingInstallationDenial;
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationReadObservation, WorthQueryEntityResolutionDenial,
-    WorthQueryPrincipalResolutionDenial,
 };
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// Whether one principal may exercise an ability on one scope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

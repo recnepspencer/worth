@@ -17,10 +17,11 @@ use super::reuse::{
 };
 use crate::domain_computation::primary_graph::application_attempt::{
     observe_adjacency, observe_field_value, PublishedWorkflowDefinitionRef,
-    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
+    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod cold;
 pub mod readmission;

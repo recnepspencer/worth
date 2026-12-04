@@ -81,7 +81,9 @@ where
             Err(cause) => {
                 self.native_read_stop.get_or_insert(cause);
                 Err(HandlerExecutionDenial::new(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::from(cause),
+                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
+                        cause,
+                    ),
                 ))
             }
         }

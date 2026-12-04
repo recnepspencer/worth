@@ -2,10 +2,9 @@
 use super::*;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectFieldLocator, ContractValidatedAspectValueView};
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_relational::facade::runtime::{
-    BoundedEntityKindTruthRead, EntityReadRecord,
-};
+use worth_relational::facade::runtime::{BoundedEntityKindTruthRead, EntityReadRecord};
 
 impl WorthQueryPrimaryGraphProvider {
     pub fn dispatch_readmission_catalog(

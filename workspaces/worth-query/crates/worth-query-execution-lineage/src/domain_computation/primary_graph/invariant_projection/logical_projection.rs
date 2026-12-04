@@ -1,21 +1,19 @@
 //! Installed projection authority reads the same exact Native logical sources.
 pub mod component;
 pub mod source;
+use super::{
+    WorthQueryApplicationInvariantProjectionReader as Reader,
+    WorthQueryInvariantDerivedMemberRelation as Pair, WorthQueryInvariantEntityIdentity as Entity,
+    WorthQueryInvariantGraphMember as Member,
+};
 use crate::domain_computation::primary_graph::{
     component_selection::storage, schema_layout::MemberDomainBinding as Domain,
 };
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 use worth_query_declaration::facade::application_schema::ApplicationDerivedRelationRef;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::runtime::DerivedRelationReadShape as Shape;
-use {
-    super::{
-        WorthQueryApplicationInvariantProjectionReader as Reader,
-        WorthQueryInvariantDerivedMemberRelation as Pair,
-        WorthQueryInvariantEntityIdentity as Entity, WorthQueryInvariantGraphMember as Member,
-    },
-    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 
 impl<S: ApplicationSchema> Reader<'_, S> {
     /// Retain an already local physical selector; this grants no mutation authority.

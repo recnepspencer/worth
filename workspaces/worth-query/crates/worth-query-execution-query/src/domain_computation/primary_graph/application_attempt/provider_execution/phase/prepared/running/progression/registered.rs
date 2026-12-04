@@ -181,7 +181,7 @@ impl<'run> RegisteredProviderAttemptRuntimeExt<'run> for WorthQueryRegisteredPro
             return assembly.finish_abort(
                 crate::domain_computation::primary_graph::application_attempt::provider_execution::outcome::progression_from_authorization_denial(
                     denial,
-                    crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
                 ),
             );
         }

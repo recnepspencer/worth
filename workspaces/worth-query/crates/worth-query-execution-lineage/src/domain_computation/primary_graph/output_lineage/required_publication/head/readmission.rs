@@ -1,8 +1,8 @@
 //! Associate the exact Query head with custody readmitted by Native, never history.
 use super::*;
 pub mod roles;
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 use worth_relational::facade::{
     branch::AdmittedRelationalBranchBasis,
     identity::{EntityId, PartitionId},

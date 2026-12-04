@@ -3,12 +3,13 @@ use super::observations::{
     observe_principal_freshness, WorthQueryPrincipalMappingObservation,
     WorthQueryPrincipalTargetObservation,
 };
-use super::resolution_denial::{resolution_denial, WorthQueryPrincipalResolutionDenialKind};
+use super::resolution_denial::resolution_denial;
 use super::schema_layout::WorthQueryPrimaryPrincipalBindingLayout;
-use super::WorthQueryPrincipalResolutionDenial;
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use serde::{Deserialize, Serialize};
 use worth_foundational::facade::{AspectValue, InternedString};
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_relational::facade::identity::{EntityId, KindId, RelationId};
 
 /// Descriptive evidence retained by a workflow approval, never a live principal permit.

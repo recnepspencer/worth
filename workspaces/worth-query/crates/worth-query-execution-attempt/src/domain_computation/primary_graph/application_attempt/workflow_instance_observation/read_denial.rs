@@ -1,5 +1,5 @@
 //! Principal-first workflow read denial vocabulary.
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// No absence/status payload is carried by an admission refusal.
 #[derive(Debug)]
@@ -23,8 +23,8 @@ pub enum WorthQueryWorkflowReadDenial {
     Relational(worth_relational::facade::transactions::RelationalExecutionDenialCause),
     Phase(crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase),
     Inspection(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial),
-    Execution(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial),
-    Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
+    Execution(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
+    Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial),
     Authorization(WorthQueryOperationAuthorizationDenial),
 }
 

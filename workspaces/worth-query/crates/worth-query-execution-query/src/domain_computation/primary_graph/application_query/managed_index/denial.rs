@@ -77,16 +77,12 @@ mod tests {
 
     #[test]
     fn source_verification_preserves_request_causes_and_intrinsic_mismatch() {
-        use {
-            crate::domain_computation::{
-                authorization::{
-                    WorthQueryOperationAuthorizationDenialKind as Authorization,
-                    WorthQueryOperationAuthorizationRefusalKind as Refusal,
-                },
-                primary_graph::WorthQueryApplicationAttemptDenial as Attempt,
-            },
-            worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop,
+        use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
+        use worth_query_execution_contracts::facade::{
+            WorthQueryOperationAuthorizationDenialKind as Authorization,
+            WorthQueryOperationAuthorizationRefusalKind as Refusal,
         };
+        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
         let authorization = Authorization::Refused(Refusal::CapabilityGrantMissing);
         for (stop, kind, posture) in [
             (

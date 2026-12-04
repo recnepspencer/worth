@@ -244,14 +244,17 @@ where
         &self,
         reader: &crate::domain_computation::primary_graph::WorthQueryApplicationInvariantProjectionReader<'_, S>,
         domain: &crate::domain_computation::primary_graph::schema_layout::MemberDomainBinding,
-    ) -> Result<(), crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial>;
+    ) -> Result<
+        (),
+        worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial,
+    >;
 
     fn from_entity(
         reader: &crate::domain_computation::primary_graph::WorthQueryApplicationInvariantProjectionReader<'_, S>,
         entity: &crate::domain_computation::primary_graph::WorthQueryInvariantEntityIdentity<S, M>,
     ) -> Result<
         Self,
-        crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
+        worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial,
     >;
 
     fn from_source(
@@ -266,7 +269,7 @@ where
         >,
     ) -> Result<
         Self,
-        crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
+        worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial,
     >;
 }
 

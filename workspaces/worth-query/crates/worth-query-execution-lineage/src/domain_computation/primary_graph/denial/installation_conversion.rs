@@ -1,9 +1,9 @@
 //! Preserve lower-owner causes in primary graph installation refusals.
-use super::super::application_contribution::WorthQueryOutputReadinessContractDenial;
 use super::{
     InstallationDenialCause, WorthQueryPrimaryGraphInstallationDenial,
     WorthQueryPrimaryGraphInstallationDenialKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial;
 
 impl From<WorthQueryOutputReadinessContractDenial> for WorthQueryPrimaryGraphInstallationDenial {
     fn from(cause: WorthQueryOutputReadinessContractDenial) -> Self {

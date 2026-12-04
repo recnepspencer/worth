@@ -11,9 +11,19 @@ use worth_query_execution::facade::primary_graph::{
 
 #[test]
 fn an_unavailable_answer_is_unknown() {
-    assert!(!hard(&Denial::new(Kind::MissingAuthoritativeFact, "comparison")));
-    for stop in [Stop::MembershipUnavailable, Stop::SummaryUnavailable, Stop::SourceStructureUnavailable] {
-        assert!(!hard(&Denial::managed_index(Work::Controlled(stop), "comparison")));
+    assert!(!hard(&Denial::new(
+        Kind::MissingAuthoritativeFact,
+        "comparison"
+    )));
+    for stop in [
+        Stop::MembershipUnavailable,
+        Stop::SummaryUnavailable,
+        Stop::SourceStructureUnavailable,
+    ] {
+        assert!(!hard(&Denial::managed_index(
+            Work::Controlled(stop),
+            "comparison"
+        )));
     }
 }
 
@@ -35,21 +45,34 @@ fn cancellation_deadline_budgets_and_authority_stop() {
 #[test]
 fn native_execution_storage_and_allocation_stop() {
     use worth_relational::facade::transactions::RelationalExecutionDenialCause as Native;
-    assert!(hard(&Denial::relational_read_stopped(Native::WorkLimitExceedsParent, "comparison")));
+    assert!(hard(&Denial::relational_read_stopped(
+        Native::WorkLimitExceedsParent,
+        "comparison"
+    )));
     let storage = worth_relational::facade::storage::RelationalStorageUnavailable {
         subject: worth_relational::facade::storage::RelationalStorageSubject::Region(
             worth_relational::facade::identity::PartitionId(7),
         ),
-        cause: worth_relational::facade::storage::RelationalStorageUnavailableCause::SourceUnavailable,
+        cause:
+            worth_relational::facade::storage::RelationalStorageUnavailableCause::SourceUnavailable,
     };
-    assert!(hard(&Denial::native_storage_unavailable_for_test(storage, "comparison")));
-    let owner = worth_query_execution::facade::domain_computation::query_test_execution_authority_for_test();
+    assert!(hard(&Denial::native_storage_unavailable(
+        storage,
+        "comparison"
+    )));
+    let owner =
+        worth_query_execution::facade::domain_computation::query_test_execution_authority_for_test(
+        );
     let lease = owner
         .request_lease(worth_execution::LeaseRequest {
             policy: worth_foundational::ExecutionRequestPolicy::new(
                 worth_foundational::ExecutionPosture::Serial,
                 worth_foundational::DeterminismContract::CanonicalBitwise,
-                worth_foundational::ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(0), Some(1)),
+                worth_foundational::ExecutionBudget::new(
+                    std::num::NonZeroUsize::MIN,
+                    Some(0),
+                    Some(1),
+                ),
             ),
             deadline: None,
             cancellation: worth_execution::CancellationToken::new(),
@@ -60,7 +83,10 @@ fn native_execution_storage_and_allocation_stop() {
         worth_execution::ExecutionAllocationPolicy::Execution(&lease),
     )
     .unwrap_err();
-    assert!(hard(&Denial::allocation_denied_for_test("comparison", cause)));
+    assert!(hard(&Denial::allocation_denied_for_test(
+        "comparison",
+        cause
+    )));
 }
 
 #[test]
@@ -72,6 +98,9 @@ fn a_managed_index_work_storage_or_capacity_stop_stops() {
         Stop::SummaryMismatch,
         Stop::IncompleteCoverage,
     ] {
-        assert!(hard(&Denial::managed_index(Work::Controlled(stop), "comparison")));
+        assert!(hard(&Denial::managed_index(
+            Work::Controlled(stop),
+            "comparison"
+        )));
     }
 }

@@ -7,7 +7,6 @@ pub mod global_actions;
 pub mod inbound_codec;
 pub mod retained_descriptor;
 pub use compilation::CompiledWorkflowAssessmentApplicability;
-pub use compilation::WorthQueryWorkflowCompilationReuseCounters;
 pub use compilation::{
     compile_node, observe_connection, read_recorded_definition, reconstruct_compiled_definition,
     CompiledWorkflowConnection, CompiledWorkflowConnectionKind, CompiledWorkflowDefinition,

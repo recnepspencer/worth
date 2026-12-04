@@ -4,14 +4,15 @@
 use super::{
     check_request_live, mismatch, observe_retained_transition, ApplicationOperationMarkerIdentity,
     ApplicationSchema, CompiledWorkflowDefinition, CompiledWorkflowNodeKind,
-    WorkflowInstanceProgress, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
+    WorkflowInstanceProgress, WorthQueryApplicationObservedFact,
     WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
 };
 use crate::domain_computation::authorization::WorthQueryWorkflowApprovalAuthorityBasis;
 use crate::domain_computation::primary_graph::workflow::instance::{
     SelectedWorkflowOperation, SelectedWorkflowTransition,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub enum WorkflowOperationEvidence {
     Satisfied(Option<WorthQueryWorkflowApprovalAuthorityBasis>),

@@ -92,7 +92,7 @@ pub(super) fn read_original(
         .provider
         .original_dispatch_outbox(execution, &publication, binding.outcome)
         .map_err(|cause| {
-            if let super::super::super::committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadDenial::ReadExecution(cause) = cause {
+            if let worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial::ReadExecution(cause) = cause {
                 Denial::ExecutionDenied(cause)
             } else { Denial::Unavailable }
         })?;
@@ -116,7 +116,7 @@ pub(super) fn read_original(
         .provider
         .original_aftermath_causality(execution, context.runtime, &publication, owner, binding.outcome)
         .map_err(|cause| {
-            if let crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::ExecutionDenied(cause) = cause {
+            if let worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial::ExecutionDenied(cause) = cause {
                 Denial::ExecutionDenied(cause)
             } else { Denial::Unavailable }
         })?;

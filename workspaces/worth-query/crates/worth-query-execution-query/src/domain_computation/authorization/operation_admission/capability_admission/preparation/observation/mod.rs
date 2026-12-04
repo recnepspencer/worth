@@ -4,9 +4,8 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::PreparedCapabilityAdmission;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryRetainedCapabilityAuthorization,
-};
+use crate::domain_computation::authorization::WorthQueryRetainedCapabilityAuthorization;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod admitted_access;
 mod currentness;

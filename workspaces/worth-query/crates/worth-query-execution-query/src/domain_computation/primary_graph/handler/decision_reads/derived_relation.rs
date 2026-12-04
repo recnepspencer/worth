@@ -17,7 +17,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
     > {
         let _execution=self.execution().execution_request().map_err(|cause|
             WorthQueryInvariantProjectionTraversalDenial::new(
-                worth_query_execution_lineage::facade::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
+                worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
                     worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause)),relation.name()))?;
         self.reader.decision_derived_relations_from(relation, root)
     }
@@ -109,7 +109,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         subject: &str,
     ) -> Result<(), WorthQueryInvariantProjectionTraversalDenial> {
         self.execution().execution_request().map_err(|cause| WorthQueryInvariantProjectionTraversalDenial::new(
-            worth_query_execution_lineage::facade::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
+            worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
                 worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause)), subject))?;
         Ok(())
     }

@@ -3,11 +3,9 @@
 use super::super::decision_reads::structural_walks::WalkRecordDenial;
 use super::*;
 use crate::domain_computation::primary_graph::aggregate_identity::WorthQueryAggregateIdentity;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
-use crate::{
-    domain_computation::primary_graph::invariant_projection::WorthQueryInvariantProjectionOrbit,
-    projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
+use crate::domain_computation::primary_graph::invariant_projection::WorthQueryInvariantProjectionOrbit;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {

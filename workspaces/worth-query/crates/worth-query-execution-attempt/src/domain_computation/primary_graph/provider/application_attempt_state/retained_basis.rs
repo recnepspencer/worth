@@ -53,7 +53,7 @@ impl WorthQueryApplicationIdempotencyBasis {
         retired: &mut crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement,
     ) -> Result<
         super::super::WorthQueryProviderIdempotencyResolution,
-        super::super::WorthQueryProviderIdempotencyResolutionDenial,
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
     > {
         provider.resolve_idempotency_binding_at_product(
             execution,

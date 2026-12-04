@@ -1,11 +1,11 @@
 //! Conventional-operation admission phases.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
     AdmittedOperationExecutionPort as _, OperationAdmission,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
@@ -14,10 +14,7 @@ use worth_query_installation::facade::{
 };
 
 use super::{WorthQueryAdmittedApplicationOperation, WorthQueryOperationAdmissionIdentity};
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryRetainedAuthorizationDecisionFacts,
-};
+use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
     WorthQueryBoundMutationPreconditions, WorthQueryPrimaryGraphApplicationRuntime,
@@ -25,6 +22,8 @@ use crate::domain_computation::primary_graph::{
 use crate::domain_computation::provider_session::{
     WorthQueryGraphWorkAccessContextAffinity, WorthQueryManagedGraphWorkSession,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 struct ConventionalAdmissionPreparation<
     'a,

@@ -5,9 +5,8 @@ use worth_query_installation::facade::{
 
 use super::WorthQueryApplicationQueryAccessContext;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
-use crate::domain_computation::primary_graph::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryPrimaryGraphApplicationRuntime,
-};
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where

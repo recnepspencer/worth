@@ -12,6 +12,8 @@ use worth_proof::{
 
 use super::super::recovery_handle::{
     WorthQueryRecoveryHandle, WorthQueryRecoveryHandleAuthorityIdentity,
+};
+use worth_query_execution_runtime::facade::{
     WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 
@@ -34,7 +36,8 @@ impl RecoveryCustodyExpiry {
             return Self::Unbounded;
         };
         let clock = MonotonicClock::from_sampler(Arc::clone(clock.sampler()));
-        match clock.deadline_at_unix_time(Duration::from_millis(unix_ms))
+        match clock
+            .deadline_at_unix_time(Duration::from_millis(unix_ms))
             .and_then(|deadline| deadline.coordinate_on(&clock))
         {
             Some(at) => Self::Bound(at),
@@ -45,7 +48,9 @@ impl RecoveryCustodyExpiry {
     fn is_current(&self, observed: MonotonicInstant) -> bool {
         match self {
             Self::Unbounded => true,
-            Self::Bound(at) => observed.cmp_same_epoch(*at).ok()
+            Self::Bound(at) => observed
+                .cmp_same_epoch(*at)
+                .ok()
                 .is_some_and(std::cmp::Ordering::is_lt),
             Self::Unavailable => false,
         }

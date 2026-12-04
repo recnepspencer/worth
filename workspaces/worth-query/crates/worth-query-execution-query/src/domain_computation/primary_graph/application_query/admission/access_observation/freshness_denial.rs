@@ -1,11 +1,11 @@
 //! Admission freshness reads retain request stops and ordinary staleness separately.
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationQueryAdmissionDenialKind as Admission,
     WorthQueryEntityResolutionDenialKind as Entity,
-    WorthQueryPrincipalResolutionDenialKind as Principal,
 };
 use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind as Principal;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 pub fn principal(cause: Principal) -> Admission {
     match cause {
         Principal::Stopped(Ok(kind)) => Admission::ExecutionRequest(kind),

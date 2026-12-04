@@ -13,7 +13,8 @@ use worth_relational::facade::transactions::{
     CreateIntent, CreatedEntityRef, CreatedRelationRef, MutationIntent,
 };
 
-use super::{WorthQueryApplicationAttemptDenial, WorthQueryRegisteredProviderEffects};
+use super::WorthQueryRegisteredProviderEffects;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// Naming posture of one registered attempt. Unnamed programs never leave
 /// `Unnamed`, so their transaction carries no naming plan at all.

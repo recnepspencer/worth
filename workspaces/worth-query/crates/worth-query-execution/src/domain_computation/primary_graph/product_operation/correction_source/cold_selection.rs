@@ -1,20 +1,18 @@
 //! Home selection always consumes semantic material, including during a warm open.
 use super::occurrence::{HomeCorrectionOccurrence, OriginalCorrectionLineage};
 use super::*;
+use crate::domain_computation::application_aftermath::{
+    WorthQueryCorrectionLineageBinding, WorthQueryRecordedCorrectionSource,
+};
 use crate::domain_computation::primary_graph::retained_correction::RetainedCorrectionMaterial;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_runtime_world::facade::WorldProgramActivationHistory;
-use {
-    crate::domain_computation::application_aftermath::{
-        WorthQueryCorrectionLineageBinding, WorthQueryCorrectionSourceCoordinates,
-        WorthQueryRecordedCorrectionSource,
-    },
-    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
-};
 
 /// An original already resolved by a walk of this target's exact history.
 ///

@@ -54,9 +54,9 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             ),
             worth_runtime_bridge::facade::BridgeConditionalDenial,
         >,
-        crate::domain_computation::primary_graph::WorthQueryApplicationConditionalDefinitionAdmissionDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationConditionalDefinitionAdmissionDenial,
     >{
-        use crate::domain_computation::primary_graph::WorthQueryApplicationConditionalDefinitionAdmissionDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationConditionalDefinitionAdmissionDenial as Denial;
         let bridge = bridge_root
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

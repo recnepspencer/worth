@@ -23,12 +23,13 @@ use super::super::{
     WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryAcceptedInboundOccurrence,
-    WorthQueryInboundCustody, WorthQueryInboundPublicationClaim,
-    WorthQueryInboundRecoveryState as State, WorthQueryInboundTerminalOwnerResult,
+    WorthQueryAcceptedInboundOccurrence, WorthQueryInboundCustody,
+    WorthQueryInboundPublicationClaim, WorthQueryInboundRecoveryState as State,
+    WorthQueryInboundTerminalOwnerResult,
 };
 use crate::domain_computation::execution_runtime::product_world::WorthQueryReservedProductPublicationReceipt;
 use crate::domain_computation::WorthQueryProductUnpublishedApplication;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 use {
     super::receive::WorthQueryInboundAdmissionDenial as Denial,
     worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture as Posture,
@@ -37,6 +38,7 @@ use {
 mod atomic;
 mod custody_cleanup;
 mod progression;
+mod recorded_completion_denial;
 
 struct RecoveryGuard<'a> {
     custody: &'a Mutex<WorthQueryInboundCustody>,

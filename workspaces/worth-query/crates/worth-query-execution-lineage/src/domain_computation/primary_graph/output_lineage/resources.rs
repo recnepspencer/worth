@@ -40,7 +40,7 @@ impl WorthQueryApplicationOutputLineage {
                     && recorded.source_identity
                         == idempotency.source_identity().map(|identity| {
                             super::RecordedSourceIdentity::Runtime(
-                            super::super::application_query::WorthQueryRuntimeSourceIdentity::new(
+                            worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(
                                 identity,
                             ),
                         )

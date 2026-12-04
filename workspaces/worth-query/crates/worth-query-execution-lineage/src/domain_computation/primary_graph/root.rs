@@ -227,14 +227,14 @@ impl WorthQueryPrimaryGraphIntegrationHandle {
     #[doc(hidden)]
     pub fn workflow_compilation_reuse_counters(
         &self,
-    ) -> super::WorthQueryWorkflowCompilationReuseCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowCompilationReuseCounters {
         self.workflow_retention.compilation_reuse_counters()
     }
 
     #[doc(hidden)]
     pub fn workflow_instance_progress_counters(
         &self,
-    ) -> super::WorthQueryWorkflowInstanceProgressCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters {
         self.workflow_retention.instance_progress_counters()
     }
 

@@ -5,8 +5,8 @@ use std::ops::Bound::{Excluded, Unbounded};
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::InstalledTransportCompletionCustody;
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 impl InstalledTransportCompletionCustody {
     fn candidates(

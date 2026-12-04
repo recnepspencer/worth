@@ -1,7 +1,7 @@
 //! Accessors and current-authority revalidation for admitted operations.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryCanonicalWorkPhases,
@@ -11,11 +11,12 @@ use worth_relational::facade::authorization::RelationalAuthorizationObservationC
 
 use super::WorthQueryAdmittedOperation;
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
     WorthQueryOperationScopeBinding, WorthQueryRetainedAuthorizationDecisionFacts,
     WorthQueryRetainedCapabilityAuthorization,
 };
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::WorthQueryOperationAdmissionIdentity;
 
@@ -198,8 +199,12 @@ impl WorthQueryAdmittedOperation {
 
     pub fn capability_authorization_refresh(
         &mut self,
-    ) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>> {
-        self.data.authorization.as_mut()?.capability_authorization_mut().map(|authorization| authorization.refresh())
+    ) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>>{
+        self.data
+            .authorization
+            .as_mut()?
+            .capability_authorization_mut()
+            .map(|authorization| authorization.refresh())
     }
 
     pub fn authorization(&self) -> Option<&WorthQueryRetainedAuthorizationDecisionFacts> {
@@ -272,13 +277,13 @@ impl WorthQueryAdmittedOperation {
     }
     pub fn bind_source_expectation_kind(
         &mut self,
-        kind: crate::domain_computation::primary_graph::WorthQuerySourceExpectationKind,
+        kind: worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind,
     ) {
         self.data.source_expectation_kind = Some(kind);
     }
     pub const fn source_expectation_kind(
         &self,
-    ) -> Option<crate::domain_computation::primary_graph::WorthQuerySourceExpectationKind> {
+    ) -> Option<worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind> {
         self.data.source_expectation_kind
     }
 

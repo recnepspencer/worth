@@ -77,10 +77,8 @@ impl WorthQueryDurableAuthorizationDependencies {
         observed: &DurableDependenciesView<'_>,
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
-    ) -> Result<
-        bool,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
-    > {
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    {
         let _scope = crate::domain_computation::primary_graph::application_attempt::consult_observation::ReadConsultScopeForTest::enter_for_test(crate::domain_computation::primary_graph::application_attempt::consult_observation::Door::Activation);
         execution.check_live().map_err(|stop| denial::admission(
             worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial::Execution(stop.into())))?;
@@ -138,7 +136,7 @@ pub(super) fn capture(
     evidence: &RelationalAuthorizationObservationEvidence,
 ) -> Result<
     worth_relational::facade::authorization::RelationalAuthorizationDependencyWire,
-    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
 > {
     runtime
         .capture_authorization_durable_dependencies(evidence, execution)

@@ -1,6 +1,6 @@
 //! Doors under `domain_computation::primary_graph::application_runtime`.
 pub mod external_dispatch_attempt {
-    pub use worth_query_execution_lineage::facade::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial;
+    pub use worth_query_execution_contracts::facade::WorthQueryExternalDispatchAdmissionDenial;
 }
 pub mod inbound_occurrence {
     pub mod receive {

@@ -1,5 +1,6 @@
 //! Resolve and verify one authoritative committed outbox record.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 
 pub struct CommittedOutboxRead<'a> {
     pub(super) runtime: &'a worth_relational::facade::runtime::RelationalRuntime,

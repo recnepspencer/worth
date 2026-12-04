@@ -16,7 +16,7 @@ pub fn compare_and_commit_assessment<Schema, Operation, Input, Scope, Query>(
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     WorkflowProgressOutcome,
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 >
 where
     Schema: ApplicationSchema,
@@ -45,7 +45,7 @@ pub fn compare_and_commit_condition<Schema, Operation, Input, Scope>(
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     WorkflowProgressOutcome,
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 >
 where
     Schema: ApplicationSchema,
@@ -89,7 +89,7 @@ pub fn compare_and_commit_operation<
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     WorkflowProgressOutcome,
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 >
 where
     Schema: ApplicationSchema,
@@ -160,9 +160,9 @@ where
 
 fn owner_custody_denial(
     required: &RequiredWorkflowOperation,
-) -> crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial {
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
+) -> worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial {
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
         required.node_path(),
     )
 }

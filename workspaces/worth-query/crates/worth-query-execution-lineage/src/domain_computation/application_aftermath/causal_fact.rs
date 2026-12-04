@@ -6,21 +6,12 @@ use worth_relational::facade::transactions::RecordRef;
 pub mod correction_lineage;
 pub use correction_lineage::WorthQueryCorrectionLineageBinding;
 
-impl WorthQueryAftermathCausalRole {
-    pub const fn code(self) -> u64 {
-        match self {
-            Self::RecordedReverse => 3,
-            Self::RecordedReapply => 4,
-        }
-    }
-}
-
 /// Exact historical source, distinct from the new commit's actual ancestry parent.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryRecordedCorrectionSource {
     world: worth_runtime_world::facade::CompositeCommitIdentity,
     relational: RelationalCommitReceipt,
-    member: super::correction_coordinates::WorthQueryCorrectionSourceMember,
+    member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
 }
 impl WorthQueryRecordedCorrectionSource {
     /// Descriptive coordinates to be resolved against retained native evidence.
@@ -28,7 +19,7 @@ impl WorthQueryRecordedCorrectionSource {
         _: ArchiveDecodeAuthority,
         world: worth_runtime_world::facade::CompositeCommitIdentity,
         relational: RelationalCommitReceipt,
-        member: super::correction_coordinates::WorthQueryCorrectionSourceMember,
+        member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     ) -> Self {
         Self {
             world,
@@ -37,7 +28,9 @@ impl WorthQueryRecordedCorrectionSource {
         }
     }
     /// The writer of the commit's coupled group this source names (#368).
-    pub const fn member(&self) -> super::correction_coordinates::WorthQueryCorrectionSourceMember {
+    pub const fn member(
+        &self,
+    ) -> worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember {
         self.member
     }
 
@@ -142,4 +135,4 @@ pub mod inline_type_budget;
 
 mod court_doors_for_test;
 
-use crate::domain_computation::primary_graph::application_attempt::aftermath_causal_role::WorthQueryAftermathCausalRole;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;

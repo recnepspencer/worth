@@ -8,15 +8,14 @@ use crate::domain_computation::primary_graph::application_attempt::{
     observation::aspect_presence::observe_aspect_presence_in_view, WorthQueryApplicationFactKey,
 };
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::AspectDefinition;
 use worth_query_declaration::facade::application_schema::{
     ApplicationFieldBindingLocus, ApplicationOperationDecisionReadTarget,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
 pub struct NativeFragmentRead<'a, 'r> {
     native: NativeRead<'a, 'r>,

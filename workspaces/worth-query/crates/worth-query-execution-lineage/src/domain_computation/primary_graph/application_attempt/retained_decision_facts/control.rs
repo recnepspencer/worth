@@ -1,6 +1,6 @@
-use super::StoreDenial;
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_runtime::facade::StoreDenial;
 
 /// Attempt-local borrowing only; this facet is never retained in a snapshot,
 /// prepared candidate, completed read set or commit authority.

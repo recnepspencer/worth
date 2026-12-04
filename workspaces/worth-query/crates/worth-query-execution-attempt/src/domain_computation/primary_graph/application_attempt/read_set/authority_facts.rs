@@ -1,10 +1,11 @@
 //! Merge native owner observations without losing or contradicting handler facts.
 use super::super::check_request_live;
 use super::{
-    denial, WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet,
+    denial, WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<

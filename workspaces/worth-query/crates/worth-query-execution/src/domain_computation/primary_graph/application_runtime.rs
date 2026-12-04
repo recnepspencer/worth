@@ -8,7 +8,7 @@ use super::{
 };
 pub use crate::domain_computation::application_aftermath::WorthQueryInboundCleanupReport;
 
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::{certification_managed_index, external_dispatch_attempt, graph_participation, home_retirement_denial, inbound_occurrence, inbound_publication, mutation_partition, InstalledTransportCompletion, InstalledTransportResumeOutcome, PerformedInstalledTransportCompletion, WorthQueryAdmittedInboundOccurrence, WorthQueryApplicationLiveDeliveryCloseReceipt, WorthQueryApplicationRuntimeCore, WorthQueryAuthenticatedInboundOccurrence, WorthQueryCertificationApplicationWork, WorthQueryCertificationCostObservation, WorthQueryCertificationCostRuntimeExt, WorthQueryCertificationCostScope, WorthQueryCertificationWorldHistory, WorthQueryCertificationWorldRetention, WorthQueryCorrelatedInboundOccurrence, WorthQueryExecutionLeaseDenial, WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner, WorthQueryInboundAdmissionDenial, WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundCostObservation, WorthQueryInboundIndexRepairDenial, WorthQueryInboundMaintenanceReport, WorthQueryInboundPendingReason, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt, WorthQueryInboundSourceControlDenial, WorthQueryInboundSourcePosture, WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial, WorthQueryInstalledTransportCompletionBinding, WorthQueryOperationInputCaptureDenial, WorthQueryOracleHistoryPageForTest, WorthQueryOracleOccurrenceForTest, WorthQueryOracleSignalMovementForTest, WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntimeFields, WorthQueryPrimaryGraphApplicationRuntimeInner, WorthQueryRecordedCompletionDenial, WorthQueryStorageRetentionDenial, WorthQueryStorageRetentionProgress, WorthQueryStorageRetentionStop, WorthQueryTerminalEffectRefusal, WorthQueryUnpublishedInboundCompletion};
+pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::{certification_managed_index, external_dispatch_attempt, graph_participation, home_retirement_denial, inbound_occurrence, inbound_publication, mutation_partition, InstalledTransportCompletion, InstalledTransportResumeOutcome, PerformedInstalledTransportCompletion, WorthQueryAdmittedInboundOccurrence, WorthQueryApplicationLiveDeliveryCloseReceipt, WorthQueryApplicationRuntimeCore, WorthQueryAuthenticatedInboundOccurrence, WorthQueryCertificationApplicationWork, WorthQueryCertificationCostObservation, WorthQueryCertificationCostRuntimeExt, WorthQueryCertificationCostScope, WorthQueryCertificationWorldHistory, WorthQueryCertificationWorldRetention, WorthQueryCorrelatedInboundOccurrence, WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner, WorthQueryInboundAdmissionDenial, WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundCostObservation, WorthQueryInboundMaintenanceReport, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt, WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle, WorthQueryInstalledTransportCompletionBinding, WorthQueryOracleHistoryPageForTest, WorthQueryOracleOccurrenceForTest, WorthQueryOracleSignalMovementForTest, WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntimeFields, WorthQueryPrimaryGraphApplicationRuntimeInner, WorthQueryUnpublishedInboundCompletion};
 
 mod conditional_cleanup;
 mod home_retirement;
@@ -201,7 +201,7 @@ where
     #[inline]
     pub fn workflow_compilation_reuse_counters(
         &self,
-    ) -> super::WorthQueryWorkflowCompilationReuseCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowCompilationReuseCounters {
         self.inner.workflow_compilation_reuse_counters()
     }
 
@@ -209,7 +209,7 @@ where
     #[inline]
     pub fn workflow_instance_progress_counters(
         &self,
-    ) -> super::WorthQueryWorkflowInstanceProgressCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters {
         self.inner.workflow_instance_progress_counters()
     }
 

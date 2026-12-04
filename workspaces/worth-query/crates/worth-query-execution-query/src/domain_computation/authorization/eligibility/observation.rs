@@ -12,8 +12,6 @@ use super::{
     WorthQueryAbilityKey, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
 };
 use crate::domain_computation::authorization::admission::admit_request;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
 use worth_query_admission::facade::authenticated_principal::{
@@ -25,8 +23,10 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use {
     crate::domain_computation::primary_graph::{
         WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation,

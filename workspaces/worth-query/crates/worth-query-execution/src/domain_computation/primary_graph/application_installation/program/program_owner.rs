@@ -52,8 +52,6 @@ pub struct WorthQuerySelectedProgramOwner<'runtime, Schema> {
         worth_query_installation::facade::WorthQueryInstalledActionInventory<'runtime>,
 }
 
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_installation::WorthQuerySelectedProgramOwnerDenial;
-
 mod contract;
 mod output_root;
 pub use contract::WorthQueryProgramOwner;

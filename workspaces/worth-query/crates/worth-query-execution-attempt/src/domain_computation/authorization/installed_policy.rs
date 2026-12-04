@@ -14,14 +14,15 @@ use worth_runtime_bridge::facade::{
     BridgeAuthorizationRuleEffect, BridgeAuthorizationRuntime,
 };
 
+use super::authorization_denial;
 use super::capability_registry::{
     WorthQueryCapabilityPlanCompilationEvidence, WorthQueryElevationLifecycleOperationRole,
     WorthQueryInstalledCapabilityPlan, WorthQueryInstalledCapabilityRegistry,
 };
 use super::lowering::lower_authorization_path;
 use super::subject_reach_cache::SubjectReachCache;
-use super::{authorization_denial, WorthQueryOperationAuthorizationDenial};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct PolicyKey {

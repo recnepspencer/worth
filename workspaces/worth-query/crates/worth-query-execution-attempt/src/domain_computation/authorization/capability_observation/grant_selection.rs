@@ -1,4 +1,4 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_relational::facade::authorization::{
     RelationalAuthorizationEntityAnchor, RelationalAuthorizationFieldComparison,
     RelationalAuthorizationObservationCounters, RelationalAuthorizationObservationPlan,
@@ -27,10 +27,9 @@ impl SelectedCapabilityGrant {
 
 use super::super::capability_registry::WorthQueryInstalledCapabilityPlan;
 use super::super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use super::super::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryRuntimeTimeSample,
-};
+use super::super::WorthQueryRuntimeTimeSample;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn select_exact_grant(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -173,7 +172,7 @@ fn observe_candidate_paths(
         .map_err(|refusal| {
             use worth_relational::facade::authorization::RelationalAuthorizationObservationDenial as Refusal;
             match refusal {
-                Refusal::Execution(cause) => super::super::denial::relational_read_denial(cause, installed.contract().name()),
+                Refusal::Execution(cause) => worth_query_execution_runtime::facade::relational_read_denial(cause, installed.contract().name()),
                 Refusal::ForeignRuntime { .. } | Refusal::SnapshotUnavailable | Refusal::PrincipalUnavailableOrWrongKind | Refusal::ScopeUnavailableOrWrongKind | Refusal::ObservationIdentityExhausted | Refusal::PreparationAccountingOverflow | Refusal::TransitiveDepthExhausted { .. } => denial(WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::RelationalObservationRejected), installed.contract().name()),
             }
         })
@@ -330,8 +329,8 @@ pub mod late_cancellation;
 fn grant_lookup_denial_kind(
     refusal: worth_relational::facade::indexes::BoundedRelationJoinLookupDenialKind,
 ) -> WorthQueryOperationAuthorizationDenialKind {
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Denial;
     use worth_relational::facade::indexes::BoundedRelationJoinLookupDenialKind as Kind;
-    use WorthQueryOperationAuthorizationDenialKind as Denial;
     match refusal {
         Kind::Execution(cause) => Denial::Stopped(
             crate::domain_computation::primary_graph::relational_execution_kind(cause, None),

@@ -2,15 +2,15 @@
 
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_schema::TypedMutationPreconditions,
 };
 use worth_query_installation::facade::ApplicationSchema;
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::{ValidatedCapabilityOperation, ValidatedConventionalOperation};
 
@@ -20,8 +20,7 @@ pub use transition::WorthQueryAdmittedApplicationOperation;
 pub use transition::WorthQueryOperationAdmissionIdentity;
 pub use transition::{admit_capability_access, admit_encoded_capability_access};
 pub use transition::{
-    authorize_applied_control_mutation_on_selected,
-    authorize_public_mutation_on_selected,
+    authorize_applied_control_mutation_on_selected, authorize_public_mutation_on_selected,
     SelectedConventionalAdmissionStop,
 };
 pub use transition::{transition_capability_operation, transition_conventional_operation};
@@ -90,7 +89,7 @@ where
     let operation = validated.operation;
     let graph = runtime.runtime.primary_graph().ok_or_else(|| {
         WorthQueryOperationAuthorizationDenial::new(
-            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignRuntime),
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignRuntime),
             operation.operation(),
         )
     })?;
@@ -103,7 +102,7 @@ where
     )
     .map_err(|()| {
         WorthQueryOperationAuthorizationDenial::new(
-            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::MutationPreconditionRejected),
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::MutationPreconditionRejected),
             operation.operation(),
         )
     })?;

@@ -1,12 +1,12 @@
 use super::{
-    admit_completed_facts, WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-    WorthQueryCompleteApplicationReadSet,
+    admit_completed_facts, WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet,
 };
 use crate::domain_computation::primary_graph::{
     application_attempt::check_request_live,
     application_attempt::retained_decision_facts::StorageControl,
 };
 use worth_execution::ExecutionAllocationPolicy;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope, Phase>
     WorthQueryCompleteApplicationReadSet<Schema, Operation, Input, Scope, Phase>

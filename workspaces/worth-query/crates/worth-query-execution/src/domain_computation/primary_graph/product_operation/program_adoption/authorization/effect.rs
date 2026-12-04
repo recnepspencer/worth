@@ -27,12 +27,7 @@ pub(in crate::domain_computation::primary_graph) enum AdoptionEffect<'a> {
     Recover(WorthQueryBranchAdoptionRecovery),
 }
 pub(in crate::domain_computation::primary_graph) enum AdoptionEffectOutcome {
-    Read(
-        Result<
-            (),
-            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
-        >,
-    ),
+    Read(Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>),
     Prepared(Result<WorthQueryPreparedBranchAdoption, WorthQueryBranchAdoptionPreparationDenial>),
     Published(publication::WorthQueryBranchAdoptionPublicationOutcome),
     Recovered(

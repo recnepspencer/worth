@@ -1,8 +1,8 @@
 pub mod field_text;
 use super::actor::encoding::FundedActorText;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial;
 pub use field_text::WorkflowApprovalFieldText;
 use std::collections::BTreeMap;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 
 use worth_foundational::facade::{AspectValue, InternedString};
@@ -46,7 +46,7 @@ pub struct WorkflowApprovalMeaning {
     pub sampled_value: String,
     pub expiry: worth_foundational::facade::AspectValue,
     pub scope: EntityId,
-    pub decision: super::super::application_attempt::WorkflowApprovalDecision,
+    pub decision: worth_query_execution_contracts::facade::WorkflowApprovalDecision,
 }
 
 pub fn workflow_approval_fields(
@@ -82,8 +82,12 @@ pub fn workflow_approval_fields(
         (
             layout.approval.decision.clone(),
             text(match meaning.decision {
-                super::super::application_attempt::WorkflowApprovalDecision::Approve => "approve",
-                super::super::application_attempt::WorkflowApprovalDecision::Reject => "reject",
+                worth_query_execution_contracts::facade::WorkflowApprovalDecision::Approve => {
+                    "approve"
+                }
+                worth_query_execution_contracts::facade::WorkflowApprovalDecision::Reject => {
+                    "reject"
+                }
             }),
         ),
         (

@@ -1,11 +1,10 @@
 //! Read-only current-product control, independent of navigation and publication.
 use crate::basis::WorthQueryProductObservationLease;
-use crate::domain_computation::authorization::{
-    admitted_request::AdmittedRequestCurrentness, WorthQueryAdmissionLapse,
-    WorthQueryOperationScopeEntityBinding,
-};
+use crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 use worth_relational::facade::branch::RelationalBranchBasisDenial;
 use worth_runtime_world::facade::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial};
 

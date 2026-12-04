@@ -1,6 +1,7 @@
 //! Runtime-owned admission for one physical post-commit dispatch attempt.
 
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryTerminalEffectRefusal;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use super::WorthQueryPrimaryGraphApplicationRuntime;
@@ -8,28 +9,9 @@ use crate::domain_computation::application_aftermath::external_effect::WorthQuer
 use crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord;
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
 
-use worth_query_execution_lineage::facade::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial;
+use worth_query_execution_contracts::facade::WorthQueryExternalDispatchAdmissionDenial;
 
-/// The one terminal effect owner refused a new physical attempt.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryTerminalEffectRefusal {
-    AlreadyCompleted,
-    TerminalIndexUnavailable,
-}
-
-impl From<WorthQueryTerminalEffectRefusal> for WorthQueryExternalDispatchAdmissionDenial {
-    fn from(refusal: WorthQueryTerminalEffectRefusal) -> Self {
-        match refusal {
-            WorthQueryTerminalEffectRefusal::AlreadyCompleted => Self::AlreadyCompleted,
-            WorthQueryTerminalEffectRefusal::TerminalIndexUnavailable => {
-                Self::TerminalIndexUnavailable
-            }
-        }
-    }
-}
-
-/// Opaque, move-only ordinal minted only while the runtime admits an attempt.
-use worth_query_execution_attempt::facade::external_dispatch_attempt_ordinal::WorthQueryExternalDispatchAttemptOrdinal;
+use worth_query_execution_contracts::facade::WorthQueryExternalDispatchAttemptOrdinal;
 
 /// Validated source, before journal custody has admitted a physical attempt.
 pub struct WorthQueryPreparedExternalDispatchAttempt {

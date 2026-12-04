@@ -17,18 +17,17 @@ use worth_relational::facade::identity::EntityId;
 use super::decision_reads::DecisionReadOutcome;
 use super::WorthQueryApplicationOperationInvariantProjectionReader;
 use crate::domain_computation::primary_graph::application_attempt::{
-    observe_admitted_fact, ComputationRead, ObservedRetained, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationFactKey,
+    observe_admitted_fact, ComputationRead, ObservedRetained, WorthQueryApplicationFactKey,
 };
 use crate::domain_computation::primary_graph::application_contribution::Comparator;
 use crate::domain_computation::primary_graph::invariant_projection::work::WorthQueryInvariantProjectionWorkBudget;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod issue_retained;
 pub mod ranges;
 pub mod sequence;
 pub use sequence::{
-    CallSequenceDenial, CallShape, CallShapeTransition, CallSummary, CallVisit,
-    ComputationCallSequence,
+    CallShape, CallShapeTransition, CallSummary, CallVisit, ComputationCallSequence,
 };
 
 /// The work one owner call charged and the entities it reached.
@@ -180,7 +179,7 @@ impl<Schema, Operation, const MUTABLE: bool>
         }
         observe_admitted_fact(
             execution,
-            self.reader.native.committed_runtime().ok_or_else(|| WorthQueryApplicationAttemptDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, "candidate retained computation"))?,
+            self.reader.native.committed_runtime().ok_or_else(|| WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, "candidate retained computation"))?,
             self.reader.snapshot,
             self.reader.layout,
             key,

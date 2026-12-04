@@ -3,22 +3,21 @@ use super::{
     ApplicationSchema, WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryInvariantEntityIdentity,
 };
+use crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution;
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::operation_body::PreparedRetirementBatch;
+use crate::domain_computation::primary_graph::{
+    WorthQueryInvariantMutationTarget, WorthQueryManagedComputationResourceDenial,
+};
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationBodyOwnedSelectionRetirement as Rule,
     ApplicationOperationBodyRequirementDirection as Direction,
     ApplicationOperationBodyRequirementSource as Source,
     ApplicationOperationDecisionReadTarget as Read,
 };
-use {
-    crate::domain_computation::primary_graph::{
-        application_contribution::QueryRequestExecution, operation_body::PreparedRetirementBatch,
-        WorthQueryApplicationAttemptDenial as Denial,
-        WorthQueryApplicationAttemptDenialKind as Kind, WorthQueryInvariantMutationTarget,
-        WorthQueryManagedComputationResourceDenial,
-    },
-    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
-};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 impl<S: ApplicationSchema, O>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>
 {

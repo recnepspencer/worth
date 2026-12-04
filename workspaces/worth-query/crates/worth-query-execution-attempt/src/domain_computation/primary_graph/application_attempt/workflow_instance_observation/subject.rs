@@ -1,9 +1,9 @@
 //! Read subject correspondence according to the persisted instance protocol.
 use super::{
     adjacency, denial, exact, observe_field_value, AspectValue, EntityId,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-    WorthQueryWorkflowLayout,
+    WorthQueryApplicationObservedFact, WorthQueryWorkflowLayout,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn observe_subject(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

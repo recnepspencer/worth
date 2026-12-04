@@ -182,7 +182,7 @@ pub trait SourceQueryReaderPort {
     /// when no coupled candidate is lent to this reader.
     fn retain_applied_pending_read(
         &self,
-        read: crate::domain_computation::primary_graph::invariant_projection::operation_reader::PendingNameRead,
+        read: worth_query_execution_contracts::facade::PendingNameRead,
     ) -> bool;
 
     /// Returns `(installed_schema, mutation_projection, installed_packages, predecessor_access, original_access)` as `'static` `Any` refs.
@@ -201,11 +201,11 @@ pub trait SourceQueryReaderPort {
 pub trait WorkflowRetentionPort: Any + Send + Sync {
     fn compilation_reuse_counters(
         &self,
-    ) -> crate::domain_computation::primary_graph::workflow::WorthQueryWorkflowCompilationReuseCounters;
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowCompilationReuseCounters;
 
     fn instance_progress_counters(
         &self,
-    ) -> crate::domain_computation::primary_graph::workflow::WorthQueryWorkflowInstanceProgressCounters;
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters;
 
     fn release_instance_progress(&self);
 
@@ -220,15 +220,13 @@ pub struct EmptyWorkflowRetentionPort;
 impl WorkflowRetentionPort for EmptyWorkflowRetentionPort {
     fn compilation_reuse_counters(
         &self,
-    ) -> crate::domain_computation::primary_graph::workflow::WorthQueryWorkflowCompilationReuseCounters
-{
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowCompilationReuseCounters {
         Default::default()
     }
 
     fn instance_progress_counters(
         &self,
-    ) -> crate::domain_computation::primary_graph::workflow::WorthQueryWorkflowInstanceProgressCounters
-{
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters {
         Default::default()
     }
 

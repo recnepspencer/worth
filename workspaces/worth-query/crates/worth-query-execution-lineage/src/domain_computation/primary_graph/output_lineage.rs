@@ -139,7 +139,7 @@ pub struct WorthQueryExactRecordedOutput {
     pub idempotency_key_identity: [u8; 32],
     pub runtime_authority: u64,
     pub schema: ApplicationSchemaBindingIdentity,
-    pub scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    pub scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     pub observed_source_facts: RetainedSourceFacts,
 }
 
@@ -168,7 +168,8 @@ pub struct WorthQueryPriorOutputBindingResolution {
 
 pub struct WorthQueryCurrentOutputCandidate {
     pub consumed_outputs: Arc<[super::invariant_projection::ConsumedOutputEvidence]>,
-    pub verification_requirement: Option<invalidation::FullVerificationReason>,
+    pub verification_requirement:
+        Option<worth_query_execution_contracts::facade::FullVerificationReason>,
     pub settlement_identity: Arc<RecordedSettlementIdentity>,
     pub correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
     /// The role the producer of this correspondence outputs to its family.
@@ -326,7 +327,9 @@ impl WorthQueryApplicationOutputLineage {
             correspondence: evidence.retain_output_correspondence(),
             source_identity: evidence.idempotency().source_identity().map(|identity| {
                 RecordedSourceIdentity::Runtime(
-                    super::application_query::WorthQueryRuntimeSourceIdentity::new(identity),
+                    worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(
+                        identity,
+                    ),
                 )
             }),
             source_partition_identity: evidence.idempotency().source_partition_identity(),
@@ -361,8 +364,4 @@ impl WorthQueryApplicationOutputLineage {
 
 mod court_doors_for_test;
 
-pub(crate) mod verification_result;
-
 pub(crate) mod pending_output_read;
-
-pub(crate) mod observed_output_posture;

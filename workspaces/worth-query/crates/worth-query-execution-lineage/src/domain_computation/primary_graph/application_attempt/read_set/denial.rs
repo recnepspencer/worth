@@ -1,5 +1,6 @@
 //! Typed denials for application decision reads.
-use super::super::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn denial(
     kind: WorthQueryApplicationAttemptDenialKind,

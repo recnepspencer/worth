@@ -24,7 +24,10 @@ impl MaterialCatalog {
             }
             MaterialRecord::Capture { material } => {
                 self.admit_original(material.original)?;
-                if self.material.contains_key(&(material.original, material.member)) {
+                if self
+                    .material
+                    .contains_key(&(material.original, material.member))
+                {
                     return Err(Denial::MaterialAlreadyCaptured);
                 }
             }
@@ -160,7 +163,7 @@ impl MaterialCatalog {
                 // A correction publishes as its group's single primary writer.
                 let material = self
                     .material
-                    .get(&(*original, crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::Primary))
+                    .get(&(*original, worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary))
                     .ok_or(Denial::MaterialNotReady)?;
                 match &material.body {
                     MaterialBody::Ready { .. } | MaterialBody::Captured(_) => {}

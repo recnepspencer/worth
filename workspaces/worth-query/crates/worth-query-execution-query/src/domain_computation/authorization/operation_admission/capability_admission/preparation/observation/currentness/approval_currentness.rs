@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 pub fn validate_approval_lifecycle<Schema, Principal, Identity, Capability, Operation, Input>(
     prepared: &PreparedCapabilityAdmission<
@@ -61,7 +61,7 @@ where
                 prepared.runtime().runtime.authorization.bridge(),
             )
             .map_err(|cause| {
-                crate::domain_computation::authorization::denial::relational_read_denial(
+                worth_query_execution_runtime::facade::relational_read_denial(
                     cause,
                     "elevation support currentness",
                 )

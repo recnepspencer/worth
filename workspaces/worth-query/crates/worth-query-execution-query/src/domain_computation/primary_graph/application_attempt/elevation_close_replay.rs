@@ -4,12 +4,12 @@ use worth_query_installation::facade::ApplicationSchema;
 use super::{
     closed_outcome, WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
     WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution,
-    WorthQueryApplicationIdempotencyResolutionDenial, WorthQueryApprovedElevation,
-    WorthQueryElevationCloseOutcome,
+    WorthQueryApprovedElevation, WorthQueryElevationCloseOutcome,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Resolve an exact close replay before current-state program materialization.

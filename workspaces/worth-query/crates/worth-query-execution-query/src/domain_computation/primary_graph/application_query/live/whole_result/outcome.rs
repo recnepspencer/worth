@@ -3,9 +3,8 @@ use super::super::super::{
     WorthQueryObservedResultSet, WorthQueryObservedSource,
 };
 use super::super::outcome::WorthQueryApplicationLiveOverflow;
-use crate::domain_computation::primary_graph::{
-    WorthQueryCommittedProductPublication, WorthQueryOperationAuthorizationDenial,
-};
+use crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// One complete whole-result snapshot captured at open or at an invalidated
 /// committed batch, preserving rows, row sources, result-set observation, and

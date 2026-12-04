@@ -27,7 +27,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         if address.runtime() != self.runtime_authority.as_u64()
             || address.schema() != self.binding_identity
             || address.family().as_str() != Family::IDENTITY
-            || address.scope() != crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(scope)
+            || address.scope() != worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(scope)
             || Some(address.partition()) != self.reader.selected_source_partition_identity
             || Some(address.occurrence()) != self.reader.selected_product_occurrence
             || Some(loan_source.generation()) != self.reader.selected_product_generation
@@ -54,7 +54,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                     .invalidation_owner
                     .observe_source_publication(&covered, loan_selected, None)
                     .map_err(|stop| match stop {
-                        crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementRegistrationStop::Admission(
+                        worth_query_execution_contracts::facade::SettlementRegistrationStop::Admission(
                             worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause),
                         ) => WorthQueryCurrentOutputDenial::new(
                             WorthQueryCurrentOutputDenialKind::ExecutionRequest(cause),

@@ -1,14 +1,15 @@
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 pub use worth_query_execution_lineage::facade::domain_computation::authorization::*;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 pub mod capability_revocation_progression;
 pub mod operation_admission;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 pub mod admission;
 pub mod application_commit_authorization;
 pub use home_incarnation::refuse_stale_home_authority;
 pub use worth_query_execution_lineage::facade::domain_computation::authorization::{
     admitted_request, bridge_binding, capability_binding_lowering, capability_lowering,
-    capability_registry, denial, home_incarnation, lowering, operation_scope_binding,
-    subject_reach_cache,
+    capability_registry, home_incarnation, lowering, operation_scope_binding, subject_reach_cache,
 };
 pub mod authorization_revalidation;
 pub mod bridge_observation;
@@ -66,15 +67,8 @@ pub use decision_facts::WorthQueryPrincipalCurrentnessDependency;
 pub use decision_facts::WorthQueryProviderAuthorizationDecisionFacts;
 pub use decision_facts::WorthQueryProviderDecisionFactBinding;
 pub use decision_facts::WorthQueryRetainedAuthorizationDecisionFacts;
-pub use denial::WorthQueryAdmissionLapse;
-pub use denial::WorthQueryApplicationAuthorizationExplanationCause;
-pub use denial::WorthQueryOperationAuthorizationDenial;
-pub use denial::WorthQueryOperationAuthorizationDenialIdentity;
-pub use denial::WorthQueryOperationAuthorizationDenialKind;
-pub use denial::WorthQueryOperationAuthorizationRefusalKind;
 pub use installed_policy::WorthQueryInstalledAuthorizationRegistry;
 pub use operation_scope_binding::WorthQueryOperationScopeBinding;
-pub use operation_scope_binding::WorthQueryOperationScopeEntityBinding;
 pub use retained_capability_support::WorthQueryCapabilitySupportCommitBasis;
 pub use retained_capability_support::WorthQueryCapabilitySupportRole;
 pub use retained_capability_support::WorthQueryRetainedCapabilitySupport;

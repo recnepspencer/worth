@@ -1,10 +1,11 @@
 //! Fund captured containers through the original request's retained-stage owner.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    admitted_capture::{self, CaptureStop, RetainedStorageDenial},
-    WorthQueryApplicationAttemptDenial as Denial,
+use crate::domain_computation::primary_graph::admitted_capture;
+use crate::domain_computation::primary_graph::admitted_capture::{
+    CaptureStop, RetainedStorageDenial,
 };
 use worth_execution::{LeaseDenial, MapKernelFailure, ScopeStop, WorkCeilingDenial};
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 pub struct CaptureRefusal {

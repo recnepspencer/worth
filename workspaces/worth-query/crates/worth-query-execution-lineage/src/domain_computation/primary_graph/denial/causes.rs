@@ -9,14 +9,14 @@ pub enum InstallationDenialCause {
         field: worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus,
         cause: worth_query_installation::facade::ApplicationValueEncodeDenial,
     },
-    Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
     InitialSchema(worth_relational::facade::runtime::RelationalInitialSchemaInstallationDenial),
     BridgeConditional(worth_runtime_bridge::facade::BridgeConditionalDenial),
     BridgeBuild(worth_runtime_bridge::facade::BridgeBuildError),
     ManagedSource(worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial),
     NativeRecovery(worth_relational::facade::durability::RelationalRecoveryStop),
     Content(worth_relational::facade::content::RelationalContentDenial),
-    Readiness(super::super::application_contribution::WorthQueryOutputReadinessContractDenial),
+    Readiness(worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial),
     NativeCommit {
         execution: crate::domain_computation::WorthQueryInvariantExecutionFailure,
     },
@@ -98,7 +98,7 @@ impl WorthQueryPrimaryGraphInstallationDenial {
     }
     pub fn authorization_cause(
         &self,
-    ) -> Option<&crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
         match self.cause.as_deref()? {
             InstallationDenialCause::Authorization(cause) => Some(cause),
@@ -107,7 +107,7 @@ impl WorthQueryPrimaryGraphInstallationDenial {
     }
     pub fn with_authorization_cause(
         mut self,
-        cause: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        cause: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     ) -> Self {
         self.cause = Some(Box::new(InstallationDenialCause::Authorization(cause)));
         self
@@ -149,7 +149,7 @@ impl WorthQueryPrimaryGraphInstallationDenial {
     }
     pub fn readiness_denial(
         &self,
-    ) -> Option<&super::super::application_contribution::WorthQueryOutputReadinessContractDenial>
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial>
     {
         match self.cause.as_deref()? {
             InstallationDenialCause::Readiness(denial) => Some(denial),

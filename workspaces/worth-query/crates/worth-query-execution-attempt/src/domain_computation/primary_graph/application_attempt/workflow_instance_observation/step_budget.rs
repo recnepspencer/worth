@@ -3,10 +3,9 @@
 //! spends it; closing writes none.
 
 use super::history::HistoryBasis;
-use super::{
-    ObservedWorkflowInstance, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind,
-};
+use super::ObservedWorkflowInstance;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// What a request observes a live instance for. Advancing writes a new
 /// transition and needs a free slot of the retained capacity; closing writes
@@ -58,7 +57,11 @@ impl ObservedWorkflowInstance {
         }
         let lineage_steps = usize::try_from(self.lineage_steps()).unwrap_or(usize::MAX);
         if self.live_membership.is_some()
-            && matches!(self.purpose, WorkflowInstanceObservationPurpose::Advance | WorkflowInstanceObservationPurpose::Migrate)
+            && matches!(
+                self.purpose,
+                WorkflowInstanceObservationPurpose::Advance
+                    | WorkflowInstanceObservationPurpose::Migrate
+            )
             && lineage_steps >= self.maximum_transitions
         {
             return Err(WorthQueryApplicationAttemptDenial::new(
@@ -77,10 +80,17 @@ pub(super) fn history_basis(
 ) -> HistoryBasis {
     match (live, purpose) {
         (false, _) => HistoryBasis::Ended,
-        (true, WorkflowInstanceObservationPurpose::Advance | WorkflowInstanceObservationPurpose::Migrate) => HistoryBasis::Advance {
+        (
+            true,
+            WorkflowInstanceObservationPurpose::Advance
+            | WorkflowInstanceObservationPurpose::Migrate,
+        ) => HistoryBasis::Advance {
             inherited_steps: usize::try_from(inherited_steps).unwrap_or(usize::MAX),
         },
-        (true, WorkflowInstanceObservationPurpose::Close | WorkflowInstanceObservationPurpose::Cancel) => HistoryBasis::Close,
+        (
+            true,
+            WorkflowInstanceObservationPurpose::Close | WorkflowInstanceObservationPurpose::Cancel,
+        ) => HistoryBasis::Close,
         (true, WorkflowInstanceObservationPurpose::ReadOnly) => HistoryBasis::ReadOnly,
     }
 }

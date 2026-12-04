@@ -1,7 +1,8 @@
 use super::{
-    denial, observed_optional_text, observed_u64, EntityId, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationObservedFact, WorthQueryWorkflowLayout,
+    denial, observed_optional_text, observed_u64, EntityId, WorthQueryApplicationObservedFact,
+    WorthQueryWorkflowLayout,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) fn read_global_actions(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

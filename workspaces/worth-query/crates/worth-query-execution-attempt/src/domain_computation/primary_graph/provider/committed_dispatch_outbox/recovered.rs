@@ -1,7 +1,8 @@
 //! Recovered correlation selects original artifacts; each read borrows the exact Native basis.
 use super::*;
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use std::collections::BTreeMap;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::{
@@ -339,11 +340,10 @@ pub(super) fn describe_observed(
     WorthQueryCommittedProductPublication::from_observed_home(original, signal_publication)
 }
 
-
 pub fn idempotency_denial(
-    cause: super::super::WorthQueryProviderIdempotencyResolutionDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
 ) -> Denial {
-    use super::super::WorthQueryProviderIdempotencyResolutionDenial as Source;
+    use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Source;
     match cause {
         Source::ExecutionDenied(cause) => Denial::ReadExecution(cause),
         Source::ForeignAffinity

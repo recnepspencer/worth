@@ -1,11 +1,9 @@
 //! Lifecycle refusals occur before either source or consequence is published.
-use super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage,
-};
+use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 impl WorthQueryApplicationCommitDenial {
     pub fn signing_lifecycle_attempt(
-        cause: crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         Self {
             kind: WorthQueryApplicationCommitDenialKind::SigningLifecycleObservation {
@@ -20,7 +18,7 @@ impl WorthQueryApplicationCommitDenial {
     }
     pub fn signing_lifecycle_observation_failure(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial> {
+    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
         match self.cause.as_deref() {
             Some(super::denial_cause::DenialCause::SigningLifecycleAttempt(cause)) => Some(cause),
             _ => None,

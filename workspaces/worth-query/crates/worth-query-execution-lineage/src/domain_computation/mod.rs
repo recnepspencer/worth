@@ -7,8 +7,7 @@ pub mod product_publication;
 pub use product_publication::{
     WorthQueryProductPreparationPending, WorthQueryProductPreparationRefused,
     WorthQueryProductStaleApplication, WorthQueryProductUnpublishedApplication,
-    WorthQueryProductUnpublishedRecovery, WorthQueryProductUnpublishedRecoveryReleaseDenial,
-    WorthQueryProductUnpublishedRecoveryReleaseFailure,
+    WorthQueryProductUnpublishedRecovery, WorthQueryProductUnpublishedRecoveryReleaseFailure,
 };
 
 pub use worth_query_execution_contracts::facade::runtime_time;

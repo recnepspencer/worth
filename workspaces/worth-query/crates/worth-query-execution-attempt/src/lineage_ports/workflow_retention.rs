@@ -12,9 +12,9 @@ use crate::domain_computation::primary_graph::workflow::{
         WorkflowInstanceProgressRetention,
     },
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryPrimaryGraphIntegrationHandle, WorthQueryWorkflowCompilationReuseCounters,
-    WorthQueryWorkflowInstanceProgressCounters,
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle;
+use worth_query_execution_contracts::facade::{
+    WorthQueryWorkflowCompilationReuseCounters, WorthQueryWorkflowInstanceProgressCounters,
 };
 
 pub struct WorkflowRetentionStore {

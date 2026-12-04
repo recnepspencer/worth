@@ -40,7 +40,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     Ok(super::super::super::inbound_publication::recovered::RecordedCompletionProgress::StaleReleased) => RecoveryStep::StaleReleased,
                     Err(cause) => RecoveryStep::Retain(
                         State::Recorded(continuation),
-                        Err(cause.into_inbound_denial()),
+                        Err(super::recorded_completion_denial::recorded_completion_denial(&cause)),
                     ),
                 }
             }

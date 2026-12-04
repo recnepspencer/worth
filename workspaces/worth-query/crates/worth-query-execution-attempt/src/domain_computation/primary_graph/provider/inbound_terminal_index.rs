@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial;
 
 pub mod canonical;
 pub mod provider_api;
@@ -23,10 +24,10 @@ use worth_runtime_world::facade::{
 
 use super::inbound_completion::WorthQueryCanonicalCompletionRow;
 use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryInboundOccurrenceClaims,
-    WorthQueryInboundTerminalOwnerResult,
+    WorthQueryInboundOccurrenceClaims, WorthQueryInboundTerminalOwnerResult,
 };
 use crate::domain_computation::primary_graph::provider::completion_provenance::WorthQueryCompletionProvenance;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryCanonicalInboundCompletion {
@@ -50,16 +51,6 @@ pub struct WorthQueryCanonicalInboundCompletion {
     completion_relational_commit: RelationalCommitReceipt,
     completion_world_commit: CompositeCommitIdentity,
     completion_attempt: CompositePublicationAttemptIdentity,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundTerminalIndexDenial {
-    SourceRead(super::WorthQueryCommittedDispatchOutboxReadDenial),
-    ReadRequest(worth_relational::facade::transactions::RelationalExecutionDenialCause),
-    IndexUnavailable,
-    ReconstructionWorkExhausted,
-    WorldPairMismatch,
-    NotExpired,
 }
 
 #[derive(Default)]
@@ -100,7 +91,7 @@ impl WorthQueryInboundTerminalIndex {
         terminal: &WorthQueryInboundTerminalOwnerResult,
         protection: RuntimeWorldPerformedPublicationProtection,
     ) -> Result<(), WorthQueryInboundTerminalIndexDenial> {
-        use WorthQueryInboundTerminalIndexDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
         let sealed = WorthQueryCanonicalInboundCompletion::seal(terminal)
             .ok_or(Denial::WorldPairMismatch)?;
         self.retain_sealed(sealed, protection)
@@ -111,7 +102,7 @@ impl WorthQueryInboundTerminalIndex {
         sealed: WorthQueryCanonicalInboundCompletion,
         protection: RuntimeWorldPerformedPublicationProtection,
     ) -> Result<(), WorthQueryInboundTerminalIndexDenial> {
-        use WorthQueryInboundTerminalIndexDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
         if protection.commit_identity() != sealed.completion_world_commit() {
             return Err(Denial::WorldPairMismatch);
         }

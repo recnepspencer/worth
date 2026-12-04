@@ -73,7 +73,7 @@ pub enum WorthQueryProducerObservationReadDenial {
     PredecessorBasisUnavailable,
     UndeclaredObservationRead,
     PredecessorMismatch,
-    Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
     Control(
         Box<
             crate::domain_computation::primary_graph::application_query::SourceQueryObservationStop,

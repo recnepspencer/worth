@@ -8,7 +8,7 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as 
 
 #[derive(Debug)]
 pub enum QueryHomeCustodyReadmissionDenial {
-    RecoveryClaim(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial),
+    RecoveryClaim(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial),
     CorrectionMaterial(crate::facade::correction_material::QueryCorrectionMaterialDenial),
     ProgramSupport(crate::facade::query_obligations::QueryObligationDenial),
     Activation(super::QueryHomeProgramActivationDenial),
@@ -17,9 +17,9 @@ pub enum QueryHomeCustodyReadmissionDenial {
     ),
     Correction(corrections::QueryHomeCorrectionLineageDenial),
     Dispatch(crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial),
-    DispatchOutbox(crate::domain_computation::primary_graph::provider::WorthQueryCommittedDispatchOutboxReadDenial),
+    DispatchOutbox(worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial),
     DispatchCapability(crate::domain_computation::execution_runtime::product_world::WorthQueryDurableStateAdmissionDenial),
-    Inbound(crate::domain_computation::primary_graph::provider::WorthQueryInboundTerminalIndexDenial),
+    Inbound(worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial),
     InboundCustody(crate::domain_computation::primary_graph::application_runtime::WorthQueryInboundAdmissionDenial),
     Execution(worth_execution::WorkCeilingDenial),
     World(RuntimeWorldServiceDenial<RuntimeWorldRecoveryDenial>),
@@ -159,9 +159,9 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
                     return Err(QueryHomeCustodyReadmissionRefused {
                         query: self,
                         cause: match cause {
-                            crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial::Material(cause) => QueryHomeCustodyReadmissionDenial::CorrectionMaterial(cause),
-                            crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial::ProgramSupport(cause) => QueryHomeCustodyReadmissionDenial::ProgramSupport(cause),
-                            crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial::World(cause) => QueryHomeCustodyReadmissionDenial::ProgramHistorySource(cause),
+                            worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial::Material(cause) => QueryHomeCustodyReadmissionDenial::CorrectionMaterial(cause),
+                            worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial::ProgramSupport(cause) => QueryHomeCustodyReadmissionDenial::ProgramSupport(cause),
+                            worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial::World(cause) => QueryHomeCustodyReadmissionDenial::ProgramHistorySource(cause),
                         },
                     })
                 }
@@ -341,9 +341,9 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
             return Err(QueryHomeCustodyReadmissionRefused {
                 query: self,
                 cause: match cause {
-                    crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial::Material(cause) => QueryHomeCustodyReadmissionDenial::CorrectionMaterial(cause),
-                    crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial::ProgramSupport(cause) => QueryHomeCustodyReadmissionDenial::ProgramSupport(cause),
-                    crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial::World(cause) => QueryHomeCustodyReadmissionDenial::ProgramHistorySource(cause),
+                    worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial::Material(cause) => QueryHomeCustodyReadmissionDenial::CorrectionMaterial(cause),
+                    worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial::ProgramSupport(cause) => QueryHomeCustodyReadmissionDenial::ProgramSupport(cause),
+                    worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial::World(cause) => QueryHomeCustodyReadmissionDenial::ProgramHistorySource(cause),
                 },
             });
         }

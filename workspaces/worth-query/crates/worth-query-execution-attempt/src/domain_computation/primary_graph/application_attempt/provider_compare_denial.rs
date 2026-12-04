@@ -1,10 +1,9 @@
 //! Provider compare refusals retain their cause at the application boundary.
 use super::provider_execution::WorthQueryProviderProgressionOutcome as Progression;
-use super::{
-    WorthQueryApplicationCommitDenial as Denial, WorthQueryApplicationCommitDenialStage as Stage,
-};
+use super::WorthQueryApplicationCommitDenial as Denial;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::domain_computation::WorthQueryProviderCompareAndCommitDenial as Compare;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
 
 pub fn provider_compare_denied(denial: Compare) -> Progression {
     let denial = match denial {

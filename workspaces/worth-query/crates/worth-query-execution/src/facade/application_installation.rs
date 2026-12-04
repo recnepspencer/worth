@@ -12,17 +12,19 @@ pub use crate::domain_computation::primary_graph::application_installation::{
     WorthQueryApplicationProgramRoster, WorthQueryBoundedApplicationLimits,
     WorthQueryHomeRetirementAdvance, WorthQueryPreparedHomeQuery,
     WorthQueryProgramApplicationRuntime, WorthQueryProgramOutputAdvance, WorthQueryProgramOwner,
-    WorthQueryProgramRootDemand, WorthQueryProgramSupportRetirementFailure,
-    WorthQueryProgramSupportRetirementReceipt, WorthQueryReadmittedApplicationPreview,
-    WorthQueryRecoveredProgramOutputSource, WorthQueryRetiredHomeQuery,
-    WorthQueryRetiringHomeQuery, WorthQuerySelectedProgramOwner,
-    WorthQuerySelectedProgramOwnerDenial, WorthQuerySettledProgramOutput,
-    WorthQuerySigningOwnerInstallationDenial, WorthQuerySupportedProgramHandle,
-    WorthQueryUnpublishedProgramOutputSource, WorthQueryWorkflowApplicationRuntime,
-    WorthQueryWorkflowRuntimeBindingDenial, WorthQueryWorkflowRuntimeBindingRefusal,
-    WorthQueryWorkflowRuntimeConfiguration, WorthQueryWorkflowVocabulary,
+    WorthQueryProgramRootDemand, WorthQueryProgramSupportRetirementReceipt,
+    WorthQueryReadmittedApplicationPreview, WorthQueryRecoveredProgramOutputSource,
+    WorthQueryRetiredHomeQuery, WorthQueryRetiringHomeQuery, WorthQuerySelectedProgramOwner,
+    WorthQuerySettledProgramOutput, WorthQuerySigningOwnerInstallationDenial,
+    WorthQuerySupportedProgramHandle, WorthQueryUnpublishedProgramOutputSource,
+    WorthQueryWorkflowApplicationRuntime, WorthQueryWorkflowRuntimeBindingDenial,
+    WorthQueryWorkflowRuntimeBindingRefusal, WorthQueryWorkflowRuntimeConfiguration,
+    WorthQueryWorkflowVocabulary,
 };
 pub use worth_foundational::facade::{ApplicationBuildIdentity, InvalidApplicationBuildIdentity};
+pub use worth_query_execution_contracts::facade::{
+    WorthQueryProgramSupportRetirementFailure, WorthQuerySelectedProgramOwnerDenial,
+};
 
 // Actual result vocabulary returned by the application preview lifecycle.
 pub use worth_runtime_bridge::facade::FinishedBridgePreviewSession;

@@ -122,7 +122,7 @@ pub fn managed_authority_rejection(
             authorization,
             execution,
         } => {
-            use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind as Attempt;
+            use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Attempt;
             authorization.is_some()
                 || execution.is_some()
                 || matches!(

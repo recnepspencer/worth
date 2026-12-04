@@ -9,11 +9,12 @@ use worth_query_installation::facade::{ApplicationRelationRef, OperationReads, O
 
 use super::super::application_attempt::OutputRoleUse;
 use super::super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectEntity, WorthQueryApplicationEffectProgramBuilder,
     WorthQueryInvariantMutationTarget,
 };
 use super::invariant::HandlerInterruption;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 mod aspect_removal;
 mod content;

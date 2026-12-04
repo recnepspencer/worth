@@ -1,9 +1,9 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityDelegationRule, ApplicationCapabilityRelationDimension,
     ApplicationCapabilitySelfGrantRule, ErasedApplicationCapabilityContract,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_relational::facade::authorization::{
     RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection,
 };
@@ -13,8 +13,8 @@ use crate::domain_computation::authorization::capability_binding_lowering::{
     field_locator, kind, relation,
 };
 use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct WorthQueryCapabilityDelegationBindings {
     pub rule: ApplicationCapabilityDelegationRule,
@@ -60,7 +60,7 @@ impl WorthQueryCapabilityDelegationBindings {
     ) -> Result<&WorthQueryCapabilityLineageBindings, WorthQueryOperationAuthorizationDenial> {
         self.lineage.as_ref().ok_or_else(|| {
             WorthQueryOperationAuthorizationDenial::new(
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                     AuthorizationRefusal::DelegationRejected,
                 ),
                 capability,
@@ -80,7 +80,7 @@ impl WorthQueryCapabilityDelegationBindings {
             .zip(self.not_after.as_ref())
             .ok_or_else(|| {
                 WorthQueryOperationAuthorizationDenial::new(
-                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                         AuthorizationRefusal::DelegationRejected,
                     ),
                     capability,
@@ -215,7 +215,7 @@ impl WorthQueryCapabilityDelegationBindings {
                     );
                     if revoked_status.0 != active_status.0 || revoked_status.1 == active_status.1 {
                         return Err(WorthQueryOperationAuthorizationDenial::new(
-                            crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::InconsistentDecision),
+                            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::InconsistentDecision),
                             contract.name(),
                         ));
                     }

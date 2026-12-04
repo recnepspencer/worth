@@ -98,7 +98,7 @@ pub mod applied;
 pub use applied::VerifiedAppliedParent;
 fn source_identity_matches(
     candidate: &WorthQueryRetainedOutputCandidate,
-    runtime: crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity,
+    runtime: worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
     checkpoint: crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity,
 ) -> bool {
     use crate::domain_computation::primary_graph::output_lineage::RecordedSourceIdentity;
@@ -165,7 +165,7 @@ pub(super) fn has_committed_ready<S, F>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     source: &WorthQueryObservedSource<FamilySourceQuery<S, F>>,
     observation: &crate::basis::WorthQueryProductBranchReadIdentity,
-    scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     candidate: &WorthQueryRetainedOutputCandidate,
     selected: &WorthQuerySelectedApplicationProducer,
 ) -> bool

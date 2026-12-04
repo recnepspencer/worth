@@ -14,11 +14,11 @@ use super::super::CoveredSourcePublication;
 use super::super::RecordedSettlementIdentity;
 use super::super::SemanticSource;
 use super::super::SourcePublication;
-use super::derived::SettlementRegistrationStop;
-use super::mark_state::FullVerificationReason;
 use super::mark_state::MarkState;
 use super::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::application_contribution::OutputSourceAddress;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PublicationSourceKey {
@@ -63,13 +63,10 @@ pub struct ObservedSourcePublication {
     pub address: Arc<OutputSourceAddress>,
     pub state: Arc<SourcePublicationState>,
     candidate: Option<Arc<dyn ObservedOutputCandidateBacking>>,
-    source_epoch: crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity,
-    read_closure:
-        Arc<dyn crate::ports::SourceReadClosurePort>,
+    source_epoch: worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
+    read_closure: Arc<dyn crate::ports::SourceReadClosurePort>,
     selected: PositionedRelationalSnapshot,
     owner: std::sync::Weak<dyn observation::SourcePublicationReader>,
-
-
 }
 
 pub mod registration;

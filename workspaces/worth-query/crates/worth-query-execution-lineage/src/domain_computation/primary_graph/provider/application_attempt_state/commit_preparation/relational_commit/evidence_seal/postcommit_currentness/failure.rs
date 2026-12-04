@@ -1,7 +1,7 @@
 //! One public reason, with its private post-effect registration requirement.
 use super::RebaseVerificationReason as Reason;
-use crate::domain_computation::primary_graph::application_attempt::IndexedSelectionReobserveDenial as Indexed;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason as Registration;
+use worth_query_execution_contracts::facade::FullVerificationReason as Registration;
+use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial as Indexed;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RebaseVerificationFailure {

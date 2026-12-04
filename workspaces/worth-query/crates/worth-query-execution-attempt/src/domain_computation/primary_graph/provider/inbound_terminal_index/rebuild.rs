@@ -6,8 +6,8 @@ use super::source::InboundTerminalSourcePage;
 
 use super::{
     TerminalRebuildState, WorthQueryCanonicalInboundCompletion, WorthQueryInboundTerminalIndex,
-    WorthQueryInboundTerminalIndexDenial,
 };
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial;
 
 impl WorthQueryInboundTerminalIndex {
     pub(super) fn reconstruction_page(
@@ -49,12 +49,10 @@ impl WorthQueryInboundTerminalIndex {
     pub(super) fn advance_reconstruction(
         &self,
         generation: u64,
-        next: Option<
-            crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
-        >,
+        next: Option<worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity>,
         rows: impl IntoIterator<Item = WorthQueryCanonicalInboundCompletion>,
     ) -> Result<bool, WorthQueryInboundTerminalIndexDenial> {
-        use WorthQueryInboundTerminalIndexDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
         let mut state = self
             .state
             .lock()

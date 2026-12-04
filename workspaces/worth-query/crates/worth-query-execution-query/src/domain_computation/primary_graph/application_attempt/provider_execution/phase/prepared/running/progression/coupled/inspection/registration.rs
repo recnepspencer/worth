@@ -1,10 +1,9 @@
 //! One nominal mutation admission retains its real registered session through inspection.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::registered::RegisteredProviderAttemptRuntimeExt as _;
-use crate::domain_computation::{
-    WorthQueryInvariantExecutionFailure,
-    primary_graph::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialStage},
-};
+use crate::domain_computation::WorthQueryInvariantExecutionFailure;
+use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 pub struct InspectedRegistration<'run> {
     pub custody: CoupledWriterCustody,
     pub inspection: crate::domain_computation::WorthQueryStagedProviderCandidate<'run>,

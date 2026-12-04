@@ -1,11 +1,8 @@
 //! Recorded correction relationships, plus reproducible native index selectors.
 use super::*;
-use {
-    crate::domain_computation::application_aftermath::{
-        WorthQueryCorrectionSourceCoordinates, WorthQueryRecordedCorrectionSource,
-    },
-    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
-};
+use crate::domain_computation::application_aftermath::WorthQueryRecordedCorrectionSource;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
 
 pub(super) fn selector(source: &WorthQueryCorrectionSourceCoordinates) -> AspectValue {
     // Branch length makes the scalar tuple unambiguous even for punctuation in a branch name.
@@ -59,7 +56,7 @@ struct Selector<'a> {
     owner: worth_foundational::facade::WorldOwnerCoordinate,
     commit: u64,
     receipt: &'a worth_relational::facade::history::RelationalCommitReceipt,
-    member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+    member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
 }
 /// `stage:` + a u64 ordinal + `:` + 64 hex digits.
 const MEMBER_TEXT_BOUND: u64 = 6 + 20 + 1 + 64;

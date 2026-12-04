@@ -1,18 +1,15 @@
 //! Immutable original revision: native funded storage, never a permission or hash issuer.
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        observe_field_value_borrowed, WorthQueryApplicationAttemptDenial as Attempt,
-        WorthQueryApplicationAttemptDenialKind as Kind,
-    },
-    program_occurrence::WorthQueryInstalledProgramSupport,
-    workflow::schema::{
-        version::{WORKFLOW_BIRTH_FACT_PROTOCOL_VERSION, WORKFLOW_INSTANCE_FACT_PROTOCOL_VERSION},
-        WorthQueryWorkflowLayout,
-    },
+use crate::domain_computation::primary_graph::application_attempt::observe_field_value_borrowed;
+use crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport;
+use crate::domain_computation::primary_graph::workflow::schema::version::{
+    WORKFLOW_BIRTH_FACT_PROTOCOL_VERSION, WORKFLOW_INSTANCE_FACT_PROTOCOL_VERSION,
 };
+use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use worth_execution::{ExecutionByteBuffer, ExecutionRequest};
 use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::{
     identity::EntityId,
     runtime::{RelationalPinnedReadAdmissionDenial, RelationalRuntime},

@@ -131,7 +131,7 @@ impl WorthQueryRequestedElevation {
         subject: &str,
     ) -> Result<
         crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     > {
         self.binding.apply_current_support(current, access, subject)
     }
@@ -197,7 +197,7 @@ pub fn requested_outcome(
         WorthQueryApplicationCommitOutcome::OutputAdopted(_) => {
             WorthQueryElevationRequestOutcome::Denied(
                 WorthQueryApplicationCommitDenial::provider_rejected_with_detail(
-                    super::WorthQueryApplicationCommitDenialStage::ProviderCommit,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderCommit,
                     "producer output adoption cannot fulfill this authored transition",
                 ),
             )

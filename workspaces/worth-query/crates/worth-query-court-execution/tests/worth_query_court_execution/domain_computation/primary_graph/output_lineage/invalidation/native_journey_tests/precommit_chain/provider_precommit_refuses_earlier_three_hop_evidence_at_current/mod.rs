@@ -49,7 +49,7 @@ fn provider_precommit_refuses_earlier_three_hop_evidence_at_current_submission()
         .unwrap()
         .clone();
     let source = |output_binding| {
-        SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity().clone(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity), output_binding)
+        SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity().clone(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), output_binding)
     };
     let a = RecordedSettlementIdentity::retain_for_test(
         &source(OutputBindingIdentity::declared_for_test("StatusOutput")),

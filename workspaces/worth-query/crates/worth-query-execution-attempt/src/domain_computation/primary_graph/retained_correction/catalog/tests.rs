@@ -1,7 +1,7 @@
 //! Value-level grammar and fold laws; these tests issue no original authority.
 use super::*;
-use crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember as Member;
 use std::num::NonZeroU64;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember as Member;
 const PRIMARY: Member = Member::Primary;
 use worth_foundational::facade::{
     DurableWorldOwnerIdentity, RetentionClass, WorldOwnerSlotIdentity,

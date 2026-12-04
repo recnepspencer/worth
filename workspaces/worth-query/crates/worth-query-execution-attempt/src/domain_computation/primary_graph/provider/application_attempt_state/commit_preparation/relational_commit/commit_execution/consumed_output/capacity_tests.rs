@@ -1,13 +1,13 @@
 //! Exact precommit capacity evidence survives the existing provider mapping.
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::provider_compare_denial::provider_session_denied;
 use crate::domain_computation::primary_graph::{
-    application_attempt::provider_compare_denial::provider_session_denied,
     VerificationCapacityStop as Capacity, WorthQueryApplicationCommitDenialKind as Kind,
-    WorthQueryApplicationCommitDenialStage as Stage,
 };
 use crate::domain_computation::{
     WorthQueryProviderSessionDenialKind as ProviderKind, WorthQueryProviderSessionRecoveryPosture,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
 use worth_relational::facade::mvcc::CompanionPreflightStop as Stop;
 
 #[test]

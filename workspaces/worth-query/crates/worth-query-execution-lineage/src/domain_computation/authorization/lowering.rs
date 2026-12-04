@@ -2,7 +2,8 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationAuthorizationComparison, ApplicationAuthorizationTraversalMode,
 };
 use worth_query_installation::facade::{
-    ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect, ApplicationAuthorizationTraversalDirection,
+    ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect,
+    ApplicationAuthorizationTraversalDirection,
 };
 use worth_relational::facade::authorization::{
     RelationalAuthorizationFieldComparison, RelationalAuthorizationFieldConstraint,
@@ -11,8 +12,9 @@ use worth_relational::facade::authorization::{
     RelationalAuthorizationTraversalDirection, RelationalAuthorizationTraversalMode,
 };
 
-use super::{authorization_denial, WorthQueryOperationAuthorizationDenial};
+use super::authorization_denial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn lower_authorization_path(
     layout: &WorthQueryPrimaryGraphLayout,

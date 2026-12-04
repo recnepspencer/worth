@@ -15,12 +15,11 @@ use crate::domain_computation::application_aftermath::{
     WorthQueryExternalEffectTransport, WorthQueryPerformedExternalRedispatch,
     WorthQueryRecoveryEffectAuthority, WorthQueryRecoveryHandle,
 };
-use crate::domain_computation::authorization::{
-    WorthQueryAdmissionLapse, WorthQueryAdmittedApplicationOperation,
-};
-use crate::domain_computation::primary_graph::application_runtime::WorthQueryTerminalEffectRefusal;
+use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
+use worth_query_execution_contracts::facade::WorthQueryTerminalEffectRefusal;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::{ApplicationSchema, InstalledAftermathRecoveryContract};
 
@@ -59,7 +58,7 @@ where
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
     ) -> Result<WorthQueryPerformedExternalRedispatch, WorthQueryExternalRedispatchDenial> {
         match self.runtime.product_runtime.owner_ref().owner_identity().admit_incarnation(handle.home_owner()) {
-            Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(WorthQueryExternalRedispatchDenial::FreshAuthority(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenialKind::StaleIncarnation)),
+            Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(WorthQueryExternalRedispatchDenial::FreshAuthority(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation)),
             Err(worth_proof::HomeIncarnationDenial::ForeignHome) | Ok(()) => {}
         }
         let request = phase
@@ -90,7 +89,7 @@ where
             .admit_home_owner(self.runtime.product_runtime.owner_ref().owner_identity())
             .map_err(|denial| WorthQueryExternalRedispatchDenial::FreshAuthority(denial.kind()))?;
         admission.refuse_stale_home_authority(self.runtime.product_runtime.owner_ref().owner_identity())
-            .map_err(|_| WorthQueryExternalRedispatchDenial::FreshAuthority(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenialKind::StaleIncarnation))?;
+            .map_err(|_| WorthQueryExternalRedispatchDenial::FreshAuthority(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation))?;
         if let Some(lapse) = admission.current_authority_lapse() {
             return Err(match lapse {
                 WorthQueryAdmissionLapse::Cancelled => {

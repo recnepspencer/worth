@@ -3,6 +3,7 @@ use super::super::super::native_field_contract::FieldExpectation;
 use super::super::WorthQueryApplicationConditionalPackageContract;
 use super::*;
 use worth_query_declaration::facade::application_schema as schema;
+use worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryReadinessFieldUse {
@@ -216,10 +217,7 @@ fn field_denial(
     locus: schema::ApplicationFieldBindingLocus,
     detail: &str,
 ) -> WorthQueryOutputReadinessContractDenial {
-    WorthQueryOutputReadinessContractDenial {
-        detail: detail.into(),
-        locus: Some(locus),
-    }
+    WorthQueryOutputReadinessContractDenial::from_field(locus, detail.into())
 }
 
 mod court_doors_for_test;

@@ -16,11 +16,12 @@ use worth_relational::facade::{
     identity::KindId,
 };
 
+use super::authorization_denial;
 use super::capability_registry::{
     field_binding, WorthQueryCapabilityContextAnchor, WorthQueryCapabilityRequestBindings,
 };
-use super::{authorization_denial, WorthQueryOperationAuthorizationDenial};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn capability_principal(
     contract: &ErasedApplicationCapabilityContract,

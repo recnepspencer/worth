@@ -2,11 +2,10 @@
 use super::*;
 use crate::domain_computation::primary_graph::query_obligations::history::journal_readmission::QueryObligationHistoryJournalReadmissionExt;
 use crate::domain_computation::primary_graph::query_obligations::history::original_expiry::QueryObligationHistoryOriginalExpiryExt;
+use crate::domain_computation::primary_graph::query_obligations::history::QueryObligationHistory;
 use crate::domain_computation::primary_graph::query_obligations::QueryObligationsMedium;
-use crate::domain_computation::primary_graph::{
-    query_obligations::history::QueryObligationHistory, retained_correction::MaterialPublication,
-    WorthQueryCorrectionRetentionDenial as Failure,
-};
+use crate::domain_computation::primary_graph::retained_correction::MaterialPublication;
+use worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial as Failure;
 impl WorthQueryPrimaryGraphProvider {
     fn material_retention(
         &self,
@@ -39,7 +38,7 @@ impl WorthQueryPrimaryGraphProvider {
     pub fn expire_optional_correction_material(
         &self,
         originals: &WorldProgramActivationHistory,
-        coordinates: &crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceCoordinates,
+        coordinates: &worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Failure> {
         let owner = self

@@ -255,7 +255,7 @@ fn checkpoint_record_with_source(
             let partition = stable.source_partition_identity()?;
             let exact_source = stable.source_identity()
                 == Some(crate::domain_computation::primary_graph::output_lineage::RecordedSourceIdentity::Runtime(
-                    crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity::new(
+                    worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity::new(
                         key.source.runtime_idempotency_identity(),
                     ),
                 ));
@@ -281,14 +281,12 @@ fn checkpoint_record_with_source(
                 stable.output_correspondence().binding_type(),
             ))
         }
-        WorthQueryAcceptedOutputAuthority::Restored(restored) => {
-            Some((
-                match &restored.origin {
-                    RestoredOutputOrigin::Checkpoint(checkpoint) => checkpoint.clone()
-                },
-                None,
-                restored.correspondence.binding_type(),
-            ))
-        }
+        WorthQueryAcceptedOutputAuthority::Restored(restored) => Some((
+            match &restored.origin {
+                RestoredOutputOrigin::Checkpoint(checkpoint) => checkpoint.clone(),
+            },
+            None,
+            restored.correspondence.binding_type(),
+        )),
     }
 }

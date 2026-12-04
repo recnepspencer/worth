@@ -12,7 +12,6 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
-use super::super::invalidation::FullVerificationReason;
 use super::super::invalidation::SourceSettlementCurrentness;
 use super::super::PreparedInputReuseKey;
 use super::PreparedInputCutoffBasis;
@@ -23,9 +22,10 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
 use crate::domain_computation::primary_graph::application_contribution::MatchedRequiredPredecessors;
 use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 /// What the cutoff does not verify: a row still in its checkpoint posture,
 /// and a settlement no mark row answers for under the selected source.

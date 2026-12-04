@@ -1,6 +1,6 @@
-use super::super::retained_decision_facts::StoreDenial;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn check_request_live(
     request: &WorthQueryRequestScope,

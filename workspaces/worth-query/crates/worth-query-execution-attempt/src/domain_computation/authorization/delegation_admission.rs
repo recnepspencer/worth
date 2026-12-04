@@ -1,16 +1,15 @@
 //! Bounded Query-owned capability delegation progression.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
 
 use super::capability_observation::WorthQueryObservedCapabilityDecision;
 use super::capability_registry::WorthQueryInstalledCapabilityPlan;
 use super::decision_facts::WorthQueryDelegationDecisionFact;
 use super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use super::{
-    WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind, WorthQueryRuntimeTimeSample,
-};
+use super::{WorthQueryAuthorizationDecisionFact, WorthQueryRuntimeTimeSample};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod observation;
 use observation::{denial, observe_lineage, observe_policy};

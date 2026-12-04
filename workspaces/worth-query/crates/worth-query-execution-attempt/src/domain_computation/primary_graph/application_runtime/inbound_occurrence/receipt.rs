@@ -1,43 +1,11 @@
 //! Envelope-bound accepted or terminal result for a transport custodian.
 
 use sha2::{Digest, Sha256};
+use worth_query_execution_contracts::facade::WorthQueryInboundPendingReason;
 
 use crate::domain_computation::application_aftermath::{
     WorthQueryAcceptedInboundOccurrence, WorthQueryInboundOccurrenceClaims,
 };
-
-/// Retained work preventing an accepted occurrence from finishing now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundPendingReason {
-    ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
-    PublicationAtCapacity,
-    PublicationInProgress,
-    RetainedUnpublished,
-    SourceRevoked,
-    OwnerRetryRequired,
-    /// Accepted custody remains pending; the execution owner refused preparation.
-    ExecutionDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
-        kind: crate::domain_computation::WorthQueryProviderSessionDenialKind,
-    },
-    /// Accepted custody remains pending after a preparation control stop.
-    ExecutionControlStopped {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
-        kind: crate::domain_computation::WorthQueryProviderSessionControlStopKind,
-    },
-    AllocationDenied {
-        stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage,
-        kind: worth_execution::ExecutionAllocationDenialClass,
-        requested_payload_bytes: Option<u64>,
-    },
-    StagingCardinalityOverflow,
-    InputDirectoryAllocationDenied {
-        requested_batches: usize,
-    },
-    TerminalCleanupUnavailable,
-    RecoveryUnavailable,
-    CorrelationConflict,
-}
 
 /// Exact envelope-bound result for Bank's private custody ACK signer. It does
 /// not confer completion authority on the caller.

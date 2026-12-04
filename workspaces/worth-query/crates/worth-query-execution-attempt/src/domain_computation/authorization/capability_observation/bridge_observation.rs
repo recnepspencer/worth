@@ -10,7 +10,7 @@ use super::super::capability_registry::{
     WorthQueryCapabilityRequestValueAxis, WorthQueryInstalledCapabilityPlan,
 };
 use super::super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use super::super::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn lower_bridge_observation(
     installed: &WorthQueryInstalledCapabilityPlan,

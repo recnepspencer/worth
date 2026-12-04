@@ -5,10 +5,10 @@ use worth_query_installation::facade::OperationLinks;
 use worth_query_installation::facade::OperationReads;
 use worth_query_installation::facade::OperationUnlinks;
 
-use super::WorthQueryApplicationAttemptDenial;
 use super::WorthQueryApplicationEffectEntity;
 use super::WorthQueryApplicationEffectProgramBuilder;
 use crate::domain_computation::primary_graph::WorthQueryObservedApplicationRelation;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>

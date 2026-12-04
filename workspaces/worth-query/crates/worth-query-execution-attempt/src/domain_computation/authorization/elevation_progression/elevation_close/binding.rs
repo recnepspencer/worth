@@ -5,8 +5,8 @@ use worth_query_installation::facade::{
 use worth_relational::facade::identity::EntityId;
 
 use super::WorthQueryElevationCloseDraft;
-use crate::domain_computation::primary_graph::application_attempt::elevation_closure::WorthQueryElevationClosureKind;
 use crate::domain_computation::primary_graph::WorthQueryApprovedElevation;
+use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 
 #[derive(Debug)]
 pub struct WorthQueryElevationCloseBinding {

@@ -6,10 +6,10 @@ use super::denial;
 use crate::domain_computation::authorization::WorthQueryPrincipalCurrentnessDependency;
 use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationQueryAdmissionDenialKind;
 use crate::domain_computation::primary_graph::capture_principal_currentness_admitted;
-use crate::domain_computation::primary_graph::PrincipalCurrentnessCaptureStop;
 use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
+use worth_query_execution_contracts::facade::PrincipalCurrentnessCaptureStop;
 
 pub fn capture<Schema, Principal, PrincipalIdentity>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,

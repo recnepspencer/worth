@@ -5,9 +5,9 @@ mod candidate;
 pub mod issued_principal;
 #[path = "admitted/native.rs"]
 mod native;
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 pub use candidate::WorthQueryCandidatePrincipalRefusal;
 pub use issued_principal::WorthQueryIssuedSelectedPrincipal;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 
 use worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind;
 

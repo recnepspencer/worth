@@ -3939,6 +3939,7 @@ dependencies = [
 name = "worth-query-execution-contracts"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "worth-execution",
  "worth-foundational",
  "worth-proof",
@@ -4099,6 +4100,7 @@ dependencies = [
  "worth-query-execution-diagnostics",
  "worth-query-execution-foundation",
  "worth-query-execution-layout",
+ "worth-query-execution-naming",
  "worth-query-execution-obligations",
  "worth-query-installation",
  "worth-relational",

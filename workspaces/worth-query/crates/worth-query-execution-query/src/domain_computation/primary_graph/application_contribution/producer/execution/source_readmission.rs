@@ -20,7 +20,6 @@ use super::SourceValue;
 use super::WorthQueryApplicationProducerBinding;
 use super::WorthQueryOutputDemandDenialKind;
 use crate::basis::WorthQueryProductBranch;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementRegistrationStop;
 use crate::domain_computation::primary_graph::output_lineage::AcceptedCurrentCandidate;
 use crate::domain_computation::primary_graph::output_lineage::CurrentAcceptedResult;
 use crate::domain_computation::primary_graph::output_lineage::CurrentAcceptedStop;
@@ -34,6 +33,7 @@ use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionMode;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 mod current_product;
 mod query_execution;

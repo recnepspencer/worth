@@ -1,4 +1,3 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::{
     application_query::{
         graph_read_plan_binding::WorthQueryQueryIndexPosture,
@@ -10,6 +9,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 mod freshness_denial;
 use freshness_denial::freshness_denial;
@@ -26,7 +26,7 @@ pub use selected_read::{
 pub enum WorthQueryAuthorizedApplicationReadDenial {
     StalePrincipal,
     ScopeFreshness(super::WorthQueryScopeFreshnessDiagnostic),
-    Authorization(crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
     Read(WorthQueryApplicationReadExecutionDenial),
     Session,
 }
@@ -201,11 +201,11 @@ where
     plan.authorization
         .validate_currentness_in(execution, runtime, current, application.runtime.authorization.bridge())
         .map_err(|kind| match kind {
-            crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::StalePrincipal) => {
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::StalePrincipal) => {
                 WorthQueryAuthorizedApplicationReadDenial::StalePrincipal
             }
             kind => WorthQueryAuthorizedApplicationReadDenial::Authorization(
-                crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
                     kind,
                     plan.query.name(),
                 ),
@@ -216,7 +216,7 @@ where
             .validate_currentness_in(execution, runtime, current, application.runtime.authorization.bridge())
             .map_err(|kind| {
                 WorthQueryAuthorizedApplicationReadDenial::Authorization(
-                    crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::new(
+                    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
                         kind,
                         plan.query.name(),
                     ),
@@ -232,7 +232,7 @@ where
         plan.scope.entity_id(),
     ) {
         return Err(WorthQueryAuthorizedApplicationReadDenial::Authorization(
-            crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial::inconsistent(
+            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::inconsistent(
                 plan.query.name(),
             ),
         ));

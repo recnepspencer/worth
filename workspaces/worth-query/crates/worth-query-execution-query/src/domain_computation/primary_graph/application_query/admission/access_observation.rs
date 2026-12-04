@@ -140,7 +140,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 }
 
 fn map_authorization_denial(
-    authorization: crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenial,
+    authorization: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
 ) -> WorthQueryApplicationQueryAdmissionDenial {
     WorthQueryApplicationQueryAdmissionDenial::from_authorization(authorization)
 }

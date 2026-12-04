@@ -10,7 +10,7 @@ pub fn admit(
     registry: &WorthQueryOutputDemandRegistry,
     key: &WorthQueryOutputDemandKey,
 ) -> WorthQueryOutputDemandInterest {
-    registry.admit_for_test(key.clone(), None, worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1)), occurrence(), worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::DemandAdmissionKind::Ordinary, None, None).map(|(interest, _pause)| interest).unwrap()
+    registry.admit_for_test(key.clone(), None, worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1)), occurrence(), worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::DemandAdmissionKind::Ordinary, None, None).map(|(interest, _pause)| interest).unwrap()
 }
 
 pub fn publish(

@@ -1,9 +1,9 @@
 //! Native non-driving assessment of one actual selected publication.
 use super::consumed_output::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification as ResultMeaning;
 use crate::domain_computation::primary_graph::output_lineage::WorthQueryCurrentOutputCandidate;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification as ResultMeaning;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
 pub mod dependencies;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
@@ -16,11 +16,20 @@ pub struct ObservedOutputCandidate {
     dependencies: dependencies::PostingDependencies,
 }
 struct CandidateEvidence {
-    observed_source_facts: crate::domain_computation::primary_graph::output_lineage::RetainedSourceFacts,
-    settlement_identity: Arc<crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity>,
+    observed_source_facts:
+        crate::domain_computation::primary_graph::output_lineage::RetainedSourceFacts,
+    settlement_identity:
+        Arc<crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity>,
     consumed_outputs: Arc<[ConsumedOutputEvidence]>,
-    verification_requirement: Option<crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason>,
-    native_output_witness: Option<Arc<std::sync::OnceLock<crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness>>>,
+    verification_requirement:
+        Option<worth_query_execution_contracts::facade::FullVerificationReason>,
+    native_output_witness: Option<
+        Arc<
+            std::sync::OnceLock<
+                crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness,
+            >,
+        >,
+    >,
 }
 impl ObservedOutputCandidate {
     pub fn issue(
@@ -125,4 +134,4 @@ impl ObservedOutputCandidate {
     }
 }
 
-use crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture;
+use worth_query_execution_contracts::facade::ObservedOutputPosture;

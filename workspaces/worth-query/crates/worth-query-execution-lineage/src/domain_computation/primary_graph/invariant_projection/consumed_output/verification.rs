@@ -25,13 +25,13 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::ConsumedOutputCurrentness;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::DirtyReverification;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementVerificationStop;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 pub use capacity_stop::VerificationCapacityStop;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub use work_budget::map_admission_stop;
 pub use work_budget::map_verification_stop;
@@ -84,13 +84,14 @@ impl<'a> From<&'a ConsumedOutputEvidence> for EvidenceView<'a> {
     }
 }
 
-impl ConsumedOutputVerification {
-    fn driving(self) -> Result<Self, ConsumedOutputVerificationStop> {
-        match self {
-            Self::PendingUpstream => Err(ConsumedOutputVerificationStop::PendingUpstream),
-            Self::ChangedOutput | Self::Unaligned => Ok(Self::ChangedUpstream),
-            other => Ok(other),
-        }
+fn driving(
+    verification: ConsumedOutputVerification,
+) -> Result<ConsumedOutputVerification, ConsumedOutputVerificationStop> {
+    use worth_query_execution_contracts::facade::ConsumedOutputVerification as V;
+    match verification {
+        V::PendingUpstream => Err(ConsumedOutputVerificationStop::PendingUpstream),
+        V::ChangedOutput | V::Unaligned => Ok(V::ChangedUpstream),
+        other => Ok(other),
     }
 }
 
@@ -121,7 +122,7 @@ impl ConsumedOutputEvidence {
         snapshot: &SnapshotHandle,
         selected: &PositionedRelationalSnapshot,
     ) -> Result<ConsumedOutputVerification, ConsumedOutputVerificationStop> {
-        Self::observe_views(execution, roots, owner, runtime, snapshot, selected)?.driving()
+        Self::observe_views(execution, roots, owner, runtime, snapshot, selected).and_then(driving)
     }
 
     fn observe_views<'a>(
@@ -239,6 +240,6 @@ impl ConsumedOutputEvidence {
 
 mod court_doors_for_test;
 
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;

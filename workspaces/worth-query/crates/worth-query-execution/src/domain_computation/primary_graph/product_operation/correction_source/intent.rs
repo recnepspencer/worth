@@ -24,7 +24,7 @@ impl WorthQueryCorrectionIntentRuntimeExt for WorthQueryCorrectionIntent {
         command_key: &WorthQueryCorrectionCommandKey,
         lineage: &crate::domain_computation::application_aftermath::WorthQueryCorrectionLineageBinding,
     ) -> Self {
-        use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole as Role;
+        use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole as Role;
         let occurrence = source.ancestry().source().identity();
         let branch = target.product().observation();
         let original_intent = source.occurrence().original_intent();

@@ -1,23 +1,7 @@
 //! Partitioned computation execution, installed owners, and reader, paired with
 //! core types and incremental retention from `worth-query-execution-lineage`.
 
-pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::partitioned_computation::{
-    discarded_computation_retention_on_this_thread_for_test,
-    full_partitioned_computation_preparations_on_this_thread_for_test, observe_discarded,
-    observe_published, partitioned_computation_runs_on_this_thread_for_test,
-    certification_reuse, items, partitioned_computation_tree_work_on_this_thread_for_test, plan, preparation_work,
-    published_partitioned_computations_on_this_thread_for_test, routing, Comparator,
-    CompletedComputationRetention, ComputationDeposit, ComputationPrior, NativeComputationReads,
-    PriorAbsence, RetainedComputation, SealedComputationRetention, SealedComputationRun,
-    Suppression, WorthQueryComputationInputDenial, WorthQueryComputationPartitionMembers,
-    WorthQueryComputationPartitionPlan, WorthQueryComputationPartitionStop,
-    WorthQueryComputationPartitionView, WorthQueryComputationReadDenial,
-    WorthQueryDeterministicReducer, WorthQueryPartitionedComputationDenial,
-    WorthQueryPartitionedComputationFullCause, WorthQueryPartitionedComputationRunForTest,
-    WorthQueryPartitionedTreeAccounting, WorthQueryPartitionedTreeMetrics,
-    WorthQueryPartitionedTreeRebuildCause, WorthQueryPartitionedTreeRun,
-    WorthQueryPublishedComputationStateForTest, WorthQueryReductionInputDenial,
-};
+pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::partitioned_computation::{discarded_computation_retention_on_this_thread_for_test, full_partitioned_computation_preparations_on_this_thread_for_test, observe_discarded, observe_published, partitioned_computation_runs_on_this_thread_for_test, certification_reuse, items, partitioned_computation_tree_work_on_this_thread_for_test, plan, preparation_work, published_partitioned_computations_on_this_thread_for_test, routing, Comparator, CompletedComputationRetention, ComputationDeposit, ComputationPrior, NativeComputationReads, PriorAbsence, RetainedComputation, SealedComputationRetention, SealedComputationRun, Suppression, WorthQueryComputationInputDenial, WorthQueryComputationPartitionMembers, WorthQueryComputationPartitionPlan, WorthQueryComputationPartitionStop, WorthQueryComputationPartitionView, WorthQueryComputationReadDenial, WorthQueryDeterministicReducer, WorthQueryPartitionedComputationDenial, WorthQueryPartitionedComputationFullCause, WorthQueryPartitionedComputationRunForTest, WorthQueryPartitionedTreeAccounting, WorthQueryPartitionedTreeMetrics, WorthQueryPartitionedTreeRebuildCause, WorthQueryPartitionedTreeRun, WorthQueryPublishedComputationStateForTest};
 
 mod compute;
 pub mod incremental {

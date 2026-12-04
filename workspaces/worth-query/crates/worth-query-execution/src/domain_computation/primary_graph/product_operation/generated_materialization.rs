@@ -53,7 +53,7 @@ pub struct ProducerQualification {
     binding_identity: &'static str,
     provider_identity: &'static str,
     runtime_source_identity:
-        crate::domain_computation::primary_graph::application_query::WorthQueryRuntimeSourceIdentity,
+        worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
     checkpoint_source_identity:
         crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity,
     recorded_source_identity:
@@ -64,7 +64,7 @@ pub struct ProducerQualification {
     idempotency_key_identity: [u8; 32],
     runtime_authority: u64,
     schema: worth_query_installation::facade::ApplicationSchemaBindingIdentity,
-    scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     output_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
     output_generation: u64,
     observed_source_facts:

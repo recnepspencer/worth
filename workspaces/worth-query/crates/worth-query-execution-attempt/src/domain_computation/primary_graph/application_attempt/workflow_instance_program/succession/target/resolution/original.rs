@@ -1,23 +1,21 @@
 //! Native original-intent lookup after command admission; no governed-read grant is borrowed.
 use super::*;
-use crate::{
-    basis::WorthQueryProductBranch,
-    domain_computation::primary_graph::{
-        application_attempt::{
-            fact::{observe_indexed_entity_selection, WorthQueryIndexedSelectionRefusal},
-            observe_adjacency, observe_field_value,
-            workflow_instance_observation::observe_subject,
-            WorthQueryApplicationAdjacencyDirection as Direction,
-            WorthQueryApplicationAttemptDenialKind as Kind,
-            WorthQueryWorkflowInstanceDiscoveryIntent,
-        },
-        workflow::{instance::start_provenance, schema::WorthQueryWorkflowLayout},
-    },
+use crate::basis::WorthQueryProductBranch;
+use crate::domain_computation::primary_graph::application_attempt::fact::{
+    observe_indexed_entity_selection, WorthQueryIndexedSelectionRefusal,
 };
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::observe_subject;
+use crate::domain_computation::primary_graph::application_attempt::{
+    observe_adjacency, observe_field_value, WorthQueryApplicationAdjacencyDirection as Direction,
+    WorthQueryWorkflowInstanceDiscoveryIntent,
+};
+use crate::domain_computation::primary_graph::workflow::instance::start_provenance;
+use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue, InternedString};
 use worth_query_declaration::facade::application_program::{
     ApplicationProgramRevision, ApplicationWorkflowDefinitionContentIdentity,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::RelationalRuntime,

@@ -189,7 +189,7 @@ impl CorrectionMaterialOwner {
             let published = state
                 .catalog
                 .material
-                .get(&(original, crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::Primary))
+                .get(&(original, worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary))
                 .ok_or(Denial::MaterialNotReady)?;
             published.available()?;
             if published.metadata.key != pin.prepared()?.key {

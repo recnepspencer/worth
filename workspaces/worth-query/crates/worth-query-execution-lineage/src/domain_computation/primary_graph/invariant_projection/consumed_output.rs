@@ -5,16 +5,15 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use crate::domain_computation::execution_runtime::product_world::WorthQueryRelationalSourceOwner;
 
-use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementRegistrationStop;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 pub mod equivalence;
 pub mod pending_dependency;
 pub mod publication_recovery;
-pub use publication_recovery::PublicationRecoveryStop;
 pub mod rebound;
 pub mod requested_read;
 pub mod test_support;

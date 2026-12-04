@@ -1,8 +1,9 @@
 //! Specific fact owner: only local authoring contains RefCell slots. The
 //! retained payload is move-only and has no policy/request references.
-use super::{AdmittedFactKey, RetainedFact, RetainedFactStore, StorageControl, StoreDenial};
+use super::{AdmittedFactKey, RetainedFact, RetainedFactStore, StorageControl};
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
 use worth_execution::{ExecutionArray, ExecutionArrayIntoIter};
+use worth_query_execution_runtime::facade::StoreDenial;
 
 pub struct AuthoringSourceFacts {
     store: RetainedFactStore<Fact>,

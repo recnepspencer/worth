@@ -5,9 +5,9 @@ use worth_query_execution_contracts::facade::{
 
 #[derive(Debug)]
 pub enum WorthQueryAttemptHomeRetirementDenial {
-    RecoveryCustody(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial),
-    CorrectionRetention(super::super::WorthQueryCorrectionRetentionDenial),
-    ManagedCleanup(super::super::query_obligations::QueryObligationDenial),
+    RecoveryCustody(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial),
+    CorrectionRetention(worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial),
+    ManagedCleanup(worth_query_execution_obligations::facade::query_obligations::QueryObligationDenial),
     ConditionalClock(worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind),
     ConditionalBinding(worth_runtime_bridge::facade::BridgeConditionalDenialKind),
     CorrectionMaterial(worth_query_execution_obligations::facade::aftermath::correction_material::QueryCorrectionMaterialDenial),
@@ -29,7 +29,7 @@ pub enum WorthQueryAttemptHomeRetirementDenial {
     Publication(worth_runtime_world::facade::ConsumedPublicationRetirementDenial),
     /// The dispatch journal still holds an executing attempt or an unsettled record.
     DispatchCustody(
-        crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial,
+        worth_query_execution_contracts::facade::QueryDispatchJournalDenial,
     ),
     Execution(worth_execution::WorkCeilingDenial),
 }
@@ -77,10 +77,10 @@ impl From<worth_query_execution_lineage::facade::ports::LineageHomeRetirementDen
     }
 }
 
-impl From<crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial>
+impl From<worth_query_execution_contracts::facade::QueryDispatchJournalDenial>
     for WorthQueryAttemptHomeRetirementDenial
 {
-    fn from(value: crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial) -> Self {
+    fn from(value: worth_query_execution_contracts::facade::QueryDispatchJournalDenial) -> Self {
         Self::DispatchCustody(value)
     }
 }
@@ -91,28 +91,30 @@ impl From<worth_execution::WorkCeilingDenial> for WorthQueryAttemptHomeRetiremen
     }
 }
 
-impl From<super::super::WorthQueryCorrectionRetentionDenial>
+impl From<worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial>
     for WorthQueryAttemptHomeRetirementDenial
 {
-    fn from(value: super::super::WorthQueryCorrectionRetentionDenial) -> Self {
+    fn from(
+        value: worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial,
+    ) -> Self {
         Self::CorrectionRetention(value)
     }
 }
 
-impl From<super::super::query_obligations::QueryObligationDenial>
+impl From<worth_query_execution_obligations::facade::query_obligations::QueryObligationDenial>
     for WorthQueryAttemptHomeRetirementDenial
 {
-    fn from(value: super::super::query_obligations::QueryObligationDenial) -> Self {
+    fn from(
+        value: worth_query_execution_obligations::facade::query_obligations::QueryObligationDenial,
+    ) -> Self {
         Self::ManagedCleanup(value)
     }
 }
 
-impl From<crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial>
+impl From<worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial>
     for WorthQueryAttemptHomeRetirementDenial
 {
-    fn from(
-        value: crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial,
-    ) -> Self {
+    fn from(value: worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial) -> Self {
         Self::RecoveryCustody(value)
     }
 }

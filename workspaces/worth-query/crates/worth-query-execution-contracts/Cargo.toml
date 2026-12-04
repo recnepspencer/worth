@@ -8,6 +8,7 @@ description = "Shared internal Query execution contracts, denial vocabularies, r
 publish = false
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-proof = { path = "../../../../crates/worth-proof" }

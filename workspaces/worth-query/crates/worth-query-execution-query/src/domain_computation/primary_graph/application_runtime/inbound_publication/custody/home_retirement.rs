@@ -1,12 +1,11 @@
 //! Completed leases transfer to durable originals; actual finished receipts retire explicitly.
 use super::*;
-use crate::domain_computation::application_aftermath::dispatch_journal::{
-    QueryDispatchRecordedObservation, WorthQueryDispatchJournal,
-};
+use crate::domain_computation::application_aftermath::dispatch_journal::WorthQueryDispatchJournal;
 use crate::domain_computation::primary_graph::{
     WorthQueryHomeRetirementDenial as Denial, WorthQueryHomeRetirementOwner as Owner,
     WorthQueryOperationHomeRetirementProgress as Progress,
 };
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 use worth_query_execution_runtime::facade::ports::ProductPublicationReceiptInternalPort as _;
 
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::InstalledTransportCloseCustody;

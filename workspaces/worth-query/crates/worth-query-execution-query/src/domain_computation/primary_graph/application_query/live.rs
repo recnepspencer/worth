@@ -7,7 +7,7 @@ mod projection;
 mod scope_identity;
 pub mod whole_result;
 
-pub use controls::{WorthQueryApplicationLiveControlDenial, WorthQueryApplicationLiveControls};
+pub use controls::WorthQueryApplicationLiveControls;
 pub use lease::WorthQueryApplicationLiveLease;
 pub use outcome::{
     WorthQueryApplicationLiveCauseDenialKind, WorthQueryApplicationLiveCloseOutcome,

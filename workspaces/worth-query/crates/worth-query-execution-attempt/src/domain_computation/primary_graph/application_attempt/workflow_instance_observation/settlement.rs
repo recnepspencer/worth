@@ -7,9 +7,7 @@ use worth_relational::facade::identity::{EntityId, PartitionId, RelationId};
 
 use super::ObservedWorkflowAssessmentEvidence;
 use super::{adjacency_with_kind, denial, exact, exact_u64, text};
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::workflow::{
     instance::{
         decode_transition_outcome, encode_transition_outcome, SettledWorkflowTransition,
@@ -17,6 +15,7 @@ use crate::domain_computation::primary_graph::workflow::{
     },
     schema::WorthQueryWorkflowLayout,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod approval;
 pub mod dependency;

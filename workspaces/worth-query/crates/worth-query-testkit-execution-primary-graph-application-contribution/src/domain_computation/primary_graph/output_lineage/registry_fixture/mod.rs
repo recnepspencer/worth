@@ -59,7 +59,7 @@ pub fn recorded_settlements(
         1,
         1,
     );
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(entity);
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity);
     let mut lineage = WorthQueryApplicationOutputLineage::default();
     lineage.fixture_binding(
         TypeId::of_for_test::<RegistryRestoredOutput>(),

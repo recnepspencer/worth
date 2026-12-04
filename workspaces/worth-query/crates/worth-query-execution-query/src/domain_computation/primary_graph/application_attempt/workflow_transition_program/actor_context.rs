@@ -2,7 +2,7 @@
 use worth_query_execution_attempt::facade::ports::WorkflowOperationInternalPort as _;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_transition_program::actor_context::*;
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_declaration::facade::{
     application_operation::ApplicationMutationBinding,
     application_program::ApplicationWorkflowSpec,

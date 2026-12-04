@@ -185,7 +185,7 @@ fn program_request_stop(
         Err(Control::TimedOut) => WorthQueryApplicationCommitOutcome::TimedOut,
         Ok(kind) => WorthQueryApplicationCommitOutcome::Denied(
             crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::provider_execution_denied(
-                crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::ProviderPlan,
+                worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderPlan,
                 Ok(kind), "program commit request stopped")),
     }
 }

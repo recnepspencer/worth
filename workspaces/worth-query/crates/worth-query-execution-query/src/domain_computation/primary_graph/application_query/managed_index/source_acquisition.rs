@@ -46,7 +46,7 @@ pub struct AcquisitionDenial {
 pub enum AcquisitionCause {
     ForeignContext,
     Execution(Cause),
-    Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
+    Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial),
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     Product(crate::basis::WorthQueryProductBranchAdmissionDenial),
     Admission(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial),

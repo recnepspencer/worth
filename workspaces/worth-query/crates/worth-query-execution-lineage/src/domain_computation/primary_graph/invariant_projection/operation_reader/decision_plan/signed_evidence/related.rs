@@ -5,11 +5,9 @@ use super::{
     WorthQueryInvariantEntityIdentity,
 };
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial as AttemptDenial,
-    WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use worth_foundational::expression_api::ExpressionValue;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as AttemptDenial;
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>

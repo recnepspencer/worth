@@ -16,14 +16,15 @@ use worth_query_installation::facade::{
 
 use crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan;
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAdmissionIdentity, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind, WorthQueryRuntimeTimeSample,
+    WorthQueryOperationAdmissionIdentity, WorthQueryRuntimeTimeSample,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApprovedElevation, WorthQueryAuthenticatedPrincipal,
     WorthQueryPrimaryGraphApplicationRuntime,
 };
 use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod observation;
 pub(crate) mod preflight;

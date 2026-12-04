@@ -1,13 +1,15 @@
 //! Explicit finite repair of the disposable terminal correlation index.
 
 use std::num::NonZeroUsize;
+use worth_query_execution_contracts::facade::WorthQueryInboundIndexRepairDenial;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use super::reconstruct::pair_world_history;
 use super::{WorthQueryInboundVerifierHandle, WorthQueryPrimaryGraphApplicationRuntime};
-use crate::domain_computation::primary_graph::provider::{
-    inbound_terminal_index::InboundTerminalSource, WorthQueryCanonicalInboundCompletion,
+use crate::domain_computation::primary_graph::provider::inbound_terminal_index::InboundTerminalSource;
+use crate::domain_computation::primary_graph::provider::WorthQueryCanonicalInboundCompletion;
+use worth_query_execution_contracts::facade::{
     WorthQueryInboundCompletionReadDenial, WorthQueryInboundTerminalIndexDenial as Denial,
 };
 
@@ -264,25 +266,6 @@ pub fn completion_read_denial(denial: WorthQueryInboundCompletionReadDenial) -> 
         | WorthQueryInboundCompletionReadDenial::Malformed
         | WorthQueryInboundCompletionReadDenial::CommitUnavailable => Denial::IndexUnavailable,
     }
-}
-
-/// Explicit repair result; ordinary exact lookup never invokes this lane.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundIndexRepairDenial {
-    SourceRead(
-        crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxReadDenial,
-    ),
-    ExecutionDenied(
-        Result<
-            crate::domain_computation::WorthQueryProviderSessionDenialKind,
-            crate::domain_computation::WorthQueryProviderSessionControlStopKind,
-        >,
-    ),
-    ForeignPhase,
-    ForeignVerifier,
-    IndexUnavailable,
-    ReconstructionWorkExhausted,
-    WorldPairMismatch,
 }
 
 impl<Schema: worth_query_installation::facade::ApplicationSchema>

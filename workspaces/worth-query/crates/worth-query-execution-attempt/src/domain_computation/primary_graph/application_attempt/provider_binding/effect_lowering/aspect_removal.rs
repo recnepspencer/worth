@@ -25,7 +25,7 @@ pub(super) fn lower(
     }
     let mut steps = Vec::new();
     steps.try_reserve_exact(fields.len()).map_err(|_| WorthQueryApplicationAttemptDenial::new(
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
         "whole-aspect effect steps"))?;
     for (field, locator) in shape.fields().iter().zip(&fields) {
         if locator.aspect().aspect_key() != contract.key()

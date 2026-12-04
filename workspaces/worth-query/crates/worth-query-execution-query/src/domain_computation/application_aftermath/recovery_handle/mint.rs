@@ -19,9 +19,11 @@ use crate::domain_computation::primary_graph::{
 use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
 
 use super::binding::WorthQueryRecoveryHandleBinding;
-use super::denial::{WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind};
 use super::handle::WorthQueryRecoveryHandle;
 use super::identity::WorthQueryRecoveryHandleIdentity;
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+};
 
 /// Owner-recorded fate of the one recovery claim for a committed operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

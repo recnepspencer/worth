@@ -242,9 +242,10 @@ mod tests {
 
     #[test]
     fn owner_observation_identity_binds_its_exact_attempt_predecessor() {
-        let correlation = super::super::ExternalEffectCorrelationIdentity::from_digest(
-            CanonicalDigestId::new([9; 32]),
-        );
+        let correlation =
+            worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity::from_digest(
+                CanonicalDigestId::new([9; 32]),
+            );
         let first = ExternalEffectPostureIdentity::from_digest(
             &CAUSAL_CONSTRUCTION,
             CanonicalDigestId::new([1; 32]),

@@ -1,4 +1,5 @@
-use super::{PerformedWorkflowAssessmentEvidence, WorkflowApprovalDecision};
+use super::PerformedWorkflowAssessmentEvidence;
+use worth_query_execution_contracts::facade::WorkflowApprovalDecision;
 
 /// A workflow transition that landed: the node it reached, whether that node is terminal,
 /// its commit receipt, whether it replayed, and the assessment evidence, approval or

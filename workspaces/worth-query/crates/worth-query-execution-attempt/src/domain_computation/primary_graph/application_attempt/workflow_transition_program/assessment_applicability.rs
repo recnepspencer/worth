@@ -8,15 +8,16 @@ use worth_relational::facade::runtime::{
 };
 use worth_relational::facade::storage::RecordLifecycleState;
 
+use crate::domain_computation::primary_graph::application_attempt::fact::observe_adjacency_checked;
 use crate::domain_computation::primary_graph::application_attempt::{
-    fact::observe_adjacency_checked, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryApplicationObservedFact,
+    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::primary_graph::workflow::definition::{
     CompiledWorkflowAssessmentApplicability, CompiledWorkflowNode, CompiledWorkflowNodeKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) struct ObservedAssessmentApplicability {
     pub(super) applicable: bool,

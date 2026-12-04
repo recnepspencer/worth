@@ -62,7 +62,7 @@ where
         Err(cause) => {
             inspection.discard();
             let denial = crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::invariant_execution_denied(
-                crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::InvariantExecution, cause,
+                worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::InvariantExecution, cause,
             );
             Err(custody.finish(
                 execution,

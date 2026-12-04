@@ -30,7 +30,9 @@ pub fn retain(
     };
     let storage = StorageControl::new(execution.allocation_policy(), Some(request))
         .with_execution(*execution);
-    let retained = |cause: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial| candidate_support_denied(cause.into_attempt_denial(family));
+    let retained = |cause: worth_query_execution_runtime::facade::StoreDenial| {
+        candidate_support_denied(cause.into_attempt_denial(family))
+    };
     Ok(Some(
         inputs
             .facts()

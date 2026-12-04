@@ -130,7 +130,7 @@ where
         carrier: &WorthQueryRecoveredProgramOutputSource,
         performed: &crate::domain_computation::primary_graph::WorthQueryManagedApplicationRecoveryPerformed,
         recorded: crate::domain_computation::primary_graph::WorthQueryRecoveredApplicationCommitReceipt,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     ) -> Option<WorthQueryOutputSourceEvidence> {
         let observation = carrier.observation_ref()?;
         if !performed.matches_original_receipt(access, &recorded)

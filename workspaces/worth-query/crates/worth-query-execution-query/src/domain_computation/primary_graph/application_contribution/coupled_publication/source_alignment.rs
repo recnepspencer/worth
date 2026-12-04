@@ -5,10 +5,9 @@
 //! changed one marks it at the image it produced. The mark is the read's
 //! candidate support for reopen qualification and final coupled support.
 use super::*;
-use crate::domain_computation::primary_graph::application_attempt::{
-    AppliedSourceAlignment, WorthQueryApplicationAttemptDenial as Attempt,
-};
+use crate::domain_computation::primary_graph::application_attempt::AppliedSourceAlignment;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::runtime::{
     DerivedRelationReadDenial as Read, ManagedIndexSourcePreparationDenial as Native,
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
@@ -25,7 +24,11 @@ pub(super) struct Alignments {
 }
 
 impl Alignments {
-    pub(super) fn retain(&mut self, read: std::sync::Arc<AppliedSourceAlignment>, observed: &Image) {
+    pub(super) fn retain(
+        &mut self,
+        read: std::sync::Arc<AppliedSourceAlignment>,
+        observed: &Image,
+    ) {
         self.reads.push(read);
         // A read is made at the assembly's current image, the latest known.
         let later = self.image.as_ref().is_none_or(|image| {
@@ -38,7 +41,6 @@ impl Alignments {
         }
     }
 }
-
 
 impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
     /// Mark each retained aligned read the member that just appended changed.

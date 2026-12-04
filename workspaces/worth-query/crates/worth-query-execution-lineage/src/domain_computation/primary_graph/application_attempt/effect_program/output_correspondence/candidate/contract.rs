@@ -7,10 +7,9 @@ use worth_query_declaration::facade::application_operation::{
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::{denial, WorthQueryApplicationOutputCorrespondenceCandidate};
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryApplicationOutputPosture,
-};
+use crate::domain_computation::primary_graph::WorthQueryApplicationOutputPosture;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExpectedOutputBinding {

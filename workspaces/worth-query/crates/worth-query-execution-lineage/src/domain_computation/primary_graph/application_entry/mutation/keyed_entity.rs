@@ -2,9 +2,9 @@
 //! complete error chain so an application's own wrapper keeps it visible.
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationAttemptDenial, WorthQueryEntityResolutionDenial,
-    WorthQueryKeyedEntityRefusal,
+    WorthQueryEntityResolutionDenial, WorthQueryKeyedEntityRefusal,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl HandlerExecutionDenial {
     /// The missing or already-held entity key this stop names, from a

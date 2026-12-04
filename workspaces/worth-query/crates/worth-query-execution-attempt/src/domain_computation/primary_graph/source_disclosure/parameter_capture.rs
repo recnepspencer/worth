@@ -1,10 +1,10 @@
 //! Source-owned association around the sole funded query-parameter capture.
 use super::OriginalSourceDisclosure;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial;
 use worth_query_declaration::facade::{
     application_query::{ApplicationQueryBinding, ApplicationQueryParameterSet},
     application_schema::ApplicationSchema,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
 
 pub fn capture_parameters<Schema, Binding>(

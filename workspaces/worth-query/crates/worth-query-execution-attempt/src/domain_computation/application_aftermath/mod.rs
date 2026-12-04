@@ -9,7 +9,6 @@ pub use worth_query_execution_obligations::facade::aftermath::correction_materia
 pub mod commit_causality;
 pub use commit_causality::ApplicationCommitCausality;
 pub mod causal_fact;
-pub use correction_coordinates::WorthQueryCorrectionSourceCoordinates;
 pub use worth_query_execution_obligations::facade::aftermath::derivation_failure;
 pub mod dispatch_journal;
 pub mod external_effect;
@@ -38,16 +37,15 @@ pub use external_effect::{
 };
 pub use external_effect::{
     derive_external_effect_correlation_identity, ExternalEffectCausalLink,
-    ExternalEffectClassification, ExternalEffectCorrelationBasis,
-    ExternalEffectCorrelationIdentity, ExternalEffectNoEffectCause, ExternalEffectPosture,
-    ExternalEffectPostureIdentity, ExternalEffectPostureKind, ExternalEffectProvenNoEffect,
-    ExternalRailTransportFault, WorthQueryDispatchOutboxLayout, WorthQueryDispatchOutboxRecord,
-    WorthQueryExternalDispatchCausalRelation, WorthQueryExternalDispatchPosture,
-    WorthQueryExternalDispatchPostureKind, WorthQueryExternalDispatchRequest,
-    WorthQueryExternalEffectCausalLadder, WorthQueryExternalEffectDispatch,
-    WorthQueryExternalEffectTransport, WorthQueryExternalTransportOutcome,
-    WorthQueryInboundOccurrenceClaims, WorthQueryInboundOccurrenceVerifier,
-    WorthQueryInboundVerificationDenial,
+    ExternalEffectClassification, ExternalEffectCorrelationBasis, ExternalEffectNoEffectCause,
+    ExternalEffectPosture, ExternalEffectPostureIdentity, ExternalEffectPostureKind,
+    ExternalEffectProvenNoEffect, ExternalRailTransportFault, WorthQueryDispatchOutboxLayout,
+    WorthQueryDispatchOutboxRecord, WorthQueryExternalDispatchCausalRelation,
+    WorthQueryExternalDispatchPosture, WorthQueryExternalDispatchPostureKind,
+    WorthQueryExternalDispatchRequest, WorthQueryExternalEffectCausalLadder,
+    WorthQueryExternalEffectDispatch, WorthQueryExternalEffectTransport,
+    WorthQueryExternalTransportOutcome, WorthQueryInboundOccurrenceClaims,
+    WorthQueryInboundOccurrenceVerifier, WorthQueryInboundVerificationDenial,
 };
 pub use external_effect::{
     WorthQueryAcceptedInboundOccurrence, WorthQueryInboundCustody,

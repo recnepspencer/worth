@@ -2,10 +2,11 @@ use sha2::{Digest, Sha256};
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_admission::facade::authentication_event::WorthQueryAuthenticationEventIntent;
 
+use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::RequiredWorkflowApproval;
 use crate::domain_computation::primary_graph::application_attempt::{
-    workflow_transition_program::{RequiredWorkflowApproval, WorkflowApprovalDecision},
     PublishedWorkflowInstanceRef, PublishedWorkflowProposalRef,
 };
+use worth_query_execution_contracts::facade::WorkflowApprovalDecision;
 
 /// Stable signing meaning survives navigation to another occurrence, while a
 /// different proposal, definition, operation, decision or covered source does not.

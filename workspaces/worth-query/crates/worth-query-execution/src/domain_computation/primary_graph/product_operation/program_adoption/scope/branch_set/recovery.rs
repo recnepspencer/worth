@@ -20,10 +20,8 @@ use crate::domain_computation::primary_graph::{
     WorthQueryBranchAdoptionRecoveryOutcome, WorthQueryPrimaryGraphApplicationRuntime,
     WorthQueryUnpublishedBranchAdoption,
 };
-use crate::domain_computation::{
-    WorthQueryProductUnpublishedRecoveryReleaseDenial,
-    WorthQueryProductUnpublishedRecoveryReleaseFailure,
-};
+use crate::domain_computation::WorthQueryProductUnpublishedRecoveryReleaseFailure;
+use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial;
 
 use super::super::progress::WorthQueryBranchSetAdoptionProgress;
 

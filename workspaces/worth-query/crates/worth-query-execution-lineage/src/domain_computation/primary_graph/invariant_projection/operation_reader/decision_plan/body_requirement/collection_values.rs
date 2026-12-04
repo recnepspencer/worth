@@ -31,8 +31,8 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         let mut observed =
             self.observed_requirement_collection(root, &selection, execution, context)?;
         let kind = self.reader.layout.entity_kind(to).ok_or_else(|| HandlerExecutionDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, to,
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, to,
             )))?;
         let list_bytes = observed
             .ids

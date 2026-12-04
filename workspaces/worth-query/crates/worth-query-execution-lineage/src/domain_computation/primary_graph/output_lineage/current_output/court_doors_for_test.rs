@@ -33,7 +33,7 @@ impl RetainedOutputCurrentnessRead {
     #[doc(hidden)]
     pub fn verification_requirement_for_test(
         &self,
-    ) -> &Option<super::super::invalidation::FullVerificationReason> {
+    ) -> &Option<worth_query_execution_contracts::facade::FullVerificationReason> {
         &self.verification_requirement
     }
 }
@@ -42,7 +42,7 @@ impl RetainedOutputCurrentnessRead {
     #[doc(hidden)]
     pub fn verification_requirement_mut_for_test(
         &mut self,
-    ) -> &mut Option<super::super::invalidation::FullVerificationReason> {
+    ) -> &mut Option<worth_query_execution_contracts::facade::FullVerificationReason> {
         &mut self.verification_requirement
     }
 }
@@ -83,7 +83,9 @@ impl RetainedOutputCurrentnessRead {
         consumed_outputs: Arc<[ConsumedOutputEvidence]>,
         native_output_witness: Option<Arc<OnceLock<super::super::SealedNativeOutputWitness>>>,
         consumed_nothing: bool,
-        verification_requirement: Option<super::super::invalidation::FullVerificationReason>,
+        verification_requirement: Option<
+            worth_query_execution_contracts::facade::FullVerificationReason,
+        >,
     ) -> Self {
         Self {
             identity,

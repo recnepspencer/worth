@@ -5,15 +5,11 @@ use worth_execution::{ExecutionArray, ExecutionImmutableBytes};
 use worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome;
 /// An approval at the exact data basis, not permission to perform the proposed operation.
 pub struct WorthQueryWorkflowApprovalRead {
-    pub(crate) decision:
-        crate::domain_computation::primary_graph::application_attempt::WorkflowApprovalDecision,
+    pub(crate) decision: worth_query_execution_contracts::facade::WorkflowApprovalDecision,
     pub(crate) proposal_identity: ExecutionImmutableBytes,
 }
 impl WorthQueryWorkflowApprovalRead {
-    pub fn decision(
-        &self,
-    ) -> crate::domain_computation::primary_graph::application_attempt::WorkflowApprovalDecision
-    {
+    pub fn decision(&self) -> worth_query_execution_contracts::facade::WorkflowApprovalDecision {
         self.decision
     }
     pub fn proposal_identity(&self) -> &str {

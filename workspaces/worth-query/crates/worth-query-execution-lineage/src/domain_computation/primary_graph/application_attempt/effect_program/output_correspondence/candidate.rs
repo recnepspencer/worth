@@ -20,9 +20,8 @@ use super::{
     WorthQueryApplicationOutputPosture, WorthQueryApplicationOutputRoleNameDenial,
 };
 use crate::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryApplicationEffectEntity;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 /// Borrowed evidence that the target was issued by an effect program.
 #[doc(hidden)]
 pub struct OutputBindingTarget<'a> {

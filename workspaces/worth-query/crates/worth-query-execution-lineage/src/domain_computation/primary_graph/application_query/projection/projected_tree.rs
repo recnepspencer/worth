@@ -17,7 +17,6 @@ use worth_relational::facade::identity::{EntityId, RelationId};
 pub mod comparison;
 pub mod content;
 pub mod content_comparison;
-pub use content_comparison::ProjectionContentComparisonFault;
 pub mod disclosure_boundary;
 pub mod field;
 pub mod owned_rows;

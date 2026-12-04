@@ -111,7 +111,7 @@ impl CoupledOutputCompletion {
     fn receipt_for_source(
         &self,
         identity: Option<RecordedSourceIdentity>,
-        runtime: application_query::WorthQueryRuntimeSourceIdentity,
+        runtime: worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
         checkpoint: application_query::WorthQueryCheckpointSourceIdentity,
         settlement: &Arc<RecordedSettlementIdentity>,
     ) -> Option<WorthQueryApplicationCommitReceipt> {
@@ -272,7 +272,7 @@ impl current_output::retained_candidates::WorthQueryRetainedOutputCandidate {
 
     pub fn completed_coupled_receipt(
         &self,
-        runtime: application_query::WorthQueryRuntimeSourceIdentity,
+        runtime: worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity,
         checkpoint: application_query::WorthQueryCheckpointSourceIdentity,
     ) -> Option<WorthQueryApplicationCommitReceipt> {
         self.coupled_completion.as_ref()?.receipt_for_source(

@@ -1,7 +1,7 @@
 //! Finite original-funded traversal preserves complete Source provenance.
-use super::ProjectionContentComparisonFault as Fault;
 use super::*;
 use worth_execution::ExecutionMemoryReservation;
+use worth_query_execution_contracts::facade::ProjectionContentComparisonFault as Fault;
 
 struct Frame<'a> {
     left: &'a [WorthQueryApplicationProjectionNode],

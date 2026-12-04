@@ -1,7 +1,7 @@
 //! Retained capability decision authority and its one-way commit transition.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 use worth_relational::facade::authorization::RelationalAuthorizationObservationCounters;
@@ -230,12 +230,15 @@ impl WorthQueryRetainedCapabilityAuthorization {
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
         bridge: &worth_runtime_bridge::facade::BridgeAuthorizationRuntime,
-    ) -> Result<(), super::WorthQueryOperationAuthorizationDenialKind> {
+    ) -> Result<
+        (),
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
+    > {
         if !self
             .principal
             .remains_current_in(execution, runtime, snapshot)?
         {
-            return Err(super::WorthQueryOperationAuthorizationDenialKind::Refused(
+            return Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::StalePrincipal,
             ));
         }
@@ -243,10 +246,14 @@ impl WorthQueryRetainedCapabilityAuthorization {
             .decision
             .remains_current_in(execution, runtime, snapshot, bridge)
             .map_err(|cause| {
-                super::denial::relational_read_denial(cause, "capability currentness").kind()
+                worth_query_execution_runtime::facade::relational_read_denial(
+                    cause,
+                    "capability currentness",
+                )
+                .kind()
             })?
         {
-            return Err(super::WorthQueryOperationAuthorizationDenialKind::Refused(
+            return Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::StaleAuthorization,
             ));
         }
@@ -255,10 +262,14 @@ impl WorthQueryRetainedCapabilityAuthorization {
                 .decision()
                 .remains_current_in(execution, runtime, snapshot, bridge)
                 .map_err(|cause| {
-                    super::denial::relational_read_denial(cause, "support currentness").kind()
+                    worth_query_execution_runtime::facade::relational_read_denial(
+                        cause,
+                        "support currentness",
+                    )
+                    .kind()
                 })?
         {
-            return Err(super::WorthQueryOperationAuthorizationDenialKind::Refused(
+            return Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::StaleAuthorization,
             ));
         }

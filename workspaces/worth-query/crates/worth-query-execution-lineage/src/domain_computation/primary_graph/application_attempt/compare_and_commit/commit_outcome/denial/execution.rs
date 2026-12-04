@@ -1,9 +1,9 @@
 //! Typed execution refusals before application publication.
 use super::{
     WorthQueryApplicationCommitDenial as Denial, WorthQueryApplicationCommitDenialKind as Kind,
-    WorthQueryApplicationCommitDenialStage as Stage,
 };
 use crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial as Resource;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
 
 impl Denial {
     pub fn execution_resource(
@@ -158,7 +158,7 @@ impl Denial {
             }
             Some(Cause::RequestAuthority(kind)) => authority_execution(*kind),
             Some(Cause::SigningLifecycleAttempt(failure)) => {
-                if let crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ExecutionRequest(kind) = failure.kind() {
+                if let worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ExecutionRequest(kind) = failure.kind() {
                     Some(Ok(kind))
                 } else { allocation_control(failure.allocation_denial()) }
             }

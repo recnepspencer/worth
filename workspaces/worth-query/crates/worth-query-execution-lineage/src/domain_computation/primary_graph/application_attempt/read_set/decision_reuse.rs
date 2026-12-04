@@ -3,12 +3,10 @@ use worth_foundational::facade::DeterminismContract;
 use super::CompletedHandlerFactBoundary;
 
 use crate::domain_computation::authorization::WorthQueryDecisionScopeWitness;
-use crate::domain_computation::primary_graph::{
-    application_contribution::{
-        WorthQueryDecisionContextDependencies, WorthQueryProducerInputReuseContract,
-    },
-    freshness::WorthQueryPrincipalReuseWitness,
-    DecisionContextUse,
+use crate::domain_computation::primary_graph::freshness::WorthQueryPrincipalReuseWitness;
+use crate::domain_computation::primary_graph::DecisionContextUse;
+use worth_query_execution_contracts::facade::{
+    WorthQueryDecisionContextDependencies, WorthQueryProducerInputReuseContract,
 };
 
 /// Invocation evidence awaiting the completed, exactly covered handler read.

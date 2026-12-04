@@ -16,4 +16,3 @@ pub use reconstruction::{
     RecordedWorkflowDefinition,
 };
 pub use reuse::WorkflowDefinitionCompilationReuse;
-pub use reuse::WorthQueryWorkflowCompilationReuseCounters;

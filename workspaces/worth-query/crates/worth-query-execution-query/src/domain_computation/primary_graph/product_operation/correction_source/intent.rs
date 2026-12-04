@@ -16,7 +16,7 @@ impl WorthQueryCorrectionIntent {
         occurrence: &worth_runtime_world::facade::CompositeCommitIdentity,
         branch: &worth_runtime_world::facade::ProductBranchObservation,
         original_intent: &[u8; 32],
-        source_member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+        source_member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
         command_key: &WorthQueryCorrectionCommandKey,
         lineage: &crate::domain_computation::application_aftermath::WorthQueryCorrectionLineageBinding,
     ) -> Self {

@@ -3,9 +3,10 @@ use super::super::super::{
     WorthQueryApplicationEffectProgram, WorthQueryApplicationIdempotencyBinding,
     WorthQueryApplicationRealizedEffect,
 };
-use super::{mismatch, WorkflowSuccessionAuthority, WorthQueryApplicationAttemptDenial};
+use super::{mismatch, WorkflowSuccessionAuthority};
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use {
     crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -87,7 +88,7 @@ impl<Schema, Operation, Input, Scope>
             let failure = match matching.target {
                 Ok(target) if self.core.output_correspondence.matches_predecessor_output(&matching.declaration, target) => None,
                 Ok(_) => Some(WorthQueryApplicationAttemptDenial::new(
-                    super::WorthQueryApplicationAttemptDenialKind::WorkflowPredecessorOutputMismatch,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowPredecessorOutputMismatch,
                     "selected output differs from the predecessor producer output",
                 )),
                 Err(denial) => Some(denial),
@@ -123,7 +124,7 @@ impl<Schema, Operation, Input, Scope>
             .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
         self.core.effects.try_reserve(effects.len()).map_err(|_| {
             WorthQueryApplicationAttemptDenial::new(
-                super::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
                 "succession effect storage allocation refused",
             )
         })?;

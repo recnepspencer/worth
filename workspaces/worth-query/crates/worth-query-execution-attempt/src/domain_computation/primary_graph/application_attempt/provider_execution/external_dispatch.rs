@@ -18,8 +18,8 @@ pub enum OriginalDispatchObservation<'a> {
 }
 
 pub use denial::{
-    WorthQueryExternalDispatchAttemptDenial, WorthQueryExternalDispatchPreparationDenial,
-    WorthQueryExternalRedispatchDenial, WorthQueryExternalTransportInstallationDenial,
+    WorthQueryExternalDispatchPreparationDenial, WorthQueryExternalRedispatchDenial,
+    WorthQueryExternalTransportInstallationDenial,
 };
 
 /// Owner-sealed material for one re-dispatch that actually crossed the

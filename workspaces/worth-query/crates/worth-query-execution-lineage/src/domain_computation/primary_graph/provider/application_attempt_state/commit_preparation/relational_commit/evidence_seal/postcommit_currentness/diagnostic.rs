@@ -1,5 +1,5 @@
 //! Public cause vocabulary omits positions already consumed by native fact lookup.
-use crate::domain_computation::primary_graph::application_attempt::IndexedSelectionReobserveDenial;
+use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RebaseVerificationReason {

@@ -1,14 +1,14 @@
-use super::WorthQueryOperationAuthorizationDenial;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, ApplicationOperationProgramTarget, ApplicationSchema,
 };
 use worth_relational::facade::identity::EntityId;
 
-use crate::domain_computation::primary_graph::application_attempt::elevation_closure::WorthQueryElevationClosureKind;
 use crate::domain_computation::primary_graph::WorthQueryApprovedElevation;
+use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 
 pub mod binding;
 pub use binding::WorthQueryElevationCloseBinding;

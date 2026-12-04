@@ -1,9 +1,8 @@
 //! Native custody for the five approval authorization envelopes.
 use super::WorkflowApprovalMeaning;
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     branch::AdmittedRelationalBranchBasis,
     runtime::RelationalRuntime,

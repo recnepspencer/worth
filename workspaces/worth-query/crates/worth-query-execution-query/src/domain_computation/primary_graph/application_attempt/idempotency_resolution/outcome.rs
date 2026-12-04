@@ -1,5 +1,6 @@
 //! Shared application outcome from the owner's authentic key resolution.
 use super::*;
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     pub fn envelope_resolution(
         &self,
@@ -24,7 +25,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 self.pending_preparation_resolution(handle, stage)
             ),
             Owner::PreparationBusy => return Err(WorthQueryApplicationIdempotencyResolutionDenial::from_provider(
-                crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial::PreparationBusy
+                worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial::PreparationBusy
             )),
             Owner::Unpublished => return Err(WorthQueryApplicationIdempotencyResolutionDenial::provider_unavailable()),
         })

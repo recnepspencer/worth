@@ -1,6 +1,7 @@
 //! Recorded transport meaning uses the same serialized original-publication driver.
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 
 impl WorthQueryDispatchJournal {
     pub fn recorded_transport_binding(

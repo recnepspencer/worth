@@ -8,7 +8,7 @@ use super::{
     QualifiedOutputSource, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
     WorthQueryProducerOutputFamily,
 };
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 use crate::domain_computation::primary_graph::application_contribution::producer::source_qualification::OutputSourceAddress;
 use crate::domain_computation::primary_graph::output_family_identity::OutputFamilyIdentity;
 

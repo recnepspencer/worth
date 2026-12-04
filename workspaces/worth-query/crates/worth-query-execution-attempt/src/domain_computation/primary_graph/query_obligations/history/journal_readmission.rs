@@ -1,13 +1,12 @@
 //! Cold Query obligation admission before Home service.
 use super::*;
-use crate::domain_computation::primary_graph::retained_correction::{
-    MaterialPublication, WorthQueryCorrectionRetentionDenial,
-};
+use crate::domain_computation::primary_graph::retained_correction::MaterialPublication;
 use std::collections::BTreeMap;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
     CanonicalDigestId, ProgramSupportObligationIdentity, ProgramSupportObligationKind,
 };
+use worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial;
 use worth_query_execution_obligations::facade::{
     ledger_inspect,
     query_obligations::{QueryColdObligationFold, QueryObligationDenial},

@@ -1,12 +1,13 @@
 //! Complete invariant-owner refusal evidence at the application commit boundary.
 
+use super::denial_cause::DenialCause;
 use super::{
-    denial_cause::DenialCause, WorthQueryApplicationCommitDenial,
-    WorthQueryApplicationCommitDenialKind as CommitKind, WorthQueryApplicationCommitDenialStage,
+    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind as CommitKind,
 };
 use crate::domain_computation::{
     WorthQueryInvariantExecutionDenialKind as Kind, WorthQueryInvariantExecutionFailure,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 impl WorthQueryApplicationCommitDenial {
     /// The invariant owner's complete refusal, when invariant admission stopped

@@ -2,12 +2,11 @@
 //! or a settlement), never admit from a descriptor.
 use super::*;
 use crate::domain_computation::primary_graph::provider::coupled_root::WorthQueryCoupledRoot;
-use crate::domain_computation::primary_graph::{
-    provider::CandidateReadSupport, WorthQueryApplicationAttemptDenial as Denial,
-    WorthQueryApplicationAttemptDenialKind as Kind,
-};
+use crate::domain_computation::primary_graph::provider::CandidateReadSupport;
 use crate::domain_computation::provider_session::WorthQueryProviderSessionTerminalBinding;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::identity::EntityId;
 impl WorthQueryPrimaryGraphApplicationAttemptStore {
     pub(in crate::domain_computation::primary_graph) fn query_support_root(

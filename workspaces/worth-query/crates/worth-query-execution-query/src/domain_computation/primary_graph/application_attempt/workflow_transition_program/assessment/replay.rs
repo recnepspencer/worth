@@ -7,10 +7,10 @@ use super::{decode_hex_identity, evidence_meaning, projection_with_locator};
 use crate::domain_computation::primary_graph::{
     PreparedWorkflowAdvance, RequiredWorkflowAssessment, WorkflowProgressOutcome,
     WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution,
-    WorthQueryApplicationIdempotencyResolutionDenial, WorthQueryApplicationUncommitted,
-    WorthQueryObservedSource, WorthQueryOutputDemandSettlement,
+    WorthQueryApplicationUncommitted, WorthQueryObservedSource, WorthQueryOutputDemandSettlement,
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryWorkflowAssessmentPosture,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 
 pub trait PreparedWorkflowAdvanceAssessmentReplayExt<Schema, Operation, Input, Scope>:
     Sized

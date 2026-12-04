@@ -35,7 +35,7 @@ pub trait AppliedOutputParticipants {
     /// its candidate (#426): a later append that falsifies it refuses.
     fn retain_pending_name_read(
         &self,
-        read: worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::PendingNameRead,
+        read: worth_query_execution_contracts::facade::PendingNameRead,
     );
 }
 pub struct AppliedFamilyOutputs {

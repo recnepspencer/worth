@@ -12,6 +12,7 @@ mod identity;
 mod recovery;
 mod workflow;
 use crate::basis::WorthQueryProductBranchReadIdentity;
+use crate::domain_computation::application_aftermath::WorthQueryCorrectionLineageBinding;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::workflow::correction::PreparedWorkflowCorrection;
 use custody::PreparedCorrectionCustody;
@@ -19,13 +20,10 @@ pub(super) use workflow::prepare_workflow;
 use worth_query_declaration::facade::application_operation::{
     ApplicationEncodedInput, ApplicationMutationBinding, ApplicationMutationScopeResolution,
 };
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
 use worth_relational::facade::{
     history::{BranchId, RelationalCommitReceipt},
     identity::EntityId,
-};
-use {
-    crate::domain_computation::application_aftermath::WorthQueryCorrectionLineageBinding,
-    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
 };
 
 /// Native correction meaning retained from derivation through ordinary publication.
@@ -236,8 +234,7 @@ impl WorthQueryPreparedCorrectionSource {
     pub(in crate::domain_computation::primary_graph) fn validate_workflow_candidate(
         &self,
         batch: &worth_relational::facade::transactions::WorkerIntentBatch,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
-    {
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
         match &self.workflow {
             Some(workflow) => workflow.validate_candidate(batch),
             None => Ok(()),
@@ -248,7 +245,8 @@ impl WorthQueryPreparedCorrectionSource {
         roles: impl Iterator<Item = (&'a str, worth_query_declaration::facade::application_operation::ApplicationMutationOutputPosture, &'a str, &'a worth_relational::facade::transactions::EntityReference)> + Clone,
         batch: &worth_relational::facade::transactions::WorkerIntentBatch,
         request: &WorthQueryRequestScope,
-    ) -> Result<(), super::AuthoredCorrectionCandidateDenial> {
+    ) -> Result<(), worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial>
+    {
         match &self.authored_identity {
             Some(identity) => identity.validate_candidate(roles, batch, request),
             None => Ok(()),
@@ -301,7 +299,7 @@ impl WorthQueryPreparedCorrectionSource {
             EntityId,
             worth_relational::facade::transactions::CreatedEntityRef,
         )>,
-        super::AuthoredCorrectionCandidateDenial,
+        worth_query_execution_contracts::facade::AuthoredCorrectionCandidateDenial,
     > {
         self.validate_authored_candidate(roles.clone(), batch, request)?;
         Ok(self
@@ -361,15 +359,15 @@ impl WorthQueryPreparedCorrectionSource {
     pub(crate) fn matches_admission_basis(
         &self,
         runtime: WorthQueryRuntimeAuthorityIdentity,
-        principal: &crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        principal: &worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
+        scope: &worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         target: Option<&WorthQueryProductBranchReadIdentity>,
     ) -> bool {
         self.runtime == runtime
             && *principal
-                == crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(self.actor)
+                == worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(self.actor)
             && *scope
-                == crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(self.scope)
+                == worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(self.scope)
             && target.is_some_and(|identity| *identity == self.target)
     }
 
@@ -379,9 +377,9 @@ impl WorthQueryPreparedCorrectionSource {
     ) -> bool {
         self.runtime == admission.runtime_authority()
             && admission.operation_scope_binding().principal()
-                == crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(self.actor)
+                == worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(self.actor)
             && admission.operation_scope_binding().scope()
-                == crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(self.scope)
+                == worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(self.scope)
             && admission.graph_work().mutation_product().is_some_and(|product|
                 WorthQueryProductBranchReadIdentity::from_observation(product.observation())
                     == self.target)

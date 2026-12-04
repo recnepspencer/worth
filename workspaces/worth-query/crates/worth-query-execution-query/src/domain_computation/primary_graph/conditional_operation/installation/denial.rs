@@ -6,7 +6,7 @@ pub enum WorthQueryConditionalRuntimeInstallationDenialKind {
     Content(worth_relational::facade::content::RelationalContentDenial),
     /// Boxed: every other kind would otherwise reserve its bytes inline.
     Readiness(
-        Box<super::super::super::application_contribution::WorthQueryOutputReadinessContractDenial>,
+        Box<worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial>,
     ),
     ReadExecution(
         Result<
@@ -64,11 +64,11 @@ pub enum WorthQueryConditionalRuntimeInstallationDenialKind {
     RebindRequired,
 }
 
-impl From<super::super::super::application_contribution::WorthQueryOutputReadinessContractDenial>
+impl From<worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial>
     for WorthQueryConditionalRuntimeInstallationDenial
 {
     fn from(
-        cause: super::super::super::application_contribution::WorthQueryOutputReadinessContractDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryOutputReadinessContractDenial,
     ) -> Self {
         let subject = cause.to_string();
         Self::new(

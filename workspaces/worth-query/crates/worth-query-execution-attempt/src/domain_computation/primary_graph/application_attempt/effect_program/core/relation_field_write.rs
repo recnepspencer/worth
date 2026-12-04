@@ -20,7 +20,7 @@ impl EffectCore<'_> {
         matches_binding: fn(&WorthQueryInstalledApplicationValueBinding) -> bool,
         value: AspectValue,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        use WorthQueryApplicationAttemptDenialKind as Kind;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
         use worth_query_execution_lineage::facade::primary_graph::application_attempt::effect_program::model::WorthQueryApplicationRelationFieldWrite;
 
         let failed = |kind| denial(kind, field.field());

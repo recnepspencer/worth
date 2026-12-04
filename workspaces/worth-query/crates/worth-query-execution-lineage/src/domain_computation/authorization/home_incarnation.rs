@@ -1,9 +1,9 @@
 //! Preserve the typed stale cause before the existing receiver-affinity checks.
-use super::{
-    WorthQueryOperationAuthorizationDenial as Denial,
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as Kind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
 use worth_runtime_world::facade::RuntimeWorldOwnerIdentity;
 
 /// This is a stale-incarnation guard, not an admission witness. Foreign owners

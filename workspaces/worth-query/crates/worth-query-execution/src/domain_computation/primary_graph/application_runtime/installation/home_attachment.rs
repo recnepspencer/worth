@@ -177,12 +177,12 @@ pub(in crate::domain_computation::primary_graph) fn readmit_home_branch_basis(
         match graph.carry_primary_index_basis_for_basis(&phase.execution_request(), native, basis) {
             Ok(())
             | Err(
-                super::super::super::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Basis(
+                worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Basis(
                     super::super::super::exact_basis_access::WorthQueryExactBasisSnapshotDenial::BranchMaterializationSuspended,
                 ),
             ) => Ok(()),
             Err(
-                super::super::super::index_currency::WorthQueryPrimaryIndexCurrencyDenial::Execution(
+                worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenial::Execution(
                     cause,
                 ),
             ) => Err(super::super::super::bootstrap::request_read_denial::read(

@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 pub mod principal_target_read_observation;
 pub use principal_target_read_observation::principal_target_reads_on_this_thread_for_test;
 use std::sync::Arc;
@@ -16,7 +16,9 @@ use worth_relational::facade::snapshots::SnapshotHandle;
 use worth_relational::facade::storage::RecordLifecycleState;
 
 use super::schema_layout::WorthQueryPrimaryPrincipalBindingLayout;
-use super::{WorthQueryPrincipalResolutionDenial, WorthQueryPrincipalResolutionDenialKind};
+use worth_query_execution_contracts::facade::{
+    WorthQueryPrincipalResolutionDenial, WorthQueryPrincipalResolutionDenialKind,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorthQueryPrincipalMappingObservation {
@@ -119,13 +121,8 @@ pub fn resolve_principal_target(
         ));
     }
     let view = principal_view(execution, runtime, snapshot, binding)?;
-    let (principal_identity, principal_identity_revision) = observe_principal_identity(
-        execution,
-        &view,
-        principal.entity_id,
-        layout,
-        binding,
-    )?;
+    let (principal_identity, principal_identity_revision) =
+        observe_principal_identity(execution, &view, principal.entity_id, layout, binding)?;
     let adjacency_revision =
         principal_adjacency_revision(execution, &view, mapping_id, layout, binding)?;
     Ok(WorthQueryPrincipalTargetObservation {
@@ -149,10 +146,17 @@ pub(super) fn observe_principal_freshness(
     principal: EntityId,
     layout: &WorthQueryPrimaryPrincipalBindingLayout,
     binding: &str,
-) -> Result<(WorthQueryPrincipalMappingObservation, WorthQueryPrincipalTargetObservation), WorthQueryPrincipalResolutionDenial> {
+) -> Result<
+    (
+        WorthQueryPrincipalMappingObservation,
+        WorthQueryPrincipalTargetObservation,
+    ),
+    WorthQueryPrincipalResolutionDenial,
+> {
     let view = principal_view(execution, runtime, snapshot, binding)?;
     let mapping = observe_mapping_on_view(execution, &view, mapping, layout, binding)?;
-    let target = observe_exact_principal_target(execution, &view, relation, principal, layout, binding)?;
+    let target =
+        observe_exact_principal_target(execution, &view, relation, principal, layout, binding)?;
     Ok((mapping, target))
 }
 
@@ -168,7 +172,10 @@ fn principal_view(
             binding,
         )
     })?;
-    runtime.read_truth().project_snapshot(snapshot).ok_or_else(|| stale_proof_denial(binding))
+    runtime
+        .read_truth()
+        .project_snapshot(snapshot)
+        .ok_or_else(|| stale_proof_denial(binding))
 }
 
 fn observe_exact_principal_target(

@@ -1,13 +1,13 @@
 //! Installed body effects use native target, footprint and authority checks.
 use super::denial;
 use super::ApplicationOperationProgramTarget;
-use super::WorthQueryApplicationAttemptDenial;
-use super::WorthQueryApplicationAttemptDenialKind;
 use super::WorthQueryApplicationEffectEntity;
 use super::WorthQueryApplicationEffectProgramBuilder;
 use crate::domain_computation::primary_graph::application_attempt::effect_program::EffectEntityBorrowedExt;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>

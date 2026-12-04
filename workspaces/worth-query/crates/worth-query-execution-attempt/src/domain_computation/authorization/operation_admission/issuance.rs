@@ -21,10 +21,7 @@ use super::{
     WorthQueryOperationAdmissionIdentity, RESOURCE_LABEL,
 };
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial as Denial,
-    WorthQueryOperationAuthorizationDenialKind as DenialKind,
-    WorthQueryOperationAuthorizationRefusalKind as Refusal, WorthQueryOperationScopeBinding,
-    WorthQueryRetainedAuthorizationDecisionFacts as Facts,
+    WorthQueryOperationScopeBinding, WorthQueryRetainedAuthorizationDecisionFacts as Facts,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryApplicationSnapshotLease,
@@ -33,6 +30,11 @@ use crate::domain_computation::primary_graph::{
 use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession;
 use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
 use crate::domain_computation::WorthQueryProviderSessionControlStopKind;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind as DenialKind,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
+};
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
 
 /// Inputs from the graph-work owner and the installed operation's decision path.
 /// Attempt derives the operation record and checks the exact session and installed posture.

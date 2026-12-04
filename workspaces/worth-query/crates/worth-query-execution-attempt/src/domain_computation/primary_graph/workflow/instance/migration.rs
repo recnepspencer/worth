@@ -23,10 +23,9 @@ use super::super::definition::{
     CompiledWorkflowDefinition, CompiledWorkflowNode, CompiledWorkflowNodeKind,
 };
 use super::SettledWorkflowTransition;
-use crate::domain_computation::primary_graph::application_attempt::{
-    WorkflowStepAllowance, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind,
-};
+use crate::domain_computation::primary_graph::application_attempt::WorkflowStepAllowance;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// A receipted transition the successor must carry: the source's own, or one
 /// the source itself inherited. Either maps by the path of the node it ran.

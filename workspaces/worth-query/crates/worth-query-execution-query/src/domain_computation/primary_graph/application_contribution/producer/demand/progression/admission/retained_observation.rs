@@ -20,22 +20,19 @@ use worth_relational::facade::{runtime::ProjectionAspectScope, storage::RecordLi
 
 use super::*;
 use crate::basis::WorthQueryProductBranchReadIdentity;
-use crate::domain_computation::{
-    authorization::WorthQueryOperationScopeEntityBinding,
-    execution_runtime::WorthQueryOutputDemandLimits,
+use crate::domain_computation::execution_runtime::WorthQueryOutputDemandLimits;
+use crate::domain_computation::primary_graph::application_output_demand::DemandAdmissionKind;
+use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::RecordedSourceIdentity;
+use crate::domain_computation::primary_graph::output_reuse::require_installed_output_dependencies;
+use crate::domain_computation::primary_graph::{
+    WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationOutputDemandSource,
+    WorthQueryApplicationReadObservation, WorthQueryOutputDemandRecoveryPosture,
+    WorthQueryOutputDemandSettlement, WorthQuerySelectedProductOperation,
 };
-use {
-    crate::domain_computation::primary_graph::{
-        application_output_demand::DemandAdmissionKind,
-        invariant_projection::ConsumedOutputEvidence, output_lineage::RecordedSourceIdentity,
-        output_reuse::require_installed_output_dependencies,
-        WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationOutputDemandSource,
-        WorthQueryApplicationReadObservation, WorthQueryOutputDemandRecoveryPosture,
-        WorthQueryOutputDemandSettlement, WorthQuerySelectedProductOperation,
-    },
-    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop,
-    worth_query_execution_lineage::facade::verification_result::ConsumedOutputVerification,
-};
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where

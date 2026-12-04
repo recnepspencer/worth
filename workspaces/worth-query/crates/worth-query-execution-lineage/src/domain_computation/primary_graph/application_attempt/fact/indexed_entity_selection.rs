@@ -1,3 +1,4 @@
+use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
 pub mod applied;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_relational::facade::identity::{EntityId, KindId};
@@ -7,14 +8,6 @@ use worth_relational::facade::indexes::{
 };
 
 use super::WorthQueryApplicationObservedFact;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IndexedSelectionReobserveDenial {
-    UnexpectedFact,
-    Lookup(BoundedEntityFieldLookupDenialKind),
-    Overflow,
-    WorkBudgetExceeded,
-}
 
 /// Why an indexed lookup yields no selection fact.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,7 +131,7 @@ pub fn remains_equal(
     value: &AspectValue,
     candidate_limit: usize,
     expected: &[EntityId],
-) -> Result<bool, super::super::WorthQueryApplicationAttemptDenial> {
+) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
     match bounded_entity_field_selection(
         runtime,
         execution,
@@ -154,7 +147,7 @@ pub fn remains_equal(
         Err(IndexedSelectionReobserveDenial::Lookup(
             BoundedEntityFieldLookupDenialKind::Execution(cause),
         )) => Err(
-            super::super::WorthQueryApplicationAttemptDenial::relational_read_stopped(
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(
                 cause,
                 "indexed selection comparison",
             ),

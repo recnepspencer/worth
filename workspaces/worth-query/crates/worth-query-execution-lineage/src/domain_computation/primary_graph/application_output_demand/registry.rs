@@ -46,7 +46,7 @@ pub struct SourceCustody {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundOutputSource {
-    pub scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    pub scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     pub identity: SourceEpoch,
 }
 
@@ -54,7 +54,7 @@ impl SourceCustody {
     fn available(
         &self,
         identity: &SourceEpoch,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     ) -> bool {
         self.retired.is_none()
             && self.source.is_some()
@@ -263,7 +263,7 @@ pub struct DemandRecord {
     >,
     pub product_occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
     pub source_scope:
-        Option<crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding>,
+        Option<worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding>,
     pub source_commits: Vec<worth_runtime_world::facade::CompositeCommitIdentity>,
     pub state: DemandState,
     pub performed_source: Option<WorthQueryRetainedOutputDemandSource>,

@@ -4,7 +4,7 @@ use super::verification::EvidenceView;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationDecision;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationImage;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationStop;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

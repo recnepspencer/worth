@@ -43,7 +43,7 @@ pub fn with_resources<E>(
     admit: &mut impl FnMut(u64) -> Result<(), E>,
     reserve: &mut impl FnMut(u64) -> Result<Option<worth_execution::ExecutionMemoryReservation>, E>,
     fault: &mut impl FnMut(
-        crate::domain_computation::primary_graph::application_query::ProjectionContentComparisonFault,
+        worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
     ) -> E,
     compare: &mut impl FnMut(
         &mut dyn FnMut(u64) -> bool,

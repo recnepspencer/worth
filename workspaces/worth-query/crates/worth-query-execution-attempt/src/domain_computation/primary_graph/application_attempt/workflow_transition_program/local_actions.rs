@@ -10,19 +10,20 @@ use super::{
     PreparedWorkflowAdvance, PreparedWorkflowOperation, RequiredWorkflowOperation,
     WorkflowOperationAuthority,
 };
+use crate::domain_computation::primary_graph::application_attempt::{
+    PublishedWorkflowInstanceRef, WorkflowStepAllowance,
+};
+use crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition;
+use crate::domain_computation::primary_graph::workflow::instance::{
+    admit_workflow_transition, SelectedWorkflowOperation, SelectedWorkflowTransition,
+};
+use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use crate::domain_computation::primary_graph::{
-    application_attempt::{PublishedWorkflowInstanceRef, WorkflowStepAllowance},
-    workflow::{
-        definition::CompiledWorkflowDefinition,
-        instance::{
-            admit_workflow_transition, SelectedWorkflowOperation, SelectedWorkflowTransition,
-        },
-        schema::WorthQueryWorkflowLayout,
-    },
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-    WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
+    WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet,
+    WorthQueryProjectedApplicationMutation,
 };
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::RelationId;
 
@@ -105,7 +106,7 @@ where
         )?;
         if completion.is_some_and(|original| selected.identity() != original.transition) {
             return Err(super::denial(
-                super::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
                 "local completion's original authored route or frontier changed",
             ));
         }
@@ -139,7 +140,7 @@ where
     ) -> Result<SelectedWorkflowTransition, WorthQueryApplicationAttemptDenial> {
         if self.admission.operation() != requested.operation {
             return Err(super::denial(
-                super::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAuthorityMismatch,
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAuthorityMismatch,
                 "admitted operation differs from the local workflow action body",
             ));
         }
@@ -161,7 +162,7 @@ where
                     execution, runtime, self.lease.snapshot(), layout, instance.entity_id(),
                 )?;
                 if custody.as_deref() != Some(completion.transition.as_str()) {
-                    return Err(super::denial(super::WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
+                    return Err(super::denial(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
                         "local completion does not own the exact pending occurrence"));
                 }
                 Ok(fact)

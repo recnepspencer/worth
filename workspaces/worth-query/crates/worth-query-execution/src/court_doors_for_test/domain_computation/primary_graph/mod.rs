@@ -108,7 +108,7 @@ pub mod output_lineage {
         }
         pub mod derived {
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::derived::ConsumedOutputCurrentness;
-            pub use crate::domain_computation::primary_graph::output_lineage::invalidation::derived::SettlementRegistrationStop;
+            pub use worth_query_execution_contracts::facade::SettlementRegistrationStop;
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::derived::SourceSettlementCurrentness;
         }
         pub mod fact_key {
@@ -121,8 +121,9 @@ pub mod output_lineage {
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::full_verification::FullVerificationStop;
         }
         pub mod mark_state {
+            pub use worth_query_execution_contracts::facade::FullVerificationReason;
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::mark_state::FactPosting;
-            pub use crate::domain_computation::primary_graph::output_lineage::invalidation::mark_state::FullVerificationReason;
+
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::mark_state::MarkState;
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::mark_state::SettlementCurrentness;
         }

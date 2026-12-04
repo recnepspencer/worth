@@ -5,7 +5,7 @@ use crate::domain_computation::{
     WorthQueryProviderSessionDenialKind as Native,
 };
 use graph::VerificationCapacityStop;
-use graph::WorthQueryApplicationCommitDenialStage as Stage;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
 
 pub fn stopped(
     identity: &str,
@@ -14,7 +14,9 @@ pub fn stopped(
     cause: Option<Result<Native, Control>>,
     capacity: Option<VerificationCapacityStop>,
     detail: &impl std::fmt::Debug,
-    unobserved_write: Option<&graph::WorthQueryApplicationUnobservedWrite>,
+    unobserved_write: Option<
+        &worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite,
+    >,
 ) -> WorthQueryOutputDemandDenial {
     use WorthQueryApplicationCommitDenialKind as Kind;
     let execution = cause.map(|cause| (stage, cause));

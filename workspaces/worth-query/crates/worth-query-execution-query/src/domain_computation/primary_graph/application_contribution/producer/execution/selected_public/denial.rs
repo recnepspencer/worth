@@ -65,13 +65,13 @@ where
             SelectedConventionalAdmissionStop::GraphWork(GraphStop::Capacity(cause)) => {
                 super::super::denial::request_authority_denied(
                     Binding::IDENTITY,
-                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::graph_admission_denied(Binding::IDENTITY, cause),
+                    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::graph_admission_denied(Binding::IDENTITY, cause),
                 )
             }
             SelectedConventionalAdmissionStop::GraphWork(GraphStop::Session(cause)) => {
                 super::super::denial::request_authority_denied(
                     Binding::IDENTITY,
-                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::graph_session_denied(Binding::IDENTITY, cause),
+                    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::graph_session_denied(Binding::IDENTITY, cause),
                 )
             }
             SelectedConventionalAdmissionStop::GraphWork(GraphStop::Source(stop)) => resource(stop),

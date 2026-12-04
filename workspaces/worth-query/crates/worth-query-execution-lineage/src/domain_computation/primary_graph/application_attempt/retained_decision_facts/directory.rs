@@ -1,6 +1,7 @@
-use super::{run::Run, StoreDenial};
+use super::run::Run;
 use std::cell::RefCell;
 use worth_execution::{ExecutionArray, ExecutionArrayBuilder};
+use worth_query_execution_runtime::facade::StoreDenial;
 
 pub struct RunDirectory<T> {
     // None only during replacement in a failed/owned attempt, never a fallback.

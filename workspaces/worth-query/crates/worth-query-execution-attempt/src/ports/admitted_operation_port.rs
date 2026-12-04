@@ -31,10 +31,9 @@ use crate::domain_computation::authorization::operation_admission::{
     BrandTag, WorthQueryAdmittedOperation,
 };
 use crate::domain_computation::authorization::{
-    WorthQueryAdmissionLapse, WorthQueryCapabilityRevocationBinding,
-    WorthQueryDelegationActivationBinding, WorthQueryElevationApprovalBinding,
-    WorthQueryElevationCloseBinding, WorthQueryElevationRequestBinding,
-    WorthQueryMandatoryReviewBinding, WorthQueryOperationAuthorizationDenial,
+    WorthQueryCapabilityRevocationBinding, WorthQueryDelegationActivationBinding,
+    WorthQueryElevationApprovalBinding, WorthQueryElevationCloseBinding,
+    WorthQueryElevationRequestBinding, WorthQueryMandatoryReviewBinding,
     WorthQueryProviderCommitAuthorization, WorthQueryRetainedAuthorizationDecisionFacts,
 };
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
@@ -42,12 +41,15 @@ use crate::domain_computation::primary_graph::application_query::ObservedQueryEx
 use crate::domain_computation::primary_graph::{
     ComputationPrior, DecisionContextUse, MutationHandlerExecutionDenial, OriginalProgramMeaning,
     RequiredOutputDemandContext, WorthQueryApplicationObservedFact,
-    WorthQueryObservedScopeSelector, WorthQuerySourceExpectationKind,
+    WorthQueryObservedScopeSelector,
 };
 use crate::domain_computation::provider_session::{
     WorthQueryGraphWorkManagedRunIdentity, WorthQueryGraphWorkSessionIdentity,
     WorthQueryManagedGraphWorkSession,
 };
+use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
+use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 #[path = "admitted_operation_port_impl.rs"]
 mod impls;

@@ -1,9 +1,9 @@
 //! Resolve retained fact coordinates before any successful native mark can answer.
 use super::*;
-use crate::domain_computation::primary_graph::application_attempt::IndexedSelectionReobserveDenial as Indexed;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason as Requirement;
 use crate::domain_computation::primary_graph::provider::RebaseVerificationReason as Reason;
+use worth_query_execution_contracts::facade::FullVerificationReason as Requirement;
+use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial as Indexed;
 
 pub enum VerificationContext<'a> {
     Native(&'a Fact),

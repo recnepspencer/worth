@@ -48,7 +48,7 @@ impl PreparedSelections {
     ) -> Result<bool, WorthQueryDecisionReadSetFailure> {
         super::check_control(control)?;
         execution.check_live().map_err(|stop| super::super::fact_read_set_failure(
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::request_read_stopped(stop, "prepared indexed comparison")))?;
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_read_stopped(stop, "prepared indexed comparison")))?;
         let WorthQueryApplicationObservedFact::IndexedEntitySelection {
             index_id,
             definition,
@@ -79,7 +79,7 @@ impl PreparedSelections {
                 Err(denial) => match denial.kind() {
                     worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind::Execution(cause) => {
                         return Err(super::super::fact_read_set_failure(
-                            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "prepared indexed admission"),
+                            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "prepared indexed admission"),
                         ));
                     }
                     worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind::InvalidCandidateLimit
@@ -107,7 +107,7 @@ impl PreparedSelections {
                     && prepared.retain_definition().as_ref() == definition.as_ref()
                     && current.candidate_entity_ids() == candidates.as_slice()),
                 Err(worth_relational::facade::indexes::AppliedEntityFieldLookupDenial::Execution(cause)) => Err(super::super::fact_read_set_failure(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "applied indexed comparison"))),
+                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "applied indexed comparison"))),
                 Err(worth_relational::facade::indexes::AppliedEntityFieldLookupDenial::PredecessorIndex(cause)) => comparison_stop(BoundedEntityFieldLookupAdmissionStop::Lookup(cause)),
                 Err(worth_relational::facade::indexes::AppliedEntityFieldLookupDenial::InvalidCandidateLimit
                     | worth_relational::facade::indexes::AppliedEntityFieldLookupDenial::ForeignPredecessor
@@ -137,11 +137,11 @@ pub fn comparison_stop(
     match stop {
         BoundedEntityFieldLookupAdmissionStop::Admission(denial) => Err(denial),
         BoundedEntityFieldLookupAdmissionStop::Lookup(denial) => match denial.kind() {
-            worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind::Execution(cause) => Err(super::super::fact_read_set_failure(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "prepared indexed comparison"))),
+            worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind::Execution(cause) => Err(super::super::fact_read_set_failure(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, "prepared indexed comparison"))),
             _ => Ok(false),
         },
-        BoundedEntityFieldLookupAdmissionStop::AccountingOverflow => Err(super::super::fact_read_set_failure(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::ExecutionRequest(crate::domain_computation::WorthQueryProviderSessionDenialKind::ExecutionResource { denial: crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::WorkCounterOverflow, partition_identity: None, policy_ancestor: None }), "prepared indexed comparison accounting"))),
+        BoundedEntityFieldLookupAdmissionStop::AccountingOverflow => Err(super::super::fact_read_set_failure(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ExecutionRequest(crate::domain_computation::WorthQueryProviderSessionDenialKind::ExecutionResource { denial: crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::WorkCounterOverflow, partition_identity: None, policy_ancestor: None }), "prepared indexed comparison accounting"))),
         BoundedEntityFieldLookupAdmissionStop::ExactBasisRequired => Ok(false),
     }
 }

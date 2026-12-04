@@ -16,10 +16,12 @@ use crate::domain_computation::managed_run::{
 };
 
 use super::binding::WorthQueryRecoveryHandleBinding;
-use super::denial::{WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind};
 use super::identity::{
     WorthQueryOpaqueRecoveryWireIdentity, WorthQueryRecoveryHandleAuthorityIdentity,
     WorthQueryRecoveryHandleIdentity,
+};
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 
 worth_proof::authority_marker!(WorthQueryRecoveryLifecycleAuthority);

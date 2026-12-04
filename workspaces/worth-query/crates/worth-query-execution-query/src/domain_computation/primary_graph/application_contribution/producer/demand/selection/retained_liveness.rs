@@ -72,7 +72,10 @@ where
     let bindings = application
         .installed_producers
         .family_output_bindings::<F>();
-    let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(root);
+    let scope =
+        worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
+            root,
+        );
     let coordinate =
         crate::basis::WorthQueryProductBranchReadIdentity::from_observation(observation);
     let candidates = {

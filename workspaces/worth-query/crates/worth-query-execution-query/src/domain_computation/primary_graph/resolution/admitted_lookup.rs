@@ -1,15 +1,15 @@
 //! One exact-root principal identity lookup under the carried request meter.
 
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind;
 use worth_relational::facade::indexes::BoundedIndexParityMode;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::runtime::VisibilityProjectionView;
 
-use super::super::WorthQueryPrincipalResolutionDenialKind;
 use super::WorthQueryPrincipalResolutionMode;
 use super::WorthQueryPrincipalSnapshotResolution;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind;
 
 #[derive(Debug)]
 pub enum AdmittedPrincipalLookupStop {

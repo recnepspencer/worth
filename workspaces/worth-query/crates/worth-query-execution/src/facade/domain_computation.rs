@@ -73,6 +73,7 @@ pub use super::convergence_epoch::{
     WorthQueryYieldedDirectConvergenceIteration, WorthQueryYieldedWorkflowConvergenceIteration,
 };
 include!("domain_computation/primary_graph_exports.rs");
+include!("domain_computation/execution_vocabulary.rs");
 pub use super::provider_session::{
     ExecutionRequest, InvariantViolationFields, WorthQueryAdmittedProviderExecutionPlan,
     WorthQueryBoundGraphExecutionReceipt, WorthQueryClosedProviderSessionDisposition,
@@ -244,9 +245,9 @@ pub use crate::domain_computation::{
     WorthQueryConvergenceDomainEvidenceBindingDenial,
 };
 
-pub use worth_query_execution_attempt::facade::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
+pub use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
 
-pub use worth_query_execution_attempt::facade::elevation_closure::WorthQueryElevationClosureKind;
+pub use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 
 pub use worth_query_execution_contracts::facade::{
     QueryDispatchUnresolvedCause, WorthQueryApplicationHistoryCaptureLimits,
@@ -256,7 +257,7 @@ pub use worth_query_execution_contracts::facade::{
     WorthQueryManagedIndexTextReadDenial, WorthQuerySelectedProgramInspectionDenial,
 };
 
-pub use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole;
+pub use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole;
 
 pub use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
 
@@ -268,6 +269,6 @@ pub use worth_query_execution_lineage::facade::output_settlement_posture::WorthQ
 
 pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind;
 
-pub use worth_query_execution_lineage::facade::projection_traversal_denial::{
+pub use worth_query_execution_contracts::facade::{
     WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
 };

@@ -13,7 +13,7 @@ impl CorrectionMaterialOwner {
     pub fn admit_original_metadata(
         &self,
         commit: &worth_relational::facade::history::RelationalCommitReceipt,
-        member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+        member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     ) -> Result<(), Denial> {
         let state = self.state();
         if state.pending.is_some() {
@@ -51,7 +51,7 @@ impl CorrectionMaterialOwner {
     pub fn observe_original(
         &self,
         commit: &worth_relational::facade::history::RelationalCommitReceipt,
-        member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+        member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     ) -> Result<RetainedCorrectionMaterial, Denial> {
         let state = self.state();
         if state.pending.is_some() {
@@ -81,18 +81,26 @@ impl CorrectionMaterialOwner {
             }
         }
         found.ok_or_else(|| {
-            let other_member = state.catalog.material.values().any(|entry| match &entry.body {
-                MaterialBody::Ready { ready, .. } => &ready.commit == commit,
-                MaterialBody::Expired { commit: expired } => expired == commit,
-                MaterialBody::Captured(_) | MaterialBody::Abandoned => false,
-            });
-            if other_member { Denial::MemberUnavailable } else { Denial::Unavailable }
+            let other_member = state
+                .catalog
+                .material
+                .values()
+                .any(|entry| match &entry.body {
+                    MaterialBody::Ready { ready, .. } => &ready.commit == commit,
+                    MaterialBody::Expired { commit: expired } => expired == commit,
+                    MaterialBody::Captured(_) | MaterialBody::Abandoned => false,
+                });
+            if other_member {
+                Denial::MemberUnavailable
+            } else {
+                Denial::Unavailable
+            }
         })
     }
     pub fn observe_capture_for_replay(
         &self,
         commit: &worth_relational::facade::history::RelationalCommitReceipt,
-        member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+        member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
         load_originals: impl FnOnce() -> Result<
             worth_runtime_world::facade::WorldProgramActivationHistory,
             Denial,
@@ -155,10 +163,7 @@ impl RetainedCorrectionMaterial {
         input: &worth_query_declaration::facade::application_operation::ApplicationEncodedInput<
             InputBinding,
         >,
-    ) -> Result<
-        (),
-        crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenialKind,
-    >
+    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind>
     where
         InputBinding:
             worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding<
@@ -167,8 +172,8 @@ impl RetainedCorrectionMaterial {
         Input: serde::Serialize,
     {
         let scope = admission.operation_scope_binding();
-        let matches = |actual: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding, recorded: worth_relational::facade::identity::EntityId| actual.partition_id() == recorded.partition_value() && actual.local_slot() == recorded.local_slot_value() && actual.generation() == recorded.generation_value();
-        use crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenialKind as Kind;
+        let matches = |actual: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding, recorded: worth_relational::facade::identity::EntityId| actual.partition_id() == recorded.partition_value() && actual.local_slot() == recorded.local_slot_value() && actual.generation() == recorded.generation_value();
+        use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind as Kind;
         if !matches(scope.principal(), self.capture.principal)
             || !matches(scope.scope(), self.capture.scope_entity)
         {

@@ -7,8 +7,8 @@ use super::{
     WorkflowTransitionLocator, WorkflowTransitionProgressObservation,
     WorkflowTransitionReplayProjection,
 };
-use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial;
 use crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 #[derive(Clone)]
 pub struct WorkflowTransitionProgressBasis {

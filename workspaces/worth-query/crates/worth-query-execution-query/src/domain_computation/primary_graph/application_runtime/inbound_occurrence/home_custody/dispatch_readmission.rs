@@ -1,7 +1,7 @@
 //! Original outstanding counts and recorded completed transport observations readmit together.
 use super::*;
-use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchRecordedObservation;
 use crate::domain_computation::primary_graph::InstalledTransportCompletion;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 use worth_query_execution_lineage::facade::primary_graph::provider::outstanding_dispatch::WorthQueryOutstandingInFlightDenial;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 

@@ -5,8 +5,8 @@ pub mod source_controls;
 pub mod transport_binding;
 use super::*;
 use sha2::Digest;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation as Observation;
 use QueryDispatchJournalDenial as Denial;
-use QueryDispatchRecordedObservation as Observation;
 
 fn home(byte: u8) -> HomeIdentity {
     HomeIdentity::from_observed_bytes([byte; 16]).unwrap()

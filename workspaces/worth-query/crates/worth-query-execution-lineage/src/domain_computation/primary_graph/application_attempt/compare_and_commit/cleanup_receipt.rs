@@ -119,7 +119,7 @@ pub enum WorthQueryCleanupDispatchDenial {
     TimedOut,
     ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     OwnerReadDenied(
-        crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxReadDenial,
+        worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial,
     ),
     DispatchDenied(
         crate::domain_computation::primary_graph::WorthQueryExternalDispatchPreparationDenial,

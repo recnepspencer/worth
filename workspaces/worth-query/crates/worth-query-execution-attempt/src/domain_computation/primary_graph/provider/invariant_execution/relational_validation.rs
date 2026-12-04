@@ -284,13 +284,14 @@ mod tests {
     #[test]
     fn interrupted_caller_keeps_validation_work_stop_and_stage() {
         use crate::domain_computation::primary_graph::{
-            WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialStage,
+            WorthQueryApplicationCommitDenial,
             WorthQueryManagedComputationResourceDenial as Resource,
         };
         use crate::domain_computation::{
             WorthQueryInvariantExecutionDenialKind as Kind,
             WorthQueryProviderSessionDenialKind as ExecutionKind,
         };
+        use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
         use worth_relational::facade::transactions::{
             CommitExecutionDenial, CommitExecutionDenialKind, RelationalExecutionDenialCause,
         };

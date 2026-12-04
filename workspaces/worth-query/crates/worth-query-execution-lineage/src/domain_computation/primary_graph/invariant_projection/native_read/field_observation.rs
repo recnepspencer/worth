@@ -1,14 +1,11 @@
 //! Borrowed field observation owns native work and stop precedence once.
 use super::*;
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
-use {
-    crate::domain_computation::primary_graph::{
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-        WorthQueryManagedComputationResourceDenial,
-    },
-    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
-};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 impl NativeRead<'_, '_> {
     pub fn observe_field(
         &mut self,

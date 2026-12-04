@@ -92,11 +92,11 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         );
         let mut needs_fresh = cutoff.is_some();
         let mut lifecycle = WorthQueryProducerLifecyclePosture::Initial;
-        let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(source.source_root());
+        let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source.source_root());
         // Lineage is registered by the admitted mutation scope, which the
         // Source expectation binds to the query scope. A projected row can
         // have a different root; that root still identifies the demand below.
-        let lineage_scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(source.model_root());
+        let lineage_scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source.model_root());
         let mut lineage = self
             .runtime
             .primary_provider

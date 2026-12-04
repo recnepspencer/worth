@@ -28,11 +28,8 @@ use crate::domain_computation::primary_graph::application_query::observed_source
     PreparedSourceFactMaterialization, SourceFactExpansionControl,
 };
 use crate::domain_computation::primary_graph::application_query::observed_source::source_identity::WorthQueryObservedSourceMeaning;
-use crate::domain_computation::primary_graph::application_query::observed_source::{
-    RetainedExpressionContext, WorthQueryBoundSourceExpectation, WorthQueryObservedScopeSelector,
-    WorthQueryObservedSource, WorthQueryRetainedObservedParameters,
-    WorthQuerySourceExpectationDenial, WorthQuerySourceExpectationKind,
-};
+use crate::domain_computation::primary_graph::application_query::observed_source::{RetainedExpressionContext, WorthQueryBoundSourceExpectation, WorthQueryObservedScopeSelector, WorthQueryObservedSource, WorthQueryRetainedObservedParameters, WorthQuerySourceExpectationDenial};
+use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
 use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationReadObservation;
 use crate::domain_computation::primary_graph::output_lineage::PublishedStableLineage;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;

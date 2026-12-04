@@ -2,7 +2,7 @@
 use super::super::decision_reads::structural_walks::WalkRecordDenial;
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
-use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_query_installation::facade::ApplicationOperationDecisionReadTarget as Target;
 use worth_relational::facade::runtime::{
     PinnedAggregateReadDenialKind, PinnedStructuralWalkDenialKind,

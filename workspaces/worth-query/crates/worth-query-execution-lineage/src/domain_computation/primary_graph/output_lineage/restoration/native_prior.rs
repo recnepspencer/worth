@@ -12,7 +12,7 @@ impl WorthQueryApplicationOutputLineage {
     ) -> Result<(), CheckpointDecodeDenial> {
         let publication = prior.publication();
         let meaning = publication.meaning();
-        let original_scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(prior.producer_scope());
+        let original_scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(prior.producer_scope());
         let bindings = self
             .output_families
             .get(meaning.family.as_str())
@@ -77,7 +77,7 @@ impl WorthQueryApplicationOutputLineage {
         let binding = correspondence.binding_type().ok_or_else(|| {
             CheckpointDecodeDenial::from("restored producer antecedent has no binding".to_owned())
         })?;
-        let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(meaning.source_scope);
+        let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(meaning.source_scope);
         let partition = *meaning.source_partition.bytes();
         self.record_prior_output(
             binding,

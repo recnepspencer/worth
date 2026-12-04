@@ -7,12 +7,14 @@
 
 use super::super::recovery_handle::{
     RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleAuthorityIdentity,
-    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
     WorthQueryRecoveryTransitionDenial,
 };
 use super::expiry::deny_if_expired;
 use worth_proof::{
     Artifact, AssumptionBasis, CurrentValidity, FreshnessScopedBasis, NoProofs, PhaseMarker,
+};
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
 use {
     crate::domain_computation::{

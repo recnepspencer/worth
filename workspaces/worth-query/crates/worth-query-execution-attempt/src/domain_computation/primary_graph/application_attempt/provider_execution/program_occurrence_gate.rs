@@ -143,7 +143,7 @@ fn resolve_at_lease<'support, Schema>(
         })
         .map_err(|cause| {
             WorthQueryApplicationCommitDenial::provider_execution_denied(
-                super::super::WorthQueryApplicationCommitDenialStage::ProviderPlan,
+                worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderPlan,
                 crate::domain_computation::primary_graph::relational_execution_kind(cause, None),
                 "program activation field read stopped",
             )

@@ -4,7 +4,7 @@
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence_rebuild {
     use std::num::NonZeroUsize;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::WorthQueryInboundVerifierHandle;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::rebuild::WorthQueryInboundIndexRepairDenial;
+    use worth_query_execution_contracts::facade::WorthQueryInboundIndexRepairDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema: worth_query_installation::facade::ApplicationSchema>
@@ -56,7 +56,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_rece
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence_source_control {
     use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::source_control::WorthQueryInboundSourceControlDenial;
+    use worth_query_execution_runtime::facade::WorthQueryInboundSourceControlDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::WorthQueryInboundVerifierHandle;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

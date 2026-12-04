@@ -1,6 +1,6 @@
 //! Pre-effect immutable field evidence, excluding Native publication/read custody.
 use super::{Fact, FactPayload, FactSequence, StorageControl};
-use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial;
+use worth_query_execution_runtime::facade::StoreDenial;
 
 impl FactPayload {
     /// O(facts + copied field bodies + balanced join paths). Copies only the

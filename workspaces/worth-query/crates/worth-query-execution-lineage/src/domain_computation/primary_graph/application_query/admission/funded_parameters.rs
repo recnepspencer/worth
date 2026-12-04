@@ -1,11 +1,9 @@
 //! Admitted immutable query parameter custody.
-use crate::domain_computation::primary_graph::{
-    application_contribution::execution_denial::publication_execution_kind,
-    WorthQueryApplicationAttemptDenial as Denial,
-};
+use crate::domain_computation::primary_graph::application_contribution::execution_denial::publication_execution_kind;
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, WorkCeilingDenial};
 use worth_query_admission::facade::application_query::WorthQueryAdmittedApplicationQueryParameters;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity;
 
 pub fn overflow() -> Denial {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn execute_application_query_one_shot_admitted_with_native_access<
@@ -104,7 +104,7 @@ use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Contr
             crate::domain_computation::primary_graph::product_operation::SelectedPermissionSecurityStop,
         ) | SelectedAuthorizedReadStop::StaleSecurity => {
             WorthQueryApplicationOneShotDenialKind::Authorization(
-                crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::StaleAuthorization),
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::StaleAuthorization),
             )
         }
         SelectedAuthorizedReadStop::Currentness(
@@ -112,7 +112,7 @@ use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Contr
             | SelectedAuthorizationCurrentnessStop::StaleDecision
             | SelectedAuthorizationCurrentnessStop::UnsupportedGovernance,
         ) => WorthQueryApplicationOneShotDenialKind::Authorization(
-            crate::domain_computation::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::StaleAuthorization),
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::StaleAuthorization),
         ),
         SelectedAuthorizedReadStop::Currentness(
             SelectedAuthorizationCurrentnessStop::Interrupted(

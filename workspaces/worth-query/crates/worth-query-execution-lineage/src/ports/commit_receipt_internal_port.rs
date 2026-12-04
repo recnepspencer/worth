@@ -23,11 +23,8 @@ use crate::domain_computation::primary_graph::output_lineage::RecordedSettlement
 use crate::domain_computation::primary_graph::provider::idempotency::snapshot_resolution::original_receipt::sealing::{
     MemoryOriginalReceiptInputs, OriginalReceiptInputs,
 };
-use crate::domain_computation::primary_graph::provider::{
-    FactlessCurrentness, WorthQueryCommittedDispatchOutboxBinding,
-    WorthQueryPrimaryGraphCommitEvidence, WorthQueryProviderIdempotencyResolutionDenial,
-    WorthQueryRecoveredApplicationCommitReceipt,
-};
+use crate::domain_computation::primary_graph::provider::{FactlessCurrentness, WorthQueryCommittedDispatchOutboxBinding, WorthQueryPrimaryGraphCommitEvidence, WorthQueryRecoveredApplicationCommitReceipt};
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial;
 use crate::domain_computation::primary_graph::source_disclosure::OriginalSourceInspectionDisclosure;
 
 pub trait CommitReceiptInternalPort: Sized {

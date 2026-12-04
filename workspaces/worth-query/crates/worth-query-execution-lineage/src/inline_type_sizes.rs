@@ -43,7 +43,7 @@ fn lineage_owned_carriers_stay_within_declared_inline_ceilings() {
     crate::domain_computation::application_aftermath::causal_fact::inline_type_budget::collect(
         &mut census,
     );
-    crate::domain_computation::authorization::denial::inline_type_budget::collect(&mut census);
+    authorization_denial::collect(&mut census);
     crate::domain_computation::authorization::operation_scope_binding::inline_type_budget::collect(
         &mut census,
     );
@@ -63,3 +63,6 @@ fn lineage_owned_carriers_stay_within_declared_inline_ceilings() {
         census.exceeded
     );
 }
+
+#[path = "domain_computation/authorization/denial_inline_type_budget.rs"]
+mod authorization_denial;

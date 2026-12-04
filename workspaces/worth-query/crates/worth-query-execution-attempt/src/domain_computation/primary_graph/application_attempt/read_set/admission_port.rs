@@ -18,7 +18,6 @@ use super::super::read_phase::{
 };
 use super::super::read_scope::WorthQueryApplicationReadScope;
 use super::super::retained_decision_facts::StorageControl;
-use super::super::WorthQueryApplicationAttemptDenial;
 use super::source_facts::{merge_source_facts, validate_source_facts, SourceFacts};
 use super::{denial, WorthQueryApplicationReadAttempt};
 use crate::domain_computation::primary_graph::application_contribution::{
@@ -28,11 +27,11 @@ use crate::domain_computation::primary_graph::invariant_projection::{
     AppliedOperationProjection, ObservedComputationInputs,
     WorthQueryApplicationOperationInvariantProjectionSnapshot,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationAttemptDenialKind,
-};
+use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
 use crate::domain_computation::provider_session::ManagedGraphWorkSessionPrimaryExt;
 use crate::ports::{ApplicationReadAttemptAdmissionPort, WorthQueryReadAttemptRuntimeContext};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
     ApplicationReadAttemptAdmissionPort<'request, 'authority, Schema, Operation, Input, Scope>

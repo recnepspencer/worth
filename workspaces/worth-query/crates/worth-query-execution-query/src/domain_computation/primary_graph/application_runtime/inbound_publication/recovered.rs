@@ -3,6 +3,7 @@ use crate::domain_computation::primary_graph::provider::{
     inbound_terminal_index::InboundTerminalSource, WorthQueryCanonicalInboundCompletion,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_runtime_world::facade::WorldRecoveredContinuationOutcome;
 mod release;
@@ -17,8 +18,6 @@ pub enum RecordedCompletionProgress {
     Completed(WorthQueryCanonicalInboundCompletion),
     StaleReleased,
 }
-
-pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::recorded_completion_denial::WorthQueryRecordedCompletionDenial;
 
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_publication::recovered::RecordedCompletionContinuation;
 
@@ -61,7 +60,7 @@ fn advance_original<Schema: worth_query_installation::facade::ApplicationSchema>
     retirements: &mut OwnerCleanupRetirements,
 ) -> Result<RecordedCompletionProgress, WorthQueryRecordedCompletionDenial> {
     use release::RecordedCompletionContinuationReleaseExt as _;
-    use WorthQueryRecordedCompletionDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial as Denial;
     match &continuation.state {
         OriginalCompletionState::Releasing
         | OriginalCompletionState::Cleanup(_)

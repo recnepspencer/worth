@@ -123,7 +123,7 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
     {
         self.applied_current_in(execution, runtime, before, candidate)
     }
@@ -139,7 +139,7 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
         complete: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
     {
         self.applied_support_equal(execution, runtime, before, after_own, complete)
     }

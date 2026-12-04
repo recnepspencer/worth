@@ -17,7 +17,8 @@ pub fn successor_identity(
     snapshot: &SnapshotHandle,
     layout: &WorthQueryWorkflowLayout,
     source: EntityId,
-) -> Result<Option<String>, super::super::super::WorthQueryApplicationAttemptDenial> {
+) -> Result<Option<String>, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+{
     let successors = observe_adjacency(
         runtime,
         execution,

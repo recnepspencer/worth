@@ -2,19 +2,15 @@ use super::application_operation_reentry as reentry;
 use super::signal_decision_reentry::{
     WorthQueryRetainedConditionalDecision, WorthQueryRetainedConditionalWake,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph as graph;
 use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
-use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use classification::WorthQueryConditionalExecutionCause as Cause;
 use worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision;
-use {
-    graph::{
-        WorthQueryOperationAuthorizationDenialKind as AuthorizationKind,
-        WorthQueryPrincipalResolutionDenialKind as PrincipalKind,
-    },
-    worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind as InvariantKind,
-};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as AuthorizationKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind as PrincipalKind;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
+use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind as InvariantKind;
 
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::conditional_operation::execution_provenance::classification;
 mod commit_cause;
@@ -150,10 +146,8 @@ fn cause(
     };
     use super::signal_decision_reentry::WorthQueryOperationBackpressureCause as Backpressure;
     use super::signal_decision_reentry::WorthQueryRetainedConditionalDecision as Decision;
-    use graph::{
-        WorthQueryApplicationCommitDenialKind as CommitKind,
-        WorthQueryApplicationCommitDenialStage as Stage,
-    };
+    use graph::WorthQueryApplicationCommitDenialKind as CommitKind;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage as Stage;
     let progress = match decision {
         Decision::Evaluated(_, progress) => progress,
         Decision::Failed(denial) => return Some(Cause::BridgeConditional(denial.kind())),
@@ -348,13 +342,15 @@ fn terminal(
     }
 }
 
-fn authorization_cause(denial: &graph::WorthQueryOperationAuthorizationDenial) -> Cause {
+fn authorization_cause(
+    denial: &worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+) -> Cause {
     use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
     match denial.kind() {
         AuthorizationKind::Stopped(Err(Control::Cancelled)) => Cause::Cancelled,
         AuthorizationKind::Stopped(Err(Control::TimedOut)) => Cause::TimedOut,
         AuthorizationKind::Stopped(Ok(kind)) => Cause::ApplicationExecutionDenied {
-            stage: graph::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
+            stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::DecisionReadSet,
             cause: Ok(kind),
         },
         AuthorizationKind::Refused(_) => Cause::AuthorizationRefused,

@@ -3,7 +3,7 @@ use super::super::WorthQueryApplicationOperationInvariantProjectionReader;
 use crate::domain_computation::primary_graph::{
     WorthQueryAggregateIdentity, WorthQueryAggregateLineage,
 };
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema, OperationReads};
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>

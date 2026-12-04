@@ -48,7 +48,7 @@ impl WorthQueryApplicationOutputLineage {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         family: &str,
     ) -> Result<
-        BTreeSet<crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding>,
+        BTreeSet<worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding>,
         CompanionPreflightStop,
     > {
         let mut scopes = BTreeSet::new();
@@ -74,7 +74,7 @@ impl WorthQueryApplicationOutputLineage {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime_authority: u64,
         schema: &ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         family: &str,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
@@ -96,7 +96,7 @@ impl WorthQueryApplicationOutputLineage {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime_authority: u64,
         schema: &ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         family: &str,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,

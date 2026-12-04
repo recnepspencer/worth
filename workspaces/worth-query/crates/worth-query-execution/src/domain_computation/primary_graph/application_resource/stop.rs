@@ -21,11 +21,9 @@ pub(super) enum ResourceCause {
     Obligation(super::super::query_obligations::QueryObligationDenial),
     Request(WorkCeilingDenial),
     Control(worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption),
-    Advancement(
-        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
-    ),
+    Advancement(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     Selection(crate::basis::WorthQueryProductBranchAdmissionDenial),
-    Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
+    Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial),
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     ScopeCapture(
         Result<
@@ -33,7 +31,7 @@ pub(super) enum ResourceCause {
             crate::domain_computation::WorthQueryProviderSessionControlStopKind,
         >,
     ),
-    ParameterCapture(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial),
+    ParameterCapture(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
     Admission(ResourceAdmissionDenial),
     Storage(ResourceStorageDenial),
     Value(CaptureStop<ResourceValueDenial>),
@@ -49,13 +47,11 @@ pub(super) enum ResourceCause {
     Scratch(worth_execution::ExecutionRequestArrayDenial),
     Attempt(AttemptIssuanceDenial),
     RecoveryHandoffRequired,
-    Recovery(crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial),
+    Recovery(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial),
     RecoveryAffinity(ResourceRecoveryAffinity),
-    EffectTerminal(
-        crate::domain_computation::primary_graph::application_runtime::WorthQueryTerminalEffectRefusal,
-    ),
+    EffectTerminal(worth_query_execution_contracts::facade::WorthQueryTerminalEffectRefusal),
     EffectOutbox(
-        crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxReadDenial,
+        worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial,
     ),
 }
 
@@ -106,8 +102,8 @@ impl ResourceCausePort for ResourceCause {
                 ResourceAdmissionDenial::Authorization(denial)
                 | ResourceAdmissionDenial::DisclosureAuthorization(denial),
             ) if denial.kind()
-                == crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(
-                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation,
+                == worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation,
                 ) =>
             {
                 K::StaleIncarnation
@@ -126,15 +122,15 @@ impl ResourceCausePort for ResourceCause {
             )) => K::StaleIncarnation,
             C::Recovery(denial)
                 if denial.kind()
-                    == crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenialKind::StaleIncarnation =>
+                    == worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation =>
             {
                 K::StaleIncarnation
             }
             C::ParameterCapture(denial)
                 if denial.request_authority().map(|cause| cause.kind())
                     == Some(
-                        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(
-                            crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation,
+                        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+                            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation,
                         ),
                     ) =>
             {
@@ -187,7 +183,7 @@ impl ResourceCausePort for ResourceCause {
 
     fn action_authorization_denial_kind(
         &self,
-    ) -> Option<crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind>
+    ) -> Option<worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind>
     {
         match self {
             ResourceCause::Admission(ResourceAdmissionDenial::Authorization(cause)) => {
@@ -228,8 +224,7 @@ impl ResourceCausePort for ResourceCause {
 
     fn recovery_denial(
         &self,
-    ) -> Option<&crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial>
-    {
+    ) -> Option<&worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial> {
         match self {
             ResourceCause::Recovery(cause) => Some(cause),
             _ => None,
@@ -237,7 +232,7 @@ impl ResourceCausePort for ResourceCause {
     }
 
     fn effect_admission_denial(&self) -> Option<WorthQueryResourceEffectRefusal> {
-        use crate::domain_computation::primary_graph::application_runtime::WorthQueryTerminalEffectRefusal as Cause;
+        use worth_query_execution_contracts::facade::WorthQueryTerminalEffectRefusal as Cause;
         match self {
             ResourceCause::EffectTerminal(Cause::AlreadyCompleted) => {
                 Some(WorthQueryResourceEffectRefusal::AlreadyCompleted)
@@ -318,11 +313,11 @@ where
 #[cfg(test)]
 mod incarnation_projection_tests {
     use super::*;
-    use crate::domain_computation::authorization::{
-        WorthQueryOperationAuthorizationDenial as Denial,
+    use worth_query_execution_contracts::facade::{
         WorthQueryOperationAuthorizationDenialKind as Kind,
         WorthQueryOperationAuthorizationRefusalKind as Refusal,
     };
+    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
     #[test]
     fn stale_disclosure_is_distinct_from_foreign_runtime_in_public_resource_stop_kind() {
         for (cause, expected) in [

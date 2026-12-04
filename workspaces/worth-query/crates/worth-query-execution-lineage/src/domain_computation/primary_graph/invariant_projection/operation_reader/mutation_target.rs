@@ -5,8 +5,8 @@ use crate::domain_computation::{
     authorization::WorthQueryOperationAdmissionIdentity,
     execution_runtime::WorthQueryRuntimeAuthorityIdentity,
 };
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use std::{marker::PhantomData, sync::Arc};
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 pub(super) fn projection_target(
     identity: NativeIdentity<'_>,
@@ -90,7 +90,7 @@ pub trait OperationMutationTargetPort<Schema> {
         identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<
         super::WorthQueryInvariantMutationTarget<Schema, Entity>,
-        crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
+        worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial,
     >;
 
     fn decision_write_target<Entity>(
@@ -98,7 +98,7 @@ pub trait OperationMutationTargetPort<Schema> {
         identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<
         super::WorthQueryInvariantMutationTarget<Schema, Entity>,
-        crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
+        worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial,
     >;
 }
 
@@ -115,7 +115,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation>
         identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<
         super::WorthQueryInvariantMutationTarget<Schema, Entity>,
-        crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
+        worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial,
     > {
         self.admitted_mutation_target(identity)
     }
@@ -125,7 +125,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation>
         identity: &super::WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<
         super::WorthQueryInvariantMutationTarget<Schema, Entity>,
-        crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
+        worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial,
     > {
         Self::decision_write_target(self, identity)
     }

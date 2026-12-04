@@ -34,14 +34,14 @@ pub use retention_observation::{
 };
 mod root;
 pub use discovered::SynchronousDiscoveredOutputRoot;
+#[doc(hidden)]
+pub mod court_doors_for_test;
 mod discovery;
 mod edges;
 mod input_preparation;
 mod occurrences;
 pub mod source;
 mod wave;
-#[doc(hidden)]
-pub mod court_doors_for_test;
 pub use input_preparation::PrerequisiteInputs;
 pub use rounds::default_producer_round_bounds;
 pub use wave::SynchronousOutputWave;
@@ -68,21 +68,15 @@ impl AppliedOutputParent {
         self.source
     }
     /// The Native input this output supplies, when it is an owned output.
-    pub fn input(
-        &self,
-    ) -> Option<&worth_relational::facade::mvcc::RelationalRequiredOutputInput> {
+    pub fn input(&self) -> Option<&worth_relational::facade::mvcc::RelationalRequiredOutputInput> {
         self.input.as_ref()
     }
     /// The image this output was read at.
-    pub fn pin(
-        &self,
-    ) -> &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
+    pub fn pin(&self) -> &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
         &self.pin
     }
     /// The assembly's identity for this output.
-    pub fn read(
-        &self,
-    ) -> Option<crate::domain_computation::primary_graph::provider::ParentRead> {
+    pub fn read(&self) -> Option<crate::domain_computation::primary_graph::provider::ParentRead> {
         self.read
     }
     pub fn new(
@@ -211,7 +205,7 @@ fn checkpoint(
     subject: &str,
     work: u64,
 ) -> Result<(), SynchronousOutputFailure> {
-    use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial as Denial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
     let denied = |cause: worth_execution::WorkCeilingDenial| {
         SynchronousOutputFailure(CoupledSourceReadStop::capture(
             Denial::relational_read_stopped(cause.into(), subject),

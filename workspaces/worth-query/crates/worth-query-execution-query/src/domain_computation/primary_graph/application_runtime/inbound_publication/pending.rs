@@ -1,6 +1,6 @@
 //! Exclusive handoff between a completion publication and retained custody.
-use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 /// Keeps terminal reconstruction fenced until the caller installs the exact
 /// World outcome in its retained custody. Refusal and unwind release the fence.

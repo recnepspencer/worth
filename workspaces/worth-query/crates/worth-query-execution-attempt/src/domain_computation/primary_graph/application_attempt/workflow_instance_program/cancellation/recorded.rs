@@ -9,15 +9,14 @@ use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
 use super::super::super::workflow_instance_observation::observe_ended_history;
-use super::super::super::{
-    observe_field_value, WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact,
-};
+use super::super::super::{observe_field_value, WorthQueryApplicationObservedFact};
 use super::super::performed;
 use super::HISTORY;
 use crate::domain_computation::primary_graph::workflow::{
     instance::{WorkflowInstanceState, WorkflowPerformedEffect},
     schema::WorthQueryWorkflowLayout,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// What the recorded cancellation reports, or `None` when the instance
 /// records no cancellation under `identity`.

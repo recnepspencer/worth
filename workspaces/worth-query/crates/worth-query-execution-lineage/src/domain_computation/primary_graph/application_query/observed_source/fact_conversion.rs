@@ -318,7 +318,10 @@ impl<'source> ValidatedSourceField<'source> {
     }
 }
 
-fn adjacency_fact(adjacency: &WorthQueryObservedAdjacencyRevision, control: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl<'_, '_>) -> Result<Fact, crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>{
+fn adjacency_fact(
+    adjacency: &WorthQueryObservedAdjacencyRevision,
+    control: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl<'_, '_>,
+) -> Result<Fact, worth_query_execution_runtime::facade::StoreDenial> {
     Ok(Fact::SourceAdjacencyRevision {
         relation_kind: adjacency.relation_kind,
         anchor: adjacency.anchor,

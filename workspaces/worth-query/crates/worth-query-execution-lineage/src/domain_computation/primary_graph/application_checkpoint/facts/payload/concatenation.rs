@@ -1,9 +1,8 @@
 //! Complete native read roots append through admitted, balanced path copies.
 use super::{FactPayload, FactStorage, StorageControl};
-use crate::domain_computation::primary_graph::{
-    application_attempt::retained_decision_facts::StoreDenial, fact_verification_observation,
-};
+use crate::domain_computation::primary_graph::fact_verification_observation;
 use worth_execution::ExecutionArrayBuilder;
+use worth_query_execution_runtime::facade::StoreDenial;
 
 impl FactPayload {
     /// Append preserves both original backings and their complete reservations.

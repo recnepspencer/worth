@@ -3,11 +3,11 @@ use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
 pub use worth_query_execution_attempt::facade::domain_computation::authorization::elevation_progression::mandatory_review::*;
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationMarkerIdentity, TypedMutationPreconditions,
 };
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationOperation,
 };
@@ -18,17 +18,16 @@ use super::super::operation_progression::{
 };
 use super::super::{
     WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation,
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
 };
 use super::context_identity::{selected_elevation_entity, selected_review_entity};
 use super::operation_role::installed_lifecycle_owner;
 use super::transition_contract::{review_decision_reads, review_program_targets};
-use {
-    crate::domain_computation::primary_graph::{
-        WorthQueryMandatoryReview, WorthQueryPrimaryGraphApplicationRuntime,
-    },
-    worth_query_execution_attempt::facade::elevation_closure::WorthQueryElevationClosureKind,
+use crate::domain_computation::primary_graph::{
+    WorthQueryMandatoryReview, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -64,7 +63,7 @@ where
         }
         let execution = match phase.execution_request_for(&self.runtime.product_runtime) {
             Ok(execution) => execution,
-            Err(_) => return Err(review_denial(mandatory, crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
+            Err(_) => return Err(review_denial(mandatory, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
         self.authorize_mandatory_review_with_request(
             &execution,

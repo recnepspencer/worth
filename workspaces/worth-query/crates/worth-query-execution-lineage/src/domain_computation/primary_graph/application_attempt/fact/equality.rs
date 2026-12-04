@@ -1,5 +1,5 @@
-use super::super::WorthQueryApplicationAttemptDenial as SelfDenial;
 use super::WorthQueryApplicationObservedFact;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as SelfDenial;
 
 impl WorthQueryApplicationObservedFact {
     pub fn remains_equal_in(
@@ -7,7 +7,8 @@ impl WorthQueryApplicationObservedFact {
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<bool, super::super::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    {
         self.remains_equal_in_image(runtime, execution, snapshot, None)
     }
     pub fn remains_equal_in_image(
@@ -20,7 +21,8 @@ impl WorthQueryApplicationObservedFact {
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
         >,
-    ) -> Result<bool, super::super::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    {
         let image = super::image::FactReadImage {
             runtime,
             before: snapshot,

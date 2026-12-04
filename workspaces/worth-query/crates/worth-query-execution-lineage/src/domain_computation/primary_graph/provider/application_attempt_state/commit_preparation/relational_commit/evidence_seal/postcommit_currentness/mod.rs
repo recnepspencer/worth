@@ -48,16 +48,12 @@ impl OwnEffectOnReads {
 #[derive(Debug)]
 pub enum PreparedRebaseDenial {
     Admission(CompanionPreflightStop),
-    Retention(crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial),
+    Retention(worth_query_execution_runtime::facade::StoreDenial),
     Temporary(std::collections::TryReserveError),
 }
 
-impl From<crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>
-    for PreparedRebaseDenial
-{
-    fn from(
-        denial: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
-    ) -> Self {
+impl From<worth_query_execution_runtime::facade::StoreDenial> for PreparedRebaseDenial {
+    fn from(denial: worth_query_execution_runtime::facade::StoreDenial) -> Self {
         Self::Retention(denial)
     }
 }

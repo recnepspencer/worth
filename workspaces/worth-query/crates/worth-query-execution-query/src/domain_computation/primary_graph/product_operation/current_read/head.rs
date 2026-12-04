@@ -20,7 +20,7 @@ pub fn confirm_in_execution<S: ApplicationSchema, Value>(
 ) -> Result<
     (
         Value,
-        Option<crate::domain_computation::authorization::WorthQueryAdmissionLapse>,
+        Option<worth_query_execution_contracts::facade::WorthQueryAdmissionLapse>,
     ),
     (Value, Denial),
 > {
@@ -40,7 +40,7 @@ pub fn confirm_in_execution_with_effect<S: ApplicationSchema, Value>(
 ) -> Result<
     (
         Value,
-        Option<crate::domain_computation::authorization::WorthQueryAdmissionLapse>,
+        Option<worth_query_execution_contracts::facade::WorthQueryAdmissionLapse>,
     ),
     (Value, Denial),
 > {
@@ -87,7 +87,7 @@ pub fn confirm_in_native<S: ApplicationSchema, Value>(
 ) -> Result<
     (
         Value,
-        Option<crate::domain_computation::authorization::WorthQueryAdmissionLapse>,
+        Option<worth_query_execution_contracts::facade::WorthQueryAdmissionLapse>,
     ),
     (Value, Denial),
 > {
@@ -117,7 +117,7 @@ fn confirm_in_native_with_effect<S: ApplicationSchema, Value>(
 ) -> Result<
     (
         Value,
-        Option<crate::domain_computation::authorization::WorthQueryAdmissionLapse>,
+        Option<worth_query_execution_contracts::facade::WorthQueryAdmissionLapse>,
     ),
     (Value, Denial),
 > {

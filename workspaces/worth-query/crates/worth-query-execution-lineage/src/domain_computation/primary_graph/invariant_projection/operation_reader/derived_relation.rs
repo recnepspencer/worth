@@ -4,11 +4,11 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationAdjacencyDirection as Direction, WorthQueryApplicationFactKey as Fact,
 };
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_query_declaration::facade::application_schema::{
     ApplicationDerivedRelationRef, ApplicationOperationMarkerIdentity,
 };
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_query_installation::facade::ApplicationOperationDecisionReadTarget as Target;
 use worth_relational::facade::{
     runtime::{DerivedRelationReadDenial as NativeDenial, PinnedDerivedRelationRead},

@@ -1,7 +1,7 @@
 //! All projection adjacency callers acquire physical records through this owner.
 use super::*;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_declaration::facade::application_schema::RelationDirection;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::RelationReadRecord,

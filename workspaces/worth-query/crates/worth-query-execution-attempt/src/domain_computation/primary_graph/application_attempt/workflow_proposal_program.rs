@@ -13,7 +13,6 @@ use worth_query_installation::facade::{
 };
 
 use super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryApplicationObservedFact,
     WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
 };
@@ -27,6 +26,8 @@ use crate::domain_computation::primary_graph::workflow::{
         observe_workflow_proposal, visit_workflow_proposal_facts, WorkflowProposalCoverageMeaning,
     },
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn materialize_workflow_proposal<Spec, Schema, Operation, Input, Scope>(
     mut reads: WorthQueryCompleteApplicationReadSet<

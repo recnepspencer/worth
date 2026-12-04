@@ -48,7 +48,7 @@ pub fn observe_ending_actor(
     facts: &mut Vec<crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact>,
 ) -> Result<
     Option<WorkflowEndingActorProvenance>,
-    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 > {
     use crate::domain_computation::primary_graph::application_attempt::observe_field_value;
     use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;

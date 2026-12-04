@@ -121,7 +121,7 @@ impl EffectCore<'_> {
             return Ok(());
         };
         let links_own_principal =
-            crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(*entity)
+            worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(*entity)
                 == self.principal;
         if links_own_principal && self.layout.forbids_self_grant(relation_kind) {
             // The operation's current authority never covers granting its

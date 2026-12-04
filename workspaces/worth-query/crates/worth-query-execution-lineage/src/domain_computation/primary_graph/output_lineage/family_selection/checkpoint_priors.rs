@@ -38,7 +38,7 @@ pub struct OutputFamilyRole {
 /// exact performed lineage retained one before its effect.
 pub struct NativePriorCheckpointOutput<'a> {
     pub family_role: OutputFamilyRole,
-    pub scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    pub scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
     pub binding: TypeId,
     pub idempotency_key: [u8; 32],
     producing_implementation:

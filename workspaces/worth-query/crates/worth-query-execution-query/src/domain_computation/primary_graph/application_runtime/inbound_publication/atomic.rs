@@ -14,15 +14,13 @@ use crate::basis::WorthQueryProductBranch;
 use crate::domain_computation::application_aftermath::{
     WorthQueryAcceptedInboundOccurrence, WorthQueryInboundOccurrenceClaims,
 };
-use {
-    crate::domain_computation::primary_graph::{
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationCommitReceipt,
-        WorthQueryApplicationEffectProgram, WorthQueryApplicationUncommitted,
-        WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntime,
-        WorthQueryRecoveredApplicationCommitReceipt,
-    },
-    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+use crate::domain_computation::primary_graph::{
+    WorthQueryApplicationCommitReceipt, WorthQueryApplicationEffectProgram,
+    WorthQueryApplicationUncommitted, WorthQueryPerformedInboundCompletion,
+    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryRecoveredApplicationCommitReceipt,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub type InboundApplication = dyn Any + Send + Sync;
 
@@ -100,8 +98,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
         pending: PendingCompletion<'a>,
     ) -> CompletionProgress<'a> {
+        use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial::DomainOperationRequired;
         use CompletionProgress as Progress;
-        use crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial::DomainOperationRequired;
 
         let installed = self.inbound_verifier_for_operation(accepted.operation());
         let Some(binding) = installed

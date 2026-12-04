@@ -3,10 +3,10 @@ use super::*;
 use crate::domain_computation::primary_graph::structural_walk::{
     memory, BoundedWalkStop, StructuralWalkObservation, StructuralWalkQuery,
 };
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_execution::{MapKernelContext, WorkCeilingDenial};
 use worth_query_declaration::facade::application_schema::RelationDirection;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_relational::facade::{
     runtime::{PinnedStructuralWalkDenialKind, PinnedStructuralWalkReads},
     transactions::RelationalExecutionDenialCause as Cause,

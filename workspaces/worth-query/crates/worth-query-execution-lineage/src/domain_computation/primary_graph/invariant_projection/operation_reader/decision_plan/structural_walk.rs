@@ -1,12 +1,10 @@
 //! Record the actual complete Native value, including empty frontier boundaries.
 use super::*;
+use crate::domain_computation::primary_graph::invariant_projection::WorthQueryInvariantProjectionWalk;
 use crate::domain_computation::primary_graph::structural_walk::StructuralWalkObservation;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
-use crate::{
-    domain_computation::primary_graph::invariant_projection::WorthQueryInvariantProjectionWalk,
-    projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use worth_query_declaration::facade::application_schema::RelationDirection;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>

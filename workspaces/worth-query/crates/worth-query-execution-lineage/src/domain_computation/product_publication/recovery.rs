@@ -1,3 +1,4 @@
+use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial;
 use worth_runtime_world::facade::{
     ProductUnpublishedRecoveryHandle, RecoveryContinuationContract, RuntimeWorldRecoveryDenial,
     RuntimeWorldRecoveryPort,
@@ -106,30 +107,6 @@ impl WorthQueryProductUnpublishedRecovery {
     }
 }
 
-/// Why releasing an unpublished product's recovery record was refused.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryProductUnpublishedRecoveryReleaseDenial {
-    OriginalBinding(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind),
-    OriginalBindingMismatch,
-    Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
-    RecoveredPending,
-    RecoveredRefused,
-    RecoveredEvidenceRequired,
-    RecoveredIndeterminate,
-    /// Runtime World refused to inspect or release the record.
-    World(RuntimeWorldRecoveryDenial),
-    /// A managed recovery or another release owns this exact provider partial.
-    ProviderBusy,
-    /// No owner-cleanup capacity was available; retry later.
-    CleanupCapacityExhausted,
-}
-
-impl From<RuntimeWorldRecoveryDenial> for WorthQueryProductUnpublishedRecoveryReleaseDenial {
-    fn from(denial: RuntimeWorldRecoveryDenial) -> Self {
-        Self::World(denial)
-    }
-}
-
 /// A refused recovery release, carrying the recovery record back unchanged.
 ///
 /// [`Self::denial`] says why; [`Self::into_recovery`] returns the same record.
@@ -212,7 +189,7 @@ pub fn recovered_failure(
     recovery: WorthQueryProductUnpublishedRecovery,
     cause: WorthQueryRecoveredProductReleaseDenial,
 ) -> WorthQueryProductUnpublishedRecoveryReleaseFailure {
-    use WorthQueryProductUnpublishedRecoveryReleaseDenial as Denial;
+    use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial as Denial;
     let denial = match &cause {
         WorthQueryRecoveredProductReleaseDenial::Pending => Denial::RecoveredPending,
         WorthQueryRecoveredProductReleaseDenial::Refused(_) => Denial::RecoveredRefused,
@@ -280,18 +257,3 @@ impl crate::ports::ProductUnpublishedRecoveryInternalPort for WorthQueryProductU
         Ok(outcome)
     }
 }
-
-worth_query_admission::query_denial_report!(
-    WorthQueryProductUnpublishedRecoveryReleaseDenial, "query.publication.recovery_release", "The original unpublished effect could not be released.",
-    match {
-        Self::OriginalBinding(cause) => (from cause),
-        Self::Execution(cause) => (from cause),
-        Self::World(cause) => (from cause),
-        Self::OriginalBindingMismatch => (Authorization),
-        Self::RecoveredPending | Self::ProviderBusy | Self::CleanupCapacityExhausted => (Unavailable, Retry(RetryHint::AfterBackoff)),
-        Self::RecoveredEvidenceRequired | Self::RecoveredIndeterminate => (Indeterminate),
-        Self::RecoveredRefused => (Conflict),
-    }
-);
-
-use worth_execution::report::{Disposition::Retry, RetryHint};

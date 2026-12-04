@@ -1,6 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
-use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
+use worth_query_execution_contracts::facade::WorthQueryAftermathCausalityReadDenial;
 
 impl WorthQueryPrimaryGraphProvider {
     #[doc(hidden)]

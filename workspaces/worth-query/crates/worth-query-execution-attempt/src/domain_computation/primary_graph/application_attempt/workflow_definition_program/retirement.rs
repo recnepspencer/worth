@@ -26,7 +26,6 @@ use worth_relational::facade::identity::{EntityId, RelationId};
 
 use super::super::{
     observe_adjacency, observe_field_value, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryApplicationObservedFact,
     WorthQueryApplicationRealizedEffect, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
@@ -35,6 +34,8 @@ use super::lineage::{lineage_denial, lineage_identity_facts, text, CURRENT_DEFIN
 use super::{denial, intent_identity, PublishedWorkflowDefinitionRef};
 use crate::basis::WorthQueryProductBranchReadIdentity;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 const LINEAGE_WORK_LIMIT: usize = 2;
 

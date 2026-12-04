@@ -1,9 +1,10 @@
 use super::super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialStage,
-    WorthQueryApplicationCommitOutcome, WorthQueryApplicationNoEffect,
-    WorthQueryApplicationStaleAttempt, WorthQueryPendingApplicationCommitReceipt,
+    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
+    WorthQueryApplicationNoEffect, WorthQueryApplicationStaleAttempt,
+    WorthQueryPendingApplicationCommitReceipt,
 };
 use crate::domain_computation::provider_session::WorthQueryMutationGraphWorkCompletion;
+use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 
 pub enum WorthQueryProviderProgressionOutcome {
     CoupledFailure(super::super::WorthQueryApplicationUncommitted),
@@ -98,10 +99,10 @@ pub fn progression_denied(
 }
 
 pub fn progression_from_authorization_denial(
-    denial: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     stage: WorthQueryApplicationCommitDenialStage,
 ) -> WorthQueryProviderProgressionOutcome {
-    use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind as Kind;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
     match denial.kind() {
         Kind::Stopped(Err(
             crate::domain_computation::WorthQueryProviderSessionControlStopKind::Cancelled,
@@ -116,10 +117,10 @@ pub fn progression_from_authorization_denial(
 }
 
 pub fn commit_outcome_from_authorization_denial(
-    denial: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     stage: WorthQueryApplicationCommitDenialStage,
 ) -> WorthQueryApplicationCommitOutcome {
-    use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind as Kind;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
     match denial.kind() {
         Kind::Stopped(Err(
             crate::domain_computation::WorthQueryProviderSessionControlStopKind::Cancelled,

@@ -72,7 +72,7 @@ pub struct DeclaredProducerBinding
     pub predecessor_reads: Option<Vec<super::observation_reads::ProducerObservationReadMeaning>>,
     pub original_reads: Option<Vec<super::observation_reads::ProducerObservationReadMeaning>>,
     pub input_reuse:
-        Option<super::WorthQueryProducerInputReuseContract>,
+        Option<worth_query_execution_contracts::facade::WorthQueryProducerInputReuseContract>,
     pub input_capture:
         Option<super::input_capture::InputCaptureMeaning>,
     pub binding_type: TypeId,

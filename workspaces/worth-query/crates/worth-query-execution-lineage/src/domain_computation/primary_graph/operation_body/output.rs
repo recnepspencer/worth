@@ -94,13 +94,13 @@ pub fn install_outputs<Schema: ApplicationSchema, Binding: ApplicationMutationBi
 pub fn require_related_outputs<Schema>(
     outputs: &[InstalledBodyOutput],
     selections: &super::PreparedBodySelections<Schema>,
-) -> Result<(), super::super::WorthQueryApplicationAttemptDenial> {
+) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
     for output in outputs {
         if let ApplicationOperationBodyOutputTarget::Related { relation, from, to } = &output.target
             && selections.selected(relation, from, to).is_none()
         {
-            return Err(super::super::WorthQueryApplicationAttemptDenial::new(
-                super::super::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact,
+            return Err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact,
                 relation,
             ));
         }

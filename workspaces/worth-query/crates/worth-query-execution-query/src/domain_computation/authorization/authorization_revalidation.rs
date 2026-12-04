@@ -15,10 +15,8 @@ use worth_query_installation::facade::ApplicationSchema;
 use super::{
     decision_facts::WorthQueryObservedCommitBasis,
 };
-use super::{
-    WorthQueryApplicationCommitAuthorization, WorthQueryCapabilityCommitBasis,
-    WorthQueryCommitAuthorizationBasis, WorthQueryOperationAuthorizationDenial,
-};
+use super::{WorthQueryApplicationCommitAuthorization, WorthQueryCapabilityCommitBasis, WorthQueryCommitAuthorizationBasis};
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryApplicationBranchCommitCoordination,
     WorthQueryPrimaryGraphApplicationRuntime,
@@ -45,7 +43,11 @@ where
             .ok_or_else(|| WorthQueryOperationAuthorizationDenial::inconsistent(&operation))?;
         let security = self
             .admit_product_security_basis(execution, &product)
-            .map_err(|denial| super::denial::product_security_basis_denial(denial, &operation))?;
+            .map_err(|denial| {
+                worth_query_execution_runtime::facade::product_security_basis_denial(
+                    denial, &operation,
+                )
+            })?;
         let authorization = admission
             .authorization()
             .ok_or_else(|| WorthQueryOperationAuthorizationDenial::inconsistent(&operation))?;
@@ -229,7 +231,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                super::denial::product_security_basis_denial(
+                worth_query_execution_runtime::facade::product_security_basis_denial(
                     denial,
                     "observed commit authorization",
                 )
@@ -266,7 +268,7 @@ where
         let security = self
             .admit_product_security_basis(execution, product)
             .map_err(|denial| {
-                super::denial::product_security_basis_denial(
+                worth_query_execution_runtime::facade::product_security_basis_denial(
                     denial,
                     "capability commit authorization",
                 )
@@ -291,7 +293,7 @@ where
                         self.runtime.authorization.bridge(),
                     )
                     .map_err(|cause| {
-                        crate::domain_computation::authorization::denial::relational_read_denial(
+                        worth_query_execution_runtime::facade::relational_read_denial(
                             cause,
                             "authorization currentness",
                         )

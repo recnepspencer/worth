@@ -86,7 +86,7 @@ fn scalar_readiness_uses_exact_declared_and_installed_binding() {
     )
     .unwrap_err();
     assert_eq!(
-        alias.field_locus_for_test(),
+        alias.field_locus(),
         Some(&schema::ApplicationFieldBindingLocus::new(
             "Entity",
             select_field::<Model<4>, _, _, u64, _, _>(

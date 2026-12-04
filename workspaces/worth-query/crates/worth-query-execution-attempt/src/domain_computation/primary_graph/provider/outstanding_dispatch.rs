@@ -11,12 +11,12 @@ use worth_runtime_world::facade::{
 };
 
 use crate::domain_computation::application_aftermath::{
-    ExternalEffectCorrelationIdentity, WorthQueryDispatchOutboxRecord,
-    WorthQueryInboundTerminalOwnerResult,
+    WorthQueryDispatchOutboxRecord, WorthQueryInboundTerminalOwnerResult,
 };
 use crate::domain_computation::primary_graph::{
     PerformedInstalledTransportCompletion, WorthQueryCommittedDispatchOutboxObservation,
 };
+use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 
 pub mod in_flight;
 pub mod original;

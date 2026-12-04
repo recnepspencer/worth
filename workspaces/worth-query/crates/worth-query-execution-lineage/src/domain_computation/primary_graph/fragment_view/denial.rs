@@ -1,8 +1,9 @@
 //! Native access retains its original refusal; record decoding adds its path.
 
-use super::super::{WorthQueryApplicationAttemptDenial, WorthQueryValueDecodeDenial};
+use super::super::WorthQueryValueDecodeDenial;
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_query_declaration::facade::application_schema::fragment::RecordRefusal;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 #[derive(Debug)]
 pub enum FragmentDenial {

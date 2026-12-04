@@ -1,4 +1,5 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedIdempotencyReadInternalPort as _;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
@@ -9,15 +10,9 @@ use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInter
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
-pub use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_attempt::idempotency_resolution::denial;
 #[path = "idempotency_resolution/external_settlement.rs"]
 mod external_settlement;
 mod outcome;
-
-pub use denial::{
-    WorthQueryApplicationIdempotencyResolutionDenial,
-    WorthQueryApplicationIdempotencyResolutionDenialKind,
-};
 
 use super::{WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding};
 
@@ -193,8 +188,8 @@ where
     {
         let execution = phase.execution_request_for(&self.runtime.product_runtime).map_err(|_| {
             WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(
-                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase),
+                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase),
                     "idempotency-resolution",
                 ),
             )

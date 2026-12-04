@@ -4,7 +4,7 @@
 mod domain_computation_primary_graph_application_attempt_read_set_admission {
     use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::read_set::*;
     use worth_query_declaration::facade::application_schema::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial;
+    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryProjectedApplicationMutation;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
     use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryApplicationOperationInvariantProjectionSnapshot;

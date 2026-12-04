@@ -7,7 +7,7 @@ use super::super::super::super::authorization::{
     WorthQueryElevationApprovalBinding, WorthQueryElevationCloseBinding,
     WorthQueryElevationRequestBinding,
 };
-use crate::domain_computation::primary_graph::application_attempt::elevation_closure::WorthQueryElevationClosureKind;
+use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;
 
 pub enum WorthQueryElevationCommitCurrentness {
     Window {

@@ -53,37 +53,28 @@ pub use certification_cost::{
     WorthQueryCertificationCostRuntimeExt, WorthQueryCertificationCostScope,
     WorthQueryCertificationWorldHistory, WorthQueryCertificationWorldRetention,
 };
-pub use execution_memory::WorthQueryExecutionLeaseDenial;
-pub use external_dispatch_attempt::WorthQueryTerminalEffectRefusal;
 pub use home_retirement_denial::{WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner};
 pub use inbound_occurrence::{
     WorthQueryAdmittedInboundOccurrence, WorthQueryAuthenticatedInboundOccurrence,
     WorthQueryCorrelatedInboundOccurrence, WorthQueryInboundAdmissionDenial,
     WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundCostObservation,
-    WorthQueryInboundIndexRepairDenial, WorthQueryInboundMaintenanceReport,
-    WorthQueryInboundPendingReason, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
-    WorthQueryInboundSourceControlDenial, WorthQueryInboundSourcePosture,
-    WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle,
-    WorthQueryInboundVerifierInstallationDenial, WorthQueryInstalledTransportCompletionBinding,
+    WorthQueryInboundMaintenanceReport, WorthQueryInboundPermanentDenialKind,
+    WorthQueryInboundReceipt, WorthQueryInboundTerminalObservation,
+    WorthQueryInboundVerifierHandle, WorthQueryInstalledTransportCompletionBinding,
 };
 pub use inbound_publication::{
     InstalledTransportCompletion, InstalledTransportResumeOutcome,
     PerformedInstalledTransportCompletion, WorthQueryInboundPublicationDenial,
     WorthQueryInboundPublicationOutcome, WorthQueryPerformedInboundCompletion,
-    WorthQueryRecordedCompletionDenial, WorthQueryUnpublishedInboundCompletion,
+    WorthQueryUnpublishedInboundCompletion,
 };
 pub use operation_control::{
     WorthQueryApplicationAttemptOperationControl, WorthQuerySourcePublicationHeadForTest,
     WorthQuerySourcePublicationImageForTest,
 };
-pub use operation_input_capture::WorthQueryOperationInputCaptureDenial;
 pub use oracle_observation::{
     WorthQueryOracleHistoryPageForTest, WorthQueryOracleOccurrenceForTest,
     WorthQueryOracleSignalMovementForTest,
-};
-pub use storage_retention::{
-    WorthQueryStorageRetentionDenial, WorthQueryStorageRetentionProgress,
-    WorthQueryStorageRetentionStop,
 };
 
 /// Concrete state fields owned by `WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>`.
@@ -275,7 +266,7 @@ where
     #[inline]
     pub fn workflow_compilation_reuse_counters(
         &self,
-    ) -> super::WorthQueryWorkflowCompilationReuseCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowCompilationReuseCounters {
         self.runtime.workflow_compilation_reuse_counters()
     }
 
@@ -283,7 +274,7 @@ where
     #[inline]
     pub fn workflow_instance_progress_counters(
         &self,
-    ) -> super::WorthQueryWorkflowInstanceProgressCounters {
+    ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters {
         self.runtime.workflow_instance_progress_counters()
     }
 

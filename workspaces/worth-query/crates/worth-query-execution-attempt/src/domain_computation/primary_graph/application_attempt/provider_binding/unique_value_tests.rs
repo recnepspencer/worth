@@ -13,11 +13,12 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
     WorthQueryApplicationCreationPartition as Partition, WorthQueryApplicationOptionalFieldWrite,
 };
 use crate::domain_computation::primary_graph::application_attempt::{
-    CompletedFactRoutes, CompletedReadScopes, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind as Kind, WorthQueryApplicationObservedFact as Fact,
+    CompletedFactRoutes, CompletedReadScopes, WorthQueryApplicationObservedFact as Fact,
 };
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use crate::domain_computation::primary_graph::StorageControl;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 const KIND: KindId = KindId(7);
 #[test]
@@ -53,8 +54,8 @@ fn a_nonunique_field_lowers_without_a_key_observation() {
 fn other_lowering_denials_keep_their_kind_and_subject_at_the_commit_boundary() {
     use crate::domain_computation::primary_graph::{
         WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-        WorthQueryApplicationCommitDenialStage,
     };
+    use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
     let attempt = WorthQueryApplicationAttemptDenial::new(
         Kind::IncompleteEffectBasis,
         "provider progression",

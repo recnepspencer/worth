@@ -7,10 +7,9 @@ use crate::domain_computation::execution_runtime::product_world::{
     WorthQueryPreparedProductPublication, WorthQueryProductPublicationBinding,
     WorthQueryProductPublicationRequestControl,
 };
-use crate::domain_computation::primary_graph::provider::{
-    WorthQueryInboundCompletionPreparationDenial, WorthQueryPrimaryGraphProvider,
-};
+use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_relational::facade::mvcc::{RelationalTransactionIntent, ValidatedRelationalProposal};
 use worth_runtime_world::facade::{

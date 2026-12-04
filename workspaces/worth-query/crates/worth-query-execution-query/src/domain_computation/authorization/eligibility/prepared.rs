@@ -13,14 +13,11 @@ use super::{
 use crate::domain_computation::authorization::admission::policy_decision::{
     WorthQueryInstalledPolicyDecision, WorthQueryInstalledPolicySubject,
 };
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind as AuthorizationKind;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal, WorthQueryPrimaryGraph,
-    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionDenial,
-    WorthQueryPrincipalResolutionMode, WorthQuerySelectedProductOperation,
+    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionMode,
+    WorthQuerySelectedProductOperation,
 };
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -30,6 +27,10 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationBindingContext, ApplicationSchema,
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as AuthorizationKind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledAbilityRequirement,
     WorthQueryInstalledPrincipalBinding,

@@ -8,8 +8,8 @@ use worth_relational::facade::runtime::VisibilityProjectionView;
 use super::WorthQueryApplicationInvariantProjectionReader;
 use super::WorthQueryInvariantEntityIdentity;
 use super::WorthQueryInvariantRelation;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
-use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
+use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind;
 
 impl<Schema> WorthQueryApplicationInvariantProjectionReader<'_, Schema>
 where

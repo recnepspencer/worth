@@ -145,7 +145,7 @@ impl<S: ApplicationSchema + 'static> SourceQueryReaderPort for SourceQueryReader
 
     fn retain_applied_pending_read(
         &self,
-        read: worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::PendingNameRead,
+        read: worth_query_execution_contracts::facade::PendingNameRead,
     ) -> bool {
         let Some(participants) = self.applied_participants else {
             return false;

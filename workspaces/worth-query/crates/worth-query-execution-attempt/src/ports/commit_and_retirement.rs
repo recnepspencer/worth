@@ -28,7 +28,7 @@ where
             Input,
             Scope,
         >,
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >;
 }
 

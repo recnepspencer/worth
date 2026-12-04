@@ -12,9 +12,6 @@ pub use correction::OriginalCorrectionDisclosure;
 pub use worth_query_execution_obligations::facade::aftermath::correction_material;
 pub mod causal_fact;
 pub mod correction_coordinates;
-pub use correction_coordinates::{
-    WorthQueryCorrectionSourceCoordinates, WorthQueryCorrectionSourceMember,
-};
 pub use worth_query_execution_obligations::facade::aftermath::derivation_failure;
 pub mod external_effect;
 pub mod retained_preimage;
@@ -30,9 +27,9 @@ pub use external_effect::{
 };
 pub use external_effect::{
     derive_external_effect_correlation_identity, ExternalEffectCausalLink,
-    ExternalEffectCorrelationBasis, ExternalEffectCorrelationIdentity, ExternalEffectNoEffectCause,
-    ExternalEffectPostureIdentity, ExternalEffectPostureKind, ExternalEffectProvenNoEffect,
-    ExternalRailTransportFault, WorthQueryDispatchOutboxLayout, WorthQueryDispatchOutboxRecord,
+    ExternalEffectCorrelationBasis, ExternalEffectNoEffectCause, ExternalEffectPostureIdentity,
+    ExternalEffectPostureKind, ExternalEffectProvenNoEffect, ExternalRailTransportFault,
+    WorthQueryDispatchOutboxLayout, WorthQueryDispatchOutboxRecord,
     WorthQueryExternalDispatchCausalRelation, WorthQueryExternalDispatchPosture,
     WorthQueryExternalDispatchPostureKind, WorthQueryExternalDispatchRequest,
     WorthQueryExternalEffectCausalLadder, WorthQueryExternalEffectDispatch,
@@ -47,12 +44,6 @@ pub use retained_relations::{
 };
 #[cfg(test)]
 mod retained_preimage_tests;
-
-pub mod recovery_handle {
-    pub mod denial;
-    pub use denial::{WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind};
-}
-pub use recovery_handle::{WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind};
 
 pub mod dispatch_journal {
     pub use worth_query_execution_contracts::facade::QueryDispatchJournalDenial;

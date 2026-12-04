@@ -14,7 +14,7 @@ use crate::domain_computation::application_aftermath::external_effect::inbound::
 use crate::domain_computation::application_aftermath::recovery_handle::identity::WorthQueryRecoveryHandleIdentity;
 use crate::domain_computation::application_aftermath::recovery_handle::{
     WorthQueryRecoveryHandle, WorthQueryRecoveryHandleAuthorityIdentity,
-    WorthQueryRecoveryHandleBinding, WorthQueryRecoveryHandleDenial,
+    WorthQueryRecoveryHandleBinding,
 };
 use crate::domain_computation::application_aftermath::recovery_progression::{
     WorthQueryAdmittedIdempotencyRead, WorthQueryRecoveryEffectAuthority,
@@ -27,18 +27,16 @@ use crate::domain_computation::managed_run::{
 use crate::domain_computation::primary_graph::application_query::observed_source::{
     WorthQueryObservedResultSet, WorthQueryObservedSource,
 };
+use crate::domain_computation::primary_graph::application_runtime::inbound_occurrence::WorthQueryInboundReceipt;
 use crate::domain_computation::primary_graph::authenticated_principal::WorthQueryResolvedPrincipalEvidence;
 use crate::domain_computation::primary_graph::workflow::WorthQueryWorkflowDispositions;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
     WorthQueryApplicationIdempotencyResolution, WorthQueryAuthenticatedPrincipal,
 };
-use {
-    crate::domain_computation::primary_graph::application_runtime::inbound_occurrence::{
-        WorthQueryInboundPendingReason, WorthQueryInboundReceipt,
-    },
-    worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture,
-};
+use worth_query_execution_contracts::facade::WorthQueryInboundPendingReason;
+use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;
+use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial;
 
 pub use crate::domain_computation::primary_graph::authenticated_principal::AuthenticatedPrincipalInternalPort;
 

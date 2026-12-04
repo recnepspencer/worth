@@ -7,7 +7,7 @@ impl WorthQueryApplicationOutputLineage {
         output_binding: TypeId,
         runtime_authority: u64,
         schema: ApplicationSchemaBindingIdentity,
-        scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
         correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
@@ -79,7 +79,7 @@ impl WorthQueryApplicationOutputLineage {
             prepared_input_reuse_key: None,
             native_output_witness: OnceLock::new(),
             mutable: Mutex::new(RecordedOutputMutable::new_prior(
-                Some(super::super::invalidation::FullVerificationReason::CheckpointRestore),
+                Some(worth_query_execution_contracts::facade::FullVerificationReason::CheckpointRestore),
                 None,
                 super::super::retained_computation::RecordedComputation::Absent(
                     PriorAbsence::Restored,

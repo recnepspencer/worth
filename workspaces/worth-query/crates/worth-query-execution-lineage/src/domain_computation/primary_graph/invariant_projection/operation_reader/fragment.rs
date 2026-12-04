@@ -105,10 +105,10 @@ impl<S: ApplicationSchema, O, const MUTABLE: bool> ReadPort for Reader<'_, '_, S
         relation: &worth_query_declaration::facade::application_schema::fragment::RelationDefinition,
     ) -> Result<Vec<ErasedObserved>, FragmentDenial> {
         use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection;
-        use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
         use worth_query_declaration::facade::application_schema::{
             ApplicationOperationDecisionReadTarget, RelationDirection,
         };
+        use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
         let target = ApplicationOperationDecisionReadTarget::Relation {
             relation: relation.name.clone(),
             from: relation.from.clone(),

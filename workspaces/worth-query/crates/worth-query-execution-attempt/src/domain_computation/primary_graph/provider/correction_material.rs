@@ -31,7 +31,10 @@ impl WorthQueryPrimaryGraphProvider {
         self.correction_material
             .get()
             .ok_or(Denial::AdmissionRequired)?
-            .admit_original_metadata(commit, crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::Primary)
+            .admit_original_metadata(
+                commit,
+                worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary,
+            )
     }
     pub fn has_captured_correction_material(
         &self,
@@ -57,7 +60,7 @@ impl WorthQueryPrimaryGraphProvider {
     pub fn observe_correction_material(
         &self,
         commit: &worth_relational::facade::history::RelationalCommitReceipt,
-        member: crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+        member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     ) -> Result<
         crate::domain_computation::primary_graph::retained_correction::RetainedCorrectionMaterial,
         Denial,
@@ -81,11 +84,15 @@ impl WorthQueryPrimaryGraphProvider {
             .correction_material
             .get()
             .ok_or(Denial::AdmissionRequired)?;
-        owner.observe_capture_for_replay(commit, crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::Primary, || {
-            inspection
-                .observe_program_activation_history(request)
-                .map_err(|_| Denial::Unavailable)
-        })
+        owner.observe_capture_for_replay(
+            commit,
+            worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary,
+            || {
+                inspection
+                    .observe_program_activation_history(request)
+                    .map_err(|_| Denial::Unavailable)
+            },
+        )
     }
     pub fn readmit_correction_material(
         &self,

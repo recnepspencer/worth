@@ -5,11 +5,12 @@ use super::super::super::{
 };
 use super::{
     mismatch, ApplicationSchema, ApplicationWorkflowSpec, CompiledWorkflowDefinition,
-    WorkflowLineageCarry, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationObservedFact,
+    WorkflowLineageCarry, WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationWorkflowSpec;
 impl<
         Schema: ApplicationSchema,

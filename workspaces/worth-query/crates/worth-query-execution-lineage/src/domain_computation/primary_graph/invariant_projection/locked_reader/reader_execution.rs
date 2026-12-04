@@ -7,9 +7,14 @@ pub struct ProjectionExecution<Output> {
     pub output: Output,
     pub work: WorthQueryInvariantProjectionWork,
     pub realized_scope: WorthQueryRealizedProjectionScope,
-    pub applied_consumptions: Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
-    pub consumed_outputs: BTreeMap<Arc<super::super::super::output_lineage::RecordedSettlementIdentity>,super::super::ConsumedOutputEvidence>,
-    pub source_facts: Result<RetainedSourceFacts, crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>,
+    pub applied_consumptions:
+        Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+    pub consumed_outputs: BTreeMap<
+        Arc<super::super::super::output_lineage::RecordedSettlementIdentity>,
+        super::super::ConsumedOutputEvidence,
+    >,
+    pub source_facts:
+        Result<RetainedSourceFacts, worth_query_execution_runtime::facade::StoreDenial>,
     pub exceeded: bool,
     pub overflowed: bool,
     pub exhausted: bool,

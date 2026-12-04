@@ -22,7 +22,7 @@
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/transitive.rs:207-230 sha256:c4445df813a71c7a4f1ee5f1f37804cc216d88841543a463b302eda198dc97fa
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/universal.rs:18-124 sha256:8efbd4aa8a3487d349cc23869dec1131a9d9a715a09d47c1b49bb3c908c4f902
   proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:149-213 sha256:b8013b7dccb1d05fa5f24f9fcd22c741c4995441196e47a1e87d4d63923bb615
-  proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/authorization/lowering.rs:17-77 sha256:438d1fb1e09fb72530b332fe084eb84cc875e0ba6618c93bfc81515274daca50
+  proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/authorization/lowering.rs:19-79 sha256:438d1fb1e09fb72530b332fe084eb84cc875e0ba6618c93bfc81515274daca50
   proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:80-99 sha256:583399aa7b3299808eb83fa8aa3700ef9d65a4480e375cce4be2e07c6d736da4
   proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:212-280 sha256:6fa0a6b8e4ce2e6b02ae3769058a91b221164802e9a29d359ea7dd60213de32d
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/anchored/recorded.rs:1-253 sha256:b0c7fe19c5ff1e405021ca3910894f123560b80e74ddfe1d229a034d93658eb9

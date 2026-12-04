@@ -71,7 +71,9 @@ impl Entry {
         admit: &mut impl FnMut(u64) -> Result<(), E>,
         reserve: &mut (impl FnMut(u64) -> Result<Option<worth_execution::ExecutionMemoryReservation>, E>
                   + ?Sized),
-        fault: &mut impl FnMut(crate::domain_computation::primary_graph::application_query::ProjectionContentComparisonFault) -> E,
+        fault: &mut impl FnMut(
+            worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
+        ) -> E,
         frames: &mut dyn FnMut(
             &worth_relational::facade::content::RelationalContentFrame,
             &worth_relational::facade::content::RelationalContentFrame,
@@ -92,7 +94,9 @@ impl Entry {
         admit: &mut impl FnMut(u64) -> Result<(), E>,
         reserve: &mut (impl FnMut(u64) -> Result<Option<worth_execution::ExecutionMemoryReservation>, E>
                   + ?Sized),
-        fault: &mut impl FnMut(crate::domain_computation::primary_graph::application_query::ProjectionContentComparisonFault) -> E,
+        fault: &mut impl FnMut(
+            worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
+        ) -> E,
         frames: &mut dyn FnMut(
             &worth_relational::facade::content::RelationalContentFrame,
             &worth_relational::facade::content::RelationalContentFrame,
@@ -110,7 +114,9 @@ impl Entry {
         admit: &mut impl FnMut(u64) -> Result<(), E>,
         reserve: &mut (impl FnMut(u64) -> Result<Option<worth_execution::ExecutionMemoryReservation>, E>
                   + ?Sized),
-        fault: &mut impl FnMut(crate::domain_computation::primary_graph::application_query::ProjectionContentComparisonFault) -> E,
+        fault: &mut impl FnMut(
+            worth_query_execution_contracts::facade::ProjectionContentComparisonFault,
+        ) -> E,
         frames: &mut dyn FnMut(
             &worth_relational::facade::content::RelationalContentFrame,
             &worth_relational::facade::content::RelationalContentFrame,

@@ -62,7 +62,7 @@ impl<S: ApplicationSchema> AppliedOutputParticipants for CoupledApplicationAssem
     }
     fn retain_pending_name_read(
         &self,
-        read: worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::PendingNameRead,
+        read: worth_query_execution_contracts::facade::PendingNameRead,
     ) {
         self.candidate_reads.borrow_mut().pending.retain(read);
     }

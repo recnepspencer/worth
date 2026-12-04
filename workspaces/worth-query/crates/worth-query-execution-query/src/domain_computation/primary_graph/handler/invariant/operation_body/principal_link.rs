@@ -26,8 +26,8 @@ impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> DecisionReader<'_, 
             .reader
             .body_field(&identity, field, BodyFieldExpectation::Present)?
         {
-            return Err(HandlerExecutionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, field.entity())));
+            return Err(HandlerExecutionDenial::new(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, field.entity())));
         }
         self.reader
             .mutation_target(&identity)

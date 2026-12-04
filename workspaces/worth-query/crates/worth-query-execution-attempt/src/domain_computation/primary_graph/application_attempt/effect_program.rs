@@ -55,10 +55,7 @@ pub use model::{WorthQueryApplicationCreationPartition, WorthQueryApplicationRea
 
 use super::effect_validation::{canonical_key, denial};
 use super::read_set::WorthQueryCompleteApplicationReadSet;
-use super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-    WorthQueryProjectedApplicationMutation,
-};
+use super::WorthQueryProjectedApplicationMutation;
 use crate::domain_computation::primary_graph::WorthQueryApplicationEntityKey;
 pub use output_correspondence::{
     OutputRoleUse, WorthQueryApplicationOutputCorrespondence, WorthQueryCheckpointOutputRole,
@@ -70,6 +67,8 @@ pub use output_correspondence::{
     WorthQueryApplicationTypedOutputCorrespondence,
 };
 use target_admission::installed_contract_admits_program_target;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<

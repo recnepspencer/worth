@@ -10,7 +10,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         program.refuse_stale_home_authority(self.runtime.product_runtime.owner_ref().owner_identity())
             .map_err(|denial| WorthQueryApplicationCommitOutcome::Denied(
                 WorthQueryApplicationCommitDenial::request_authority_denied(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::BasisAdmission,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::BasisAdmission,
                     &denial)))
     }
 }

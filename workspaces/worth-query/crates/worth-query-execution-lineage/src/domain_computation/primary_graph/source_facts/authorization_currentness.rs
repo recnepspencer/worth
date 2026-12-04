@@ -1,17 +1,11 @@
 //! Map the authorization owner's refusal at ordinary Source consumers.
-use {
-    crate::domain_computation::{
-        authorization::{
-            SourceReadSupportCurrentnessStop as Support,
-            WorthQueryOperationAuthorizationDenialKind as Authorization,
-            WorthQueryOperationAuthorizationRefusalKind as Refusal,
-        },
-        primary_graph::{
-            application_attempt::WorthQuerySourceCurrentnessFailure as Currentness,
-            invariant_projection::consumed_output::map_admission_stop,
-        },
-    },
-    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop,
+use crate::domain_computation::authorization::SourceReadSupportCurrentnessStop as Support;
+use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Currentness;
+use crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind as Authorization,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
 pub fn map_source_authorization_currentness(stop: Support) -> Stop {
     match stop {

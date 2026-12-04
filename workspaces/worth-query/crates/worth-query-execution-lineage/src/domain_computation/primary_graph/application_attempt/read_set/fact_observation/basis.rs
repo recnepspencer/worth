@@ -34,10 +34,10 @@ impl FactObservationBasis<'_> {
         read: &crate::domain_computation::primary_graph::application_attempt::fact::persistent_group::PersistentGroupRead,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact,
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     >{
-        use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial as Denial;
-        use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact;
+        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
         let Self::Committed { runtime, snapshot } = self else {
             return Err(Denial::new(
                 MissingAuthoritativeFact,
@@ -60,10 +60,10 @@ impl FactObservationBasis<'_> {
         read: &crate::domain_computation::primary_graph::application_attempt::fact::persistent_name_history::PersistentNameHistoryRead,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact,
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     >{
-        use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial as Denial;
-        use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact;
+        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
         let Self::Committed { runtime, snapshot } = self else {
             return Err(Denial::new(
                 MissingAuthoritativeFact,

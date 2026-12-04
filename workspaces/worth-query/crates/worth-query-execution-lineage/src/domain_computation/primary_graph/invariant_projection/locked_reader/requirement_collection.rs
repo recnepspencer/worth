@@ -3,22 +3,19 @@ use super::{
     ApplicationSchema, WorthQueryApplicationInvariantProjectionReader,
     WorthQueryInvariantEntityIdentity,
 };
+use crate::domain_computation::primary_graph::application_contribution::{
+    advancement_denial, QueryMemoryReservation, QueryRequestExecution,
+};
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationBodyRequirementDirection as Direction,
     ApplicationOperationBodyRequirementSource as Source, RelationDirection,
 };
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::EntityId;
-use {
-    crate::domain_computation::primary_graph::{
-        application_contribution::{
-            advancement_denial, QueryMemoryReservation, QueryRequestExecution,
-        },
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
-        WorthQueryManagedComputationResourceDenial,
-    },
-    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
-};
 
 pub struct ObservedRequirementItems {
     pub ids: Vec<EntityId>,

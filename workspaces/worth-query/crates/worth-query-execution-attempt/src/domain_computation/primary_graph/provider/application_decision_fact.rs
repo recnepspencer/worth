@@ -1,6 +1,5 @@
 pub mod application_facts;
 pub mod application_table;
-use super::super::WorthQueryApplicationAttemptDenial as SelfDenial;
 use crate::domain_computation::{
     WorthQueryDecisionReadSetDenialKind as BindingKind,
     WorthQueryDecisionReadSetFailure as BindingFailure,
@@ -9,6 +8,7 @@ pub use application_facts::{CompletedApplicationFacts, SharedObservedFact, Share
 pub use application_table::ApplicationFactTable;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as SelfDenial;
 
 use crate::domain_computation::authorization::WorthQueryPrincipalCurrentnessDependency;
 
@@ -132,7 +132,8 @@ impl WorthQueryPrimaryGraphApplicationDecisionFact {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<bool, super::super::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    {
         let _scope = super::super::application_attempt::consult_observation::ReadConsultScopeForTest::enter_for_test(
             super::super::application_attempt::consult_observation::Door::Equality,
         );
@@ -145,8 +146,8 @@ impl WorthQueryPrimaryGraphApplicationDecisionFact {
                 fact.remains_equal_in(runtime, execution, snapshot)?
             }
             Self::Principal(dependency) => {
-                use super::super::WorthQueryApplicationAttemptDenialKind as Attempt;
-                use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind as Authorization;
+                use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Attempt;
+                use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Authorization;
                 match dependency.remains_current_in(execution, runtime, snapshot) {
                     Ok(current) => current,
                     Err(kind) => {

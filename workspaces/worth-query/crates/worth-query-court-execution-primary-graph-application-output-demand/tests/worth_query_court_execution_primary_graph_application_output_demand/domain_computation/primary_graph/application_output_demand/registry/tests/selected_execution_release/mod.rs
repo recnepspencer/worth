@@ -32,7 +32,7 @@ fn selected_execution_failure_fails_the_row_only_for_an_intrinsic_stop() {
             let mut trace = ProtocolTrace::new(&registry, &demand_key);
             let admit = || {
                 registry
-                .admit_for_test(demand_key.clone(), None, worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1)), product_occurrence, worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::DemandAdmissionKind::Ordinary, None, None)
+                .admit_for_test(demand_key.clone(), None, worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1)), product_occurrence, worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::DemandAdmissionKind::Ordinary, None, None)
                 .expect("the registry creates and joins actual retained membership").0
             };
             let running = admit();
@@ -151,7 +151,7 @@ fn unauthorized_caller_leaves_the_row_for_an_authorized_peer_to_ready() {
     let registry = WorthQueryOutputDemandRegistry::default();
     let admit = || {
         registry
-            .admit_for_test(key("unauthorized-caller", 1, 1), None, worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(root(1)), occurrence(), worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::DemandAdmissionKind::Ordinary, None, None)
+            .admit_for_test(key("unauthorized-caller", 1, 1), None, worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root(1)), occurrence(), worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::DemandAdmissionKind::Ordinary, None, None)
             .expect("the registry creates and joins actual retained membership").0
     };
     let unauthorized = admit();

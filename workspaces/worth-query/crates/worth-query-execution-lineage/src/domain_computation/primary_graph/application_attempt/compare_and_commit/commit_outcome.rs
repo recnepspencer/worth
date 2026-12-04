@@ -27,10 +27,7 @@ impl WorthQueryApplicationStaleAttempt {
 
 pub mod denial;
 pub use denial::WorthQueryProgramActivationUnresolved;
-pub use denial::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind,
-    WorthQueryApplicationCommitDenialStage,
-};
+pub use denial::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
 
 /// Every way an application compare-and-commit can end.
 ///
@@ -199,8 +196,9 @@ pub struct WorthQueryApplicationUnresolvedCommitEvidence {
     stage: crate::domain_computation::provider_session::WorthQueryProviderSessionProtocolStage,
     detail: String,
     cleanup_failure: Option<WorthQueryApplicationManagedCleanupFailure>,
-    idempotency_read_denial:
-        Option<super::super::WorthQueryApplicationIdempotencyResolutionDenialKind>,
+    idempotency_read_denial: Option<
+        worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind,
+    >,
 }
 
 /// Additional managed cleanup evidence retained alongside the unresolved commit cause.
@@ -233,13 +231,15 @@ impl WorthQueryApplicationUnresolvedCommitEvidence {
 
     pub fn with_preparation_busy(mut self) -> Self {
         self.idempotency_read_denial = Some(
-            super::super::WorthQueryApplicationIdempotencyResolutionDenialKind::PreparationBusy,
+            worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind::PreparationBusy,
         );
         self
     }
     pub const fn idempotency_read_denial(
         &self,
-    ) -> Option<super::super::WorthQueryApplicationIdempotencyResolutionDenialKind> {
+    ) -> Option<
+        worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenialKind,
+    > {
         self.idempotency_read_denial
     }
     pub fn with_read_stop(

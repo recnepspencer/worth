@@ -1,6 +1,6 @@
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::{
     application_capability::{
         ApplicationCapabilityDelegationRequest, ApplicationCapabilityRequest,
@@ -20,9 +20,9 @@ use super::super::{
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitOutcome, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryApplicationIdempotencyResolution, WorthQueryApplicationIdempotencyResolutionDenial,
-    WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryApplicationIdempotencyResolution, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// A denied fresh delegation may inspect one exact prior commit. A missing
@@ -74,7 +74,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
         let execution = match phase.execution_request_for(&self.runtime.product_runtime) {
             Ok(execution) => execution,
-            Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::new(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
+            Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
         self.replay_capability_delegation_after_fresh_denial_with_request(
             &execution,
@@ -145,12 +145,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }).map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)? {
             Some(Ok(resolved)) => resolved,
             Some(Err(denial)) => match denial.kind() {
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Stopped(_) => {
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Stopped(_) => {
                 return Err(
                     WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(denial),
                 )
                 }
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(_) => return Ok(None),
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(_) => return Ok(None),
             },
             None => return Ok(None),
         };
@@ -169,12 +169,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         ) {
             Ok(admission) => admission,
             Err(denial) => match denial.kind() {
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Stopped(_) => {
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Stopped(_) => {
                 return Err(
                     WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(denial),
                 )
                 }
-                crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind::Refused(_) => return Ok(None),
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(_) => return Ok(None),
             },
         };
         let Ok(admission) = prepared.finish(admission) else {

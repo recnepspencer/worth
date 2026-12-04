@@ -1,5 +1,6 @@
 //! Preserve request stops while refusing incomplete original-owner evidence.
-use super::{idempotency_read_stop, WorthQueryProviderIdempotencyResolutionDenial as Denial};
+use super::idempotency_read_stop;
+use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Denial;
 use worth_relational::facade::durability::{
     RelationalAssociatedEffectRefusal as Native, RelationalRecoveryStop,
 };

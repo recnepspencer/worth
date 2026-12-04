@@ -1,5 +1,6 @@
 //! One serialized original publication at a time, with no state lock across IO.
 use super::*;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 
 /// The one original publication the driver found or started.
 enum PendingFate {

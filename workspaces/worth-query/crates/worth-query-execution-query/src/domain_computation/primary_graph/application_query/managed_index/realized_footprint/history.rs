@@ -2,13 +2,13 @@
 use super::super::source::service::ManagedSourceRoot;
 use super::super::{WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial};
 use super::CapturedIndexInfluence;
-use crate::domain_computation::primary_graph::access_strategy::realized_footprint::ManagedHistoryRelevanceDenial as Denial;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::{
     application_query::{ApplicationManagedIndexBinding, ApplicationQueryDisclosurePosture},
     application_schema::ApplicationSchema,
 };
+use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial as Denial;
 use worth_relational::facade::history::RelationalAuthoredManagedSourceImpact as Impact;
 
 pub fn relevant<S: ApplicationSchema + 'static, I: ApplicationManagedIndexBinding<S>>(
@@ -46,10 +46,8 @@ pub fn relevant<S: ApplicationSchema + 'static, I: ApplicationManagedIndexBindin
     else {
         return Ok(true);
     };
-    let before = ManagedSourceRoot::<S, I>::from_payload(payloads.before())
-        .ok_or_else(foreign)?;
-    let after = ManagedSourceRoot::<S, I>::from_payload(payloads.after())
-        .ok_or_else(foreign)?;
+    let before = ManagedSourceRoot::<S, I>::from_payload(payloads.before()).ok_or_else(foreign)?;
+    let after = ManagedSourceRoot::<S, I>::from_payload(payloads.after()).ok_or_else(foreign)?;
     if material.scope() != capture.scope {
         return Err(foreign());
     }

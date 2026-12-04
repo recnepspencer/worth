@@ -1,13 +1,12 @@
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
 };
 
 use super::*;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-};
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// An actor permission denial can identify the blocked posture, but never
 /// authorizes reading the workflow's live head.
@@ -34,7 +33,7 @@ where
 }
 
 fn actor_permission_denial(denial: &WorthQueryOperationAuthorizationDenial) -> bool {
-    use WorthQueryOperationAuthorizationDenialKind as Kind;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
     !denial.causes().is_empty()
         && denial.causes().iter().all(|kind| {
             matches!(
@@ -55,7 +54,7 @@ mod tests {
 
     #[test]
     fn only_actor_permission_denials_can_become_actor_waits() {
-        use WorthQueryOperationAuthorizationDenialKind as Kind;
+        use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
         for kind in [
             Kind::Refused(AuthorizationRefusal::CapabilityGrantMissing),
             Kind::Refused(AuthorizationRefusal::ExplicitDenyRuleMatched),

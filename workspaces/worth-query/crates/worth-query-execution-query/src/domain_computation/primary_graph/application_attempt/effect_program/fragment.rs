@@ -1,7 +1,5 @@
 //! A row preflights every scalar, then uses the ordinary field effect machinery.
 
-use super::WorthQueryApplicationAttemptDenial as Denial;
-use super::WorthQueryApplicationAttemptDenialKind as Kind;
 use super::WorthQueryApplicationEffectEntity as EffectEntity;
 use super::WorthQueryApplicationEffectProgramBuilder as Builder;
 use crate::domain_computation::primary_graph::fragment_view::ErasedCandidate;
@@ -12,7 +10,9 @@ use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::fragment::AspectDefinition;
 use worth_query_declaration::facade::application_schema::fragment::RecordFieldDefinition;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_query_execution_lineage::facade::ports::FragmentWritingViewInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 
 impl<S: worth_query_installation::facade::ApplicationSchema>
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>

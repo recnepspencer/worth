@@ -1,4 +1,5 @@
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
 use worth_query_execution_lineage::facade::ports::BoundSourceExpectationInternalPort as _;
 use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;

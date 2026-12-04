@@ -12,14 +12,9 @@ pub use worth_query_execution_attempt::facade::domain_computation::primary_graph
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::committed_dispatch_outbox::recovery;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::committed_dispatch_outbox::restoration;
 
-pub use worth_query_execution_lineage::facade::primary_graph::provider::committed_dispatch_outbox::{
-    WorthQueryCommittedDispatchOutboxObservation,
-    WorthQueryCommittedDispatchOutboxOwnerObservation,
-    WorthQueryCommittedDispatchOutboxReadDenial,
-    WorthQueryCommittedDispatchOutboxReadWork,
-};
+pub use worth_query_execution_lineage::facade::primary_graph::provider::committed_dispatch_outbox::{WorthQueryCommittedDispatchOutboxObservation, WorthQueryCommittedDispatchOutboxOwnerObservation, WorthQueryCommittedDispatchOutboxReadWork};
 
-use WorthQueryCommittedDispatchOutboxReadDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 
 impl<Schema> super::super::WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -30,7 +25,7 @@ where
     pub fn observe_committed_dispatch_outbox_for_correlation(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
         self.runtime
             .primary_provider
@@ -48,7 +43,7 @@ where
     pub fn observe_committed_dispatch_outbox_by_correlation(
         &self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
-        correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
+        correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)

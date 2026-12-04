@@ -5,7 +5,7 @@ impl WorthQuerySourceExpectationDenial {
     #[doc(hidden)]
     pub fn source_retention_denied_for_test(
         subject: &str,
-        denial: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
+        denial: worth_query_execution_runtime::facade::StoreDenial,
     ) -> Self {
         Self::source_retention_denied(subject, denial)
     }
@@ -15,7 +15,7 @@ impl WorthQuerySourceExpectationDenial {
     #[doc(hidden)]
     pub fn admission_authorization_for_test(
         subject: &str,
-        denial: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+        denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     ) -> Self {
         Self::admission_authorization(subject, denial)
     }

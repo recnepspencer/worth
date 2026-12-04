@@ -4,19 +4,15 @@ use super::super::{
     WorthQueryManagedIndexStop as ManagedStop, WorthQueryManagedIndexWorkDenial as WorkDenial,
 };
 use super::*;
-use crate::domain_computation::primary_graph::{
-    access_strategy::{
-        coverage::CoverageFrame,
-        realized_footprint::{
-            CapturedInfluenceComparison, CapturedManagedInfluence,
-            ManagedHistoryRelevanceDenial as HistoryDenial, RetainedManagedInfluence,
-            RevalidatedManagedSource,
-        },
-    },
-    application_attempt::WorthQuerySourceCurrentnessFailure as Stop,
-    application_query::one_shot::outcome::material::MaterialCompletion,
+use crate::domain_computation::primary_graph::access_strategy::coverage::CoverageFrame;
+use crate::domain_computation::primary_graph::access_strategy::realized_footprint::{
+    CapturedInfluenceComparison, CapturedManagedInfluence, RetainedManagedInfluence,
+    RevalidatedManagedSource,
 };
+use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Stop;
+use crate::domain_computation::primary_graph::application_query::one_shot::outcome::material::MaterialCompletion;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial as HistoryDenial;
 use worth_relational::facade::{
     history::{RelationalAuthoredManagedSourceImpact, RelationalAuthoredWriteOccurrence},
     runtime::{DerivedRelationReadDenial, ManagedIndexSourcePreparationDenial, RelationalRuntime},

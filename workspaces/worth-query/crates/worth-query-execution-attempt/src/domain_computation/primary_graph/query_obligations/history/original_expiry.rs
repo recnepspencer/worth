@@ -7,7 +7,7 @@ pub trait QueryObligationHistoryOriginalExpiryExt {
         &self,
         material: &MaterialPublication<'_>,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial>;
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial>;
 }
 
 impl QueryObligationHistoryOriginalExpiryExt for QueryObligationHistory {
@@ -15,7 +15,7 @@ impl QueryObligationHistoryOriginalExpiryExt for QueryObligationHistory {
         &self,
         material: &MaterialPublication<'_>,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial>
     {
         let medium = self
             .medium

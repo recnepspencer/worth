@@ -2,7 +2,6 @@
 use super::super::fact_key::FactPostingKey;
 use super::super::fact_keys;
 use super::super::fact_keys::FactKeyProjectionStop;
-use super::super::mark_state::FullVerificationReason;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
 use im::OrdMap;
@@ -10,6 +9,7 @@ use im::OrdSet;
 use std::hash::Hash;
 use std::hash::Hasher;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::FullVerificationReason;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 pub mod ordering;
 pub struct PreparedPostingOrdinals {

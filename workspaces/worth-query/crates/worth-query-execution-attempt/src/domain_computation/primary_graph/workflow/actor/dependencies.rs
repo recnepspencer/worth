@@ -1,13 +1,17 @@
 //! Funded immutable wire for native revisions, never a manufactured query source.
-use crate::domain_computation::primary_graph::{
-    application_attempt::retained_decision_facts::{AuthoringSourceFacts, StorageControl},
-    application_checkpoint::facts::{self, FactDecodeDenial, FactDecoder},
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-    WorthQueryApplicationObservedFact as Fact,
+use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::{
+    AuthoringSourceFacts, StorageControl,
 };
+use crate::domain_computation::primary_graph::application_checkpoint::facts;
+use crate::domain_computation::primary_graph::application_checkpoint::facts::{
+    FactDecodeDenial, FactDecoder,
+};
+use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
 use worth_execution::{
     ExecutionArrayBuilder, ExecutionByteBuffer, ExecutionImmutableBytes, ExecutionRequest,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     identity::EntityId, runtime::RelationalRuntime, snapshots::SnapshotHandle,
 };

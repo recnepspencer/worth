@@ -4,7 +4,7 @@ impl WorthQueryOutputDemandSettlement {
     pub fn source_route(
         &self,
     ) -> Option<(
-        crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         [u8; 32],
     )> {
         if let Some(receipt) = self.application_commit_receipt() {
@@ -33,7 +33,7 @@ impl WorthQueryOutputDemandSettlement {
         if self.output_family_identity() != expected.family {
             return false;
         }
-        let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(expected.source_scope);
+        let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(expected.source_scope);
         if let Some(receipt) = self.application_commit_receipt() {
             return receipt.principal_scope().scope() == scope
                 && receipt.idempotency_binding().source_partition_identity()

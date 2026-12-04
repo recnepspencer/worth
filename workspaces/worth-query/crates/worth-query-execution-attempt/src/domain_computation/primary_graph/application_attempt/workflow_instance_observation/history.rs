@@ -1,13 +1,13 @@
 use super::{
     denial, observe_adjacency, settlement, ObservedWorkflowTransition,
-    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationObservedFact,
+    WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::{
     definition::CompiledWorkflowDefinition, instance::WorkflowPerformedEffect,
     schema::WorthQueryWorkflowLayout,
 };
 use worth_foundational::facade::{AspectValue, InternedString};
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryWorkflowHistoryReconstructionBudget;
 use worth_relational::facade::identity::EntityId;
 
@@ -128,13 +128,13 @@ pub(super) fn observe(
         }
         AdjacencyObservationDenial::WorkBudgetExceeded => budget::inventory_exhausted(),
         AdjacencyObservationDenial::Interrupted(event) => {
-            super::super::WorthQueryApplicationAttemptDenial::new(
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
                 match event.interruption() {
                     worth_relational::facade::mvcc::RelationalOperationInterruption::Cancelled => {
-                        super::super::WorthQueryApplicationAttemptDenialKind::Cancelled
+                        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled
                     }
                     worth_relational::facade::mvcc::RelationalOperationInterruption::TimedOut => {
-                        super::super::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded
+                        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded
                     }
                 },
                 "workflow transition inventory",

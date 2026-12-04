@@ -184,7 +184,7 @@ pub fn closed_outcome(
         WorthQueryApplicationCommitOutcome::OutputAdopted(_) => {
             WorthQueryElevationCloseOutcome::Denied(
                 WorthQueryApplicationCommitDenial::provider_rejected_with_detail(
-                    super::WorthQueryApplicationCommitDenialStage::ProviderCommit,
+                    worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderCommit,
                     "producer output adoption cannot fulfill this authored transition",
                 ),
                 binding.into_approved(),
@@ -250,4 +250,4 @@ fn closed(
     }
 }
 
-use crate::domain_computation::primary_graph::application_attempt::elevation_closure::WorthQueryElevationClosureKind;
+use worth_query_execution_contracts::facade::WorthQueryElevationClosureKind;

@@ -10,14 +10,14 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution,
 };
 
-use super::super::recovery_handle::{
-    RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial,
-    WorthQueryRecoveryHandleDenialKind,
-};
+use super::super::recovery_handle::{RelinquishOnDenial, WorthQueryRecoveryHandle};
 use super::authority::{
     admit_funded_effect, relinquish_effect_refusal, WorthQueryRecoveryEffectAuthority,
 };
 use crate::domain_computation::managed_run::RecoveryClaimDisposition;
+use worth_query_execution_runtime::facade::{
+    WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+};
 
 /// Proof that an admitted graph idempotency read produced this resolution for
 /// a specific binding.

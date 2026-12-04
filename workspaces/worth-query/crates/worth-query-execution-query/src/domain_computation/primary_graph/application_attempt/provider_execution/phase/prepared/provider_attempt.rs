@@ -1,9 +1,9 @@
 //! Preserve the effect-lowering refusal when binding an application proposal.
 use super::WorthQueryProviderAttemptPreparation;
-use crate::domain_computation::primary_graph::application_attempt::{
-    provider_binding::{prepare_provider_attempt, WorthQueryPreparedApplicationProviderAttempt},
-    WorthQueryApplicationAttemptDenial,
+use crate::domain_computation::primary_graph::application_attempt::provider_binding::{
+    prepare_provider_attempt, WorthQueryPreparedApplicationProviderAttempt,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn prepare_application_provider_attempt<Schema>(
     application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,

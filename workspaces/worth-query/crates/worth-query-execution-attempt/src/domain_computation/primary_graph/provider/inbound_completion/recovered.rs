@@ -1,9 +1,7 @@
 //! Classify actual original completion rows before attempting keyed idempotency admission.
-use super::read::{
-    completion_locators, decode_completion_row, WorthQueryCanonicalCompletionRow,
-    WorthQueryInboundCompletionReadDenial as Denial,
-};
+use super::read::{completion_locators, decode_completion_row, WorthQueryCanonicalCompletionRow};
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::transactions::RelationalCommitSemanticResult;
 use worth_runtime_world::facade::{WorldRecoveredUnpublishedEffects, WorldReleasedOriginal};

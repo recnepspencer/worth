@@ -76,7 +76,7 @@ impl WorthQueryWorkflowActorContext {
         command: Command,
     ) -> Result<
         Option<Self>,
-        crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
@@ -96,8 +96,8 @@ impl WorthQueryWorkflowActorContext {
         };
         if entries.next().is_some() {
             return Err(
-                crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
+                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
                     "workflow actor binding is not singular",
                 ),
             );

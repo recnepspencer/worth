@@ -2,13 +2,11 @@
 
 use std::sync::Arc;
 
+use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
 use worth_query_execution_lineage::facade::ports::{
     AdmittedOperationPort, BasisLeasePort, CurrentProofPort, StableObservedSourceFactsPort,
 };
-use worth_query_execution_lineage::facade::primary_graph::{
-    application_output_demand::RequiredWorkMembership,
-    application_query::WorthQueryRuntimeSourceIdentity,
-};
+use worth_query_execution_lineage::facade::primary_graph::application_output_demand::RequiredWorkMembership;
 
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::performed::certification::CurrentProof;
 use crate::domain_computation::primary_graph::application_query::observed_source::prepared_expectation::BoundStableObservedSourceFacts;

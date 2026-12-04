@@ -20,12 +20,9 @@ use super::super::{
     WorthQueryApplicationQueryAdmissionDenialKind,
 };
 use super::{denial::WorthQueryApplicationHistoryDenial as Denial, SubjectPlan};
-use crate::domain_computation::{
-    authorization::application_disclosure::contract::compile_history_disclosure_contract,
-    primary_graph::{
-        WorthQueryOperationAuthorizationDenial, WorthQueryPrimaryGraphApplicationRuntime,
-    },
-};
+use crate::domain_computation::authorization::application_disclosure::contract::compile_history_disclosure_contract;
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 /// Kept beside, never substituted for, the actual SubjectRead governance.
 pub struct HistoryMetadataAdmission {

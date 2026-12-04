@@ -12,7 +12,7 @@ pub fn partition(number: u64) -> [u8; 32] {
 }
 
 pub fn unrelated_restored_selection(population: u64) {
-    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity_for_test(
+    let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(
             worth_relational::facade::identity::EntityId::new(
                 worth_relational::facade::identity::PartitionId::main(),
                 1,

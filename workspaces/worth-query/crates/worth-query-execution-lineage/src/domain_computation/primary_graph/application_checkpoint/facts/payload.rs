@@ -32,8 +32,11 @@ impl CodecPayloadReservation {
         bytes: usize,
     ) -> Result<Arc<Self>, FactDecodeDenial> {
         control.check_live().map_err(FactDecodeDenial::Retention)?;
-        let quote = u64::try_from(bytes).map_err(|_| FactDecodeDenial::Retention(
-            crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::Representability))?;
+        let quote = u64::try_from(bytes).map_err(|_| {
+            FactDecodeDenial::Retention(
+                worth_query_execution_runtime::facade::StoreDenial::Representability,
+            )
+        })?;
         let held = match control.policy() {
             ExecutionAllocationPolicy::SystemAllocation => None,
             ExecutionAllocationPolicy::Execution(lease) => Some(lease.reserve_memory(quote).map_err(|cause| {

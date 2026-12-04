@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::{Arc, Mutex, OnceLock};
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 pub mod inbound_admission;
 pub mod recovery;
 pub mod settlement;

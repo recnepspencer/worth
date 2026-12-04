@@ -13,8 +13,8 @@ use worth_relational::facade::mvcc::PreparedCompanionDerivedRoot;
 use super::super::super::RecordedSettlementIdentity;
 use super::super::source_alignment::BranchMarkRoot;
 use super::super::SourceInvalidationOwner;
-use super::SettlementRegistrationStop;
 use crate::domain_computation::primary_graph::application_output_demand::RequiredWorkMembership;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 pub struct PreparedRegistrationWorkCue {
     membership: Arc<RequiredWorkMembership>,

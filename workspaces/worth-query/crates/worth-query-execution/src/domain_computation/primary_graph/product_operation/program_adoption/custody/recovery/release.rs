@@ -5,10 +5,8 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryBranchAdoptionRecovery;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::{
-    WorthQueryProductUnpublishedRecoveryReleaseDenial,
-    WorthQueryProductUnpublishedRecoveryReleaseFailure,
-};
+use crate::domain_computation::WorthQueryProductUnpublishedRecoveryReleaseFailure;
+use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial;
 
 /// Why `release_branch_adoption_recovery` did not return a cleanup receipt.
 pub enum WorthQueryBranchAdoptionRecoveryReleaseFailure {

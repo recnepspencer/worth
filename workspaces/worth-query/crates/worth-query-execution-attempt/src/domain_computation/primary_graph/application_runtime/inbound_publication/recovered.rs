@@ -1,5 +1,6 @@
 //! Continue one actual unpublished completion without synthesizing a Performed carrier.
 use crate::domain_computation::primary_graph::provider::WorthQueryCanonicalInboundCompletion;
+use worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial;
 use worth_runtime_world::facade::{
     CompositeCommitIdentity, ProductUnpublishedRecoveryHandle, WorldRecoveredUnpublishedEffects,
 };
@@ -19,8 +20,6 @@ pub enum RecordedCompletionProgress {
     Completed(WorthQueryCanonicalInboundCompletion),
     StaleReleased,
 }
-
-pub use super::super::recorded_completion_denial::WorthQueryRecordedCompletionDenial;
 
 #[derive(Clone)]
 pub struct RecordedCompletionContinuation {
@@ -56,5 +55,3 @@ impl RecordedCompletionContinuation {
         self.last_denial.clone()
     }
 }
-
-pub mod denial;

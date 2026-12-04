@@ -88,7 +88,7 @@ pub fn expand<Schema: ApplicationSchema, Operation, Input, Scope>(
         || {
             admission
                 .validate_current_authority()
-                .map_err(super::WorthQueryApplicationAttemptDenial::request_authority_lost)
+                .map_err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost)
         },
     )
     .map_err(attempt)?;
@@ -103,7 +103,7 @@ pub fn expand<Schema: ApplicationSchema, Operation, Input, Scope>(
         .map_err(|cause| attempt(cause.into_attempt_denial(admission.operation())))?;
     admission
         .validate_current_authority()
-        .map_err(super::WorthQueryApplicationAttemptDenial::request_authority_lost)
+        .map_err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost)
         .map_err(attempt)?;
     effects
         .try_reserve(batch.effects.len())
@@ -121,10 +121,12 @@ fn unavailable() -> Outcome {
 fn capacity() -> Outcome {
     refused(Kind::SigningLifecycleRepresentationCapacity)
 }
-fn attempt(cause: super::WorthQueryApplicationAttemptDenial) -> Outcome {
+fn attempt(
+    cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+) -> Outcome {
     match cause.kind() {
-        super::WorthQueryApplicationAttemptDenialKind::Cancelled => Outcome::Cancelled,
-        super::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded => Outcome::TimedOut,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled => Outcome::Cancelled,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded => Outcome::TimedOut,
         _ => Outcome::Denied(Denial::signing_lifecycle_attempt(cause)),
     }
 }

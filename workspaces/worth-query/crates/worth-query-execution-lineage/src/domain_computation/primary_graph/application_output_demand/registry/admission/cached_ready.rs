@@ -4,8 +4,8 @@ use super::super::DemandState;
 use super::super::WorthQueryOutputAdvancement;
 use super::super::WorthQueryOutputCheckpoint;
 use super::super::WorthQueryOutputDemandKey;
-use crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
 
 impl super::super::WorthQueryOutputDemandRegistry {
     /// Scheduling custody for this exact executed Ready. Adoption is matched by

@@ -1,5 +1,6 @@
 //! Exact state/history reconstruction without progression cache, allowance or deadlines.
 use super::*;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 /// Native retained history data only; contains no permission or actor identities.
 pub struct ReadOnlyWorkflowHistory {
     history: history::ObservedWorkflowHistory,

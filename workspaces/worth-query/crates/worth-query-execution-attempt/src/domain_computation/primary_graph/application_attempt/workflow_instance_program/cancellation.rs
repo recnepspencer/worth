@@ -26,12 +26,13 @@ use worth_query_installation::facade::{
 
 use super::super::workflow_instance_observation::instance_binding::deny_ended_with_deadline;
 use super::super::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
 };
 use super::{intent_identity, PublishedWorkflowInstanceRef};
 use close::ClosedWorkflowInstance;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 const HISTORY: WorthQueryApplicationAttemptDenialKind =
     WorthQueryApplicationAttemptDenialKind::WorkflowInstanceHistoryUnavailable;

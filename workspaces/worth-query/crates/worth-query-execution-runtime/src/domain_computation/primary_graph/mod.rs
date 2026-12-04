@@ -21,7 +21,7 @@ pub use basis_identities::{
 };
 pub use schema_layout::WorthQueryPrimaryGraphLayout;
 pub use worth_query_execution_contracts::facade::{
-    SourceFactsAllocation, VerificationCapacityStop, WorthQueryApplicationAttemptDenialKind,
+    SourceFactsAllocation, VerificationCapacityStop,
     WorthQueryGeneratedOutputInvariantAdmissionDenial, WorthQueryHomeRetirementOwner,
     WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationInterruption,
     WorthQueryManagedComputationResourceDenial, WorthQueryManagedIndexWorkDenial,

@@ -1,8 +1,8 @@
 // Explicit product operation exports for the enclosing facade.
 pub use product_operation::{
     WorthQueryAdmittedApplicationConditionalDefinition, WorthQueryAdmittedChange,
-    WorthQueryAdmittedProgramMigration, WorthQueryApplicationConditionalDefinitionAdmissionDenial,
-    WorthQueryApplicationProductBranchCleanup, WorthQueryApplicationProductBranchCleanupDenial,
+    WorthQueryAdmittedProgramMigration, WorthQueryApplicationProductBranchCleanup,
+    WorthQueryApplicationProductBranchCleanupDenial,
     WorthQueryApplicationProductBranchCleanupFailure,
     WorthQueryApplicationProductBranchCloseDenial, WorthQueryApplicationProductBranches,
     WorthQueryAppliedProductTransaction, WorthQueryBranchAdoptionActivationDenial,

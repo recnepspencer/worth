@@ -1,7 +1,7 @@
 //! A publication refusal retains accepted custody for retry.
 use super::super::inbound_publication::outcome::WorthQueryInboundPublicationDenial as Denial;
 use super::WorthQueryInboundAdmissionDenial as Retry;
-use crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial as Preparation;
+use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial as Preparation;
 
 impl Denial {
     pub fn retry_denial(self) -> Retry {
@@ -16,7 +16,7 @@ impl Denial {
                 }
                 Preparation::AllocationDenied { stage, kind, requested_payload_bytes } => Retry::PublicationAllocationDenied { stage, kind, requested_payload_bytes },
                 Preparation::StagingAllocationDenied { kind, requested_payload_bytes } => Retry::PublicationAllocationDenied {
-                    stage: crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::EffectLowering,
+                    stage: worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::EffectLowering,
                     kind, requested_payload_bytes,
                 },
                 Preparation::StagingCardinalityOverflow => Retry::PublicationStagingCardinalityOverflow,

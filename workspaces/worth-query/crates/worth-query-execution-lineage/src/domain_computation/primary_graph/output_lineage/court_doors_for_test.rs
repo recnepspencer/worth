@@ -206,7 +206,7 @@ impl WorthQueryCurrentOutputCandidate {
     #[doc(hidden)]
     pub fn verification_requirement_for_test(
         &self,
-    ) -> &Option<invalidation::FullVerificationReason> {
+    ) -> &Option<worth_query_execution_contracts::facade::FullVerificationReason> {
         &self.verification_requirement
     }
 }
@@ -328,7 +328,7 @@ impl WorthQueryExactRecordedOutput {
         [u8; 32],
         u64,
         ApplicationSchemaBindingIdentity,
-        crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+        worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         RetainedSourceFacts,
     ) {
         (

@@ -79,3 +79,16 @@ pub fn relational_execution_report(
         Err(stop) => DenialDescription::from_cause(code, summary, &stop),
     }
 }
+
+/// Query reads retain native resource and control causes through this same conversion.
+pub fn query_read_execution_kind(
+    stop: &worth_relational::facade::runtime::QueryReadExecutionStop,
+) -> Result<
+    Option<crate::provider_session_denial_kind::WorthQueryProviderSessionDenialKind>,
+    crate::provider_session_denial_kind::WorthQueryProviderSessionControlStopKind,
+> {
+    let Some(denial) = stop.execution_denial() else {
+        return Ok(None);
+    };
+    crate::relational_commit_denial::commit_execution_kind(denial).map(Some)
+}

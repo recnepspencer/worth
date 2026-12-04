@@ -252,7 +252,7 @@ pub fn authenticated_owner_conflict(
 fn map_owner_read(
     denial: WorthQueryCommittedDispatchOutboxReadDenial,
 ) -> WorthQueryInboundAdmissionDenial {
-    use WorthQueryCommittedDispatchOutboxReadDenial as Read;
+    use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Read;
     use WorthQueryInboundAdmissionDenial as Denial;
     match denial {
         Read::ReadExecution(_) => Denial::OwnerReadDenied(denial),

@@ -1,6 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 impl ConsumedOutputEvidence {
     #[doc(hidden)]

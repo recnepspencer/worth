@@ -1,11 +1,12 @@
 //! Admission of original, pre-effect facts into the shared native carrier.
 use super::super::retained_decision_facts::StorageControl;
-use super::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact};
+use super::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::{
     FactPayload, NativeFactPayloadBuilder,
 };
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn admit_completed_facts(
     count: usize,

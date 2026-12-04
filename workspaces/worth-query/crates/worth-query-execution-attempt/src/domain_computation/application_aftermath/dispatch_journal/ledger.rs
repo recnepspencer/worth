@@ -1,5 +1,6 @@
 //! Fold acknowledged attempts and observations; custody is derived membership.
 use super::*;
+use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 
 /// The latest recorded attempt for one co-committed external effect.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

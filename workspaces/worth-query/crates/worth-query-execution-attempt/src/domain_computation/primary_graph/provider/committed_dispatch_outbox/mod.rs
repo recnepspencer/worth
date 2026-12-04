@@ -1,4 +1,5 @@
 use worth_foundational::facade::AspectValue;
+use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::history::RelationalCommitReceipt;
@@ -15,7 +16,6 @@ use crate::domain_computation::primary_graph::{
 };
 use restoration::{decode_fields, required_fields};
 
-pub use worth_query_execution_lineage::facade::primary_graph::provider::committed_dispatch_outbox::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 pub use worth_query_execution_lineage::facade::primary_graph::provider::committed_dispatch_outbox::*;
 pub mod branch_rows;
 pub mod correlation;

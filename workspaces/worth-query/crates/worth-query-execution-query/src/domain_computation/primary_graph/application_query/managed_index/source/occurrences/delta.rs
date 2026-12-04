@@ -2,8 +2,8 @@
 //! changed when its re-materialized entry differs from the retained one.
 use super::super::projection::Entry;
 use super::MaterialDenial;
-use crate::domain_computation::primary_graph::application_query::ProjectionContentComparisonFault as Fault;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::ProjectionContentComparisonFault as Fault;
 use worth_relational::facade::{
     content::RelationalContentDenial,
     identity::EntityId,

@@ -10,13 +10,14 @@ use worth_relational::facade::snapshots::SnapshotHandle;
 use super::super::workflow_instance_observation::ObservedWorkflowTransition;
 use super::super::{
     observe_adjacency, observe_field_value, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::{
     definition::CompiledWorkflowDefinition, instance::WorkflowPerformedEffect,
     schema::WorthQueryWorkflowLayout,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// The instance's own transitions that settled an operation receipt, each at
 /// the path of its node in `compiled`.

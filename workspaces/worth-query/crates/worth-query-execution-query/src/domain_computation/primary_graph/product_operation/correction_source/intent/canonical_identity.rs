@@ -1,13 +1,11 @@
 //! Port-free canonical correction identity; Home scope excludes the live receiver.
+use crate::domain_computation::application_aftermath::WorthQueryRecordedCorrectionSource;
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::{DurableWorldOwnerIdentity, WorldOwnerCoordinate};
-use worth_relational::facade::{history::CommitId, identity::VersionId};
-use {
-    crate::domain_computation::application_aftermath::{
-        WorthQueryCorrectionSourceMember, WorthQueryRecordedCorrectionSource,
-    },
-    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
+use worth_query_execution_contracts::facade::{
+    WorthQueryAftermathCausalRole, WorthQueryCorrectionSourceMember,
 };
+use worth_relational::facade::{history::CommitId, identity::VersionId};
 #[cfg(test)]
 mod tests;
 

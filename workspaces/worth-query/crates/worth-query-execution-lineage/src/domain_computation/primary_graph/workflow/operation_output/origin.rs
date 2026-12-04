@@ -38,13 +38,11 @@ impl WorkflowOperationOrigin {
         control: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl<'_, '_>,
     ) -> Result<
         crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
-        crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial,
-    >{
+        worth_query_execution_runtime::facade::StoreDenial,
+    > {
         let authority = self.authority_fact_range.clone();
         if authority.start > authority.end || authority.end > facts.len() {
-            return Err(
-                crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial::ConflictingBody,
-            );
+            return Err(worth_query_execution_runtime::facade::StoreDenial::ConflictingBody);
         }
         if authority.is_empty() {
             return Ok(facts.clone());

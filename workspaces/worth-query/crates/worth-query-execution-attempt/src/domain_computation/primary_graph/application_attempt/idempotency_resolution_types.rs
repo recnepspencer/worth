@@ -1,7 +1,6 @@
 //! Pure idempotency resolution outcome enums.
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyResolutionDenial,
-};
+use crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt;
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
 
 #[derive(Debug)]
 pub enum WorthQueryApplicationIdempotencyResolution {

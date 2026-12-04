@@ -202,7 +202,7 @@ mod domain_computation_primary_graph_application_runtime_external_dispatch_attem
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
-    use worth_query_execution_lineage::facade::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial;
+    use worth_query_execution_contracts::facade::WorthQueryExternalDispatchAdmissionDenial;
     impl<Schema: worth_query_installation::facade::ApplicationSchema>
         WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
@@ -232,7 +232,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
             phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         ) -> Result<
             (usize, usize),
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,
+            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
         > {
             self.inner.run_actor_retention_pass_for_test(phase)
         }

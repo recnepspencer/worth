@@ -1,9 +1,9 @@
 //! Exact canonical owner settlement for a guarded workflow operation.
 
-use crate::domain_computation::primary_graph::provider::WorthQueryInboundTerminalIndexDenial as Denial;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitReceipt, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use worth_query_execution_contracts::facade::WorthQueryInboundTerminalIndexDenial as Denial;
 
 impl<Schema: worth_query_installation::facade::ApplicationSchema>
     WorthQueryPrimaryGraphApplicationRuntime<Schema>

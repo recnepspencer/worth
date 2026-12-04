@@ -14,7 +14,6 @@ use crate::domain_computation::primary_graph::application_attempt::read_phase::{
     WorthQueryOrdinaryApplicationRead, WorthQueryProjectedApplicationMutation,
 };
 use crate::domain_computation::primary_graph::application_attempt::read_set::WorthQueryApplicationReadAttempt;
-use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptDenial;
 use crate::domain_computation::primary_graph::invariant_projection::{
     AppliedOperationProjection, WorthQueryApplicationOperationInvariantProjectionSnapshot,
 };
@@ -23,6 +22,7 @@ use crate::domain_computation::primary_graph::value_decode::ValueDecodeState;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryInstalledEntityResolutionContext,
 };
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 /// Installed application runtime context supplied to `worth-query-execution-attempt`
 /// when admitting a read attempt. Carries no caller-assembled lease, phase,

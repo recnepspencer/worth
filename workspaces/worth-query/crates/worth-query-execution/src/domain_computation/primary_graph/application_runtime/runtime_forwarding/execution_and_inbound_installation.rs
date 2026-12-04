@@ -17,12 +17,12 @@ mod domain_computation_primary_graph_application_runtime_candidate_input_observa
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_execution_memory {
-    use worth_execution::ExecutionResourceLease;
-    use worth_execution::LeaseRequest;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::execution_memory::WorthQueryExecutionLeaseDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
+    use worth_execution::ExecutionResourceLease;
+    use worth_execution::LeaseRequest;
+    use worth_query_execution_contracts::facade::WorthQueryExecutionLeaseDenial;
+    use worth_query_installation::facade::ApplicationSchema;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn runtime_clock(
             &self,
@@ -58,7 +58,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence {
     use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;
     use crate::domain_computation::application_aftermath::WorthQueryInboundOccurrenceVerifier;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::WorthQueryInboundVerifierHandle;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::WorthQueryInboundVerifierInstallationDenial;
+    use worth_query_execution_contracts::facade::WorthQueryInboundVerifierInstallationDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -151,14 +151,14 @@ mod domain_computation_primary_graph_application_runtime_managed_cleanup {
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_operation_input_capture {
-    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
+    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_declaration::facade::application_operation::ApplicationEncodedInput;
     use worth_query_declaration::facade::application_schema::ApplicationSchema;
     use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::operation_input_capture::WorthQueryOperationInputCaptureDenial;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::WorthQueryOperationInputCaptureDenial;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn capture_operation_input_in_advancement<InputBinding>(
             &self,
@@ -206,10 +206,10 @@ mod domain_computation_primary_graph_application_runtime_provider_session_prepar
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_recovery_custody {
-    use crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial as Denial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial as Denial;
     use worth_query_installation::facade::ApplicationSchema;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn maintain_recovery_claims(
@@ -223,12 +223,12 @@ mod domain_computation_primary_graph_application_runtime_recovery_custody {
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_storage_retention {
-    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::storage_retention::WorthQueryStorageRetentionProgress;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::storage_retention::WorthQueryStorageRetentionDenial;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::WorthQueryStorageRetentionDenial;
+    use worth_query_execution_runtime::facade::WorthQueryStorageRetentionProgress;
+    use worth_query_installation::facade::ApplicationSchema;
     impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
         pub fn try_reclaim_retired_storage(
             &self,

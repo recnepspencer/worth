@@ -335,11 +335,11 @@ fn resolve_indeterminate_commit(
 
 fn indeterminate_read_denied(
     evidence: WorthQueryApplicationUnresolvedCommitEvidence,
-    denial: crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial,
 ) -> WorthQueryProviderProgressionOutcome {
     let evidence = match denial {
-        crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial::ExecutionDenied(stop) => evidence.with_read_stop(stop),
-        crate::domain_computation::primary_graph::provider::WorthQueryProviderIdempotencyResolutionDenial::PreparationBusy => evidence.with_preparation_busy(),
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial::ExecutionDenied(stop) => evidence.with_read_stop(stop),
+        worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial::PreparationBusy => evidence.with_preparation_busy(),
         _ => evidence,
     };
     WorthQueryProviderProgressionOutcome::Indeterminate(evidence)
@@ -378,7 +378,7 @@ mod index_preparation_tests {
             denial.kind(),
             crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitDenialKind::IndexMaintenanceBudgetExceeded,
         );
-        assert_eq!(denial.stage(), crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitDenialStage::ProviderCommit);
+        assert_eq!(denial.stage(), worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage::ProviderCommit);
         assert_eq!(
             denial.detail(),
             Some("candidate index work exceeded its finite budget")

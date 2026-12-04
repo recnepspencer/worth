@@ -14,7 +14,7 @@ pub mod validation;
 /// One writer's material: its publication attempt and coupled-group member.
 pub type MaterialKey = (
     Original,
-    crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember,
+    worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
 );
 #[derive(Clone, Debug)]
 pub struct MaterialMetadata {
@@ -269,7 +269,7 @@ impl MaterialCatalog {
         original: Original,
     ) -> impl Iterator<Item = (&MaterialKey, &MaterialEntry)> {
         self.material
-            .range((original, crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::Primary)..)
+            .range((original, worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary)..)
             .take_while(move |((attempt, _), _)| *attempt == original)
     }
     fn original_entries_mut(
@@ -277,7 +277,7 @@ impl MaterialCatalog {
         original: Original,
     ) -> impl Iterator<Item = (&MaterialKey, &mut MaterialEntry)> {
         self.material
-            .range_mut((original, crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember::Primary)..)
+            .range_mut((original, worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember::Primary)..)
             .take_while(move |((attempt, _), _)| *attempt == original)
     }
     pub fn contains_original(&self, original: Original) -> bool {

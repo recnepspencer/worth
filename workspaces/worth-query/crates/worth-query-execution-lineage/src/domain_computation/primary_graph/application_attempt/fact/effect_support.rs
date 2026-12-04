@@ -1,7 +1,4 @@
 //! Native paired reads for facts whose owner compares an exact physical coordinate.
-use super::super::{
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-};
 use super::{
     image::FactReadImage,
     source_currentness::{comparison::workflow::observe_adjacency, Comparison, Stop},
@@ -10,6 +7,8 @@ use super::{
 };
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectFieldLocator, AspectKey, LocatorAuthority};
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::{

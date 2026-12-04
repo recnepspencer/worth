@@ -2,12 +2,11 @@
 
 use worth_query_execution_runtime::facade::provider_session::WorthQueryManagedGraphWorkSession;
 
-use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::{
-    StorageControl, StoreDenial,
-};
+use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationSnapshotLease;
 use crate::domain_computation::primary_graph::output_lineage::ProducerHandlerPreparation;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle;
+use worth_query_execution_runtime::facade::StoreDenial;
 
 pub trait ManagedGraphWorkSessionPrimaryExt {
     fn arm_coupled_handler(&mut self);

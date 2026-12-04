@@ -1,11 +1,11 @@
 //! Actual discovery dependencies remain tied to the candidate that read them.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationAttemptDenial, WorthQueryApplicationObservedFact as Fact,
-    WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryApplicationObservedFact as Fact, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInternalPort as _;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime},
     snapshots::SnapshotHandle,

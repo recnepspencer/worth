@@ -1,7 +1,7 @@
 //! A committed member recovers derived registration without another publication.
 
 use super::*;
-use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 impl AcceptedCurrentCandidate {
     pub fn recover_registration<'basis>(
@@ -64,7 +64,7 @@ impl AcceptedCurrentCandidate {
                 return Ok(CurrentAcceptedResult::NeedsDisclosure);
             }
         } else {
-            use crate::domain_computation::primary_graph::invariant_projection::PublicationRecoveryStop;
+            use worth_query_execution_contracts::facade::PublicationRecoveryStop;
             match ConsumedOutputEvidence::recover_missing(
                 execution, owner, &consumed, runtime, snapshot, selected,
             ) {

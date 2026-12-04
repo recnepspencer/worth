@@ -8,12 +8,12 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use super::PreparedSettlementRegistration;
 use super::SettlementRegistration;
 use super::SettlementRegistrationCleanup;
-use super::SettlementRegistrationStop;
 use super::SourceInvalidationOwner;
 use super::StoppedSettlementRegistration;
 use super::{RegistrationOutputBasis, RegistrationReadBasis};
 use crate::domain_computation::primary_graph::output_lineage::input_cutoff::StableEqualityConsequence;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
+use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 
 /// Bound to the exact source root checked by the cutoff, and to the new
 /// lineage address whose marks this source image will install.
@@ -148,7 +148,7 @@ impl SourceInvalidationOwner {
             || selected.branch_id() != basis.branch_id()
             || selected.root_id() != basis.root_identity()
             || registration.identity.source().scope !=
-                crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(adoption.meaning().source_scope)
+                worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(adoption.meaning().source_scope)
             || !registration.facts.source().is_executed_adoption()
         {
             return Err(SettlementRegistrationStop::Foreign);

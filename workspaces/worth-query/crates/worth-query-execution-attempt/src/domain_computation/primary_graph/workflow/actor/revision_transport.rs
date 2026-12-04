@@ -1,10 +1,11 @@
 //! Convert only native observations at their original immutable basis.
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection as Direction;
 use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationAdjacencyDirection as Direction,
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
     WorthQueryApplicationObservedFact as Fact, WorthQueryApplicationSourceAdjacencyEndpoints,
 };
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::{RelationalAdjacencyDirection, RelationalRuntime},
