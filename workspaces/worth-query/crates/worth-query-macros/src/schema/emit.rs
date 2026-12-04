@@ -169,6 +169,16 @@ pub(crate) fn relation(
     let reaches_at_least = laws.reaches_at_least.as_ref().map(|value| {
         quote!(const REACHES_AT_LEAST: ::core::option::Option<#schema::ApplicationRelationMinimumReachability> = ::core::option::Option::Some(#value);)
     });
+    let recursive = laws.recursive.as_ref().map(|recursive| {
+        let (index, max_depth, max_pairs) =
+            (&recursive.index, &recursive.max_depth, &recursive.max_pairs);
+        quote!(const RECURSIVE: ::core::option::Option<#schema::ApplicationRelationRecursion> =
+            ::core::option::Option::Some(#schema::ApplicationRelationRecursion {
+                index: #index,
+                max_depth: #max_depth,
+                max_pairs: #max_pairs,
+            });)
+    });
     let relation_from = source.map(|RelationSource { from, .. }| {
         quote! {
             impl #parameters #frag::RelationFrom for #ident #arguments #constraints {
@@ -207,6 +217,7 @@ pub(crate) fn relation(
             #same_partition
             #reaches_at_least
             #owned
+            #recursive
         }
         #relation_from
         #owned_relation

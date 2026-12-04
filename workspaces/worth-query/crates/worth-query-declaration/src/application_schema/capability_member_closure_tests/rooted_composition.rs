@@ -110,9 +110,43 @@ fn rooted_resource_path(mode: Mode) -> ApplicationCapabilityResourcePath {
 }
 
 fn rooted_delegable_contract(mode: Mode) -> ErasedContract {
+    rooted_contract_over(rooted_resource_path(mode))
+}
+
+/// `Grant -GrantFolder-> Folder -Nested*(depth)-> Folder -Contains-> Resource`.
+fn nested_resource_path(depth: u32) -> ApplicationCapabilityResourcePath {
+    let head = relation::<GrantFolder, Grant, Folder>("GrantFolder", "Grant", "Folder");
+    let step = |relation: &str, to: &str, mode| {
+        ApplicationAuthorizationTraversal::from_untrusted_parts(
+            ARCHIVE_DECODE,
+            TraversalParts {
+                relation: relation.into(),
+                from: "Folder".into(),
+                to: to.into(),
+                direction: Direction::Forward,
+                mode,
+            },
+        )
+    };
+    let nested = Mode::Transitive {
+        include_self: true,
+        max_depth: ApplicationAuthorizationTransitiveDepth::new(depth).unwrap(),
+    };
+    ApplicationCapabilityResourcePath::from_untrusted_parts(
+        ARCHIVE_DECODE,
+        head,
+        Some(folder_slot()),
+        vec![
+            step("Nested", "Folder", nested),
+            step("FolderContainsResource", "Resource", Mode::Single),
+        ],
+    )
+}
+
+fn rooted_contract_over(resource_path: ApplicationCapabilityResourcePath) -> ErasedContract {
     let target = ApplicationCapabilityTargetDefinition::new(
         ApplicationCapabilityValueBinding::new(field("Action"), encoded(1_u64)).unwrap(),
-        rooted_resource_path(mode),
+        resource_path,
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::bound(field("Field")).unwrap(),
         ApplicationCapabilityValueBinding::new(field("Purpose"), encoded(1_u64)).unwrap(),
@@ -208,6 +242,44 @@ fn rooted_members(contract: ErasedContract) -> Vec<ApplicationSchemaMember> {
 fn rooted_resource_path_installs_with_delegation_narrowing() {
     let contract = rooted_delegable_contract(Mode::Single);
     assert_eq!(build_from_members(rooted_members(contract)), Ok(()));
+}
+
+/// A capability's resource path recursing past the live-walk ceiling over a
+/// relation without a closure is refused like an ability path; declaring the
+/// closure admits it.
+#[test]
+fn deep_recursion_in_a_capability_resource_path_needs_a_declared_closure() {
+    let nested = |closure: bool| {
+        let integrity =
+            crate::facade::application_schema::ApplicationRelationIntegrity::same_context_unbounded_retain_dangling();
+        let integrity = if closure {
+            integrity.recursive("nested_closure", 16, 100_000)
+        } else {
+            integrity
+        };
+        let mut members = rooted_members(rooted_contract_over(nested_resource_path(12)));
+        members.push(ApplicationSchemaMember::Relation {
+            relation: "Nested".into(),
+            from: "Folder".into(),
+            to: "Folder".into(),
+            integrity: integrity.into(),
+        });
+        build_from_members(members.clone())?;
+        crate::application_schema::member_closure::recursive_steps::validate(&members)
+    };
+    assert!(
+        matches!(
+            nested(false),
+            Err(ApplicationSchemaDeclarationDenial::RecursiveAuthorizationRelationRequiresIndex {
+                ref relation,
+                ref rule,
+                max_depth: 12,
+            }) if relation == "Nested" && rule.starts_with("capability `")
+        ),
+        "{:?}",
+        nested(false)
+    );
+    assert_eq!(nested(true), Ok(()));
 }
 
 #[test]

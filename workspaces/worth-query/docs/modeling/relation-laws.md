@@ -677,6 +677,46 @@ missing grant refuses with `FragmentDenial::Read`.
 live children reports `RelationEndpointDeletionIntegrity` through
 `relation_law()`, as any rejecting relation does.
 
+### Maintain A Reachability Closure
+
+A self relation that authorization recurses over (folder in folder, group
+in group, manager chains) declares a maintained closure:
+
+```rust
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Folder, from = Folder, reference(Schema, Records),
+    recursive(index = "folder_closure", max_depth = 16, max_pairs = 1_000_000),
+)]
+pub struct Contains;
+```
+
+- Every commit that writes the relation (or retires one of its endpoints)
+  keeps the closure in the same publication: insertion adds the product of
+  the edge's ancestors and descendants, and deletion over-deletes that
+  product and re-derives what remaining paths still join (delete and
+  rederive). Cycles need no special case. The proofs are in
+  `proofs/lean/reachability_closure`.
+- A write that makes a shortest path longer than `max_depth`, or the
+  closure larger than `max_pairs`, still commits (a revocation always
+  lands): the closure goes over budget, holding its edges and no pairs, and
+  authorization over the relation walks it live with the same answers
+  (within the live walk's execution budget). The
+  work ledger counts these fallbacks (`authorization_index_fallbacks`) and
+  `home.diagnostics().reachability_closures()` names the exceeded limit;
+  the first commit whose graph fits again re-derives the closure.
+- Transitive authorization steps over the relation read the closure, in
+  ability paths, capability graph rules and capability resource paths
+  alike. A transitive step deeper than 8 hops over a relation without a
+  closure, in any of them, is refused at declaration with
+  `RecursiveAuthorizationRelationRequiresIndex`, which names the rule and
+  the declaration to add.
+- The closure lives on the ordinary derived-index lifecycle: branches and
+  forks, historical snapshots, checkpoints, cold residency, recovery and
+  merges see the closure of their own commit.
+- `home.diagnostics().schema_catalog()` shows the closure ceiling on the
+  relation and the compiled plan of every ability path.
+
 ## Real Example
 
 For a feature history, let `Precedes` connect one node to its next node.

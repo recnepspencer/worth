@@ -40,6 +40,22 @@ impl ApplicationRelationIntegrityRecord {
                     ),
                 ]
             }))
+            .chain(self.recursive.iter().flat_map(|closure| {
+                [
+                    (
+                        "recursive.index",
+                        ApplicationRelationLawValue::KindSet(vec![closure.index.clone()]),
+                    ),
+                    (
+                        "recursive.max_depth",
+                        ApplicationRelationLawValue::Number(u64::from(closure.max_depth)),
+                    ),
+                    (
+                        "recursive.max_pairs",
+                        ApplicationRelationLawValue::Number(closure.max_pairs),
+                    ),
+                ]
+            }))
     }
 }
 

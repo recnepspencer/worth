@@ -124,7 +124,9 @@ mod tests {
             from: KindId(1),
             to: KindId(2),
             source_max: None,
+            target_max: None,
             orbit: false,
+            recursive: None,
         };
         // Forward Directory -Contains-> Item filters the Item; reversed from
         // Item, the child is the Directory.

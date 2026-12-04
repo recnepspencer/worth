@@ -36,6 +36,18 @@ fn a_marker_without_exactly_one_role_or_with_a_foreign_key_is_refused() {
             "`symmetric` does not apply to an `entity`",
         ),
         (
+            "#[worth_query(entity, aspects(A), recursive(index = \"c\", max_depth = 4, max_pairs = 9))] struct Task;",
+            "`recursive` does not apply to an `entity`",
+        ),
+        (
+            "#[worth_query(relation, to = Folder, recursive(index = \"c\", max_depth = 4))] struct Contains;",
+            "expected `recursive(index = \"name\", max_depth = <hops>, max_pairs = <pairs>)`",
+        ),
+        (
+            "#[worth_query(relation, to = Folder, recursive(index = \"c\", index = \"d\", max_depth = 4, max_pairs = 9))] struct Contains;",
+            "duplicate `index` in `recursive(..)`",
+        ),
+        (
             "#[worth_query(fragment)] struct Board;",
             "requires `#[worth_query(members = ..)]`",
         ),

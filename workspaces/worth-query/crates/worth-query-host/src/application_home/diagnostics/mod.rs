@@ -29,7 +29,9 @@ pub(crate) use tap::TransactionTapRegistry;
 use std::path::Path;
 use std::sync::Arc;
 
-use worth_query_execution::facade::application_home_integration::WorthQueryRetainedStorageDiagnosticsDenial;
+use worth_query_execution::facade::application_home_integration::{
+    WorthQueryReachabilityClosureState, WorthQueryRetainedStorageDiagnosticsDenial,
+};
 
 use super::WorthQueryApplicationHome;
 use crate::program::InstallableProgram;
@@ -82,6 +84,22 @@ impl<'home, P: InstallableProgram> HomeDiagnostics<'home, P> {
             .installed_schema()
             .installed_declaration();
         schema_catalog::project(declaration, &P::merge_policies().describe())
+    }
+
+    /// Every declared reachability closure's state at the application branch
+    /// head: its pairs and, while its graph exceeds the declared `max_depth`
+    /// or `max_pairs`, the limit it exceeds. An over-budget closure's readers
+    /// walk the relation live (same answers, counted by
+    /// `OperationWorkLedger::authorization_index_fallbacks`); raise the
+    /// declared limit to restore it.
+    pub fn reachability_closures(
+        &self,
+    ) -> Result<Vec<WorthQueryReachabilityClosureState>, WorthQueryRetainedStorageDiagnosticsDenial>
+    {
+        let graph = self.home.graph_runtime();
+        graph.reachability_closure_states(&super::fresh_preview_scope(
+            graph.runtime_clock().admission_clock(),
+        ))
     }
 
     /// The backing directory of a Directory Home; `None` for a Memory Home.

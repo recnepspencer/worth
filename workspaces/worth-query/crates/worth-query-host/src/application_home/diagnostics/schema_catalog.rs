@@ -17,6 +17,7 @@ use super::catalog::{
 mod contracts;
 mod operations;
 mod relations;
+mod step_plans;
 
 type ColumnKey = (DeclaredColumnOwner, String, String, String);
 

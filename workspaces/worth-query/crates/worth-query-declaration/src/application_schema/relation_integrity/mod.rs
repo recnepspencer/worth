@@ -7,6 +7,11 @@ mod law_meaning;
 mod minimum;
 mod ownership;
 mod record;
+mod recursion;
+pub use recursion::{
+    ApplicationRelationRecursion, ApplicationRelationRecursionRecord,
+    UNINDEXED_TRANSITIVE_DEPTH_CEILING,
+};
 pub(crate) use law_meaning::{ApplicationRelationLawMeaning, ApplicationRelationLawValue};
 pub use minimum::ApplicationRelationMinimumReachability;
 pub use ownership::{
@@ -42,6 +47,8 @@ pub struct ApplicationRelationIntegrity {
     pub reaches_at_least: Option<ApplicationRelationMinimumReachability>,
     /// Sources are children keyed under their one target owner.
     pub owned: Option<ApplicationRelationOwnership>,
+    /// A maintained reachability closure over this self relation.
+    pub recursive: Option<ApplicationRelationRecursion>,
 }
 
 impl ApplicationRelationIntegrity {
@@ -61,6 +68,7 @@ impl ApplicationRelationIntegrity {
             same_partition_endpoints: false,
             reaches_at_least: None,
             owned: None,
+            recursive: None,
         }
     }
 
@@ -124,6 +132,17 @@ impl ApplicationRelationIntegrity {
         self.unique = Some(scope);
         self
     }
+
+    /// Maintain a reachability closure of this self relation, refusing any
+    /// commit that would exceed `max_depth` or `max_pairs`.
+    pub const fn recursive(mut self, index: &'static str, max_depth: u32, max_pairs: u64) -> Self {
+        self.recursive = Some(ApplicationRelationRecursion {
+            index,
+            max_depth,
+            max_pairs,
+        });
+        self
+    }
 }
 
 pub(super) fn validate_relation_integrity(
@@ -134,8 +153,9 @@ pub(super) fn validate_relation_integrity(
             member,
             ApplicationSchemaMember::Relation { integrity, from, to, .. }
                 if !integrity.graph_laws().is_valid(from, to)
+                    || integrity.recursive.as_ref().is_some_and(|closure| !closure.is_valid(from, to))
         )
-    }) {
+    }) || !recursion_names_are_unique(members) {
         Err(ApplicationSchemaDeclarationDenial::InvalidRelationIntegrity)
     } else {
         ownership::validate(members).map_err(|(relation, cause)| {
@@ -143,6 +163,18 @@ pub(super) fn validate_relation_integrity(
         })?;
         minimum::validate_minimum_kinds(members)
     }
+}
+
+/// Two closures may not share a name.
+fn recursion_names_are_unique(members: &[ApplicationSchemaMember]) -> bool {
+    let mut names = std::collections::BTreeSet::new();
+    members.iter().all(|member| match member {
+        ApplicationSchemaMember::Relation { integrity, .. } => integrity
+            .recursive
+            .as_ref()
+            .is_none_or(|closure| names.insert(closure.index.as_str())),
+        _ => true,
+    })
 }
 
 pub use worth_foundational::RelationCardinality as ApplicationRelationCardinality;

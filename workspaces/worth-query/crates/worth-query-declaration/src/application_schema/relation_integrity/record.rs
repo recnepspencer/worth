@@ -2,7 +2,8 @@
 use super::{
     ApplicationRelationCardinality, ApplicationRelationCrossContextPolicy,
     ApplicationRelationDeletionPolicy, ApplicationRelationEndpoints, ApplicationRelationIntegrity,
-    ApplicationRelationOwnershipRecord, ApplicationRelationUniquenessScope,
+    ApplicationRelationOwnershipRecord, ApplicationRelationRecursionRecord,
+    ApplicationRelationUniquenessScope,
 };
 
 mod minimum;
@@ -21,6 +22,7 @@ pub struct ApplicationRelationIntegrityRecord {
     pub same_partition_endpoints: bool,
     pub reaches_at_least: Option<ApplicationRelationMinimumReachabilityRecord>,
     pub owned: Option<ApplicationRelationOwnershipRecord>,
+    pub recursive: Option<ApplicationRelationRecursionRecord>,
 }
 
 impl ApplicationRelationIntegrityRecord {
@@ -42,6 +44,7 @@ impl From<ApplicationRelationIntegrity> for ApplicationRelationIntegrityRecord {
             same_partition_endpoints: authored.same_partition_endpoints,
             reaches_at_least: authored.reaches_at_least.map(Into::into),
             owned: authored.owned.map(Into::into),
+            recursive: authored.recursive.map(Into::into),
         }
     }
 }

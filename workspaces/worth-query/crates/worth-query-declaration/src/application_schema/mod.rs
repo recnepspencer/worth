@@ -188,10 +188,11 @@ pub use authorization_policy::{
     ApplicationAuthorizationFieldConstraint, ApplicationAuthorizationPath,
     ApplicationAuthorizationPathBuilder, ApplicationAuthorizationPathEffect,
     ApplicationAuthorizationPathSet, ApplicationAuthorizationPredicate,
-    ApplicationAuthorizationRule, ApplicationAuthorizationTransitiveDepth,
+    ApplicationAuthorizationReadSide, ApplicationAuthorizationRule,
+    ApplicationAuthorizationStepPlan, ApplicationAuthorizationTransitiveDepth,
     ApplicationAuthorizationTraversal, ApplicationAuthorizationTraversalDirection,
     ApplicationAuthorizationTraversalMode, ApplicationOrderFaithfulBinding, AuthoredPath,
-    ExactPath, NoActor, PrincipalActor,
+    ExactPath, NoActor, PrincipalActor, DECLARED_DEGREE_PLAN_BOUND,
     WorthQueryPortableApplicationAuthorizationFieldConstraintParts,
     WorthQueryPortableApplicationAuthorizationPathParts,
     WorthQueryPortableApplicationAuthorizationPredicateParts,
@@ -320,7 +321,9 @@ pub use relation_integrity::{
     ApplicationRelationEndpoints, ApplicationRelationIntegrity, ApplicationRelationIntegrityRecord,
     ApplicationRelationMinimumReachability, ApplicationRelationMinimumReachabilityRecord,
     ApplicationRelationOwnership, ApplicationRelationOwnershipDenial,
-    ApplicationRelationOwnershipRecord, ApplicationRelationUniquenessScope,
+    ApplicationRelationOwnershipRecord, ApplicationRelationRecursion,
+    ApplicationRelationRecursionRecord, ApplicationRelationUniquenessScope,
+    UNINDEXED_TRANSITIVE_DEPTH_CEILING,
 };
 pub use schema_identity::ApplicationSchemaIdentity;
 pub use schema_member::{
