@@ -14,6 +14,8 @@ use worth_query_testkit_document_retention::facade::document_retention_model::op
     authenticate_operator, request_scope,
 };
 
+mod principal_scopes;
+
 type Corpus<'a> = &'a [(u64, &'a str)];
 type Request<'a, 'b, 'c> = WorthQueryApplicationRequest<'a, 'b, 'c, DaymarkSchema>;
 
