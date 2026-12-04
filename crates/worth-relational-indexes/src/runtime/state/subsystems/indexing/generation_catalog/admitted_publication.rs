@@ -1,9 +1,8 @@
 //! Atomic admission of the selected generation batch before catalog edits.
-use super::{GenerationCatalog, GenerationScope};
+use super::{GenerationCatalog, GenerationScope, GenerationScopes};
 use crate::contracts::history::data::coordinates::BranchId;
 use crate::contracts::indexes::data::definition::DerivedIndexId;
 use crate::contracts::indexes::data::maintenance::SelectedIndexGenerationAdmissionStop;
-use std::collections::BTreeMap;
 use worth_relational_branch::internal_port::indexes::data::DerivedIndexGeneration;
 
 impl GenerationCatalog {
@@ -80,12 +79,9 @@ impl GenerationCatalog {
             let width = generation.applicability.branch_id.0.len();
             // Installation moves its carried payload; the branch-scope key copies once.
             let copies = width;
-            let index_scope =
-                insertion::<DerivedIndexId, BTreeMap<Option<BranchId>, GenerationScope>>(scopes, 1)
-                    .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
-            let global_scope = insertion::<Option<BranchId>, GenerationScope>(scopes, 1)
+            let index_scope = insertion::<DerivedIndexId, GenerationScopes>(scopes, 1)
                 .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
-            let scope = insertion::<Option<BranchId>, GenerationScope>(
+            let scope = insertion::<BranchId, GenerationScope>(
                 scopes,
                 width
                     .checked_add(1)
@@ -96,24 +92,14 @@ impl GenerationCatalog {
             .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
             let visits = scalar
                 .0
-                .checked_add(
-                    scope
-                        .0
-                        .checked_add(global_scope.0)
-                        .and_then(|work| work.checked_add(index_scope.0))
-                        .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?,
-                )
+                .checked_add(scope.0)
+                .and_then(|work| work.checked_add(index_scope.0))
                 .and_then(|n| n.checked_add(copies as u64))
                 .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
             let bytes = scalar
                 .1
-                .checked_add(
-                    scope
-                        .1
-                        .checked_add(global_scope.1)
-                        .and_then(|bytes| bytes.checked_add(index_scope.1))
-                        .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?,
-                )
+                .checked_add(scope.1)
+                .and_then(|bytes| bytes.checked_add(index_scope.1))
                 .and_then(|n| n.checked_add(copies as u64))
                 .and_then(|n| {
                     n.checked_add(

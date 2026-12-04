@@ -33,12 +33,18 @@ pub(super) struct GenerationCatalog {
     artifact_visibility: BTreeMap<DerivedIndexGenerationId, CatalogArtifactVisibility>,
     /// Published identities remain burned after reclamation; reservations stay private.
     generation_high_water: u64,
-    scopes: BTreeMap<DerivedIndexId, BTreeMap<Option<BranchId>, GenerationScope>>,
+    scopes: BTreeMap<DerivedIndexId, GenerationScopes>,
     commits: BTreeMap<CommitId, BTreeSet<DerivedIndexGenerationId>>,
     versions: BTreeMap<VersionId, BTreeSet<DerivedIndexGenerationId>>,
     retirement_cursor: Option<DerivedIndexGenerationId>,
     retirement_cycle_end: Option<DerivedIndexGenerationId>,
     work: selection_work::SelectionWork,
+}
+
+#[derive(Debug, Clone, Default)]
+struct GenerationScopes {
+    global: GenerationScope,
+    branches: BTreeMap<BranchId, GenerationScope>,
 }
 
 impl GenerationCatalog {
@@ -208,7 +214,11 @@ impl GenerationCatalog {
     }
 
     fn scope(&self, index: DerivedIndexId, branch: Option<&BranchId>) -> Option<&GenerationScope> {
-        self.scopes.get(&index)?.get(&branch.cloned())
+        let scopes = self.scopes.get(&index)?;
+        match branch {
+            Some(branch) => scopes.branches.get(branch),
+            None => Some(&scopes.global),
+        }
     }
 
     pub(super) fn for_commit(&self, commit: CommitId) -> Vec<Arc<DerivedIndexGeneration>> {

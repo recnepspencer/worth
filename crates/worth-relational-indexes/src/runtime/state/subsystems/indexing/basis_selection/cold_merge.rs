@@ -6,10 +6,12 @@ impl BasisSelections {
         &mut self,
         previous: &Self,
     ) {
-        for (key, restored) in &previous.entries {
+        for (key, entry) in &previous.entries {
+            let restored = &entry.basis;
             let basis = match self.entries.get(key) {
                 None => Arc::clone(restored),
                 Some(live) => {
+                    let live = &live.basis;
                     if live.commit != restored.commit || live.schema != restored.schema {
                         continue;
                     }

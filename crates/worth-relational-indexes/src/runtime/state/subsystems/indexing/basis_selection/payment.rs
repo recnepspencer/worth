@@ -1,17 +1,17 @@
 //! Native B-tree catalog insertions and carried im selection path copies.
 use super::super::generation_catalog::insertion_quote::{add, insertion};
 use super::{
-    Arc, BranchId, DerivedIndexGeneration, Key, PreparedIndexBasisSelection, VersionId,
-    VersionSelections,
+    Arc, BasisSelectionEntry, BranchId, DerivedIndexGeneration, Key, PreparedIndexBasisSelection,
+    VersionId, VersionSelections,
 };
 use worth_relational_contracts::internal_port::indexes::data::definition::DerivedIndexId;
 
-pub(super) fn outer(entries: usize, retirement_entries: usize, width: u64) -> Option<(u64, u64)> {
+pub(super) fn outer(entries: usize, width: u64, link_width: usize) -> Option<(u64, u64)> {
     let mut quote = (0_u64, 0_u64);
     for _ in 0..2 {
         add(
             &mut quote,
-            insertion::<Key, Arc<PreparedIndexBasisSelection>>(
+            insertion::<Key, BasisSelectionEntry>(
                 entries,
                 usize::try_from(width).ok()?.checked_add(1)?,
             )?,
@@ -39,21 +39,14 @@ pub(super) fn outer(entries: usize, retirement_entries: usize, width: u64) -> Op
             + 4 * std::mem::size_of::<usize>()) as u64,
     )?;
     quote.0 = quote.0.checked_add(4)?;
-    // Two FIFO insertions reuse the same now-owned append path. im's 64-slot
-    // RRB geometry bounds its fringe copies by 5h+4 branches and four leaves.
-    let mut queue_entries = retirement_entries;
-    let mut height = 1_u64;
-    while queue_entries > 64 {
-        queue_entries = queue_entries.div_ceil(32);
-        height += 1;
-    }
-    let queue_bytes = (5 * height + 4)
-        .checked_mul((332 * std::mem::size_of::<usize>()) as u64)?
-        .checked_add(
-            (4 * (64 * std::mem::size_of::<Key>() + 6 * std::mem::size_of::<usize>())) as u64,
-        )?;
-    quote.0 = quote.0.checked_add((5 * height + 4) * 64)?;
-    quote.1 = quote.1.checked_add(queue_bytes)?;
+    // Appending a retirement row updates the previous tail and the new row
+    // in the existing table. The links are included in the entry layout.
+    let link_visits = super::super::generation_catalog::navigation_work::<()>(
+        entries,
+        link_width.checked_add(1)?,
+    )
+    .ok()?;
+    quote.0 = quote.0.checked_add(link_visits.checked_mul(6)?)?;
     Some(quote)
 }
 
