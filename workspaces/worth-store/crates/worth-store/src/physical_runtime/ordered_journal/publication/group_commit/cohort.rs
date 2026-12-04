@@ -41,7 +41,7 @@ impl ServingPhysicalRuntime {
         let single = (cohort.len() == 1).then(|| cohort[0].item.interruption.clone());
         // Entries staged before the cohort stay ahead of it in WAL order;
         // when they were not published, no member is written.
-        if !self.flush_staged_held(writer, single.clone().flatten()) {
+        if !self.flush_staged_held(writer, single.flatten()) {
             for member in cohort {
                 let outcome = GroupCommitMemberOutcome::classify(Err(Failure::StagedPredecessor));
                 tenure.settle(member.ticket, outcome);
@@ -112,7 +112,7 @@ impl ServingPhysicalRuntime {
                 .any(|(journal, _)| deferred_journals.contains(journal))
             {
                 for (journal, _) in &bundle.entries {
-                    deferred_journals.insert(journal.clone());
+                    deferred_journals.insert(*journal);
                 }
                 member.item.entries = bundle.into_entries();
                 deferred.push(member);
@@ -157,7 +157,7 @@ impl ServingPhysicalRuntime {
                 }
                 Err(BundleAdditionRefusal::BatchInteraction(_)) => {
                     for (journal, _) in &bundle.entries {
-                        deferred_journals.insert(journal.clone());
+                        deferred_journals.insert(*journal);
                     }
                     member.item.entries = bundle.into_entries();
                     deferred.push(member);
