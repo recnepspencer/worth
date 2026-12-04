@@ -47,7 +47,6 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
     ) -> Result<(), CoupledSourceReadStop> {
         match self
             .application
-            .runtime
             .primary_provider
             .coupled_writer_prior_effect(execution, session, self.before, &chain.own)
             .map_err(CoupledSourceReadStop::capture)?
@@ -98,7 +97,7 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
     ) {
         use worth_relational::facade::lineage::PendingBirthTarget;
         use worth_relational::facade::transactions::{CreateIntent, MutationIntent};
-        let provider = &self.application.runtime.primary_provider;
+        let provider = &self.application.primary_provider;
         let head = self.head_key(index);
         let own = provider.coupled_writer_original_key(successor);
         for intent in &mut batch.intents {
@@ -159,7 +158,6 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
             self.writers.borrow_mut().push(next);
             let fault = self
                 .application
-                .runtime
                 .primary_provider
                 .application_attempt_operation_control_ref()
                 .take_coupled_participant_corruption(self.writers.borrow().len());
@@ -208,7 +206,6 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
             unreachable!("an appended chain keeps its inspected writer")
         };
         self.application
-            .runtime
             .primary_provider
             .coupled_writer_original_key(inspected.session())
     }
@@ -223,7 +220,7 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
     ) {
         successor.head_key = Some(self.head_key(index));
         // Final support keeps every superseded round in its timeline (R4).
-        let provider = &self.application.runtime.primary_provider;
+        let provider = &self.application.primary_provider;
         let history = {
             let writers = self.writers.borrow();
             let superseded = &writers[index];

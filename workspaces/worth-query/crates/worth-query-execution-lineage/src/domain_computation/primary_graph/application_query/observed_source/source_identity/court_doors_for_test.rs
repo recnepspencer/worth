@@ -4,8 +4,9 @@ use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
 
 impl WorthQueryObservedSourceMeaningRegistry {
     #[doc(hidden)]
-    pub fn state_for_test(&self) -> &Arc<Mutex<WorthQueryObservedSourceMeaningRegistryState>> {
-        &self.state
+    pub fn state_for_test(&self) -> (u64, usize) {
+        let state = self.state.lock().unwrap();
+        (state.next_ordinal, state.coordinate_count())
     }
 }
 
@@ -28,13 +29,6 @@ impl WorthQueryObservedSourceEpoch {
         meaning: Arc<WorthQueryObservedSourceMeaning>,
     ) -> Option<Self> {
         Self::from_observation(query, parameters, root, selection, meaning)
-    }
-}
-
-impl WorthQueryObservedSourceMeaningRegistryState {
-    #[doc(hidden)]
-    pub fn next_ordinal_for_test(&self) -> &u64 {
-        &self.next_ordinal
     }
 }
 

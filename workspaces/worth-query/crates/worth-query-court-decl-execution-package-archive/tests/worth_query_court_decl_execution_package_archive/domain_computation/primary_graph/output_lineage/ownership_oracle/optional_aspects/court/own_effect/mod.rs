@@ -14,9 +14,8 @@ pub fn observe_performed_receipt<Schema: BirthSchema>(
             RequiredOutputRoleTarget {
                 role: role.to_owned(),
                 entity_name: name.to_owned(),
-                kind: (*(*(*(*runtime.runtime_for_test()).primary_provider_for_test())
-                    .graph_for_test())
-                .layout_for_test())
+                kind: (*(*(*runtime.primary_provider_for_test()).graph_for_test())
+                    .layout_for_test())
                 .entity_kind_for_test(name)
                 .unwrap(),
                 posture: match posture {

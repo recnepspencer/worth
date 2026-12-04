@@ -1,5 +1,5 @@
 //! A real installed Home fences a portable grant before constructing live work.
-use super::{WorthQueryApplicationRuntimeCore, WorthQueryPrimaryGraphApplicationRuntime};
+use super::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::provider_anchor::WorthQueryGraphProviderAnchor;
 use crate::domain_computation::{
     WorthQueryPreparedProviderSession, WorthQueryProviderSessionFailure,
@@ -21,23 +21,23 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
             WorthQueryProviderSessionFailure,
         >,
     ) -> Result<WorthQueryPreparedProviderSession<'run>, WorthQueryProviderSessionFailure> {
-        let (owner, provider) = session_receiver_facts(&self.runtime);
+        let (owner, provider) = session_receiver_facts(
+            self.inner.primary_graph_authority(),
+            &self.inner.product_runtime,
+        );
         grant.prepare_with_receiver(phase, Some(owner), &provider, receiver)
     }
 }
 
 fn session_receiver_facts(
-    runtime: &WorthQueryApplicationRuntimeCore,
+    authority: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,
+    product: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
 ) -> (
     worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
     Arc<WorthQueryGraphProviderAnchor>,
 ) {
-    let provider = runtime
-        .primary_graph_authority()
+    let provider = authority
         .retain_provider_anchor::<WorthQueryGraphProviderAnchor>()
         .expect("a published primary graph retains its original provider");
-    (
-        runtime.product_runtime.owner_ref().owner_identity(),
-        provider,
-    )
+    (product.owner_ref().owner_identity(), provider)
 }

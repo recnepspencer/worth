@@ -1,7 +1,7 @@
 //! Fresh selectors come from World's admitted cells, never stored live descriptors.
 use super::WorthQueryApplicationProductBranches;
 use crate::basis::WorthQueryProductBranch;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -47,7 +47,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial> {
-        let runtime = self.application.inner.runtime.product_runtime_ref();
+        let runtime = &self.application.inner.product_runtime;
         let execution = execution_request_for(phase, runtime)
             .map_err(WorthQueryProductBranchInventoryDenial::ForeignPhase)?;
         use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -67,7 +67,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<Vec<WorthQueryProductBranch>, WorthQueryProductBranchInventoryDenial> {
-        let runtime = self.application.inner.runtime.product_runtime_ref();
+        let runtime = &self.application.inner.product_runtime;
         let execution = execution_request_for(phase, runtime)
             .map_err(WorthQueryProductBranchInventoryDenial::ForeignPhase)?;
         self.recoverable_workspace_gestures(&execution)
@@ -104,8 +104,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
         use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
         self.application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .observation_port()
             .installed_product_branches(execution)

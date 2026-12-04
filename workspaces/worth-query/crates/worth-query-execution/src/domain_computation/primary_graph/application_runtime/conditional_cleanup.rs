@@ -253,14 +253,19 @@ impl<Schema> Drop for WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     fn drop(&mut self) {
         // The local owner drops first even if cleanup unwinds. Move later
         // custody into its original field positions before cleanup can panic.
-        use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
         let inner = &mut *self.inner;
-        let execution = inner.runtime.execution_option_mut().take();
+        let execution = (&mut inner.execution_owner).take();
+        inner.post_conditional_teardown.take_from(
+            &inner.primary_provider,
+            &mut inner.graph_participation,
+            &mut inner.observed_source_meanings,
+            &mut inner.aftermath,
+        );
+        inner.output_teardown.take_from(&mut inner.outputs);
         inner
-            .post_conditional_teardown
-            .take_from(&mut inner.runtime);
-        inner.output_teardown.take_from(&mut inner.runtime);
-        inner.workflow_teardown.take_from(&mut inner.runtime);
+            .workflow_teardown
+            .take_from(&mut inner.workflow_coverage);
         if let Some(owner) = &mut self.conditional_cleanup.owner {
             owner.close();
         }

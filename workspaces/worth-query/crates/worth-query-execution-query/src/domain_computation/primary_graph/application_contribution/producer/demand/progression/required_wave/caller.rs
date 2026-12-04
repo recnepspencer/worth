@@ -52,14 +52,13 @@ where
     // only Dirty/Pending marks can extend the dependency closure.
 
     let candidate = runtime
-        .runtime
         .primary_provider
         .graph_ref()
         .output_lineage_ref()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .resolve_required_settlement(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             wave.anchor_ready.completion(),
         );
@@ -74,7 +73,6 @@ where
     };
 
     let posture = runtime
-        .runtime
         .primary_provider
         .graph_ref()
         .source_owner_ref()
@@ -98,7 +96,7 @@ where
             .request_basis()
             .application_basis()
             .snapshot_handle();
-        let graph = &runtime.runtime.primary_provider.graph_ref();
+        let graph = &runtime.primary_provider.graph_ref();
         let pending = graph.with_runtime(execution, |relational| {
             candidate.pending_consumed_output(
                 execution,
@@ -188,7 +186,7 @@ where
         &mut frame_custody,
         performed,
     );
-    frame_custody.hold_unfinished(&runtime.runtime.output_demands);
+    frame_custody.hold_unfinished(&runtime.outputs.output_demands);
     queue.conclude(result)
 }
 
@@ -229,7 +227,7 @@ where
     match demand
         .required_continuations
         .promote_caller_successor::<Family>(
-            &runtime.runtime.output_demands,
+            &runtime.outputs.output_demands,
             anchor_ready,
             selected,
             continues_caller,
@@ -258,7 +256,7 @@ where
         .as_ref()
         .expect("Current caller retains its Interest");
     runtime
-        .runtime
+        .outputs
         .output_demands
         .finish_settlement_admitted(interest, selected)?;
     drop(demand.required_continuations.take_all());

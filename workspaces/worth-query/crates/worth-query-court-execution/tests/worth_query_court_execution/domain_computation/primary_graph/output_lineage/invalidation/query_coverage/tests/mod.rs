@@ -34,7 +34,7 @@ fn released_query_backing_preserves_historical_truth_and_marks_only_live_readers
                 )
                 .unwrap()
                 .entity_id_for_test();
-            let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let handle = graph.integration_handle_for_test();
             let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
             let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");

@@ -1,6 +1,6 @@
 //! Actual World originals select the Native effects excluded from terminal readmission.
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use QueryHomeCustodyReadmissionDenial as Denial;
 
@@ -20,7 +20,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<UnpublishedNativeCustody, Denial> {
         let application = self.runtime.runtime();
-        let owner = &application.inner.runtime.product_runtime_ref().owner_ref();
+        let owner = &(&application.inner.product_runtime).owner_ref();
         let recovery = owner.recovery_port();
         let mut all = std::collections::BTreeSet::new();
         let mut continuable = std::collections::BTreeMap::new();

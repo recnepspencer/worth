@@ -33,9 +33,7 @@ where
             Scope,
         >,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-        admission.refuse_stale_home_authority(
-            self.runtime.product_runtime.owner_ref().owner_identity(),
-        )?;
+        admission.refuse_stale_home_authority(self.product_runtime.owner_ref().owner_identity())?;
         let authorization = admission
             .authorization()
             .ok_or_else(inconsistent_authorization)?;
@@ -77,7 +75,7 @@ where
                     "retained conventional authorization",
                 )
             })?;
-        let graph = self.runtime.primary_graph().ok_or_else(foreign_runtime)?;
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
         graph
             .integration_handle()
             .with_runtime(execution, |runtime| {
@@ -88,7 +86,7 @@ where
                     authorization,
                     runtime,
                     snapshot,
-                    self.runtime.authorization.bridge(),
+                    self.authorization.bridge(),
                 )
             })
     }
@@ -131,7 +129,7 @@ where
             >,
     {
         access.refuse_stale_incarnation(self)?;
-        let authority = access.runtime_authority_for(self.runtime.product_runtime.owner_ref().owner_identity())
+        let authority = access.runtime_authority_for(self.product_runtime.owner_ref().owner_identity())
             .map_err(|cause| match cause {
                 worth_proof::HomeIncarnationDenial::ForeignHome => inconsistent_authorization(),
                 worth_proof::HomeIncarnationDenial::StaleIncarnation =>
@@ -139,7 +137,7 @@ where
                         worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability read access"),
             })?;
         let authorization = access.read_authorization();
-        if authority != self.runtime.authority_identity()
+        if authority != self.authority_identity()
             || access.binding_identity() != &self.installed_schema.binding_identity()
             || !authorization.belongs_to_session(access.graph_work_session_identity())
         {
@@ -195,7 +193,7 @@ where
         sample: &super::super::WorthQueryRuntimeTimeSample,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-        let graph = self.runtime.primary_graph().ok_or_else(foreign_runtime)?;
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
         graph
             .integration_handle()
             .with_runtime(execution, |runtime| {
@@ -231,12 +229,7 @@ where
         }
         if !capability
             .decision()
-            .remains_current_in(
-                execution,
-                runtime,
-                snapshot,
-                self.runtime.authorization.bridge(),
-            )
+            .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
             .map_err(|cause| {
                 worth_query_execution_runtime::facade::relational_read_denial(
                     cause,
@@ -250,7 +243,7 @@ where
             session: capability.decision().session_identity(),
             relational: runtime,
             snapshot,
-            bridge: self.runtime.authorization.bridge(),
+            bridge: self.authorization.bridge(),
             installed,
             request: capability.request(),
             sample,

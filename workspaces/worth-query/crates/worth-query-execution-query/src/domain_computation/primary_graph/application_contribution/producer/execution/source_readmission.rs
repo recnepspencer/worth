@@ -144,7 +144,7 @@ where
         .installed_query_binding::<SourceBinding<Schema, Binding>>()
         .map_err(|error| failed(Binding::IDENTITY, error))?;
     let query = installed.query();
-    if retained.runtime_authority() != runtime.runtime.authority_identity().as_u64()
+    if retained.runtime_authority() != runtime.authority_identity().as_u64()
         || retained.schema_binding() != *query.binding_identity()
         || retained.query_identity() != *query.identity()
     {

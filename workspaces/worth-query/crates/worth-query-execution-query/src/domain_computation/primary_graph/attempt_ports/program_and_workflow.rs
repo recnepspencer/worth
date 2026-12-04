@@ -45,6 +45,6 @@ impl<Schema> worth_query_execution_attempt::facade::ports::RuntimeAuthorityPort
     fn runtime_authority_identity(
         &self,
     ) -> crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity {
-        self.runtime.authority_identity()
+        self.authority_identity()
     }
 }

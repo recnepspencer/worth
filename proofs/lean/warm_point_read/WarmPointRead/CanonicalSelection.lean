@@ -1,12 +1,12 @@
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/query/retained.rs:57-109 sha256:150b7d00055dde2c3604cb567434fdc68b360610056e5b6b78eb1dc46a2765af
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/query/batch.rs:83-105 sha256:a63ddb179d17ae384c34b3ed0375a26eb1dce8f812c239eab65968a241ed1a61
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/query/retained.rs:57-108 sha256:b74b0ba5cbd4805f8a3ccdca12054ca9ee96a52708c786e4d10a65cfcc28722e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/query/batch.rs:83-104 sha256:c0337681099c1fc48728e94119165f82ed5d2a5bf93d6a993a7d6c7e4c2dd4dd
 -- proof-mirror: crates/worth-relational-branch/src/visibility/snapshot_states/resolution.rs:73-90 sha256:de2d2030748766f591c0b84374af8dc6eedb4e9285663319b1351ecbb4d9ed63
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read.rs:173-255 sha256:6953dd27c5e35e49194965a9899adeb35f62125140c53847da7ccffea0b7ee8f
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read.rs:173-255 sha256:285ce387a708385541b087ab558be6273d2890a620eec36b90270f3291b3c6c7
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_query/projection/projected_tree/disclosure_boundary.rs:24-36 sha256:d90e912f3e5fe16ce69825c59957e193c7cff03a619f2e93042b062144ea70fb
 -- proof-mirror: workspaces/worth-query/crates/worth-query-publication/src/application_entry/query/admitted.rs:225-275 sha256:28b47077662c65a2229211e538a2b47f60434db311448cfea09049f63c1b1c42
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read/validation.rs:49-101 sha256:6a6085585ec92e315111eb5ae1c5092d2838718ba30997cdf539111cf4b42cfc
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/principal_read_reuse.rs:40-62 sha256:453db0515469fd83dd41c139c75e4f6bb077d7244365a1280685257c24eec8e8
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/selected_product.rs:284-294 sha256:7c8c8195042a8c7c111df1e85070d04a66425f266056373ac95e19a189356158
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/selected_product.rs:285-294 sha256:bbc7f3b029cef25574ad7ee643165bf48de07b40faa8103762d8bb96014ea86d
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/application_disclosure/decision/governance.rs:235-260 sha256:45a8d39538cbdb49f6c455d38ec17be7879bada645267130f14db27788853e9e
 /-!
 Exact point-read selection through ordinary admission. A pinned read carries

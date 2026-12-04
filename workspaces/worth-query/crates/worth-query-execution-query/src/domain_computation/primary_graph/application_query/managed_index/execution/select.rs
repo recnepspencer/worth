@@ -47,7 +47,6 @@ where
     }
     let (epoch, root) = state.ready().map_err(Denial::Lifecycle)?;
     let graph = application
-        .runtime
         .primary_graph()
         .ok_or(Denial::ForeignAssociation)?;
     let terminal = &root.source.terminal;

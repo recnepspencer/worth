@@ -54,7 +54,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 WorthQueryMutationHandlerWork::NotStarted,
             ));
         }
-        let execution = match execution_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 return Err(WorthQueryMutationHandlerExecutionReport::new(
@@ -66,9 +66,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
         };
         if let Err(denial) = admission.validate_mutation_entry(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             &self.installed_schema.binding_identity(),
-            &self.runtime.installed_operations,
+            &self.installed_operations,
         ) {
             return Err(WorthQueryMutationHandlerExecutionReport::new(
                 Err(denial),
@@ -127,7 +127,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let admitted_at = settle_admitted_at(phase, || admission.admitted_at());
         admission.inherit_admitted_at(admitted_at);
         let mut handler_contacted = false;
-        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
             Err(cause) => {
                 return Err(WorthQueryMutationHandlerExecutionReport::new(
@@ -293,7 +293,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                             reads.append_captured_inputs(
                                 &phase_request,
                                 captured_reads,
-                                &runtime.runtime.authorization,
+                                &runtime.authorization,
                                 allocation_control.policy(),
                             )?;
                             Ok(memory)

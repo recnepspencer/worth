@@ -14,7 +14,6 @@ pub(in super::super) fn paired_edit(
     );
     let completed = application
         .runtime()
-        .runtime_for_test()
         .primary_provider_for_test()
         .observe_completed_application_for_test(receipt.commit_reference())
         .unwrap();

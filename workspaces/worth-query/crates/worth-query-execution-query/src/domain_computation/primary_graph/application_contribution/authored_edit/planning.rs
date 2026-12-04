@@ -203,16 +203,10 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
         B::Result: Send,
         B::Denial: Send,
     {
-        let outer_application = application.outer_application_any();
         let application = application.runtime_inner();
-        let candidate = self.executor.prefix_candidate(
-            &AuthoredEditStageContext {
-                phase,
-                application,
-                outer_application,
-            },
-            unseen,
-        )?;
+        let candidate = self
+            .executor
+            .prefix_candidate(&AuthoredEditStageContext { phase, application }, unseen)?;
         candidate
             .downcast::<PrefixCandidate<S, B>>()
             .map(|candidate| *candidate)

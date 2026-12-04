@@ -1,6 +1,6 @@
 //! World alone releases recovered opens that retain no Native owner effect.
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchOwnerCleanupInternalPort;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeOwnerCleanupInternalPort as _;
@@ -20,14 +20,12 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         let application = self.runtime.runtime();
         let reservation = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .reserve_owner_cleanup_for_application()
             .map_err(|_| Denial::OriginalMemoryAdmission)?;
         let recovery = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .recovery_port();
         match crate::domain_computation::primary_graph::home_original_progression::release_original(
@@ -41,7 +39,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
                 );
                 drop(original);
                 let identity = reservation.install_unpublished(cleanup);
-                let cleanup = <crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanup as ProductBranchOwnerCleanupInternalPort>::from_runtime_identity((*application.inner.runtime.product_runtime_ref()).clone(), identity);
+                let cleanup = <crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanup as ProductBranchOwnerCleanupInternalPort>::from_runtime_identity((*&application.inner.product_runtime).clone(), identity);
                 let mut retirements = crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements::default();
                 cleanup
                     .retry_in_request_with_retirements(execution, &mut retirements)

@@ -39,7 +39,7 @@ where
             .operation_slot()
             .ok_or(Denial::OutboxOperationUnbound)?;
         let installed = self
-            .runtime
+            .aftermath
             .inbound_verifiers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -51,7 +51,7 @@ where
             operation: operation.to_owned(),
             audience: verifier.verifier.audience().to_owned(),
             contract: verifier.contract.clone(),
-            runtime: self.runtime.authority_identity(),
+            runtime: self.authority_identity(),
         })
     }
 }

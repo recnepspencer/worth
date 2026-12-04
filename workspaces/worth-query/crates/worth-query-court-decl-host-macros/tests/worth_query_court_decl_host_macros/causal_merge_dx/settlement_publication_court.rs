@@ -21,15 +21,10 @@ use worth_query_execution_attempt::facade::{
     },
 };
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::{
-    ports::ApplicationRuntimeCoreInternalPort as _,
-    primary_graph::{
-        application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
-        application_contribution::{
-            producer::synchronous_outputs::source, CoupledApplicationAssembly,
-        },
-        provider::{invariant_execution::WorthQuerySettlementCoupling, WorthQueryCoupledRoot},
-    },
+use worth_query_execution_query::facade::primary_graph::{
+    application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
+    application_contribution::{producer::synchronous_outputs::source, CoupledApplicationAssembly},
+    provider::{invariant_execution::WorthQuerySettlementCoupling, WorthQueryCoupledRoot},
 };
 use worth_query_host::facade::branches::BranchName;
 use worth_relational::facade::transactions as native;
@@ -81,8 +76,8 @@ fn perform_settlement(
         &admitted,
     )
     .unwrap();
-    let (inner, runtime) = application.settlement_assembly_runtime_for_test();
-    let provider = runtime.primary_provider_ref();
+    let inner = application.settlement_assembly_runtime_for_test();
+    let provider = application.primary_provider_for_test();
     application.with_host_advancement(|phase| {
         let execution = phase.checked_execution_request_for(product).unwrap();
         let selected = application.on_branch(session.branch()).select(&phase).unwrap();
@@ -96,7 +91,7 @@ fn perform_settlement(
         let lane = provider.application_branch_commit_lane(&target);
         let coordination = lane.enter();
         let assembly = CoupledApplicationAssembly::new(
-            &phase, &coordination, inner, Some(application), Some(session.principal()), selected.product(),
+            &phase, &coordination, inner, Some(session.principal()), selected.product(),
             &scope, &demands, WorthQueryCoupledRoot::settlement(),
         );
         let graph = provider.graph_ref();
@@ -257,7 +252,7 @@ fn a_member_can_resume_pending_settlement_and_deliver_the_root_receipt() {
 
 pub(super) fn accepted_output_payloads(workshop: &Workshop) -> Vec<Vec<u8>> {
     let application = workshop.home.runtime().runtime();
-    let (inner, _) = application.settlement_assembly_runtime_for_test();
+    let inner = application.settlement_assembly_runtime_for_test();
     let history = inner.installed_program_support().unwrap().lifecycle();
     application
         .with_host_advancement(|phase| {
@@ -280,7 +275,7 @@ pub(super) fn accepted_output_payloads(workshop: &Workshop) -> Vec<Vec<u8>> {
 
 fn prepared_group_count(workshop: &Workshop) -> usize {
     let application = workshop.home.runtime().runtime();
-    let (inner, _) = application.settlement_assembly_runtime_for_test();
+    let inner = application.settlement_assembly_runtime_for_test();
     inner
         .installed_program_support()
         .unwrap()

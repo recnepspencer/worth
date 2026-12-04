@@ -9,7 +9,6 @@ use worth_query_declaration::facade::{
     application_program::ApplicationProgramDefinition, application_schema::ApplicationSchema,
 };
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 type RuntimeAccess<Schema> =
     dyn Fn() -> Option<Arc<dyn WorthQuerySharedLiveRuntime<Schema>>> + Send + Sync;
@@ -92,8 +91,7 @@ impl<Schema> WorthQueryLiveRuntimeKeepalive<Schema> {
         let runtime = (self.access)()?;
         let retained = runtime
             .live_runtime()
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .observe_completed_application(publication.relational_commit())?;
         let actual = retained.committed_product_publication();
         (actual.composite_commit() == publication.composite_commit()).then(|| actual.clone())

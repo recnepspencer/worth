@@ -118,7 +118,7 @@ where
     where
         Input: Clone + Send + Sync + 'static,
     {
-        if let Err(cause) = execution_request_for(phase, &self.runtime.product_runtime) {
+        if let Err(cause) = execution_request_for(phase, &self.product_runtime) {
             return WorkflowProposalOutcome::Application(
                 worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                     .into_commit_outcome()
@@ -187,7 +187,6 @@ where
             let committed_revision = performed.receipt().commit_reference().version_id;
             let progress_key = progress_update.key();
             let _ = self
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .with_workflow_instance_progress_mut(progress_key, |retention| {

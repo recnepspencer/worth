@@ -79,9 +79,7 @@ fn exact_affinity_accepts_its_real_session_and_rejects_runtime_snapshot_and_bran
                 lease.snapshot_for_test(),
                 lease.product(),
                 phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test()
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture issuer")
                     .allocation_policy()
             )
@@ -89,9 +87,7 @@ fn exact_affinity_accepts_its_real_session_and_rejects_runtime_snapshot_and_bran
 
             let substitute_lease = WorthQueryApplicationSnapshotLease::acquire_for_test(
                 &phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture issuer"),
                 lease.handle_for_test().clone(),
                 std::sync::Arc::clone(lease.layout_for_test()),
@@ -108,9 +104,7 @@ fn exact_affinity_accepts_its_real_session_and_rejects_runtime_snapshot_and_bran
                 substitute_lease.snapshot_for_test(),
                 substitute_lease.product(),
                 phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture issuer")
                     .allocation_policy(),
             )
@@ -122,9 +116,7 @@ fn exact_affinity_accepts_its_real_session_and_rejects_runtime_snapshot_and_bran
 
             let foreign_branch_snapshot = lease.handle_for_test().with_runtime_for_test(
                 &phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture issuer"),
                 |runtime| {
                     let foreign = worth_relational::facade::history::BranchId(
@@ -137,8 +129,7 @@ fn exact_affinity_accepts_its_real_session_and_rejects_runtime_snapshot_and_bran
                         .fork_branch(
                             &phase
                                 .checked_execution_request_for(
-                                    (*world.application.runtime_for_test())
-                                        .product_runtime_for_test(),
+                                    world.application.product_runtime_for_test(),
                                 )
                                 .expect("fixture issuer"),
                             foreign.clone(),
@@ -159,18 +150,14 @@ fn exact_affinity_accepts_its_real_session_and_rejects_runtime_snapshot_and_bran
                 &foreign_branch_snapshot,
                 lease.product(),
                 phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test()
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture issuer")
                     .allocation_policy()
             )
             .is_err());
             assert!(lease.handle_for_test().with_runtime_for_test(
                 &phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test()
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture issuer"),
                 |runtime| {
                     runtime
@@ -319,9 +306,7 @@ pub fn real_terminal_session<'run>(
 ) -> worth_query_execution::facade::domain_computation::WorthQuerySessionBoundReadsAndEffects<'run>
 {
     running
-        .admit_provider_execution_plan(
-            (*world.application.runtime_for_test()).primary_graph_authority_for_test(),
-        )
+        .admit_provider_execution_plan(world.application.primary_graph_authority_for_test())
         .expect("real application authorities must admit their provider plan")
         .bind_application_product_for_test(product)
         .expect("the exact selected product must bind its provider plan")

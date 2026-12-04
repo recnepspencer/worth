@@ -2,7 +2,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchLeaseInternalPort as _, ProductRuntimeInternalPort as _,
 };
@@ -69,7 +69,7 @@ where
                 producer.provider_identity,
             ),
             &(
-                runtime.inner.runtime.authority_identity().as_u64(),
+                runtime.inner.execution().authority_identity().as_u64(),
                 &runtime.inner.installed_schema.binding_identity(),
                 TypeId::of::<Producer>(),
                 Producer::IDENTITY,
@@ -91,8 +91,7 @@ where
         let selected = {
             let _read = runtime
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .enter_named_read(NamedRead::GeneratedRecoverySourceSelection);
             execution
                 .consult()

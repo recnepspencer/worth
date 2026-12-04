@@ -86,9 +86,7 @@ fn absent_optional_source_stays_current_across_sibling_edit_but_not_presence_cha
         })
         .expect("the fixture read owns its installed host call");
 
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let label_locator = (*graph.layout_for_test())
         .field_locator_for_test(label.entity(), label.aspect(), label.field())
@@ -165,9 +163,7 @@ pub fn current(
     fact: &WorthQueryApplicationObservedFact,
 ) -> bool {
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     graph
         .integration_handle_for_test()
         .with_runtime(execution, |runtime| {

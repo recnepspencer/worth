@@ -10,9 +10,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     /// resolves, whatever World did, so its decision is indeterminate (R9).
     /// It cannot commit, publish, release or classify anything.
     pub fn lose_next_commit_answer_for_test(&self) {
-        self.runtime
-            .primary_provider
-            .lose_next_commit_answer_for_test();
+        self.primary_provider.lose_next_commit_answer_for_test();
     }
     /// Parks the next application commit after World resolved it and before
     /// its answer is delivered to the caller.
@@ -20,16 +18,14 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         &self,
     ) -> crate::domain_computation::primary_graph::provider::WorthQueryCommitAnswerPauseForTest
     {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .pause_after_commit_before_answer_for_test()
     }
     pub fn reject_next_commit_before_transaction_for_test(
         &self,
     ) -> Result<WorthQueryPublicationFaultGuardForTest, WorthQueryPublicationFaultRegistrationDenial>
     {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .publication_fault_control_ref()
             .reject_pretransaction()
     }
@@ -37,8 +33,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         &self,
     ) -> Result<WorthQueryPublicationFaultGuardForTest, WorthQueryPublicationFaultRegistrationDenial>
     {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .publication_fault_control_ref()
             .hold_snapshot_failure()
     }

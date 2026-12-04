@@ -43,7 +43,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             return Err(unavailable());
         }
         let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_recorded_parts(row.scope.0, row.scope.1, row.scope.2);
-        self.runtime.output_demands.readmit_source_custody(
+        self.outputs.output_demands.readmit_source_custody(
             original.clone(),
             observation,
             scope,

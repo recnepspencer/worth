@@ -81,7 +81,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
         let installed = adapter.installed();
         let access_contract = association.access_contract();
         if !std::ptr::eq(application, selected.application())
-            || context.runtime() != application.runtime.authority_identity()
+            || context.runtime() != application.authority_identity()
             || !installed.is_installed_in(application.installed_schema())
             || !installed.admits_association(association)
             || parent.obligation() != access_contract.parent_obligation()

@@ -42,15 +42,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 operation.operation(),
             ))
         };
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                Denial::from_authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
-                    operation.operation(),
-                    cause,
-                ))
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            Denial::from_authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                operation.operation(),
+                cause,
+            ))
+        })?;
         let (_, _, role) = self
-            .runtime
             .authorization
             .elevation_lifecycle_operation::<Schema, Operation>(
                 operation.operation(),

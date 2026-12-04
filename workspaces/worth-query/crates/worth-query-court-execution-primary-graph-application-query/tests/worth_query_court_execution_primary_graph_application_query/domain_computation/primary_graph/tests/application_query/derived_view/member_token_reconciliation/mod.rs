@@ -249,7 +249,7 @@ fn changed_member_token_for_same_entity_refreshes_entry_and_duplicate_members_fa
                     .unwrap()
                     .unwrap()
             ));
-            let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let tag_field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountMembership, "AccountMembershipTag");
             let tag_locator = (*graph
                 .layout_for_test())

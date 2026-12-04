@@ -30,7 +30,7 @@ where
     pub fn output_demand_resource_profile(
         &self,
     ) -> crate::domain_computation::execution_runtime::WorthQueryOutputDemandResourceProfile {
-        self.runtime.output_demand_resource_profile()
+        self.execution().output_demand_resource_profile()
     }
 
     pub fn admit_output_demand<Family>(
@@ -45,7 +45,7 @@ where
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "output-demand-phase")),
         };
@@ -192,7 +192,7 @@ where
             )
         })?;
         validate_prepared_source_carrier(
-            self.runtime.authority_identity().as_u64(),
+            self.authority_identity().as_u64(),
             prepared,
             &observed_source,
         )?;

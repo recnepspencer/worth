@@ -44,7 +44,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             correlation_token,
         ));
         let terminal = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -74,7 +74,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             });
         }
         let completed = self
-            .runtime
             .primary_provider
             .lookup_completed_inbound(&correlation)
             .ok()??;
@@ -106,13 +105,13 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             correlation_token,
         ));
         let signed = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .recorded_completion_denial(handle.operation(), &correlation);
         signed.or_else(|| {
-            self.runtime
+            self.aftermath
                 .transport_completion_custody
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())

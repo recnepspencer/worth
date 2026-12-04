@@ -107,7 +107,7 @@ pub fn qualify_output_collection<'a, S: ApplicationSchema>(
     trees: impl Iterator<Item = &'a OriginalOutputTree> + Clone,
 ) -> Result<WorthQueryCompletedOriginalReadOutputs, Denial> {
     let execution = phase
-        .checked_execution_request_for(&runtime.runtime.product_runtime)
+        .checked_execution_request_for(&runtime.product_runtime)
         .map_err(|cause| {
             Denial::Output(WorthQueryOutputDemandDenial::new(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(cause),

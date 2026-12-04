@@ -317,7 +317,6 @@ impl<Schema, Operation, Input, Scope>
             .expect("one operation replay binding returns one resolution");
         let project_original = |receipt| {
             runtime
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .with_runtime(execution, |relational| {

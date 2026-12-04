@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::application_checkpoint::facts::Fac
 use crate::domain_computation::primary_graph::fact_verification_observation::correction_rejection;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -32,7 +32,7 @@ pub(in crate::domain_computation::primary_graph::product_operation::correction_s
     maximum_history: Option<std::num::NonZeroUsize>,
 ) -> Result<(), Denial> {
     let application = target.application();
-    let execution = execution_request_for(phase, application.inner.runtime.product_runtime_ref())
+    let execution = execution_request_for(phase, &application.inner.product_runtime)
         .map_err(|_| Denial::ForeignPhase)?;
     // Direct-head correction preserves its existing strict comparison for ALL
     // fact classes. Equality is the actual World occurrence AND admitted basis,
@@ -40,12 +40,9 @@ pub(in crate::domain_computation::primary_graph::product_operation::correction_s
     if target.product().observation().selected_commit() == source.ancestry().source().identity()
         && target.product().observation().basis() == source.ancestry().source().basis()
     {
-        return application
-            .inner
-            .runtime
-            .primary_provider_ref()
-            .graph_ref()
-            .with_runtime(&execution, |runtime| {
+        return application.inner.primary_provider.graph_ref().with_runtime(
+            &execution,
+            |runtime| {
                 let snapshot =
                     open_exact_basis_snapshot(runtime, target.product().relational_basis())
                         .map_err(Denial::Basis)?;
@@ -58,13 +55,13 @@ pub(in crate::domain_computation::primary_graph::product_operation::correction_s
                 );
                 crate::relational_snapshot_release::release_query_snapshot(runtime, &snapshot);
                 result
-            });
+            },
+        );
     }
     let original = source.ancestry().source().basis().relational_basis();
     let selection = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .with_runtime(&execution, |runtime| {
             with_support_snapshots(
@@ -88,8 +85,7 @@ pub(in crate::domain_computation::primary_graph::product_operation::correction_s
         })?;
     let occurrences = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .with_runtime(&execution, |runtime| {
             history::collect(
@@ -116,8 +112,7 @@ pub(in crate::domain_computation::primary_graph::product_operation::correction_s
     })?;
     application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .with_runtime(&execution, |runtime| {
             with_support_snapshots(

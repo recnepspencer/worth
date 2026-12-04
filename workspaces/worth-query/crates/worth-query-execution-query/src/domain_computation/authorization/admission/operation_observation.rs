@@ -144,7 +144,7 @@ where
         scope: OperationScopeObservation<'_>,
     ) -> Result<WorthQueryObservedConventionalOperation, WorthQueryOperationAuthorizationDenial>
     {
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let graph = self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryOperationAuthorizationDenialKind::Refused(
                     AuthorizationRefusal::ForeignRuntime,

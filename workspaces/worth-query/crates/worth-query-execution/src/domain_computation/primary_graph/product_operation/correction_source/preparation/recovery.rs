@@ -8,7 +8,7 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationScalarValueBinding,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -47,11 +47,8 @@ impl WorthQueryPreparedCorrectionSource {
     {
         use WorthQueryCorrectionDerivationDenial as D;
         let target = checked.target();
-        let execution = execution_request_for(
-            phase,
-            target.application().inner.runtime.product_runtime_ref(),
-        )
-        .map_err(|_| D::ForeignPhase)?;
+        let execution = execution_request_for(phase, &target.application().inner.product_runtime)
+            .map_err(|_| D::ForeignPhase)?;
         let (_, source, _, program, _) = checked.borrow_parts();
         let material = source
             .occurrence()
@@ -60,8 +57,7 @@ impl WorthQueryPreparedCorrectionSource {
         let (_, snapshot) = target
             .application()
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .recover_correction_command(material.capture.original, key.identity())
             .map_err(D::Material)?
             .ok_or(D::SemanticMaterialUnavailable)?;

@@ -128,7 +128,7 @@ where
                 execution,
                 self.relational,
                 self.snapshot,
-                self.runtime.runtime.authorization.bridge(),
+                self.runtime.authorization.bridge(),
             )
             .map_err(|cause| {
                 worth_query_execution_runtime::facade::relational_read_denial(
@@ -157,7 +157,6 @@ where
         installed: &WorthQueryInstalledCapabilityPlan,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
         let owned = self
-            .runtime
             .runtime
             .authorization
             .capability_plan_by_identity(&capability_identity)

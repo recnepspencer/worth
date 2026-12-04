@@ -5,9 +5,7 @@ use crate::application_entry::mutation::{
     authorization::WorthQueryBindingAdmission, WorthQueryApplicationMutationRequest,
 };
 use worth_query_execution::facade::application_installation::WorthQueryProgramOwner;
-use worth_query_execution::publication_boundary::authored_edit::{
-    AuthoredEditStageCapture as _, AuthoredEditStageContext,
-};
+use worth_query_execution::publication_boundary::authored_edit::AuthoredStageDiscoveryContext;
 type Failure = crate::application_entry::WorthQueryPerformedMutationExecutionDenial;
 
 impl<S, I, R> TypedEntryExecution<S, I, R>
@@ -77,8 +75,14 @@ where
         let envelope_key = key.clone();
         let extension = self.commit_extension.clone();
         let admission_denial = self.admission_denial.clone();
-        let admit = move |context: &AuthoredEditStageContext<'_, '_, '_, S>| {
+        let admit = move |context: &AuthoredStageDiscoveryContext<'_, '_, '_, S>| {
             let prepared = (|| {
+                if !std::ptr::eq(
+                    context.application().installed_schema(),
+                    program.runtime().installed_schema(),
+                ) {
+                    return Err(Failure::ForeignProgram);
+                }
                 let identities = envelope_key
                     .stage_with_encoded_input::<S, I::Binding>(&input, ordinal)
                     .map_err(|cause| {
@@ -87,7 +91,7 @@ where
                         ))
                     })?;
                 let mut request = WorthQueryApplicationMutationRequest::new(
-                    context.application(),
+                    program.runtime(),
                     &principal,
                     &scope,
                     branch,
@@ -131,7 +135,7 @@ where
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         let stage = match original {
-            Some(original) => CapturedAuthoredEditStage::capture_admitted::<I::Binding>(
+            Some(original) => CapturedAuthoredEditStage::capture_admitted_with::<I::Binding>(
                 &access,
                 context.application,
                 key.clone(),
@@ -142,7 +146,7 @@ where
                 admit,
                 self.values.run.clone(),
             ),
-            None => CapturedAuthoredEditStage::capture::<I::Binding>(
+            None => CapturedAuthoredEditStage::capture_with::<I::Binding>(
                 &access,
                 phase,
                 context.application,

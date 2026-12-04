@@ -17,7 +17,7 @@ use crate::domain_computation::primary_graph::query_obligations::{
     QueryManagedCleanupOriginal,
 };
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchLeaseInternalPort as _, ProductRuntimeInternalPort as _,
 };
@@ -51,8 +51,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         }
         let installed = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .observation_port()
             .observe_installed_product_branches(execution)
@@ -70,8 +69,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
                 .lifecycle_incarnation();
             let product = application
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .admit_product_occurrence(occurrence)
                 .map_err(|_| Denial::OriginalBindingUnavailable)?
                 .publication_binding();
@@ -94,7 +92,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         row: &QueryConditionalDecision,
         recorded: Original,
     ) -> Result<Option<Record>, Denial> {
-        let provider = self.runtime.runtime().inner.runtime.primary_provider_ref();
+        let provider = &self.runtime.runtime().inner.primary_provider;
         let finish = Record::Finish {
             key: row.key,
             intent: row.intent,

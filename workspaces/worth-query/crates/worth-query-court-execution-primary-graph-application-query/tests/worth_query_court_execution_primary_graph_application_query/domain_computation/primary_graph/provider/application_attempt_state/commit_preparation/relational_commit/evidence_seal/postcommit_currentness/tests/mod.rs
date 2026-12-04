@@ -57,8 +57,7 @@ fn a_source_revision_the_effect_moved_is_kept_and_reported_superseded() {
                 &world,
                 vec![WorthQueryApplicationObservedFact::AbsentField {
                     entity_id: entity,
-                    kind: (*(*world.application.runtime_for_test())
-                        .primary_graph_for_test()
+                    kind: (*world.application.primary_graph_for_test()
                         .unwrap()
                         .layout_for_test())
                     .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())
@@ -144,8 +143,7 @@ fn unavailable_native_revision_never_authorizes_output_reuse() {
                 &world,
                 vec![WorthQueryApplicationObservedFact::AbsentField {
                     entity_id: entity,
-                    kind: (*(*world.application.runtime_for_test())
-                        .primary_graph_for_test()
+                    kind: (*world.application.primary_graph_for_test()
                         .unwrap()
                         .layout_for_test())
                     .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())
@@ -186,7 +184,8 @@ pub fn account_note(
         .unwrap()
         .entity_id_for_test();
     let note = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote");
-    let locator = (*(*world.application.runtime_for_test())
+    let locator = (*world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test())
@@ -235,7 +234,8 @@ pub fn output_selection(
     facts: &(impl FactSequence + ?Sized),
 ) -> OutputDependencySelection {
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()
@@ -258,7 +258,8 @@ pub fn currentness(
     fact: &WorthQueryApplicationObservedFact,
 ) -> Result<FactMovement, WorthQuerySourceCurrentnessFailure> {
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()
@@ -303,9 +304,8 @@ pub fn rebase_result_at_current(
 ) -> RebasedSourceFacts {
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
 
-    (*world
+    world
         .application
-        .runtime_for_test())
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()

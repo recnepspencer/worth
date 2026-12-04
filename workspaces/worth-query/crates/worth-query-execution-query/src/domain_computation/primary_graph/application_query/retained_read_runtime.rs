@@ -53,7 +53,7 @@ where
         WorthQuerySelectedProductOperation<'_, Schema>,
         WorthQueryProductBranchAdmissionDenial,
     > {
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(_) => {
                 return Err(WorthQueryProductBranchAdmissionDenial::Refused(
@@ -72,7 +72,7 @@ where
         WorthQuerySelectedProductOperation<'_, Schema>,
         WorthQueryProductBranchAdmissionDenial,
     > {
-        if observation.runtime_authority() != self.runtime.authority_identity().as_u64()
+        if observation.runtime_authority() != self.authority_identity().as_u64()
             || observation.schema_binding() != &self.installed_schema.binding_identity()
         {
             return Err(WorthQueryProductBranchAdmissionDenial::Refused(
@@ -80,7 +80,6 @@ where
             ));
         }
         let product = self
-            .runtime
             .product_runtime
             .lease_from_observation(observation.product_observation().clone())?;
         self.on_product(execution, product)

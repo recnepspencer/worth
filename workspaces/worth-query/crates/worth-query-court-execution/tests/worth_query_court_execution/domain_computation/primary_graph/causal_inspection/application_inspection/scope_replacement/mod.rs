@@ -25,7 +25,8 @@ use worth_relational::facade::transactions::RelationSpec;
 use worth_relational::facade::transactions::WorkerIntentBatch;
 
 pub fn account_fields(world: &AuthorizationWorld) -> AspectFieldPatch {
-    let layout = (*world.application.runtime_for_test())
+    let layout = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test();
@@ -102,7 +103,8 @@ fn same_scope_reused_slot_cannot_inherit_original_observation_generation() {
             let execution = phase
                 .checked_execution_request_for(world.application.product_runtime())
                 .unwrap();
-            (*world.application.runtime_for_test())
+            world
+                .application
                 .primary_graph_for_test()
                 .unwrap()
                 .integration_handle_for_test()
@@ -117,7 +119,8 @@ fn same_scope_reused_slot_cannot_inherit_original_observation_generation() {
         reclaimed.outcome().entity_reclaimed > 0,
         "an actual reclaim must precede any reuse claim"
     );
-    let layout = (*world.application.runtime_for_test())
+    let layout = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test();

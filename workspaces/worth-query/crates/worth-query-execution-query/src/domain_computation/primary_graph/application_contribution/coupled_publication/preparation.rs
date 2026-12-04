@@ -19,7 +19,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         if let Some(cause) = self.demands.take_failure() {
             return Err(CoupledSourceReadStop::capture(cause));
         }
-        let graph = &self.application.runtime.primary_provider.graph_ref();
+        let graph = &self.application.primary_provider.graph_ref();
         let before_pin = graph.with_runtime(execution, |runtime| {
             let snapshot = crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot(
                 runtime, self.before.relational_basis(),

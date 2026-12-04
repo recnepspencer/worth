@@ -111,7 +111,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Progress::Denied(Denial::CompletionPreparation(DomainOperationRequired));
         };
 
-        let outcome = with_request_scope(phase, &self.runtime.product_runtime, request, |phase| {
+        let outcome = with_request_scope(phase, &self.product_runtime, request, |phase| {
             (binding.publish)(InboundCompletionRequest {
                 application,
                 branch,
@@ -127,8 +127,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     .committed_product_publication()
                     .performed_publication()
                     .filter(|publication| {
-                        self.runtime
-                            .primary_provider
+                        self.primary_provider
                             .performed_atomic_completion_contains_marker(publication, accepted)
                     })
                 else {

@@ -36,7 +36,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                 "committed approval request field is missing or not a Symbol",
             ));
         };
-        self.runtime.primary_provider.graph_ref().with_runtime(execution, |native| {
+        self.primary_provider.graph_ref().with_runtime(execution, |native| {
             use worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial as PinStop;
             if native.runtime_instance_id() != receipt.provider_runtime_instance_id() {
                 return Err(invalid(

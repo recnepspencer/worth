@@ -71,7 +71,7 @@ where
         if let Err(denial) = access.refuse_stale_incarnation(self) {
             return Err(approval_denial(requested, denial));
         }
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(_) => return Err(approval_denial(requested, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
@@ -249,7 +249,7 @@ where
     Input: ApplicationCapabilityRequest<Schema, Capability>,
 {
     let binding = requested.binding();
-    if binding.runtime_authority() != &runtime.runtime.authority_identity()
+    if binding.runtime_authority() != &runtime.authority_identity()
         || binding.branch() != access.graph_work_branch()
         || requested.commit_receipt().terminal().branch() != binding.branch()
         || binding.capability_identity() != capability_identity

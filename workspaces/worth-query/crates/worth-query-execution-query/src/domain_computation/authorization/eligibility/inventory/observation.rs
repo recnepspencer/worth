@@ -67,13 +67,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Field::Value: Clone,
     {
         let (field, value) = question.scope_selection();
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
-                    field.entity(),
-                    cause,
-                ))
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                field.entity(),
+                cause,
+            ))
+        })?;
         admit_request(request, field.entity()).map_err(Denial::Authorization)?;
         let (head, _) =
             self.select_eligibility_bases(&execution, WorthQueryEligibilityBasis::Current(branch))?;
@@ -155,7 +154,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         )?;
         // One trusted instant judges every capability of this inventory.
         let mut instant = None;
-        for (identity, installed) in self.runtime.authorization.capability_plans() {
+        for (identity, installed) in self.authorization.capability_plans() {
             let contract = installed.contract();
             if installed.request().resource_entity != field.entity()
                 || contract.delegation().grantee().from() != binding.principal_entity()
@@ -197,7 +196,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         installed: &WorthQueryInstalledCapabilityPlan,
     ) -> Result<WorthQueryRuntimeTimeReading<'_>, Denial> {
-        self.runtime.authorization_clock.read().map_err(|cause| {
+        self.authorization_clock.read().map_err(|cause| {
             Denial::Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(installed.contract().name(), cause))
         })
     }

@@ -43,7 +43,6 @@ where
 {
     let graph = access
         .application
-        .runtime
         .primary_graph()
         .ok_or(Denial::ForeignAssociation)?;
     let footprint = parent_footprint(
@@ -77,7 +76,6 @@ impl AppliedManagedIndexRead<'_> {
         parent: &worth_query_declaration::facade::application_query::ApplicationQueryBindingReference,
     ) -> Result<Option<std::sync::Arc<AppliedSourceAlignment>>, Denial> {
         let graph = application
-            .runtime
             .primary_graph()
             .ok_or(Denial::ForeignAssociation)?;
         let program = graph

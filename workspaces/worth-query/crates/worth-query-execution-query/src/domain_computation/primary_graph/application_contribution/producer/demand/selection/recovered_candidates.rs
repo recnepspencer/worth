@@ -17,7 +17,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         lineage: &mut crate::domain_computation::primary_graph::output_lineage::WorthQueryApplicationOutputLineage,
     ) -> Result<(), worth_relational::facade::mvcc::CompanionPreflightStop> {
         for recovered in self
-            .runtime
+            .outputs
             .recovered_outputs
             .matching_source_partition(scope, partition)
         {
@@ -46,10 +46,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 continue;
             }
             if let (Some(authority), Some(_)) = (
-                self.runtime
-                    .product_runtime
-                    .recovered_root_authority_ref()
-                    .as_ref(),
+                self.product_runtime.recovered_root_authority_ref().as_ref(),
                 checkpoint.producer_facts.as_deref(),
             ) {
                 let recovered_observation = authority.product_branch();
@@ -63,7 +60,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             }
             lineage.record_prior_output(
             binding,
-            self.runtime.authority_identity().as_u64(),
+            self.authority_identity().as_u64(),
             self.installed_schema.binding_identity(),
             scope,
             observation.lifecycle_incarnation(),

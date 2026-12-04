@@ -344,7 +344,6 @@ where
                 return Err(WorthQueryApplicationWholeResultLiveOutcome::Closed);
             };
             runtime
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .with_runtime(execution, |relational| {

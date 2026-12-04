@@ -67,14 +67,13 @@ where
     Schema: ApplicationSchema + 'static,
 {
     let candidate = runtime
-        .runtime
         .primary_provider
         .graph_ref()
         .output_lineage_ref()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .resolve_required_settlement(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             selected.completion(),
         );
@@ -129,7 +128,7 @@ where
         }
         RequiredCueProgress::PendingExact(pending) => {
             let upstream = runtime
-                .runtime
+                .outputs
                 .output_demands
                 .pending_exact_ready_readmission(&pending, &wave.positioned)?;
             Ok(match upstream {
@@ -164,14 +163,13 @@ pub fn certify_frozen_ready<'call, Schema: ApplicationSchema + 'static>(
     } = caller;
 
     let candidate = runtime
-        .runtime
         .primary_provider
         .graph_ref()
         .output_lineage_ref()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .resolve_required_settlement(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             selected.completion(),
         )
@@ -193,14 +191,14 @@ pub fn certify_frozen_ready<'call, Schema: ApplicationSchema + 'static>(
         crate::domain_computation::primary_graph::application_contribution::producer::execution::FrozenCurrentInspection::Current(value) =>
             FrozenCallerInspection::Current(performed.borrow().current(value, CurrentBasis::of(wave.shared.selected().product().observation()), selected.certify_current_record(CurrentBasis::of(wave.shared.selected().product().observation())))),
         crate::domain_computation::primary_graph::application_contribution::producer::execution::FrozenCurrentInspection::PendingExact(pending) => {
-            match super::super::super::super::required_continuations::RegistryDelivery::from_pending(&pending, &wave.positioned, &runtime.runtime.output_demands)? {
+            match super::super::super::super::required_continuations::RegistryDelivery::from_pending(&pending, &wave.positioned, &runtime.outputs.output_demands)? {
                 super::super::super::super::required_continuations::RequiredDelivery::Delivery(delivery) => FrozenCallerInspection::RegistryDelivery(delivery),
                 super::super::super::super::required_continuations::RequiredDelivery::Ready(ready) => FrozenCallerInspection::Upstream(ready),
                 super::super::super::super::required_continuations::RequiredDelivery::Unavailable => FrozenCallerInspection::NotCurrent,
             }
         }
         crate::domain_computation::primary_graph::application_contribution::producer::execution::FrozenCurrentInspection::NotCurrent => {
-            match super::super::super::super::required_continuations::RegistryDelivery::from_required_claim(selected, &runtime.runtime.output_demands)? {
+            match super::super::super::super::required_continuations::RegistryDelivery::from_required_claim(selected, &runtime.outputs.output_demands)? {
                 Some(delivery) => FrozenCallerInspection::RegistryDelivery(delivery),
                 None => FrozenCallerInspection::NotCurrent,
             }

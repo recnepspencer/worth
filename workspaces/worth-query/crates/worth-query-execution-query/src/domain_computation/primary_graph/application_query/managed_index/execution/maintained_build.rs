@@ -50,7 +50,6 @@ pub fn rebuild<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     .map_err(|cause| Denial::NativeSource(cause.into_native()))?;
     let bindings = application.installed_schema().value_bindings();
     let graph = application
-        .runtime
         .primary_graph()
         .ok_or(Denial::ForeignAssociation)?;
     let checkpoint = graph

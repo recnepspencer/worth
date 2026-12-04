@@ -4,7 +4,7 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -29,22 +29,22 @@ where
     {
         use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
         use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-        let publication_execution =
-            match execution_request_for(phase, self.inner.runtime.product_runtime_ref()) {
-                Ok(execution) => execution,
-                Err(cause) => {
-                    return Err(restoration_failure(
-                        WorthQuerySuspendedGeneratedOutput {
-                            publication,
-                            branch,
-                            custody: pending_completion.into_custody(),
-                            correspondence,
-                            producer,
-                        },
-                        WorthQueryGeneratedOutputRestorationFailureCause::advancement(cause.into()),
-                    ))
-                }
-            };
+        let publication_execution = match execution_request_for(phase, &self.inner.product_runtime)
+        {
+            Ok(execution) => execution,
+            Err(cause) => {
+                return Err(restoration_failure(
+                    WorthQuerySuspendedGeneratedOutput {
+                        publication,
+                        branch,
+                        custody: pending_completion.into_custody(),
+                        correspondence,
+                        producer,
+                    },
+                    WorthQueryGeneratedOutputRestorationFailureCause::advancement(cause.into()),
+                ))
+            }
+        };
         let open = match super::super::durable_publication::open_if_home(
             &publication,
             request,
@@ -98,8 +98,7 @@ where
             super::super::durable_publication::DurableMaterializationOpen::Memory => {
                 let candidate = self
                     .inner
-                    .runtime
-                    .primary_provider_ref()
+                    .primary_provider
                     .graph_ref()
                     .with_runtime(execution, |runtime| {
                         runtime.prepare_validated_proposal(execution, proposal)

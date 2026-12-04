@@ -10,7 +10,7 @@ use crate::domain_computation::primary_graph::{
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationIdentities,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program>
@@ -28,7 +28,7 @@ where
         identities: &ApplicationMutationIdentities<'_, Schema, Source>,
         source: std::sync::Arc<WorthQueryPreparedCorrectionSource>,
         idempotency: crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyBinding,
-        unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
+        unseen: &crate::publication_boundary::authored_edit::UnseenAuthoredEnvelope<'_>,
         allocation: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationCommitOutcome
     where
@@ -50,7 +50,7 @@ where
         identities: &ApplicationMutationIdentities<'_, Schema, Source>,
         source: std::sync::Arc<WorthQueryPreparedCorrectionSource>,
         idempotency: crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyBinding,
-        unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
+        unseen: &crate::publication_boundary::authored_edit::UnseenAuthoredEnvelope<'_>,
         kind: crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind,
         allocation: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationCommitOutcome
@@ -62,8 +62,7 @@ where
         if let Err(cause) = source.admit_receiver(
             self.runtime()
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .owner_ref()
                 .owner_identity(),
         ) {
@@ -110,8 +109,7 @@ where
         if let Err(cause) = source.admit_receiver(
             self.runtime()
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .owner_ref()
                 .owner_identity(),
         ) {

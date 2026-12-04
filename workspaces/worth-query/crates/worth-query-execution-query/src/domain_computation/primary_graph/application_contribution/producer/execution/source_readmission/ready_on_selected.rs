@@ -74,7 +74,7 @@ where
     // The retained identity comparison reads two schema digests and one
     // Query digest. Static denial subjects need no initialized backing.
 
-    if retained.runtime_authority() != runtime.runtime.authority_identity().as_u64()
+    if retained.runtime_authority() != runtime.authority_identity().as_u64()
         || retained.schema_binding() != *query.binding_identity()
         || retained.query_identity() != *query.identity()
     {
@@ -118,7 +118,7 @@ where
                 else {
                     return on_disclosure(permission, None);
                 };
-                let handle = &runtime.runtime.primary_provider.graph_ref();
+                let handle = &runtime.primary_provider.graph_ref();
                 let current = handle
                     .with_runtime(execution, |relational| {
                         candidate.certify_current(execution,
@@ -184,7 +184,7 @@ where
                                 let evidence = rebound_consumption::retain(execution, runtime, &successor, &pending, sealed.product(),
                                     sealed.snapshot_handle(), positioned)?;
 
-                                MatchedRequiredPredecessors::join(&mut matched, &runtime.runtime.output_demands, &consumer, old, evidence, positioned)
+                                MatchedRequiredPredecessors::join(&mut matched, &runtime.outputs.output_demands, &consumer, old, evidence, positioned)
                                     .map_err(ProducerExecutionStop::ExecutionStopped)?;
                                 let next = handle
                                     .with_runtime(execution, |relational| {
@@ -225,7 +225,7 @@ where
                         // cannot be disclosed here (public #358). No wave can
                         // schedule it: the consumer executes ordinarily and its
                         // own read asks for the upstream.
-                        let demands = &runtime.runtime.output_demands;
+                        let demands = &runtime.outputs.output_demands;
                         let unowned = match demands
                             .pending_exact_ready_readmission(&pending, positioned)
                             .map_err(ProducerExecutionStop::ExecutionStopped)?
@@ -243,7 +243,7 @@ where
                         let consumer = candidate.retain_recorded_identity()
                             .map_err(|stop| ready::ready_resource_denial(Binding::IDENTITY, stop))?;
                         let matched = MatchedRequiredPredecessors::retain_consumer(
-                            &runtime.runtime.output_demands, &consumer, positioned,
+                            &runtime.outputs.output_demands, &consumer, positioned,
                         ).map_err(ProducerExecutionStop::ExecutionStopped)?;
                         drop(sealed);
 
@@ -256,7 +256,7 @@ where
                             let consumer = candidate.retain_recorded_identity()
                                 .map_err(|stop| ready::ready_resource_denial(Binding::IDENTITY, stop))?;
                             Some(MatchedRequiredPredecessors::retain_consumer(
-                                &runtime.runtime.output_demands, &consumer, positioned,
+                                &runtime.outputs.output_demands, &consumer, positioned,
                             ).map_err(ProducerExecutionStop::ExecutionStopped)?)
                         } else { None };
                         drop(sealed);

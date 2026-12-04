@@ -188,13 +188,12 @@ where
     if source.candidate.qualification() != candidate.candidate_identity().qualification() {
         return Err(foreign().into());
     }
-    let query_execution =
-        execution_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
-            execution_failed(
-                B::IDENTITY,
-                MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
-            )
-        })?;
+    let query_execution = execution_for(phase, &runtime.product_runtime).map_err(|cause| {
+        execution_failed(
+            B::IDENTITY,
+            MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
+        )
+    })?;
     let execution = query_execution.execution_request().map_err(|cause| {
         denial(
             WorthQueryOutputDemandDenialKind::ExecutionRequest(
@@ -242,9 +241,9 @@ where
     let mut admission = prepared.operation;
     admission
         .validate_mutation_entry(
-            runtime.runtime.authority_identity(),
+            runtime.authority_identity(),
             &runtime.installed_schema.binding_identity(),
-            &runtime.runtime.installed_operations,
+            &runtime.installed_operations,
         )
         .map_err(|cause| execution_failed(B::IDENTITY, cause))?;
     if admission

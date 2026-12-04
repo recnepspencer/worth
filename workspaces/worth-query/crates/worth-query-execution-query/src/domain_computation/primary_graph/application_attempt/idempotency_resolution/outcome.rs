@@ -18,7 +18,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             Owner::Absent => Outcome::Unseen,
             Owner::Drift => Outcome::IntentDrift,
             Owner::RecoveredUnpublished { handle } => Outcome::ProductUnpublished(
-                self.runtime.primary_provider.recovered_unpublished_application(product, handle)
+                self.primary_provider.recovered_unpublished_application(product, handle)
                     .map_err(|_| WorthQueryApplicationIdempotencyResolutionDenial::provider_unavailable())?
             ),
             Owner::PreparationPending { handle, stage } => Outcome::ProductPreparationPending(

@@ -1,7 +1,7 @@
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::facade::primary_graph::CommitPlan;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -86,14 +86,13 @@ where
                     .refuse_stale_home_authority(
                         application
                             .inner
-                            .runtime
-                            .product_runtime_ref()
+                            .product_runtime
                             .owner_ref()
                             .owner_identity(),
                     )
                     .map_err(|_| WorthQueryProductTransactionCommitError::StaleIncarnation)?;
                 if !self.change.program.belongs_to_application(
-                    application.inner.runtime.authority_identity(),
+                    application.inner.execution().authority_identity(),
                     &application.inner.installed_schema.binding_identity(),
                 ) {
                     return Err(WorthQueryProductTransactionCommitError::ApplicationMismatch);
@@ -136,11 +135,11 @@ where
             Ok(execution) => execution,
             Err(cause) => return Ok(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause).into_commit_outcome()),
         };
-        self.change.program.refuse_stale_home_authority(application.inner.runtime.product_runtime_ref().owner_ref().owner_identity())
+        self.change.program.refuse_stale_home_authority((&application.inner.product_runtime).owner_ref().owner_identity())
             .map_err(|_| WorthQueryProductTransactionCommitError::StaleIncarnation)?;
         if !std::ptr::eq(application, admitted.runtime.runtime())
             || !self.change.program.belongs_to_application(
-                application.inner.runtime.authority_identity(),
+                application.inner.execution().authority_identity(),
                 &application.inner.installed_schema.binding_identity(),
             )
         {

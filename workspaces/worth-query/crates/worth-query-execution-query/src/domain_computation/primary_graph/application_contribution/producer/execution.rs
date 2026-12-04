@@ -225,7 +225,7 @@ where
         producer_contacts: &mut usize,
     ) -> Result<PreparedProducerExecutionOutcome, ProducerExecutionStop> {
         let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
                 denial(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "producer advancement phase",

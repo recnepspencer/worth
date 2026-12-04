@@ -87,7 +87,7 @@ where
     let runtime = validated.runtime;
     let scope = validated.scope;
     let operation = validated.operation;
-    let graph = runtime.runtime.primary_graph().ok_or_else(|| {
+    let graph = runtime.primary_graph().ok_or_else(|| {
         WorthQueryOperationAuthorizationDenial::new(
             worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignRuntime),
             operation.operation(),

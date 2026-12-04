@@ -13,17 +13,17 @@ where
     Schema: ApplicationSchema,
 {
     pub(super) fn read_attempt_runtime_context(&self) -> WorthQueryReadAttemptRuntimeContext<'_> {
-        let primary_graph = self.runtime.primary_graph().map(|graph| {
+        let primary_graph = self.primary_graph().map(|graph| {
             (
                 Arc::clone(graph.layout_ref()),
                 graph.retain_entity_resolution_context(),
             )
         });
         WorthQueryReadAttemptRuntimeContext {
-            world_owner: self.runtime.product_runtime.owner_ref().owner_identity(),
-            runtime_authority: self.runtime.authority_identity(),
+            world_owner: self.product_runtime.owner_ref().owner_identity(),
+            runtime_authority: self.authority_identity(),
             binding_identity: self.installed_schema.binding_identity(),
-            installed_operations: &self.runtime.installed_operations,
+            installed_operations: &self.installed_operations,
             primary_graph,
             value_decode: super::super::super::value_decode::ValueDecodeState::new(
                 self.installed_schema.value_bindings().clone(),
@@ -65,7 +65,7 @@ where
         >,
         WorthQueryApplicationAttemptDenial,
     > {
-        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
             Err(_) => {
                 return Err(

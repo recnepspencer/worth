@@ -1,5 +1,5 @@
 use super::super::super::finish_application_commit;
-use super::super::running::progression::progress_application_commit_with_outer;
+use super::super::running::progression::progress_application_commit;
 use super::*;
 
 impl<Schema: ApplicationSchema, Operation: 'static, Input, Scope>
@@ -40,11 +40,10 @@ where
             execution,
             phase,
             application,
-            progress_application_commit_with_outer(
+            progress_application_commit(
                 execution,
                 phase,
                 application,
-                lowered.outer,
                 running.consume(),
                 allocation_policy,
                 lowered.coordination,

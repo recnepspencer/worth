@@ -170,10 +170,7 @@ where
             own_outputs,
             prepared_inputs,
             || {
-                contact_observation::record(
-                    runtime.runtime.authority_identity().as_u64(),
-                    source.root(),
-                );
+                contact_observation::record(runtime.authority_identity().as_u64(), source.root());
             },
             execution.allocation_policy(),
         );

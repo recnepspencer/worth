@@ -56,11 +56,8 @@ where
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Result<WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial> {
-        ensure_receipt_belongs_to_runtime(
-            self.runtime.authority_identity(),
-            receipt.runtime_authority(),
-        )?;
-        let registry = Arc::clone(&self.runtime.recovery_handles);
+        ensure_receipt_belongs_to_runtime(self.authority_identity(), receipt.runtime_authority())?;
+        let registry = Arc::clone(&self.aftermath.recovery_handles);
         let mut binding = WorthQueryRecoveryHandleBinding::from_receipt(
             receipt,
             expiry_deadline(registry.clock())?,
@@ -99,10 +96,10 @@ where
             })?
             .original();
         ensure_receipt_belongs_to_runtime(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             original.original_authority().runtime_authority(),
         )?;
-        let registry = Arc::clone(&self.runtime.recovery_handles);
+        let registry = Arc::clone(&self.aftermath.recovery_handles);
         let mut binding = WorthQueryRecoveryHandleBinding::from_pending_original(
             original,
             cleanup.dispatch(),
@@ -126,12 +123,9 @@ where
         &self,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Result<WorthQueryRecoveryClaimStatus, WorthQueryRecoveryHandleDenial> {
-        ensure_receipt_belongs_to_runtime(
-            self.runtime.authority_identity(),
-            receipt.runtime_authority(),
-        )?;
+        ensure_receipt_belongs_to_runtime(self.authority_identity(), receipt.runtime_authority())?;
         let (claimed, terminal) = self
-            .runtime
+            .aftermath
             .recovery_handles
             .claim_state(&claim_for(receipt))
             .map_err(WorthQueryRecoveryHandleDenial::journal)?;

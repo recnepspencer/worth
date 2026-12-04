@@ -20,9 +20,8 @@ pub fn seed_program_activation(
     world: &AuthorizationWorld,
     revision: &ApplicationProgramRevision,
 ) {
-    let layout = (*(*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-        .graph_for_test())
-    .layout_for_test())
+    let layout = (*(*(*world.application.primary_provider_for_test()).graph_for_test())
+        .layout_for_test())
     .program_activation()
     .clone();
     let created = CreatedEntityRef {
@@ -59,13 +58,14 @@ pub fn seed_program_activation(
         .unwrap();
     let basis = performed.commit().basis().relational_basis().clone();
     drop(performed.consume());
-    (*(*(*world.application.runtime_for_test()).primary_provider_for_test()).graph_for_test())
-        .with_runtime_for_test(execution, |runtime| {
-            (*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-                .graph_for_test())
-            .carry_primary_index_basis_for_basis_for_test(execution, runtime, &basis)
-            .unwrap();
-        });
+    (*(*world.application.primary_provider_for_test()).graph_for_test()).with_runtime_for_test(
+        execution,
+        |runtime| {
+            (*(*world.application.primary_provider_for_test()).graph_for_test())
+                .carry_primary_index_basis_for_basis_for_test(execution, runtime, &basis)
+                .unwrap();
+        },
+    );
     (*world.application.program_support_for_test())
         .as_ref()
         .unwrap()

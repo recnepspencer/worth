@@ -38,7 +38,7 @@ impl SourceOriginalRuntimeExt for SourceOriginal {
         Disclosure: ApplicationSourceDisclosureBinding<Schema>,
     {
         let authority = receipt.authority_binding();
-        if authority.runtime_authority() != runtime.inner.runtime.authority_identity()
+        if authority.runtime_authority() != runtime.inner.execution().authority_identity()
             || authority.original_mutation_binding()
                 != Some(
                     crate::equality_type_id::EqualityTypeId::of::<Disclosure::Source>()

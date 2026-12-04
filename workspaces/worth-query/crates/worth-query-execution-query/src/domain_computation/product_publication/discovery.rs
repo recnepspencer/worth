@@ -25,8 +25,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         maximum: NonZeroUsize,
     ) -> Result<RuntimeWorldRecoveryPage, RuntimeWorldServiceDenial<RuntimeWorldRecoveryDenial>>
     {
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .owner_ref()
             .inspection_port()
             .recovery_page(after, maximum)
@@ -37,7 +36,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         handle: &ProductUnpublishedRecoveryHandle,
     ) -> Result<WorthQueryProductUnpublishedRecovery, RuntimeWorldRecoveryDenial> {
-        let recovery = self.runtime.product_runtime.owner_ref().recovery_port();
+        let recovery = self.product_runtime.owner_ref().recovery_port();
         match recovery.inspect_effects(handle) {
             Ok(effects) => drop(effects),
             Err(RuntimeWorldRecoveryDenial::RecoveredCustodyRequired) => {
@@ -48,9 +47,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Ok(WorthQueryProductUnpublishedRecovery::from_handle_parts(
             handle.clone(),
             recovery,
-            self.runtime
-                .primary_provider
-                .unpublished_idempotency_disposition(),
+            self.primary_provider.unpublished_idempotency_disposition(),
         ))
     }
 
@@ -85,7 +82,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         minimum_age_ticks: u64,
     ) -> Result<crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductUnpublishedRecoveryReleaseFailure>{
         let mut retirements = OwnerCleanupRetirements::default();
-        let execution = match phase.checked_execution_request_for(&self.runtime.product_runtime) {
+        let execution = match phase.checked_execution_request_for(&self.product_runtime) {
             Ok(execution) => execution,
             Err(denial) => {
                 return Err(recovery_failure(
@@ -159,7 +156,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let handle = recovery.record_handle().clone();
         let provider_release = match crate::domain_computation::primary_graph::provider::unpublished_idempotency::UnpublishedIdempotencyDispositionExt::reserve_release(
             &self
-                .runtime
                 .primary_provider
                 .unpublished_idempotency_disposition(),
             &handle,
@@ -173,7 +169,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
         };
         let effects = match self
-            .runtime
             .product_runtime
             .owner_ref()
             .recovery_port()
@@ -196,22 +191,20 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 RuntimeWorldRecoveryDenial::ReopenRequired.into(),
             ));
         }
-        let (native, original_binding) = match self
-            .runtime
-            .primary_provider
-            .prepare_memory_released_binding(
+        let (native, original_binding) =
+            match self.primary_provider.prepare_memory_released_binding(
                 execution,
                 effects.component_results().relational_settlement(),
                 provider_release.is_some(),
             ) {
-            Ok(prepared) => prepared,
-            Err(cause) => {
-                return Err(recovery_failure(
-                    recovery,
-                    WorthQueryProductUnpublishedRecoveryReleaseDenial::OriginalBinding(cause),
-                ))
-            }
-        };
+                Ok(prepared) => prepared,
+                Err(cause) => {
+                    return Err(recovery_failure(
+                        recovery,
+                        WorthQueryProductUnpublishedRecoveryReleaseDenial::OriginalBinding(cause),
+                    ))
+                }
+            };
         if let (Some(reservation), Some(binding)) = (&provider_release, &original_binding)
             && reservation
                 .validate_original(binding, effects.expected_head())
@@ -223,13 +216,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             ));
         }
         let reservation = if effects.destination_branch().is_some() {
-            self.runtime
-                .product_runtime
-                .reserve_owner_cleanup_for_creation()
+            self.product_runtime.reserve_owner_cleanup_for_creation()
         } else {
-            self.runtime
-                .product_runtime
-                .reserve_owner_cleanup_for_application()
+            self.product_runtime.reserve_owner_cleanup_for_application()
         };
         drop(effects);
         let reservation = match reservation {
@@ -262,7 +251,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         let cleanup_identity = reservation.install_unpublished(cleanup);
         Ok(crate::domain_computation::execution_runtime::product_world::WorthQueryProductBranchOwnerCleanup::from_runtime_identity(
-            self.runtime.product_runtime.clone(),
+            self.product_runtime.clone(),
             cleanup_identity,
         ))
     }

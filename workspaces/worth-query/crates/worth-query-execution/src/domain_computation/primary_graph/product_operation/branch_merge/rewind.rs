@@ -3,7 +3,7 @@ use worth_execution::ExecutionRequest;
 use worth_merge_algebra::custody_gate::{check_aftermath_rewind, check_effect_rewind};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::publication::{CommitTouchRange, CommitTouchRangeOutcome};
 use worth_runtime_world::facade::ProductBranchObservation;
@@ -35,7 +35,7 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn admit_rew
         through: commit(head)?,
         maximum_commits: WALKED_COMMITS.get(),
     };
-    let graph = application.inner.runtime.primary_provider_ref().graph_ref();
+    let graph = (&application.inner.primary_provider).graph_ref();
     let layout = graph.layout_ref();
     graph.with_runtime(execution, |runtime| {
         let mut sent = false;

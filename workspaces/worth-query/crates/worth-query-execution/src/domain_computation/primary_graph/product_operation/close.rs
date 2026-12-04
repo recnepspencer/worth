@@ -1,6 +1,5 @@
 //! Application-scoped close of one Query product occurrence.
 
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchCloseReceiptInternalPort as _;
@@ -46,7 +45,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
-        let runtime = self.application.inner.runtime.product_runtime_ref();
+        let runtime = &self.application.inner.product_runtime;
         execution_request_for(phase, runtime)
             .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
         let cleanup = runtime
@@ -62,11 +61,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             ))?;
         WorthQueryApplicationProductBranchCleanup::new(
             cleanup,
-            self.application
-                .inner
-                .runtime
-                .bridge_ref()
-                .conditional_operations(),
+            self.application.inner.bridge.conditional_operations(),
             self.application
                 .installed_program_support()
                 .map(|support| support.obligation_history()),
@@ -103,43 +98,38 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         release_retired_pin: impl FnOnce(),
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
-        let execution =
-            execution_request_for(phase, self.application.inner.runtime.product_runtime_ref())
-                .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
+        let execution = execution_request_for(phase, &self.application.inner.product_runtime)
+            .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
         let mut retirements = OwnerCleanupRetirements::default();
         let mut settlement_retirements =
             worth_query_execution_attempt::facade::ports::PredicatePreparationRetirement::default();
         let occurrence = self.branch.occurrence();
-        let runtime = self.application.inner.runtime.product_runtime_ref();
+        let runtime = &self.application.inner.product_runtime;
         // Match publication writers: command lane, branch commit lane, then custody.
         let pending_correction = self
             .application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .inspect_pending_application_idempotency(occurrence)
             .flatten()
             .filter(|binding| binding.correction_identity().is_some());
         let command_lane = pending_correction.as_ref().and_then(|binding| {
             self.application
                 .inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .correction_commit_lane(binding)
         });
         let _command = command_lane.as_ref().map(|lane| lane.enter());
         let commit_lane = self
             .application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .application_branch_commit_lane_for_occurrence(occurrence);
         let _coordination = commit_lane.enter();
         let current_correction = self
             .application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .inspect_pending_application_idempotency(occurrence)
             .flatten()
             .filter(|binding| binding.correction_identity().is_some());
@@ -177,8 +167,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         drop(head);
         self.application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .settle_before_product_retirement(&execution, occurrence, &mut settlement_retirements)
             .map_err(|_| {
                 WorthQueryApplicationProductBranchCloseDenial::ApplicationSettlementPending
@@ -186,8 +175,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         if self
             .application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .has_outstanding_dispatch_for_branch(occurrence)
         {
             return Err(WorthQueryApplicationProductBranchCloseDenial::OutstandingExternalEffect);
@@ -195,8 +183,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         let pending = self
             .application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .begin_product_branch_close_with_request(
                 self.branch,
                 WorthQueryProductBranchCloseScope::Application,
@@ -211,13 +198,12 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         release_retired_pin();
         self.application
             .inner
-            .runtime
-            .output_demands_ref()
+            .outputs
+            .output_demands
             .release_product_occurrence(pending.occurrence().incarnation());
         self.application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .release_product_occurrence_retention(
                 pending.occurrence().branch(),
                 pending.occurrence().incarnation(),
@@ -229,11 +215,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         let (branch, cleanup) = pending.into_cleanup();
         WorthQueryApplicationProductBranchCleanup::new(
             cleanup,
-            self.application
-                .inner
-                .runtime
-                .bridge_ref()
-                .conditional_operations(),
+            self.application.inner.bridge.conditional_operations(),
             obligations,
         )
         .retry_with_retirements(&execution, &mut retirements)

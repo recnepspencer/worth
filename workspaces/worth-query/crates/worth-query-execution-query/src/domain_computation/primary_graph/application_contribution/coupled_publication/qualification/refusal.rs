@@ -31,7 +31,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         proofs: &RefusalProofs,
     ) -> Result<(), CoupledSourceReadStop> {
         let subject = "pending refusal qualification";
-        let graph = self.application.runtime.primary_provider.graph_ref();
+        let graph = self.application.primary_provider.graph_ref();
         let layout = graph.layout_ref();
         let keys = if proofs.conservative {
             vec![None]
@@ -53,7 +53,11 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         let inserted = self
             .ledger
             .borrow_mut()
-            .retain(execution, Derivation::refusal(read, self.applied_position()), keys)
+            .retain(
+                execution,
+                Derivation::refusal(read, self.applied_position()),
+                keys,
+            )
             .map_err(|stop| ledger_stop(subject, stop))?;
         charge(execution, subject, inserted)
     }

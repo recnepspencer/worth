@@ -199,7 +199,7 @@ where
     Schema: ApplicationSchema,
 {
     plan.authorization
-        .validate_currentness_in(execution, runtime, current, application.runtime.authorization.bridge())
+        .validate_currentness_in(execution, runtime, current, application.authorization.bridge())
         .map_err(|kind| match kind {
             worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::StalePrincipal) => {
                 WorthQueryAuthorizedApplicationReadDenial::StalePrincipal
@@ -213,7 +213,7 @@ where
         })?;
     if let Some(authorization) = plan.governance.authorization() {
         authorization
-            .validate_currentness_in(execution, runtime, current, application.runtime.authorization.bridge())
+            .validate_currentness_in(execution, runtime, current, application.authorization.bridge())
             .map_err(|kind| {
                 WorthQueryAuthorizedApplicationReadDenial::Authorization(
                     worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
@@ -225,7 +225,7 @@ where
     }
     if !plan.governance.computation_matches(
         &plan.graph_work,
-        application.runtime.authority_identity(),
+        application.authority_identity(),
         plan.query.identity(),
         plan.parameters.identity(),
         plan.principal.principal_entity_id(),

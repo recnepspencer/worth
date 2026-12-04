@@ -251,7 +251,7 @@ where
         // Metadata reads precede the variable-width source comparisons. The
         // same exact observation is then checked by the original validator.
     }
-    if source.runtime_authority() != runtime.runtime.authority_identity().as_u64()
+    if source.runtime_authority() != runtime.authority_identity().as_u64()
         || source.schema_binding() != runtime.installed_schema.binding_identity()
         || receipt.query_identity() != &source.query_identity()
         || source.query_identity() != retained.query_identity()

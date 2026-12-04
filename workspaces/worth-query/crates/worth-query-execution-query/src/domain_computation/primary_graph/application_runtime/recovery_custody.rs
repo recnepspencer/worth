@@ -29,13 +29,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         binding: &mut WorthQueryRecoveryHandleBinding,
         claim: WorthQueryRecoveryMintClaim,
     ) -> Result<WorthQueryRecoveryRegistrySlot, Denial> {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
-        let _minting = self.runtime.recovery_handles.lock_minting();
+        let _minting = self.aftermath.recovery_handles.lock_minting();
         self.settle_recovery_custody(&execution)?;
-        if !self.runtime.dispatch_journal.is_durable() {
+        if !self.aftermath.dispatch_journal.is_durable() {
             return self
-                .runtime
+                .aftermath
                 .recovery_handles
                 .register_once(
                     claim,
@@ -49,8 +49,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         let publication = binding.committed_product_publication();
         let owner = publication.composite_commit().owner_identity();
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .owner_ref()
             .owner_identity()
             .admit_incarnation(owner)
@@ -72,7 +71,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             publication.publication_attempt().ordinal(),
         );
         let material = self
-            .runtime
             .primary_provider
             .observe_correction_material(
                 binding.commit_reference(),
@@ -86,7 +84,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Err(Denial::new(Kind::GovernedInputMismatch));
         }
         let admission = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .begin_recovery_admission(&execution)
             .map_err(Denial::journal)?;
@@ -105,7 +103,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             Some(_) | None => {
                 let pin = self
-                    .runtime
                     .primary_provider
                     .acquire_recovery_material(attempt, &execution)
                     .map_err(Denial::material)?;
@@ -126,7 +123,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
         };
         binding.readmit_expiry(recorded.claim.expires_at_unix_ms);
-        self.runtime
+        self.aftermath
             .recovery_handles
             .register_durable_once(claim, recorded)
             .map_err(|_| Denial::new(Kind::RecoveryAlreadyMinted))
@@ -136,7 +133,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<(), Denial> {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
         self.settle_recovery_custody(&execution)
     }

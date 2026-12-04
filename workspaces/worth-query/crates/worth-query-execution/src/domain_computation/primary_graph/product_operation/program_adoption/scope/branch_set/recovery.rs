@@ -1,7 +1,7 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_installation::facade::ApplicationSchema;
@@ -141,19 +141,18 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         principal: &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request: &WorthQueryRequestScope,
     ) -> Result<RecoveryOutcome<BranchSetAdoption>, RecoveryFailure<BranchSetAdoption>> {
-        let phase_request =
-            match execution_request_for(phase, self.inner.runtime.product_runtime_ref()) {
-                Ok(request) => request,
-                Err(_) => {
-                    return Err(recovery.fail(RecoveryStage::Operation(
-                        BranchSetAdoptionDenial::ProductSelection(
-                            WorthQueryProductBranchAdmissionDenial::Refused(
-                                AdmissionRefusal::ForeignPhase,
-                            ),
+        let phase_request = match execution_request_for(phase, &self.inner.product_runtime) {
+            Ok(request) => request,
+            Err(_) => {
+                return Err(recovery.fail(RecoveryStage::Operation(
+                    BranchSetAdoptionDenial::ProductSelection(
+                        WorthQueryProductBranchAdmissionDenial::Refused(
+                            AdmissionRefusal::ForeignPhase,
                         ),
-                    )));
-                }
-            };
+                    ),
+                )));
+            }
+        };
         let execution = &phase_request;
         let (branch, adoption, recovery) = recovery.into_parts();
         let selected = match self.on_branch(branch).select_with_request(execution) {

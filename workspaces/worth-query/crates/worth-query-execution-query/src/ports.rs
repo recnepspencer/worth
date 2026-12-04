@@ -1,7 +1,5 @@
 //! Crate-private upward boundary ports for `worth-query-execution-query`.
 
-use std::any::Any;
-
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntimeInner;
 use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
 
@@ -10,10 +8,6 @@ use crate::domain_computation::primary_graph::product_operation::context::WorthQ
 #[doc(hidden)]
 pub trait ApplicationRuntimeRef<Schema> {
     fn runtime_inner(&self) -> &WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>;
-
-    fn outer_application_any(&self) -> Option<&(dyn Any + Send + Sync)> {
-        None
-    }
 }
 
 impl<Schema> ApplicationRuntimeRef<Schema>
@@ -82,14 +76,6 @@ pub trait AdmittedCapabilityAccessInspectionPort {
     fn principal_entity_id(&self) -> worth_relational::facade::identity::EntityId;
 
     fn resource_entity_id(&self) -> worth_relational::facade::identity::EntityId;
-}
-
-/// Crate-boundary port exposing `WorthQueryExecutionRuntime::retain_primary_graph_integration_handle`
-/// strictly to `worth-query-execution`. Never exported on `worth-query-execution::facade` or Host.
-pub trait ExecutionRuntimePrimaryGraphPort {
-    fn retain_primary_graph_integration_handle(
-        &self,
-    ) -> Option<crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle>;
 }
 
 /// Crate-boundary port exposing owner-private `WorthQueryAdmittedApplicationQueryPlan`

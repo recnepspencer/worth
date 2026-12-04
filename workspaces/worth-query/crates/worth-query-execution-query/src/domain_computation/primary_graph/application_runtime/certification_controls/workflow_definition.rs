@@ -28,14 +28,13 @@ where
         >,
         worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     > {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.product_runtime)?;
         let selected = self
             .on_branch(definition.branch())
             .select(phase)
             .expect("the definition branch remains admitted");
         let observation = selected.product().relational_basis().observation();
         Ok(self
-            .runtime
             .primary_graph()
             .expect("the application retains its primary graph")
             .integration_handle()

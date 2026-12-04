@@ -9,7 +9,7 @@ use super::super::{preparation, publication};
 use super::*;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 use crate::domain_computation::primary_graph::WorthQueryWorkflowDispositions;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -44,11 +44,8 @@ impl AdoptionEffect<'_> {
         target: &ApplicationProgramRevision,
         admission: WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
     ) -> AdoptionEffectOutcome {
-        let execution = execution_request_for(
-            phase,
-            selected.application().inner.runtime.product_runtime_ref(),
-        )
-        .expect("capability progression checked the phase owner");
+        let execution = execution_request_for(phase, &selected.application().inner.product_runtime)
+            .expect("capability progression checked the phase owner");
         match self {
             Self::Read => AdoptionEffectOutcome::Read(admission.validate_current_authority()),
             Self::Prepare {
@@ -61,8 +58,7 @@ impl AdoptionEffect<'_> {
                     let gate = selected
                         .application()
                         .inner
-                        .runtime
-                        .product_runtime_ref()
+                        .product_runtime
                         .activations_ref()
                         .gate(selected.product().branch_identity())
                         .map_err(|denial| {

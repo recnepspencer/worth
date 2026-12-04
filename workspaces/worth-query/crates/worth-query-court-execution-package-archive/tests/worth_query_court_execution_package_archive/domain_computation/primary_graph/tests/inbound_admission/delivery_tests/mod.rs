@@ -15,8 +15,7 @@ fn performed_completion_reaches_the_canonical_subscription_once_and_terminal_tur
     let world = installed_world();
     let dispatch = { world.commit_dispatch(51, "route-observed-notice") };
     let outbox = dispatch.dispatch_outbox().unwrap();
-    let graph =
-        (*(*world.application.runtime_for_test()).primary_provider_for_test()).graph_for_test();
+    let graph = (*world.application.primary_provider_for_test()).graph_for_test();
     let serial = worth_execution::SerialRequest::from_memory(
         worth_execution::SerialMemoryBudget::new(None),
         worth_execution::CancellationSource::new().token(),

@@ -72,7 +72,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         SubjectResult<Schema, History>:
             WorthQueryApplicationProjection<Schema, SubjectQuery<Schema, History>>,
     {
-        let request = execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
+        let request = execution_request_for(phase, &self.product_runtime).map_err(|_| {
             Denial::Read(super::authorization_denial(
                 worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(

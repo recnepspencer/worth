@@ -145,7 +145,6 @@ pub(super) fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBi
         .and_then(|transition| transition.page.producer_occurrence())
         .map(|occurrence| {
             let history = application
-                .runtime
                 .product_runtime
                 .owner_ref()
                 .history_custody_port();

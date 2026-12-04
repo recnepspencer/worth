@@ -158,7 +158,6 @@ fn origin_is_verified<S: ApplicationSchema>(
                 candidate.verification_requirement,
                 &candidate.settlement_identity,
                 &application
-                    .runtime
                     .primary_provider
                     .graph_ref()
                     .source_owner_ref()
@@ -197,7 +196,7 @@ where
         F::IDENTITY, selected.identity.clone(), selected.applicability, epoch,
     );
     application
-        .runtime
+        .outputs
         .output_demands
         .committed_required_ready(
             &key,

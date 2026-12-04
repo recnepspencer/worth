@@ -142,7 +142,6 @@ where
             WorthQueryProviderProgressionOutcome::ProductPreparationPending(
                 authority
                     .application()
-                    .runtime
                     .primary_provider
                     .preparation_pending(&authority.product.publication_binding(), handle, stage),
             )
@@ -151,7 +150,6 @@ where
             candidate.discard();
             match authority
                 .application()
-                .runtime
                 .primary_provider
                 .recovered_unpublished_application(&authority.product.publication_binding(), handle)
             {

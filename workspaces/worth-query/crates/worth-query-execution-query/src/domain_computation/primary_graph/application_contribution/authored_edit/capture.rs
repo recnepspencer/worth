@@ -198,12 +198,10 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
         B::Result: Send,
         B::Denial: Send,
     {
-        let outer_application = application.outer_application_any();
         let application_inner = application.runtime_inner();
         let admitted = admit(&AuthoredEditStageContext {
             phase,
             application: application_inner,
-            outer_application,
         })?;
         Self::capture_admitted_with(
             _access,

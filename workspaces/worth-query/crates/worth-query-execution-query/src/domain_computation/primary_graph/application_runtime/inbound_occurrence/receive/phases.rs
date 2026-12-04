@@ -94,7 +94,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .verifier_input_bytes
             .fetch_add(envelope_len, Ordering::Relaxed);
         let sample = self
-            .runtime
             .authorization_clock
             .sample(ApplicationCapabilityValidityTimeline::UnixEpochSeconds)
             .map_err(|_| Denial::TimeUnavailable)?;
@@ -154,7 +153,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryAuthenticatedInboundOccurrence<'a,
         self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryCorrelatedInboundOccurrence<'a, Schema>, Denial> {
-        let execution = execution_request_for(phase, &self.runtime.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| Denial::advancement(cause.into()))?;
         self.runtime
             .correlate_authenticated_inbound(&execution, self)
@@ -175,9 +174,8 @@ impl<'a, Schema: ApplicationSchema> WorthQueryCorrelatedInboundOccurrence<'a, Sc
         self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryAdmittedInboundOccurrence<'a, Schema>, Denial> {
-        let execution =
-            execution_request_for(phase, &self.authenticated.runtime.runtime.product_runtime)
-                .map_err(|cause| Denial::advancement(cause.into()))?;
+        let execution = execution_request_for(phase, &self.authenticated.runtime.product_runtime)
+            .map_err(|cause| Denial::advancement(cause.into()))?;
         self.authenticated
             .runtime
             .accept_correlated_inbound(&execution, self)
@@ -212,7 +210,7 @@ impl<Schema: ApplicationSchema> WorthQueryAdmittedInboundOccurrence<'_, Schema> 
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceipt, Denial> {
-        let execution = execution_request_for(phase, &self.runtime.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|cause| Denial::advancement(cause.into()))?;
         // Progression owns settlement of this claim. Disarm Drop before it can
         // become retryable and another caller can claim the same custody slot.
@@ -255,7 +253,7 @@ impl<Schema: ApplicationSchema> Drop for WorthQueryAdmittedInboundOccurrence<'_,
             _ => return,
         };
         self.runtime
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -275,10 +273,9 @@ impl<Schema: ApplicationSchema> WorthQueryAuthenticatedInboundOccurrence<'_, Sch
         use crate::domain_computation::application_aftermath::dispatch_journal::{
             QueryDispatchJournalDenial, QueryInboundAcceptedMessage, QueryInboundDispatchSource,
         };
-        if !std::ptr::eq(self.runtime.runtime.dispatch_journal.as_ref(), journal)
+        if !std::ptr::eq(self.runtime.aftermath.dispatch_journal.as_ref(), journal)
             || owner.relational_runtime_instance_id()
                 != self
-                    .runtime
                     .runtime
                     .product_runtime
                     .source()
@@ -288,12 +285,7 @@ impl<Schema: ApplicationSchema> WorthQueryAuthenticatedInboundOccurrence<'_, Sch
                 .committed_product_publication()
                 .product_branch()
                 .owner_identity()
-                != self
-                    .runtime
-                    .runtime
-                    .product_runtime
-                    .owner_ref()
-                    .owner_identity()
+                != self.runtime.product_runtime.owner_ref().owner_identity()
         {
             return Err(QueryDispatchJournalDenial::ForeignHome);
         }

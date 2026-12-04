@@ -15,15 +15,6 @@ pub use rt::{
     WorthQueryRuntimeAuthorityIdentity,
 };
 
-impl crate::ports::ExecutionRuntimePrimaryGraphPort for WorthQueryExecutionRuntime {
-    fn retain_primary_graph_integration_handle(
-        &self,
-    ) -> Option<crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle>
-    {
-        <Self as QueryExecutionRuntimeInternalPort>::retain_primary_graph_integration_handle(self)
-    }
-}
-
 /// Crate-boundary port for `WorthQueryExecutionRuntime` primary-graph downcast
 /// consumed by `worth-query-execution-query` and `worth-query-execution`.
 /// Never exported on `worth-query-execution::facade` or Host.

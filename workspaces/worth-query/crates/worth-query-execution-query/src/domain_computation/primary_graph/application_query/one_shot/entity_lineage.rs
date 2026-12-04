@@ -64,14 +64,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             limits,
         } = capture;
         let name = plan.query.name();
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
-                denial(
-                    WorthQueryApplicationOneShotDenialKind::ForeignPlan,
-                    name,
-                    name,
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
+            denial(
+                WorthQueryApplicationOneShotDenialKind::ForeignPlan,
+                name,
+                name,
+            )
+        })?;
         validate_one_shot_plan(&execution, self, &plan)?;
         refresh_governed_authorization(&execution, self, &mut plan).map_err(Denial::from)?;
         let ((raw, lineages), authorization, proof) = execute_authorized_read_with_access(

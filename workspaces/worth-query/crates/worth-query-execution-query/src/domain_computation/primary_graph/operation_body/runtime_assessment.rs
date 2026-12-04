@@ -44,9 +44,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         Binding: ApplicationMutationBinding<Schema>,
     {
-        let execution = execution_for(phase, &self.runtime.product_runtime)
+        let execution = execution_for(phase, &self.product_runtime)
             .map_err(WorthQueryOperationBodyAssessmentDenial::Phase)?;
-        let request = execution_request_for(phase, &self.runtime.product_runtime)
+        let request = execution_request_for(phase, &self.product_runtime)
             .map_err(WorthQueryOperationBodyAssessmentDenial::Phase)?;
         self.validate_projected_source_facts(&request, admission)
             .map_err(WorthQueryOperationBodyAssessmentDenial::Source)?;

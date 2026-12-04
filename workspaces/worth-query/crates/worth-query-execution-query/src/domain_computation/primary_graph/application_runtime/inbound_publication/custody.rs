@@ -181,7 +181,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         evidence: InstalledTransportCompletion,
         in_flight: OutstandingDispatchInFlightLease,
     ) -> Result<(), InstalledTransportCustodyDenial> {
-        self.runtime
+        self.aftermath
             .transport_completion_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -193,7 +193,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         correlation: &ExternalEffectCorrelationIdentity,
     ) -> bool {
-        self.runtime
+        self.aftermath
             .transport_completion_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

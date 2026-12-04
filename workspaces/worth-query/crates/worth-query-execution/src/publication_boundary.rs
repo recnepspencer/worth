@@ -174,20 +174,17 @@ pub mod synchronous_outputs {
 }
 
 pub mod authored_edit {
-    pub use {
-        crate::domain_computation::primary_graph::application_contribution::authored_edit::{
+    pub use worth_query_execution_attempt::facade::authored_resolution_purpose::AuthoredEnvelopeResolutionPurpose;
+        pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::authored_edit::{
             order_authored_stages, stage_admission_refusal, with_resolved_edit_envelope,
-            AuthoredEditStageAdmission, AuthoredEditStageCapture, AuthoredEditStageContext,
+            AuthoredEditStageAdmission, AuthoredEditStageContext as AuthoredStageDiscoveryContext,
             AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, AuthoredStageDiscovery,
-            AuthoredStageDiscoveryContext, AuthoredStageExecutionCause,
-            AuthoredStageExecutionDenial, AuthoredStageImage, AuthoredStageRun,
-            AuthoredStageRunSlot, CapturedAuthoredEditStage, DeclaredEditDependency,
+            AuthoredStageExecutionCause, AuthoredStageExecutionDenial, AuthoredStageImage,
+            AuthoredStageRun, AuthoredStageRunSlot, CapturedAuthoredEditStage, DeclaredEditDependency,
             DeclaredEditOrderRefusal, DeclaredEditParticipant, DeclaredEditReadScope,
-            DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead,
-            RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
-        },
-        worth_query_execution_attempt::facade::authored_resolution_purpose::AuthoredEnvelopeResolutionPurpose,
-    };
+            DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead, RetainedAuthoredStageResult,
+            UnseenAuthoredEnvelope,
+        };
 }
 
 pub mod original_operation {

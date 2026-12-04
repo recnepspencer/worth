@@ -153,13 +153,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Field::Value: Clone,
     {
         let ability = question.ability();
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
-                    ability.ability(),
-                    cause,
-                ))
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                ability.ability(),
+                cause,
+            ))
+        })?;
         admit_request(request, ability.ability()).map_err(Denial::Authorization)?;
         let (head, pinned) = self.select_eligibility_bases(&execution, basis)?;
         let binding = self

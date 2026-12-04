@@ -72,9 +72,8 @@ impl WorthQueryWorkflowSuccessionAdapter {
                 "succession requires its exact fresh capability and input",
             ));
         }
-        let execution =
-            execution_request_for(phase, &selected.application().runtime.product_runtime)
-                .map_err(|_| denied("foreign succession phase"))?;
+        let execution = execution_request_for(phase, &selected.application().product_runtime)
+            .map_err(|_| denied("foreign succession phase"))?;
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read = selected.begin_instance_read_set(&execution, installed, admission)?;
         let support = selected

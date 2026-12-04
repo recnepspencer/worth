@@ -160,7 +160,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 ),
                 &reach.base,
             );
-            let cache = self.runtime.authorization.subject_reach_cache();
+            let cache = self.authorization.subject_reach_cache();
             reachable.index = with_relational(
                 self,
                 &execution,

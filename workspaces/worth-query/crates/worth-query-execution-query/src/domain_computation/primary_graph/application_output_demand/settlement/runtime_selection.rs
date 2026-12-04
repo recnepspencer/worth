@@ -78,7 +78,6 @@ where
             None => self.select_output_demand_settlement(execution, settlement)?,
         };
         let lineage = self
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
@@ -86,7 +85,7 @@ where
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let facts = match settlement.publication_view() {
             Some(receipt) => lineage.source_facts_for_publication(
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 &self.installed_schema.binding_identity(),
                 selected.product().observation(),
                 receipt,
@@ -94,14 +93,14 @@ where
             ),
             None => match settlement.stable() {
                 Some(stable) => lineage.source_facts_for_stable_output(
-                    self.runtime.authority_identity().as_u64(),
+                    self.authority_identity().as_u64(),
                     &self.installed_schema.binding_identity(),
                     selected.product().observation(),
                     stable,
                     execution,
                 ),
                 None => lineage.source_facts_for_restored_output(
-                    self.runtime.authority_identity().as_u64(),
+                    self.authority_identity().as_u64(),
                     &self.installed_schema.binding_identity(),
                     selected.product().observation(),
                     settlement,

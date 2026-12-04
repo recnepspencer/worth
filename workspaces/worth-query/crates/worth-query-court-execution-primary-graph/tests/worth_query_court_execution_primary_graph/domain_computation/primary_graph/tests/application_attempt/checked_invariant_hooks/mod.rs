@@ -72,7 +72,7 @@ pub fn run_case(
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
     let program = crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::program::prepare(&world, &scope);
-    let core = world.application.runtime_for_test();
+    let core = &world.application;
     let before_native = core
         .product_runtime_for_test()
         .source_for_test()

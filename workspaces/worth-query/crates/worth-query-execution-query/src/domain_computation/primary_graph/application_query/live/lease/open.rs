@@ -179,8 +179,8 @@ where
     {
         let producer = self.original_settled_producer().cloned();
         let (application, product, application_basis) = self.into_parts();
-        let execution = execution_request_for(phase, &application.runtime.product_runtime)
-            .map_err(|_| {
+        let execution =
+            execution_request_for(phase, &application.product_runtime).map_err(|_| {
                 open_denial(
                     WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
                     query.name(),
@@ -281,13 +281,12 @@ where
         QueryResult: WorthQueryApplicationProjection<Schema, Query>,
         Binding: ApplicationQueryLiveCauseBinding<Schema, Query, Scope, Target>,
     {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
-                open_denial(
-                    WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
-                    request.query.name(),
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
+            open_denial(
+                WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
+                request.query.name(),
+            )
+        })?;
         validate_live_binding::<Schema, Query, Parameters, QueryResult, Scope, Target, Binding>(
             &request.query,
         )?;
@@ -338,8 +337,8 @@ where
                 })
             }));
         let queue = WorthQueryLiveCauseQueue::open(
-            self.runtime.primary_provider.live_delivery_ref(),
-            self.runtime.bridge.ordinary(),
+            self.primary_provider.live_delivery_ref(),
+            self.bridge.ordinary(),
             retained_product.observation(),
             buffer_capacity,
             delivery,

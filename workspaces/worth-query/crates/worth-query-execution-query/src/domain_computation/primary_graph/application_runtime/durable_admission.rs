@@ -10,7 +10,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     pub fn admit_directory_mutation<Binding: ApplicationMutationBinding<Schema>>(
         &self,
     ) -> Result<(), Denial> {
-        if !self.runtime.product_runtime.is_directory_home() {
+        if !self.product_runtime.is_directory_home() {
             return Ok(());
         }
         let installed = self
@@ -19,7 +19,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(Denial::DurableBindingAdmission)?;
         let contracts = installed.operation().contracts();
         let shape = self
-            .runtime
             .product_runtime
             .admit_directory_original_shape(contracts, installed.correction_binding())
             .map_err(Denial::DurableStateAdmission)?;

@@ -16,10 +16,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         owner: &WorthQueryCommittedDispatchOutboxObservation,
         prior: Option<&QueryTransportBinding>,
     ) -> Result<QueryTransportBinding, JournalDenial> {
-        if !std::ptr::eq(self.runtime.dispatch_journal.as_ref(), journal)
+        if !std::ptr::eq(self.aftermath.dispatch_journal.as_ref(), journal)
             || owner.relational_runtime_instance_id()
                 != self
-                    .runtime
                     .product_runtime
                     .source()
                     .authoritative_source_profile()
@@ -28,7 +27,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .committed_product_publication()
                 .product_branch()
                 .owner_identity()
-                != self.runtime.product_runtime.owner_ref().owner_identity()
+                != self.product_runtime.owner_ref().owner_identity()
         {
             return Err(JournalDenial::ForeignHome);
         }
@@ -47,7 +46,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
         }
         let installed = self
-            .runtime
+            .aftermath
             .inbound_verifiers
             .lock()
             .unwrap_or_else(|p| p.into_inner());
@@ -71,11 +70,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         owner: &WorthQueryCommittedDispatchOutboxObservation,
     ) -> Result<Option<QueryTransportBinding>, JournalDenial> {
-        if owner.record().inbound().is_none() || !self.runtime.dispatch_journal.is_durable() {
+        if owner.record().inbound().is_none() || !self.aftermath.dispatch_journal.is_durable() {
             return Ok(None);
         }
         let driver = self
-            .runtime
+            .aftermath
             .dispatch_journal
             .begin_inbound_admission(execution)?;
         record_transport_binding(&driver, self, owner, execution).map(Some)
@@ -104,7 +103,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .inbound()
                 .ok_or(Denial::OutboxWithoutInboundContract)?
                 .clone(),
-            runtime: self.runtime.authority_identity(),
+            runtime: self.authority_identity(),
         })
     }
 }

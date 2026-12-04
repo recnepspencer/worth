@@ -48,7 +48,7 @@ fn retained_source_must_include_every_registered_upstream_edge() {
         product.observation_for_test().reference_generation().get(),
     );
     let source = |output_binding| {
-        SemanticSource::new_for_test((*world.application.runtime_for_test()).authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), output_binding)
+        SemanticSource::new_for_test(world.application.authority_identity_for_test().as_u64(), (*world.application.installed_schema_for_test()).binding_identity(), worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity), output_binding)
     };
     let upstream = RecordedSettlementIdentity::retain_for_test(
         &source(OutputBindingIdentity::declared_for_test("UpstreamOutput")),
@@ -60,9 +60,7 @@ fn retained_source_must_include_every_registered_upstream_edge() {
         coordinate,
         0,
     );
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
     handle.with_runtime_for_test(request_execution, |runtime| {

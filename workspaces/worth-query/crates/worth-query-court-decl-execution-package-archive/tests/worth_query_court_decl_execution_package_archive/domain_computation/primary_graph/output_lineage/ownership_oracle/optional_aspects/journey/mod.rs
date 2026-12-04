@@ -83,7 +83,7 @@ pub fn demand_expected<Schema: BirthSchema>(
     runtime
         .with_application_advancement(&scope, |phase| {
             let execution = phase
-                .checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test())
+                .checked_execution_request_for(runtime.product_runtime_for_test())
                 .unwrap();
             let branch = runtime.current_world();
             let principal_binding = runtime
@@ -151,7 +151,7 @@ pub fn demand_expected<Schema: BirthSchema>(
             let mut original_output_revision = None;
             if matches!(expected, Expected::Materialized | Expected::RequiredAdmission) {
                 assert!(matches!(advanced, WorthQueryOutputDemandAdvance::Progressed), "the original born-stale publication progressed without settling current");
-                let locator = (*(*runtime.runtime_for_test().primary_provider_for_test().graph_for_test()).layout_for_test()).field_locator_for_test("Body", select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceContent").aspect(), "SourceSelection").unwrap();
+                let locator = (*(*runtime.primary_provider_for_test().graph_for_test()).layout_for_test()).field_locator_for_test("Body", select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceContent").aspect(), "SourceSelection").unwrap();
                 demand.assert_born_stale_absence_for_test(runtime, &phase, &execution, root, locator, |receipt| {
                     original_roster = Some(crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::court::own_effect::observe_performed_receipt(runtime, &phase, receipt, WorthQueryApplicationOutputPosture::Create));
                     if matches!(expected, Expected::Materialized) {
@@ -214,7 +214,7 @@ pub fn materialize_source_in_phase<Schema: BirthSchema>(
     use worth_relational::facade::transactions::*;
     let scope = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope();
     let execution = phase
-        .checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test())
+        .checked_execution_request_for(runtime.product_runtime_for_test())
         .unwrap();
     let source = runtime
         .on_branch(runtime.current_world())

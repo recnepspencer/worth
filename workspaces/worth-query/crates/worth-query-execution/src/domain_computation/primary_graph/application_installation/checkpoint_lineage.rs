@@ -7,7 +7,7 @@ use super::super::{
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ApplicationOutputLineageInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::WorldCheckpointBranchStatus;
@@ -21,8 +21,7 @@ pub(super) fn restore<Schema: ApplicationSchema>(
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     let checkpoint_observation = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .recovered_root_authority_ref()
         .as_ref()
         .map(|authority| authority.product_branch());
@@ -32,15 +31,14 @@ pub(super) fn restore<Schema: ApplicationSchema>(
     })?;
     let mut lineage = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .output_lineage_ref()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // This is one pass over bounded, installed-producer-readmitted checkpoint records.
     // Current-output reads stay indexed and check these facts at their selected basis.
-    for recovered in application.inner.runtime.recovered_outputs_ref().iter() {
+    for recovered in (&application.inner.outputs.recovered_outputs).iter() {
         let Some(observation) = recovered.observation.as_ref().or(checkpoint_observation) else {
             continue;
         };
@@ -65,7 +63,7 @@ pub(super) fn restore<Schema: ApplicationSchema>(
         .into_parts();
         lineage.record_restoration(
             binding,
-            application.inner.runtime.authority_identity().as_u64(),
+            application.inner.execution().authority_identity().as_u64(),
             application.inner.installed_schema.binding_identity(),
             checkpoint.scope,
             observation,
@@ -101,8 +99,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
     };
     let world = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .owner_ref()
         .observation_port();
     let branches = world
@@ -213,8 +210,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
     }
     let lineage = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .output_lineage_ref()
         .lock()
@@ -299,12 +295,12 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
     drop(lineage);
     application
         .inner
-        .runtime
-        .recovered_outputs_ref()
+        .outputs
+        .recovered_outputs
         .readmit_journal(accepted, execution)
         .map_err(|_| Denial::MalformedFrame)?;
     if let Some(support) = application.installed_program_support() {
-        let recovered = application.inner.runtime.recovered_outputs_ref();
+        let recovered = &application.inner.outputs.recovered_outputs;
         for (commit, branch) in support.obligation_history().active_output_basis_pins() {
             execution.consult().map_err(Denial::Execution)?;
             if recovered.has_obligation_basis_pin(commit) {

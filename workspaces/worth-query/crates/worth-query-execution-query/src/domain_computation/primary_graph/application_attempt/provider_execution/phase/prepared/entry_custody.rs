@@ -25,7 +25,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         program: Program,
     ) -> Result<ReadmittedCommitProgram<'_, Schema, Program>, Program::Refusal> {
         let (core, tag) = program.admission().reentry_parts();
-        if let Err(outcome) = self.runtime.validate_commit_program(
+        if let Err(outcome) = crate::domain_computation::primary_graph::application_attempt::effect_program::installed_reentry::validate_commit_program(
+            &self.product_runtime,
+            self.authority_identity(),
+            &self.installed_operations,
             None,
             core,
             tag,
@@ -51,7 +54,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         program: Program,
     ) -> Result<CurrentCommitProgram<'a, 'phase, 'request, Schema, Program>, Program::Refusal> {
         let (core, tag) = program.admission().reentry_parts();
-        if let Err(outcome) = self.runtime.validate_commit_program(
+        if let Err(outcome) = crate::domain_computation::primary_graph::application_attempt::effect_program::installed_reentry::validate_commit_program(
+            &self.product_runtime,
+            self.authority_identity(),
+            &self.installed_operations,
             Some(phase),
             core,
             tag,
@@ -87,10 +93,7 @@ impl<'a, Schema: ApplicationSchema, Program: CommitCarrier<Schema>>
         phase: &'phase WorthQueryAdvancementPhase<'request>,
     ) -> Result<CurrentCommitProgram<'a, 'phase, 'request, Schema, Program>, Program::Refusal> {
         let (core, _) = self.program.admission().reentry_parts();
-        if let Err(outcome) = self
-            .application
-            .runtime
-            .validate_commit_lapse_in_advancement(phase, core)
+        if let Err(outcome) = crate::domain_computation::primary_graph::application_attempt::effect_program::installed_reentry::validate_commit_lapse_in_advancement(&self.application.product_runtime, phase, core)
         {
             return Err(self.program.refuse(outcome));
         }

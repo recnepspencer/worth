@@ -3,8 +3,6 @@
 use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
 
 use super::super::signal_decision_reentry::{
@@ -34,7 +32,7 @@ pub(super) fn resolve_phase_execution<
             detail: String::new(),
         });
     }
-    execution_request_for(phase, runtime.inner.runtime.product_runtime_ref()).map_err(|cause| {
+    execution_request_for(phase, &runtime.inner.product_runtime).map_err(|cause| {
         ErasedClockObservationOutcome::Failed {
             kind: super::WorthQueryConditionalClockObservationFailureKind::ExecutionRequest(
                 cause.into(),

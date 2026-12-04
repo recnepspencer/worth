@@ -47,7 +47,7 @@ where
             demand.connection,
         )
     };
-    let graph = runtime.runtime.primary_graph().ok_or_else(foreign)?;
+    let graph = runtime.primary_graph().ok_or_else(foreign)?;
     let field = SourceBinding::<S, B>::scope_field();
     let selected_scope = graph
         .retain_entity_resolution_context()

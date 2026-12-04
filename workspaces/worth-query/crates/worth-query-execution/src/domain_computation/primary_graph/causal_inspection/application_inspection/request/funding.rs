@@ -1,7 +1,7 @@
 //! One original advancement owns success, refusal and every nested temporary.
 use super::*;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 pub(super) fn open<T, Schema: ApplicationSchema>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     request: &WorthQueryRequestScope,
@@ -12,9 +12,7 @@ pub(super) fn open<T, Schema: ApplicationSchema>(
     let handoff =
         runtime.with_funded_application_advancement(request, allocation_policy, |phase| {
             completed = Some(
-                match phase
-                    .checked_execution_request_for(runtime.inner.runtime.product_runtime_ref())
-                {
+                match phase.checked_execution_request_for(&runtime.inner.product_runtime) {
                     Ok(execution) => body(&execution),
                     Err(cause) => Err(InspectionCause::Advancement(cause)),
                 },

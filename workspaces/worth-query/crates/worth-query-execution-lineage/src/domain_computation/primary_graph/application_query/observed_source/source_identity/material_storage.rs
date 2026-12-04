@@ -140,7 +140,7 @@ impl CoordinateMeanings {
 }
 
 impl WorthQueryObservedSourceMeaningRegistryState {
-    pub fn take_empty_material_storage(
+    pub(super) fn take_empty_material_storage(
         &mut self,
     ) -> Option<BTreeMap<WorthQueryObservedSourceCoordinate, CoordinateMeanings>> {
         self.meanings

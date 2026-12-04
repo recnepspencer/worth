@@ -27,12 +27,11 @@ impl RecordedCompletionContinuationReleaseExt for RecordedCompletionContinuation
         use worth_query_execution_contracts::facade::WorthQueryRecordedCompletionDenial as Denial;
         match self.state.clone() {
             OriginalCompletionState::Releasing => {
-                let recovery = runtime.runtime.product_runtime.owner_ref().recovery_port();
+                let recovery = runtime.product_runtime.owner_ref().recovery_port();
                 let effects = recovery
                     .inspect_recovered_effects(&self.handle)
                     .map_err(Denial::World)?;
                 let reservation = runtime
-                    .runtime
                     .product_runtime
                     .reserve_owner_cleanup_for_application()
                     .map_err(|_| Denial::Pending)?;
@@ -44,7 +43,7 @@ impl RecordedCompletionContinuationReleaseExt for RecordedCompletionContinuation
                         let identity = reservation.install_unpublished(cleanup);
                         self.state = OriginalCompletionState::Cleanup(
                             WorthQueryProductBranchOwnerCleanup::from_runtime_identity(
-                                runtime.runtime.product_runtime.clone(),
+                                runtime.product_runtime.clone(),
                                 identity,
                             ),
                         );

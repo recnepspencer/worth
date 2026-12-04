@@ -9,7 +9,7 @@ use worth_query_declaration::facade::{
 use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchLeaseInternalPort as _, ProductRuntimeInternalPort as _,
 };
@@ -61,16 +61,12 @@ pub(super) fn select_input<Schema: ApplicationSchema, C: ApplicationCorrectionBi
         maximum_history,
         maximum_results,
     )?;
-    let execution = execution_request_for(
-        phase,
-        target.application().inner.runtime.product_runtime_ref(),
-    )
-    .map_err(|_| WorthQueryCorrectionDerivationDenial::ForeignPhase)?;
+    let execution = execution_request_for(phase, &target.application().inner.product_runtime)
+        .map_err(|_| WorthQueryCorrectionDerivationDenial::ForeignPhase)?;
     let observed = target
         .application()
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .observe_correction_command(
             &execution,
             &target.product().publication_binding(),
@@ -111,13 +107,12 @@ pub(super) fn select_input<Schema: ApplicationSchema, C: ApplicationCorrectionBi
     let inspection = target
         .application()
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .owner_ref()
         .inspection_port();
     select_action::<Schema, ApplicationInverseBinding<Schema, C>>(
         (
-            target.application().inner.runtime.primary_provider_ref(),
+            &target.application().inner.primary_provider,
             &inspection,
             &execution,
         ),

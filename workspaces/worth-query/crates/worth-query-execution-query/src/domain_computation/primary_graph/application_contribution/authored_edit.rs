@@ -68,7 +68,6 @@ pub struct AuthoredEditStageContext<'a, 'run, 'phase, S> {
         &'run WorthQueryAdvancementPhase<'phase>,
     pub(in crate::domain_computation::primary_graph) application:
         &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
-    pub outer_application: Option<&'a (dyn Any + Send + Sync)>,
 }
 impl<'a, S> AuthoredEditStageContext<'a, '_, '_, S> {
     pub fn phase(&self) -> &WorthQueryAdvancementPhase<'_> {
@@ -76,9 +75,6 @@ impl<'a, S> AuthoredEditStageContext<'a, '_, '_, S> {
     }
     pub fn application(&self) -> &WorthQueryPrimaryGraphApplicationRuntime<S> {
         self.application
-    }
-    pub fn outer_application(&self) -> Option<&'a (dyn Any + Send + Sync)> {
-        self.outer_application
     }
 }
 

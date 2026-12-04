@@ -86,15 +86,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let guard_matches =
             worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort::current_security_guard(product)
                 .is_none_or(|guard| guard == expected);
-        if expected.owner_identity() != self.runtime.product_runtime.owner_ref().owner_identity()
+        if expected.owner_identity() != self.product_runtime.owner_ref().owner_identity()
             || !guard_matches
         {
             return Ok(None);
         }
-        let graph = self
-            .runtime
-            .primary_graph()
-            .ok_or(SelectedPermissionSecurityStop)?;
+        let graph = self.primary_graph().ok_or(SelectedPermissionSecurityStop)?;
         let reusable = native.with_runtime(
             graph,
             execution,
@@ -108,7 +105,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Ok(None);
         };
         let current = self
-            .runtime
             .product_runtime
             .owner_ref()
             .observation_port()

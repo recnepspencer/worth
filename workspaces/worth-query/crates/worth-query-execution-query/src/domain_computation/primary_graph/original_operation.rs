@@ -80,7 +80,7 @@ impl<S: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<S> {
         &self,
         _: &WorthQueryProgramPublicationAccess,
     ) -> bool {
-        self.runtime.product_runtime.is_directory_home()
+        self.product_runtime.is_directory_home()
     }
 
     pub fn admit_original_operation_retention(
@@ -103,8 +103,7 @@ impl<S: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<S> {
         _: &WorthQueryProgramPublicationAccess,
     ) -> Result<(), WorthQueryOriginalOperationDenial> {
         use WorthQueryOriginalOperationDenial as D;
-        self.runtime
-            .product_runtime
+        self.product_runtime
             .owner_ref()
             .owner_identity()
             .admit_incarnation(owner.branch.owner_identity())

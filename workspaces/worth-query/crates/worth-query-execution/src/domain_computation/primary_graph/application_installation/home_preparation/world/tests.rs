@@ -122,7 +122,7 @@ fn refused_home_world_attachment_retains_nonempty_provider_instances() {
             .seal_with_support(
                 state.build_identity,
                 bootstrap.resource_support.snapshot_ref(),
-                state.runtime.installed_packages(),
+                state.installed_packages(),
             )
             .unwrap_or_else(|refused| {
                 panic!("actual empty producer registry: {:?}", refused.reason())

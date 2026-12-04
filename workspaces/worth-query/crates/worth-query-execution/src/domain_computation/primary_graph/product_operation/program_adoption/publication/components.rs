@@ -148,11 +148,10 @@ Err(PublicationDenial::Stopped(stop)) => {
         };
         use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::operation_control::attempt_registration::WorthQueryBranchAdoptionStageForTest as AdoptionStage;
         use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-        use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
         let stage_control = application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .application_attempt_operation_control_ref();
         if matches!(
             &outcome,

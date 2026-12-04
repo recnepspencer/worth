@@ -9,7 +9,7 @@ use crate::domain_computation::execution_runtime::product_world::WorthQueryProdu
 use worth_query_declaration::facade::branch::WorthQueryProductBranchOwners;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_runtime_bridge::facade::BridgePreviewSessionHandle;
 use {
@@ -97,17 +97,12 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
                         crate::domain_computation::runtime_ports::OutputLineageForkAdapter::new(
                             self.application
                                 .inner
-                                .runtime
-                                .primary_provider_ref()
+                                .primary_provider
                                 .graph_ref()
                                 .output_lineage_ref(),
                         ),
                     ),
-                    self.application
-                        .inner
-                        .runtime
-                        .primary_provider_ref()
-                        .as_ref(),
+                    self.application.inner.primary_provider.as_ref(),
                     self.application,
                 ),
         })

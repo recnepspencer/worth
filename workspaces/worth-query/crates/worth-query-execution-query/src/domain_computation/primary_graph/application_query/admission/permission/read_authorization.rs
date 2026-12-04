@@ -48,7 +48,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         session: &WorthQueryPreparedProductReadSessionIdentity,
         native: &mut ApplicationQueryNativeAccess<'_>,
     ) -> Result<ReadAuthorization, WorthQueryApplicationQueryAdmissionDenial> {
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let graph = self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::RuntimeSupportUnavailable,
                 query.name(),

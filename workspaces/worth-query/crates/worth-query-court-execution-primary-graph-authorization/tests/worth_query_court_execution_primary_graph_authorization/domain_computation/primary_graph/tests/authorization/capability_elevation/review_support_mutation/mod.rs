@@ -50,9 +50,7 @@ pub fn complete_review_out_of_band(
         )
         .unwrap();
     let field = select_field::<_, _, _, CapabilityReviewStatus, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReview, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewStatusField");
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let locator = graph
         .layout_for_test()
         .field_locator_for_test(field.entity(), field.aspect(), field.field())
@@ -117,9 +115,7 @@ pub fn replace_support_grantor_with_custodian(
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let grantor_kind = *graph
         .layout_for_test()
         .relation(CapabilityGrantor::reference().name())

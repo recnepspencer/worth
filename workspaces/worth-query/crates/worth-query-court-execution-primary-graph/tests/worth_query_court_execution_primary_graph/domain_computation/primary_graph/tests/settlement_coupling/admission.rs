@@ -85,7 +85,7 @@ impl CoupledProducerAssembly for Assembly {
 }
 
 pub(super) fn provider(world: &AuthorizationWorld) -> &WorthQueryPrimaryGraphProvider {
-    (*world.application.runtime_for_test()).primary_provider_for_test()
+    world.application.primary_provider_for_test()
 }
 
 fn admitted_merge(
@@ -108,7 +108,8 @@ pub(super) fn with_native<T>(
 }
 
 fn native_graph(world: &AuthorizationWorld) -> WorthQueryPrimaryGraphIntegrationHandle {
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .expect("the world installs its primary graph")
         .integration_handle_for_test()

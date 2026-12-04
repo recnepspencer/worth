@@ -1,16 +1,17 @@
 //! Exact Native and World current-head confirmation, shared by read owners.
 use super::CurrentReadDenial as Denial;
 use crate::basis::WorthQueryProductObservationLease;
-use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
+use crate::domain_computation::primary_graph::provider::PrimaryProviderCustody;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
-use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::ProductBranchCurrentnessFailure;
 
 /// Internal callers carry the execution already checked by their advancement.
-pub fn confirm_in_execution<S: ApplicationSchema, Value>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+pub(super) fn confirm_in_execution<Value>(
+    provider: &PrimaryProviderCustody,
+    runtime: &WorthQueryProductRuntime,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
@@ -24,12 +25,21 @@ pub fn confirm_in_execution<S: ApplicationSchema, Value>(
     ),
     (Value, Denial),
 > {
-    confirm_in_execution_with_effect(runtime, execution, product, request, value, |_| {})
+    confirm_in_execution_with_effect(
+        provider,
+        runtime,
+        execution,
+        product,
+        request,
+        value,
+        |_| {},
+    )
 }
 
 /// Only the document owner supplies this platform metadata transition.
-pub fn confirm_in_execution_with_effect<S: ApplicationSchema, Value>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+fn confirm_in_execution_with_effect<Value>(
+    provider: &PrimaryProviderCustody,
+    runtime: &WorthQueryProductRuntime,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
@@ -47,35 +57,28 @@ pub fn confirm_in_execution_with_effect<S: ApplicationSchema, Value>(
     if let Err(stop) = execution.check_live() {
         return Err((value, stopped(stop)));
     }
-    let lane = runtime
-        .runtime
-        .primary_provider
-        .application_branch_commit_lane_for_occurrence(
-            product.observation().lifecycle_incarnation(),
-        );
+    let lane = provider.application_branch_commit_lane_for_occurrence(
+        product.observation().lifecycle_incarnation(),
+    );
     let _coordination = lane.enter();
-    runtime
-        .runtime
-        .primary_provider
-        .graph_ref()
-        .with_runtime(execution, |native| {
-            confirm_in_native_with_effect(
-                runtime,
-                execution,
-                product,
-                request,
-                &_coordination,
-                native,
-                value,
-                effect,
-            )
-        })
+    provider.graph_ref().with_runtime(execution, |native| {
+        confirm_in_native_with_effect(
+            runtime,
+            execution,
+            product,
+            request,
+            &_coordination,
+            native,
+            value,
+            effect,
+        )
+    })
 }
 
 /// The caller holds this occurrence's lane, and supplies the actual Native owner.
 /// This core never acquires Query's Native transport or an earlier-order seal.
-pub fn confirm_in_native<S: ApplicationSchema, Value>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+pub fn confirm_in_native<Value>(
+    runtime: &WorthQueryProductRuntime,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
@@ -103,8 +106,8 @@ pub fn confirm_in_native<S: ApplicationSchema, Value>(
     )
 }
 
-fn confirm_in_native_with_effect<S: ApplicationSchema, Value>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+fn confirm_in_native_with_effect<Value>(
+    runtime: &WorthQueryProductRuntime,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
@@ -131,11 +134,7 @@ fn confirm_in_native_with_effect<S: ApplicationSchema, Value>(
     {
         return Err((value, Denial::NativeBasis(denial)));
     }
-    let world = runtime
-        .runtime
-        .product_runtime
-        .owner_ref()
-        .observation_port();
+    let world = runtime.owner_ref().observation_port();
     match world.while_product_branch_current(product.observation(), value, |mut value, _current| {
         if let Err(stop) = execution.check_live() {
             return Err((value, stopped(stop)));

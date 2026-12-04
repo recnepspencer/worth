@@ -35,13 +35,12 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "advancement phase",
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "advancement phase",
+            )
+        })?;
         let waiting = || OwnStages::Answer(WorthQueryOutputDemandAdvance::Pending);
         let disclosed_source = disclosure.source();
         if let SourceGuard::Replaced = self.prepare_progression_entry(
@@ -84,7 +83,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         // subsequent Scheduled begin can enter Running. The actual outcome
         // consumes it; dropping an unused token never releases a peer's row.
         let selected_execution_finish = self
-            .runtime
+            .outputs
             .output_demands
             .prepare_selected_execution_finish(interest)?;
         let mut selected_published_mode = if schedule_progression.is_selected() {
@@ -98,9 +97,9 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         };
         use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandAdvanceAdmission as Admission;
         let (mut admission_phase, mut selected_finish) = if schedule_progression.is_selected() {
-            self.runtime.output_demands.begin_admitted(interest)?
+            self.outputs.output_demands.begin_admitted(interest)?
         } else {
-            (self.runtime.output_demands.begin(interest), None)
+            (self.outputs.output_demands.begin(interest), None)
         };
         let successor_of = loop {
             match admission_phase {
@@ -129,7 +128,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                             finish.finish(performed_source, &mut result);
                         }
                         _ => {
-                            self.runtime.output_demands.finish_scheduling(
+                            self.outputs.output_demands.finish_scheduling(
                                 interest,
                                 performed_source,
                                 &mut result,
@@ -140,10 +139,10 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                     // The scheduled row is this call's to execute.
                     Ok(crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputSchedulingResult::Scheduled) => {
                         admission_phase = if schedule_progression.is_selected() {
-                            self.runtime.output_demands
+                            self.outputs.output_demands
                                 .begin_scheduled_admitted(interest)?
                         } else {
-                            self.runtime.output_demands.begin(interest)
+                            self.outputs.output_demands.begin(interest)
                         };
                         continue;
                     }
@@ -231,7 +230,6 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         let mut required_output = match interest.required_context(
             Family::IDENTITY,
             &self
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .source_owner_ref()

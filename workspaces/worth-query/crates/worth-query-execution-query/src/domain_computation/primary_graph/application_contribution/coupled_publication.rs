@@ -69,7 +69,6 @@ pub struct CoupledApplicationAssembly<
     phase: &'run WorthQueryAdvancementPhase<'phase>,
     coordination: &'a crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'a>,
     pub application: &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
-    pub outer_application: Option<&'a (dyn std::any::Any + Send + Sync)>,
     pub principal: Option<&'a WorthQueryAuthenticatedExternalPrincipal<S>>,
     pub before: &'a crate::basis::WorthQueryProductBranchLease,
     pub request: &'a WorthQueryRequestScope,
@@ -178,7 +177,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         phase: &'run WorthQueryAdvancementPhase<'phase>,
         coordination: &'a crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'a>,
         application: &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
-        outer_application: Option<&'a (dyn std::any::Any + Send + Sync)>,
         principal: Option<&'a WorthQueryAuthenticatedExternalPrincipal<S>>,
         before: &'a crate::basis::WorthQueryProductBranchLease,
         request: &'a WorthQueryRequestScope,
@@ -208,7 +206,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             phase,
             coordination,
             application,
-            outer_application,
             principal,
             before,
             request,
@@ -257,7 +254,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         support: crate::domain_computation::primary_graph::provider::CandidateReadSupport,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         self.application
-            .runtime
             .primary_provider
             .retain_candidate_read_support(
                 execution,
@@ -278,7 +274,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         >,
     ) -> Result<Vec<usize>, WorthQueryOutputDemandDenial> {
         self.application
-            .runtime
             .primary_provider
             .refresh_outgoing_read_support(execution, &self.root, self.before, current)
             .map_err(execution::denial::candidate_support_denied)
@@ -309,7 +304,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 unreachable!("whole candidate prepares each writer before World")
             };
             let completion = prepared.completion();
-            let provider = &self.application.runtime.primary_provider;
+            let provider = &self.application.primary_provider;
             let effected = unpublished.is_some()
                 || prepared.has_original_completion()
                 || provider

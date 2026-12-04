@@ -30,7 +30,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             >,
         Input: Clone + serde::Serialize + Send + Sync + 'static,
     {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
         self.settle_recovery_custody(&execution)?;
         let read = self
@@ -53,12 +53,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .durable()
             .ok_or_else(|| Denial::new(Kind::ForeignRuntime))?
             .selected_commit();
-        let owner = &self.runtime.product_runtime.owner_ref();
+        let owner = &self.product_runtime.owner_ref();
         if owner.owner_identity().durable() != Some(durable.owner()) {
             return Err(Denial::new(Kind::ForeignRuntime));
         }
         let material = self
-            .runtime
             .primary_provider
             .observe_correction_material(
                 original.commit_reference(),
@@ -94,7 +93,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 worth_runtime_world::facade::WorldReadmittedPublicationDenial::NotReadmitted,
             )) => {
                 let observed = self
-                    .runtime
                     .primary_provider
                     .observe_home_publication_for_receipt(
                         &execution,
@@ -171,13 +169,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let observed = outbox
             .as_ref()
             .and_then(|outbox| {
-                self.runtime
+                self.aftermath
                     .dispatch_journal
                     .custody(outbox.record().correlation().digest())
             })
             .and_then(|custody| custody.observation());
         let expiry = match self
-            .runtime
+            .aftermath
             .dispatch_journal
             .recorded_recovery_claim(&durable)
             .map_err(Denial::journal)?
@@ -191,14 +189,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             Some(_) | None => {
                 crate::domain_computation::application_aftermath::recovery_handle::expiry_deadline(
-                    self.runtime.recovery_handles.clock(),
+                    self.aftermath.recovery_handles.clock(),
                 )?
                 .ok_or_else(|| Denial::new(Kind::Expired))?
             }
         };
         let mut binding = WorthQueryRecoveryHandleBinding::from_readmitted(
-            self.runtime
-                .primary_provider
+            self.primary_provider
                 .graph_ref()
                 .relational_runtime_instance_id(),
             admission,
@@ -215,7 +212,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 binding,
                 slot,
                 admission.canonical_work(),
-                self.runtime.recovery_handles.clone(),
+                self.aftermath.recovery_handles.clone(),
             ),
         )
     }

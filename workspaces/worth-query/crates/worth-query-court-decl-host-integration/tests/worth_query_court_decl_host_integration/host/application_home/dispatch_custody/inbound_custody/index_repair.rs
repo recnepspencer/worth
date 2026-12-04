@@ -18,7 +18,6 @@ fn a_reopened_terminal_index_rebuilds_from_actual_sources_and_preserves_duplicat
     let route = Route::install(&home, "repair-audience");
     assert_eq!(route.message(&owners, &effect, 61), body);
     home.primary_graph()
-        .runtime_for_test()
         .primary_provider_for_test()
         .destroy_completed_inbound_index_for_test();
     assert!(home
@@ -73,7 +72,6 @@ fn a_callback_completed_after_reopen_and_dispatch_retirement_rebuilds_the_termin
         1
     );
     home.primary_graph()
-        .runtime_for_test()
         .primary_provider_for_test()
         .destroy_completed_inbound_index_for_test();
     assert!(home

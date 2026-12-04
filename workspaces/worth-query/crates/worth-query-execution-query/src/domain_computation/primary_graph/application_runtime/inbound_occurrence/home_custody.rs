@@ -16,7 +16,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<(), Denial> {
         loop {
             let cursor = self
-                .runtime
+                .aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
@@ -26,7 +26,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             };
             let owner = self.read_recorded_inbound_owner(execution, &recorded.accepted)?;
             self.restore_recorded_inbound(driver, execution, &recorded, owner)?;
-            self.runtime
+            self.aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())

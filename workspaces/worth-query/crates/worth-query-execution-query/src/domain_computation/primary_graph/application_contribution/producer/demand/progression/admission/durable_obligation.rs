@@ -104,7 +104,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             let recorded_basis = recording.basis();
             _pin_guards.reserve(1 + sources.len());
             let basis_guard = match self
-                .runtime
+                .outputs
                 .recovered_outputs
                 .try_retain_obligation_basis_in_flight(
                     recorded_basis,
@@ -130,7 +130,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                         });
                     match resolved {
                         Ok(observation) => self
-                            .runtime
+                            .outputs
                             .recovered_outputs
                             .pin_obligation_basis_in_flight(
                                 recorded_basis,
@@ -153,14 +153,14 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                                 observation.selected_commit().ordinal(),
                             );
                             basis_override = Some(live_basis);
-                            self.runtime
+                            self.outputs
                                 .recovered_outputs
                                 .try_retain_obligation_basis_in_flight(
                                     live_basis,
                                     Arc::clone(&recording.history),
                                 )
                                 .unwrap_or_else(|| {
-                                    self.runtime
+                                    self.outputs
                                         .recovered_outputs
                                         .pin_obligation_basis_in_flight(
                                             live_basis,
@@ -176,7 +176,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             _pin_guards.push(basis_guard);
             for commit in &sources {
                 let guard = match self
-                    .runtime
+                    .outputs
                     .recovered_outputs
                     .try_retain_obligation_basis_in_flight(*commit, Arc::clone(&recording.history))
                 {
@@ -198,7 +198,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                                     &recording.branch,
                                 )
                             })?;
-                        self.runtime
+                        self.outputs
                             .recovered_outputs
                             .pin_obligation_basis_in_flight(
                                 *commit,

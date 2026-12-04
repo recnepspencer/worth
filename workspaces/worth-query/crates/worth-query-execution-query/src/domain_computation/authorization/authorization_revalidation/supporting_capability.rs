@@ -92,12 +92,7 @@ where
             != installed.capability_authority_identity().as_ref()
             || !supporting
                 .decision()
-                .remains_current_in(
-                    execution,
-                    runtime,
-                    snapshot,
-                    self.runtime.authorization.bridge(),
-                )
+                .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
                 .map_err(|cause| {
                     worth_query_execution_runtime::facade::relational_read_denial(
                         cause,
@@ -113,7 +108,7 @@ where
                 session: supporting.decision().session_identity(),
                 relational: runtime,
                 snapshot,
-                bridge: self.runtime.authorization.bridge(),
+                bridge: self.authorization.bridge(),
                 installed,
                 request: supporting.request(),
                 sample: &sample,

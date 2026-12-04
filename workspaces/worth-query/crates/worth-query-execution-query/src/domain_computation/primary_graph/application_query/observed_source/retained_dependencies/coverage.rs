@@ -67,7 +67,6 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         let mut verification = RetainedFactVerification::new(execution, relational, snapshot, None);
         let owner = &self
             .application()
-            .runtime
             .primary_provider
             .graph_ref()
             .source_owner_ref()
@@ -78,11 +77,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 .check_live()
                 .map_err(storage)?;
             let prepared = source.admit_fact_materialization(
-                self.application()
-                    .runtime
-                    .primary_provider
-                    .graph_ref()
-                    .layout_ref(),
+                self.application().primary_provider.graph_ref().layout_ref(),
                 &source.query_identifier(),
                 SourceFactExpansionControl::in_request(*execution, None),
             )?;

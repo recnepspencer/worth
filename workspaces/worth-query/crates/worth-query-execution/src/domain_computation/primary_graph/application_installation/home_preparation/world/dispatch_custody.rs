@@ -3,7 +3,7 @@ use super::*;
 use crate::domain_computation::application_aftermath::dispatch_journal::{
     QueryDispatchJournalDenial as Denial, QueryDispatchMedium,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Program: 'static>
@@ -24,20 +24,17 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         let application = self.runtime.runtime();
         if application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .readmit_dispatch_outboxes(
                 execution,
                 &application
                     .inner
-                    .runtime
-                    .product_runtime_ref()
+                    .product_runtime
                     .owner_ref()
                     .observation_port(),
                 &application
                     .inner
-                    .runtime
-                    .product_runtime_ref()
+                    .product_runtime
                     .owner_ref()
                     .inspection_port(),
                 continuable_native,
@@ -64,8 +61,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         let application = self.runtime.runtime();
         let owner = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .owner_identity();
         if owner.durable().map(|owner| owner.home()) != Some(dispatch.home()) {
@@ -75,13 +71,12 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         if fence.admit(dispatch.incarnation().fence()).is_err() {
             return Err(Denial::StaleIncarnation);
         }
-        let admission = application.inner.runtime.dispatch_journal_ref().readmit(
+        let admission = (&application.inner.aftermath.dispatch_journal).readmit(
             dispatch,
             execution,
             application
                 .inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .dispatch_readmission_catalog(),
         )?;
         match self.dispatch_custody_admission.get() {

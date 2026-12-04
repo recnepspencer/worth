@@ -1,7 +1,7 @@
 //! Bounded host observation of actual Native reservations, including refusals.
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_relational::facade::inspection::{
@@ -27,11 +27,10 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static>
         maximum_records: usize,
         policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<RecordReservationObservation, WorthQueryRecordReservationObservationDenial> {
-        let execution = execution_request_for(phase, self.inner.runtime.product_runtime_ref())
+        let execution = execution_request_for(phase, &self.inner.product_runtime)
             .map_err(WorthQueryRecordReservationObservationDenial::ForeignPhase)?;
         self.inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {
                 runtime

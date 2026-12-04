@@ -51,7 +51,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<RelationalMvccCostScope, WorthQueryRetainedStorageDiagnosticsDenial> {
         use WorthQueryRetainedStorageDiagnosticsDenial as Denial;
         let execution = phase
-            .checked_execution_request_for(&self.runtime.product_runtime)
+            .checked_execution_request_for(&self.product_runtime)
             .map_err(Denial::Advancement)?;
         let selected = self
             .on_branch(branch)
@@ -59,7 +59,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(Denial::Branch)?;
         let identity = selected.product().relational_basis().identity().clone();
         Ok(self
-            .runtime
             .primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {
@@ -74,10 +73,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<RelationalMvccCounterObservation, WorthQueryRetainedStorageDiagnosticsDenial> {
         use WorthQueryRetainedStorageDiagnosticsDenial as Denial;
         let execution = phase
-            .checked_execution_request_for(&self.runtime.product_runtime)
+            .checked_execution_request_for(&self.product_runtime)
             .map_err(Denial::Advancement)?;
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {
                 runtime.observe_mvcc_counters(baseline)
@@ -92,10 +90,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
         use WorthQueryRetainedStorageDiagnosticsDenial as Denial;
         let execution = phase
-            .checked_execution_request_for(&self.runtime.product_runtime)
+            .checked_execution_request_for(&self.product_runtime)
             .map_err(Denial::Advancement)?;
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {
                 runtime

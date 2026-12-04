@@ -55,7 +55,7 @@ where
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "output-demand-phase")),
         };
@@ -121,7 +121,7 @@ where
             denial(kind, Family::IDENTITY)
                 .with_recovery_posture(WorthQueryOutputDemandRecoveryPosture::Retryable)
         };
-        if observed_source.runtime_authority() != self.runtime.authority_identity().as_u64()
+        if observed_source.runtime_authority() != self.authority_identity().as_u64()
             || observed_source.schema_binding() != self.installed_schema.binding_identity()
             || !matches!(
                 &observed_source.selection(),
@@ -140,7 +140,6 @@ where
         )?;
         let limits = self.output_demand_resource_profile().constrain(limits);
         let owner = &self
-            .runtime
             .primary_provider
             .graph_ref()
             .source_owner_ref()
@@ -150,14 +149,13 @@ where
 
         let observation = at.product().observation();
         let outputs = self
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .outputs_at_observation(
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 &self.installed_schema.binding_identity(),
                 WorthQueryOperationScopeEntityBinding::from_entity(observed_source.source_root()),
                 observation,
@@ -201,7 +199,7 @@ where
                 continue;
             };
             let verified = self
-                .runtime.primary_provider
+                .primary_provider
                 .graph_ref()
                 .with_runtime(execution, |relational| {
                     let unavailable =
@@ -292,12 +290,12 @@ where
         )?;
 
         let observed_source = self
-            .runtime
+            .outputs
             .output_demands
             .retain_readmission_source(observed_source, limits, None)?
             .without_row();
         Ok(WorthQueryAdmittedOutputDemand {
-            runtime_authority: self.runtime.authority_identity().as_u64(),
+            runtime_authority: self.authority_identity().as_u64(),
             schema_binding: self.installed_schema.binding_identity(),
             selected,
             installed_entry,

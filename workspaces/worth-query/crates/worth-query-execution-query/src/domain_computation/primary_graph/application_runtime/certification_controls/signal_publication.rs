@@ -27,7 +27,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &'runtime WorthQueryRequestScope,
     ) -> impl FnOnce() -> ConsumedCompositePublication + 'runtime {
         let selected = self
-            .runtime
             .product_runtime
             .admit_product_occurrence(branch.occurrence())
             .expect("the contender starts from a genuinely admitted product");
@@ -35,9 +34,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let control = binding
             .request_control(request)
             .expect("the contender uses its installed clock");
-        let publication = self.runtime.product_runtime.owner_ref().publication_port();
+        let publication = self.product_runtime.owner_ref().publication_port();
         let prepared = self
-            .runtime
             .product_runtime
             .owner_ref()
             .owner_identity()
@@ -55,7 +53,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             });
         move || {
             self.with_application_advancement(request, |phase| {
-                let execution = execution_request_for(&phase, &self.runtime.product_runtime)
+                let execution = execution_request_for(&phase, &self.product_runtime)
                     .expect("the contender uses this runtime's request execution");
                 let Some(prepared) = prepared else {
                     let selected = self

@@ -8,7 +8,7 @@
 
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::equality_type_id::EqualityTypeId as TypeId;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -97,22 +97,20 @@ where
         Source: WorthQueryApplicationRequiredOutputSource<Schema, RootConnection<Schema, Root>>,
         Source::Input: Clone + Send + Sync + 'static,
     {
-        let phase_request = match execution_request_for(
-            phase,
-            self.backing.runtime().inner.runtime.product_runtime_ref(),
-        ) {
-            Ok(request) => request,
-            Err(cause) => {
-                return Ok((
-                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome(),
-                    None,
-                    None,
-                ))
-            }
-        };
+        let phase_request =
+            match execution_request_for(phase, &self.backing.runtime().inner.product_runtime) {
+                Ok(request) => request,
+                Err(cause) => {
+                    return Ok((
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
+                            cause,
+                        )
+                        .into_commit_outcome(),
+                        None,
+                        None,
+                    ))
+                }
+            };
         let execution = &phase_request;
 
         let root = TypeId::of::<Root>();
@@ -164,22 +162,20 @@ where
             WorthQueryApplicationDiscoveredOutputConnection<Schema, Source = Source>,
         Source::Input: Clone + Send + Sync + 'static,
     {
-        let phase_request = match execution_request_for(
-            phase,
-            self.backing.runtime().inner.runtime.product_runtime_ref(),
-        ) {
-            Ok(request) => request,
-            Err(cause) => {
-                return Ok((
-                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
-                        cause,
-                    )
-                    .into_commit_outcome(),
-                    None,
-                    None,
-                ))
-            }
-        };
+        let phase_request =
+            match execution_request_for(phase, &self.backing.runtime().inner.product_runtime) {
+                Ok(request) => request,
+                Err(cause) => {
+                    return Ok((
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
+                            cause,
+                        )
+                        .into_commit_outcome(),
+                        None,
+                        None,
+                    ))
+                }
+            };
         let execution = &phase_request;
 
         let root = TypeId::of::<Root>();

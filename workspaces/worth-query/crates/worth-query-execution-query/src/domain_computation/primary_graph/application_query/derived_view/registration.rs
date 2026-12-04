@@ -108,13 +108,10 @@ where
         }
         self.validate_view_source(query)?;
         self.admit_current_view_product(product)?;
-        let graph = self
-            .runtime
-            .primary_graph()
-            .ok_or(Denial::ForeignApplication)?;
+        let graph = self.primary_graph().ok_or(Denial::ForeignApplication)?;
         let observation = product.observation();
         let state = Arc::new(ManagedDerivedViewState::new(
-            self.runtime.authority_identity().as_u64(),
+            self.authority_identity().as_u64(),
             self.installed_schema.binding_identity().clone(),
             query.identity().clone(),
             entry_query,
@@ -124,8 +121,7 @@ where
             observation.lifecycle_incarnation(),
             observation.selected_commit().clone(),
             limits,
-            self.runtime
-                .bridge
+            self.bridge
                 .ordinary()
                 .scoped_recipe_owner(product.relational_basis().identity().branch_id())
                 .map_err(|_| Denial::ForeignApplication)?,
@@ -174,14 +170,13 @@ where
     where
         Value: WorthQueryManagedDerivedValue,
     {
-        if view.state.runtime_authority != self.runtime.authority_identity().as_u64() {
+        if view.state.runtime_authority != self.authority_identity().as_u64() {
             return Err(Denial::ForeignApplication);
         }
         if view.state.binding != self.installed_schema.binding_identity() {
             return Err(Denial::ForeignInstallation);
         }
         let current = self
-            .runtime
             .product_runtime
             .with_product_observation(&view.state.product_branch, |observation| {
                 Ok((
@@ -289,10 +284,7 @@ where
         if source.selected_product_commit() != Some(product.selected_commit()) {
             return Err(Denial::StaleSource);
         }
-        let graph = self
-            .runtime
-            .primary_graph()
-            .ok_or(Denial::ForeignApplication)?;
+        let graph = self.primary_graph().ok_or(Denial::ForeignApplication)?;
         let facts = source
             .retained_checkpoint_facts(
                 graph.layout_ref(),
@@ -311,7 +303,7 @@ where
     where
         Value: WorthQueryManagedDerivedValue,
     {
-        if view.state.runtime_authority != self.runtime.authority_identity().as_u64() {
+        if view.state.runtime_authority != self.authority_identity().as_u64() {
             return Err(Denial::ForeignApplication);
         }
         if view.state.binding != self.installed_schema.binding_identity() {
@@ -335,7 +327,6 @@ where
         product: &WorthQueryProductBranchLease,
     ) -> Result<(), Denial> {
         let current = self
-            .runtime
             .product_runtime
             .with_product_observation(product.branch_identity(), |observation| {
                 Ok((

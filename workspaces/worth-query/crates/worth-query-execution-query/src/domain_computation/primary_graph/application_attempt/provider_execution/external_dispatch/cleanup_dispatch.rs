@@ -35,23 +35,22 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         {
             return Err(Denial::TimedOut);
         }
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|denial| Denial::ExecutionDenied(denial.into()))?;
         let original = receipt
             .original()
             .ok_or(Denial::OriginalNotOwned)?
             .original();
-        if original.original_authority().runtime_authority() != self.runtime.authority_identity() {
+        if original.original_authority().runtime_authority() != self.authority_identity() {
             return Err(Denial::ForeignRuntime);
         }
         let committed = self
-            .runtime
             .primary_provider
             .original_attempt_dispatch_outbox(&execution, original)
             .map_err(Denial::OwnerReadDenied)?
             .ok_or(Denial::OriginalNotOwned)?;
         let transport = self
-            .runtime
+            .aftermath
             .external_effect_transport
             .get()
             .ok_or(Denial::TransportNotInstalled)?;

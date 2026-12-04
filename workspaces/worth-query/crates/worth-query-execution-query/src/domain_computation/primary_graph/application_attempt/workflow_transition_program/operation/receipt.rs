@@ -23,7 +23,8 @@ where
 {
     if required.operation() != Binding::Operation::IDENTIFIER
         || required.binding() != Some(Binding::IDENTITY)
-        || required.workflow_execution_requirements() != &Binding::WORKFLOW_POSTURE.execution_requirements()
+        || required.workflow_execution_requirements()
+            != &Binding::WORKFLOW_POSTURE.execution_requirements()
         || required.input_type() != Binding::InputBinding::IDENTITY.as_str()
     {
         return Err(mismatch(required.node_path()));
@@ -38,7 +39,7 @@ where
         .map_err(|_| mismatch(required.node_path()))?;
     let scope = receipt.authority_binding().principal_scope().scope();
     let receipt_idempotency = receipt.authority_binding().idempotency_binding();
-    if receipt.runtime_authority() != runtime.runtime.authority_identity()
+    if receipt.runtime_authority() != runtime.authority_identity()
         || receipt
             .authority_binding()
             .principal_scope()

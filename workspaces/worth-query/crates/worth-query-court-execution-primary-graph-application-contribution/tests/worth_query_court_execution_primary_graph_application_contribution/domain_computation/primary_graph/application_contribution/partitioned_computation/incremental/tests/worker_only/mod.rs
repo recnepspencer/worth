@@ -103,7 +103,7 @@ pub fn native_attempt<Owned: TestOwner>(
             let phase_custody = phase.test_host_request_for_test();
             let admission = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::application_contribution::partitioned_computation::incremental::tests::projected_attempt::admit(world, &request, &phase);
             let execution = phase
-                .execution_for_for_test((*world.application.runtime_for_test()).product_runtime_for_test())
+                .execution_for_for_test(world.application.product_runtime_for_test())
                 .unwrap();
             assert!(!execution.has_accounting_for_test());
             let allocation = execution.allocation_policy_for_test().unwrap();
@@ -275,9 +275,8 @@ fn worker_only_partition_run_retains_facts_reuses_and_observes_a_real_source_edi
         })
         .unwrap();
     let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
-    let locator = (*(*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-        .graph_for_test())
-    .layout_for_test())
+    let locator = (*(*(*world.application.primary_provider_for_test()).graph_for_test())
+        .layout_for_test())
     .field_locator_for_test(field.entity(), field.aspect(), field.field())
     .unwrap()
     .clone();
@@ -287,7 +286,7 @@ fn worker_only_partition_run_retains_facts_reuses_and_observes_a_real_source_edi
         .application
         .with_application_advancement(&request, |phase| {
             let execution = phase
-                .execution_for_for_test((*world.application.runtime_for_test()).product_runtime_for_test())
+                .execution_for_for_test(world.application.product_runtime_for_test())
                 .unwrap();
             assert!(!execution.has_accounting_for_test());
             let execution = execution.execution_request().unwrap();

@@ -34,14 +34,13 @@ where
         Result<(), TransactionCommitError>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.product_runtime)?;
         let selected = self
             .on_branch(instance.branch())
             .select(phase)
             .expect("the workflow instance branch remains admitted");
         let (_, product, application_basis) = selected.into_parts();
         let handle = self
-            .runtime
             .primary_graph()
             .expect("the application retains its primary graph")
             .integration_handle();
@@ -89,14 +88,13 @@ where
         Result<(), TransactionCommitError>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.product_runtime)?;
         let selected = self
             .on_branch(instance.branch())
             .select(phase)
             .expect("the workflow instance branch remains admitted");
         let (_, product, application_basis) = selected.into_parts();
         let handle = self
-            .runtime
             .primary_graph()
             .expect("the application retains its primary graph")
             .integration_handle();

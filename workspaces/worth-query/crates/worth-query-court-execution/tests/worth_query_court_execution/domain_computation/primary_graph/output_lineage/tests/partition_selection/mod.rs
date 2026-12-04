@@ -36,9 +36,7 @@ pub fn unrelated_partition_selection(population: u64) {
         .expect("the fixture's default product occurrence is live");
     let observation = product.observation_for_test();
     let occurrence = observation.lifecycle_incarnation();
-    let runtime_authority = (*world.application.runtime_for_test())
-        .authority_identity_for_test()
-        .as_u64();
+    let runtime_authority = world.application.authority_identity_for_test().as_u64();
     let schema = (*world.application.installed_schema_for_test()).binding_identity();
     let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(
         worth_relational::facade::identity::EntityId::new(
@@ -249,9 +247,7 @@ fn fork_selection_uses_ancestor_partition_and_retirement_prunes_its_locator() {
     else {
         panic!("the product owner must create the fork");
     };
-    let runtime_authority = (*world.application.runtime_for_test())
-        .authority_identity_for_test()
-        .as_u64();
+    let runtime_authority = world.application.authority_identity_for_test().as_u64();
     let schema = (*world.application.installed_schema_for_test()).binding_identity();
     let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(
         worth_relational::facade::identity::EntityId::new(

@@ -20,7 +20,7 @@ use crate::domain_computation::primary_graph::{
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[doc(hidden)]
     pub fn registry_row_count_for_test(&self) -> usize {
-        self.runtime
+        self.outputs
             .output_demands
             .state
             .lock()
@@ -36,7 +36,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
 
     #[doc(hidden)]
     pub fn leave_one_readiness_attempt_for_test(&self) {
-        self.runtime
+        self.outputs
             .next_output_producer_attempt
             .store(u64::MAX - 1, std::sync::atomic::Ordering::Relaxed);
     }
@@ -47,7 +47,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         root: Root,
     ) -> Vec<(String, Option<WorthQueryOutputDemandDenialKind>)> {
         let state = self
-            .runtime
+            .outputs
             .output_demands
             .state
             .lock()
@@ -63,7 +63,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[doc(hidden)]
     pub fn queued_required_work_for_test(&self) -> usize {
         let queue = self
-            .runtime
+            .outputs
             .output_demands
             .state
             .lock()
@@ -76,7 +76,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[doc(hidden)]
     pub fn published_required_rows_for_test(&self) -> Vec<(String, usize, bool, String)> {
         let state = self
-            .runtime
+            .outputs
             .output_demands
             .state
             .lock()
@@ -117,7 +117,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[doc(hidden)]
     pub fn queued_required_rows_for_root_for_test(&self, root: Root) -> Vec<String> {
         let queue = self
-            .runtime
+            .outputs
             .output_demands
             .state
             .lock()
@@ -151,7 +151,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
 
     #[doc(hidden)]
     pub fn entered_required_selection_is_frozen_for_test(&self) -> Option<bool> {
-        self.runtime
+        self.outputs
             .output_demands
             .state
             .lock()
@@ -161,7 +161,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
 
     #[doc(hidden)]
     pub fn undelivered_publication_counts_for_test(&self) -> (usize, usize) {
-        let state = self.runtime.output_demands.state.lock().unwrap();
+        let state = self.outputs.output_demands.state.lock().unwrap();
         (
             state.records.publication_count_for_test(),
             state
@@ -198,6 +198,6 @@ impl<S: worth_query_installation::facade::ApplicationSchema>
         WorthQueryDiscoveredRetentionReservationForTest,
         WorthQueryDiscoveredRetentionControlDenial,
     > {
-        self.runtime.output_demands.arm_retention_reservation()
+        self.outputs.output_demands.arm_retention_reservation()
     }
 }

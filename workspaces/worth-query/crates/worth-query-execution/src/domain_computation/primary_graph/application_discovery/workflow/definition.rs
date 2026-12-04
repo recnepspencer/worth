@@ -4,7 +4,7 @@ use super::*;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryWorkflowVocabulary;
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -73,15 +73,11 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             .map_err(Denial::Installation)?;
 
         let _access = admit(self, phase, &binding, principal, input, request)?;
-        let execution = execution_request_for(
-            phase,
-            self.application().inner.runtime.product_runtime_ref(),
-        )
-        .map_err(Denial::Phase)?;
+        let execution = execution_request_for(phase, &self.application().inner.product_runtime)
+            .map_err(Denial::Phase)?;
         let graph = self
             .application()
             .inner
-            .runtime
             .primary_graph()
             .ok_or(Denial::BasisUnavailable)?;
         let result = graph

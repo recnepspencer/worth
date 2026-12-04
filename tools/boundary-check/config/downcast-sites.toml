@@ -806,12 +806,6 @@ owner = "worth-query-execution-runtime"
 reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
 
 [[sites]]
-path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_contribution/authored_edit.rs"
-site = "adapt_admit::any.downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<S>>()#1"
-owner = "worth-query-execution"
-reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
-
-[[sites]]
 path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/home_preparation/transition/target_sources.rs"
 site = "attach_home_transition_sources::).downcast::<ManagedDerivedViewRegistry>()#1"
 owner = "worth-query-execution"

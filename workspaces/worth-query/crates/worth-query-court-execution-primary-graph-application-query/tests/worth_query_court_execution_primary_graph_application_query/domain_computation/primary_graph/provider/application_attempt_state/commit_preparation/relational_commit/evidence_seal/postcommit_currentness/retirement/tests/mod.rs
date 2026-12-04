@@ -110,9 +110,7 @@ pub fn reads(
         )
         .unwrap()
         .entity_id_for_test();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let identity = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity");
     let note = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote");
     let kind = (*graph.layout_for_test())
@@ -258,7 +256,8 @@ pub fn rebase_current(
     retired: &BTreeSet<EntityId>,
 ) -> Option<Vec<Fact>> {
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()
@@ -279,9 +278,8 @@ pub fn normal_rebase(
     facts: Vec<Fact>,
 ) -> worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_checkpoint::facts::payload::FactPayload{
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    (*world
+    world
         .application
-        .runtime_for_test())
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()
@@ -306,7 +304,8 @@ pub fn selection(
     facts: &(impl FactSequence + ?Sized),
 ) -> bool {
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()

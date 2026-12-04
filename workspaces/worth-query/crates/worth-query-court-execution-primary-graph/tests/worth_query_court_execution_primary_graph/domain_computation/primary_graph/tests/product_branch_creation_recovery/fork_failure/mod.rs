@@ -19,10 +19,10 @@ pub fn create(
     String,
 ) {
     let root = world.application.current_world();
-    let source = (*(*world.application.runtime_for_test()).product_runtime_for_test())
+    let source = (*world.application.product_runtime_for_test())
         .admit_product_occurrence_for_test(root.occurrence_for_test())
         .expect("the root occurrence remains selectable");
-    let product = (*world.application.runtime_for_test()).product_runtime_for_test();
+    let product = world.application.product_runtime_for_test();
     let before_fixture = product.public_branch_name_frontier_for_test().unwrap();
     let after_fixture = before_fixture.checked_add(1).unwrap();
     let occupied_signal = worth_signal::facade::branch::validate_signal_branch_name(format!(
@@ -41,7 +41,7 @@ pub fn create(
     .expect("the owner-driven collision fixture is valid");
     let cancellation = RuntimeWorldCancellationSource::new();
     let WorthQueryProductBranchCreationOutcome::Performed(occupied) =
-        (*(*world.application.runtime_for_test()).product_runtime_for_test())
+        (*world.application.product_runtime_for_test())
             .create_product_branch_for_test(execution, &source, None, intent, &cancellation.token())
             .expect("the real Signal destination is occupied through World")
     else {

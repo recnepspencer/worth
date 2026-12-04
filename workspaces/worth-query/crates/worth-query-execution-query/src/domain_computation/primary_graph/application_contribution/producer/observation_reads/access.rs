@@ -101,7 +101,6 @@ impl<S: ApplicationSchema> ProducerPredecessorReadAccess<S> {
     > {
         use WorthQueryProducerObservationReadDenial as Denial;
         let graph = application
-            .runtime
             .primary_graph()
             .ok_or(Denial::PredecessorMismatch)?;
         let publisher = graph

@@ -61,7 +61,7 @@ fn cancelled_cleanup_preserves_the_interleaved_peer() {
                 progress_application_commit(
                     &phase.borrowed_request_for_test(),
                     phase,
-                    &world.application,
+                    world.application.settlement_assembly_runtime_for_test(),
                     victim,
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                     None,

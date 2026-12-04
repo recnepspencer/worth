@@ -56,7 +56,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Value: WorthQueryManagedDerivedValue,
         Link: Eq,
     {
-        let request = execution_request_for(phase, &self.runtime.product_runtime)
+        let request = execution_request_for(phase, &self.product_runtime)
             .map_err(|_| Denial::ForeignApplication)?;
         request
             .run(ExecutionWorkCeiling::new(request.work_ceiling()), |lease| {

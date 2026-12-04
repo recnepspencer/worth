@@ -22,7 +22,6 @@ use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 mod reader;
 
@@ -141,7 +140,7 @@ pub fn admit_inspection<Schema: ApplicationSchema>(
     grant: &WorthQueryDisclosureGrant<'_, Schema>,
     reaches: &[WorthQueryReachKey],
 ) -> Result<WorthQueryInspection, Denial> {
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let layout = provider.graph_ref().layout_ref();
     let shown = match grant.whole {
         true => Projection::Whole,

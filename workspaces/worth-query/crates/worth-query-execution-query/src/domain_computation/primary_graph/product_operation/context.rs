@@ -47,7 +47,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
     ) -> &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime
     {
-        &self.runtime.product_runtime
+        &self.product_runtime
     }
 
     pub fn select_product_branch(
@@ -60,9 +60,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     > {
         self.on_product(
             execution,
-            self.runtime
-                .product_runtime
-                .admit_product_branch(identity)?,
+            self.product_runtime.admit_product_branch(identity)?,
         )
     }
 
@@ -107,7 +105,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         ) -> Result<(), Stop>,
     ) -> Result<WorthQuerySelectedProductOperation<'_, Schema>, Stop> {
         if product.observation().owner_identity()
-            != self.runtime.product_runtime.owner_ref().owner_identity()
+            != self.product_runtime.owner_ref().owner_identity()
         {
             return Err(WorthQueryProductBranchAdmissionDenial::Refused(
                 AdmissionRefusal::ForeignOwner,
@@ -149,7 +147,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         WorthQueryProductBranchAdmissionDenial,
     > {
         if product.observation().owner_identity()
-            != self.runtime.product_runtime.owner_ref().owner_identity()
+            != self.product_runtime.owner_ref().owner_identity()
         {
             return Err(WorthQueryProductBranchAdmissionDenial::Refused(
                 AdmissionRefusal::ForeignOwner,
@@ -194,12 +192,14 @@ where
         ) -> Result<(), Stop>,
     ) -> Result<WorthQuerySelectedProductOperation<'runtime, Schema>, Stop> {
         let application = self.application;
-        let product = application.admit_with_observation_room(|| {
-            application
-                .runtime
-                .product_runtime
-                .admit_product_occurrence(self.branch.occurrence())
-        })?;
+        let product = application
+            .outputs
+            .output_demands
+            .admit_with_observation_room(|| {
+                application
+                    .product_runtime
+                    .admit_product_occurrence(self.branch.occurrence())
+            })?;
         let mut selected =
             application.on_product_with_basis_admission(request, product, before_basis)?;
         selected
@@ -221,12 +221,14 @@ where
         ) -> Result<(), Stop>,
     ) -> Result<WorthQuerySelectedProductOperation<'runtime, Schema>, Stop> {
         let application = self.application;
-        let product = application.admit_with_observation_room(|| {
-            application
-                .runtime
-                .product_runtime
-                .admit_retained_product_observation(pinned)
-        })?;
+        let product = application
+            .outputs
+            .output_demands
+            .admit_with_observation_room(|| {
+                application
+                    .product_runtime
+                    .admit_retained_product_observation(pinned)
+            })?;
         application.on_product_with_basis_admission(request, product, before_basis)
     }
 
@@ -237,8 +239,8 @@ where
         WorthQuerySelectedProductOperation<'runtime, Schema>,
         WorthQueryProductBranchAdmissionDenial,
     > {
-        let request = execution_request_for(phase, &self.application.runtime.product_runtime)
-            .map_err(|_| {
+        let request =
+            execution_request_for(phase, &self.application.product_runtime).map_err(|_| {
                 WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
             })?;
         self.select_with_request(&request)
@@ -254,12 +256,14 @@ where
         let application = self.application;
         let mut selected = application.on_product(
             request,
-            application.admit_with_observation_room(|| {
-                application
-                    .runtime
-                    .product_runtime
-                    .admit_product_occurrence(self.branch.occurrence())
-            })?,
+            application
+                .outputs
+                .output_demands
+                .admit_with_observation_room(|| {
+                    application
+                        .product_runtime
+                        .admit_product_occurrence(self.branch.occurrence())
+                })?,
         )?;
         selected
             .basis

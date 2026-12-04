@@ -99,7 +99,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
     ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryOutputReadCloseDenial> {
         use crate::domain_computation::primary_graph::WorthQueryOutputReadCloseDenial as Denial;
         let Some((claim, checkpoint)) = self
-            .runtime
+            .outputs
             .output_demands
             .begin_unpublished_close(interest)?
         else {
@@ -108,7 +108,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         let mut loan = PublicationLoan::new(checkpoint, |checkpoint| {
             use crate::domain_computation::primary_graph::application_output_demand::CheckpointFinishStop;
             match self
-                .runtime
+                .outputs
                 .output_demands
                 .finish_checkpoint_owned(interest, claim, checkpoint, None)
             {

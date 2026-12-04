@@ -16,7 +16,7 @@ where
     where
         Schema: ApplicationSchema,
     {
-        match self.runtime_authority_for(receiver.runtime.product_runtime.owner_ref().owner_identity()) {
+        match self.runtime_authority_for(receiver.product_runtime.owner_ref().owner_identity()) {
             Ok(_) | Err(worth_proof::HomeIncarnationDenial::ForeignHome) => Ok(()),
             Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => Err(
                 worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
@@ -36,16 +36,9 @@ where
     where
         Schema: ApplicationSchema,
     {
-        self.runtime_authority_for(
-            receiver
-                .runtime
-                .product_runtime
-                .owner_ref()
-                .owner_identity(),
-        )
-        .ok()?;
+        self.runtime_authority_for(receiver.product_runtime.owner_ref().owner_identity())
+            .ok()?;
         receiver
-            .runtime
             .product_runtime
             .admit_product_occurrence(self.product.occurrence())
             .ok()

@@ -9,14 +9,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     pub fn runtime_clock(
         &self,
     ) -> &crate::domain_computation::runtime_time::WorthQueryRuntimeClock {
-        &self.runtime.authorization_clock
+        &self.inner.authorization_clock
     }
 
     /// Keeps only the process funding authority alive while the Home is consumed.
     pub fn execution_authority_handle(
         &self,
     ) -> Option<std::sync::Arc<worth_execution::ExecutionAuthority>> {
-        self.runtime
+        self.inner
             .product_runtime
             .owner_ref()
             .publication_port()
@@ -36,7 +36,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         request: LeaseRequest,
     ) -> Result<ExecutionResourceLease<'_>, WorthQueryExecutionLeaseDenial> {
-        self.runtime
+        self.inner
             .product_runtime
             .owner_ref()
             .execution_authority()
@@ -50,7 +50,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     pub fn installed_execution_policy(
         &self,
     ) -> Option<worth_foundational::facade::ExecutionRequestPolicy> {
-        self.runtime
+        self.inner
             .product_runtime
             .owner_ref()
             .publication_port()

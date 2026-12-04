@@ -17,7 +17,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         record: &WorthQueryDispatchOutboxRecord,
     ) -> Result<DurableDispatchContact<'_>, WorthQueryExternalDispatchPreparationDenial> {
-        let journal = &self.runtime.dispatch_journal;
+        let journal = &self.aftermath.dispatch_journal;
         let attempt = if journal.is_durable() {
             Some(
                 journal
@@ -25,7 +25,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     .map_err(attempt_record_denial)?,
             )
         } else if self
-            .runtime
             .product_runtime
             .owner_ref()
             .owner_identity()
@@ -56,10 +55,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Option<
         crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchCustody,
     > {
-        self.runtime
-            .dispatch_journal
-            .custody(&worth_foundational::facade::CanonicalDigestId::new(
-                *correlation_token,
-            ))
+        self.aftermath.dispatch_journal.custody(
+            &worth_foundational::facade::CanonicalDigestId::new(*correlation_token),
+        )
     }
 }

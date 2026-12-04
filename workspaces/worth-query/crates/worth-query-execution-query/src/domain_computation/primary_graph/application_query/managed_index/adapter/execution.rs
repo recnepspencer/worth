@@ -114,7 +114,6 @@ where
         }
         let adapter: Arc<dyn InstalledIndexProvider<S, I>> = self;
         let graph = application
-            .runtime
             .primary_graph()
             .ok_or(Denial::ForeignAssociation)?;
         if graph
@@ -148,7 +147,6 @@ where
             ManagedIndexState::new(execution, association.clone(), adapter, parent, selected)
                 .map_err(Denial::Lifecycle)?;
         let graph = application
-            .runtime
             .primary_graph()
             .ok_or(Denial::ForeignAssociation)?;
         let views = graph.managed_derived_views();

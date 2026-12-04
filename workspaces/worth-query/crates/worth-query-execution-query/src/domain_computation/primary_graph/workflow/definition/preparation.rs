@@ -1,9 +1,9 @@
-use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
     application_schema::ApplicationOperationMarkerIdentity,
 };
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -73,9 +73,9 @@ where
         let application = self.application();
         admission
             .validate_installed_entry(
-                application.runtime.authority_identity(),
+                application.authority_identity(),
                 &application.installed_schema.binding_identity(),
-                &application.runtime.installed_operations,
+                &application.installed_operations,
             )
             .and_then(|()| admission.validate_current_authority())
             .map_err(|denial| WorkflowDefinitionPreparationDenial::Projection(denial.into()))?;

@@ -1,20 +1,27 @@
 //! Current authority and product basis for a prepared application commit.
 
-use super::*;
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+
+use super::{
+    commit_outcome_from_authorization_denial, denied, denied_with_detail, DenialStage,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationCommitDenial,
+    WorthQueryApplicationCommitOutcome, WorthQueryApplicationSnapshotLease,
+    WorthQueryElevationCommitCurrentness,
+};
+use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
+use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandRegistry;
+use crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 
-pub fn select_current_product<Schema: ApplicationSchema>(
-    application: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
+pub fn select_current_product(
+    product: &WorthQueryProductRuntime,
+    demands: &WorthQueryOutputDemandRegistry,
     retained: &crate::basis::WorthQueryProductBranchLease,
 ) -> Result<crate::basis::WorthQueryProductBranchLease, WorthQueryApplicationCommitOutcome> {
-    let application = application.runtime_inner();
-    application
+    demands
         .admit_with_observation_room(|| {
-            application
-                .runtime
-                .product_runtime
-                .admit_product_occurrence(retained.observation().lifecycle_incarnation())
+            product.admit_product_occurrence(retained.observation().lifecycle_incarnation())
         })
         .map_err(|denial| {
             denied_with_detail(
@@ -30,7 +37,7 @@ pub fn select_current_product<Schema: ApplicationSchema>(
 /// any further head movement. Exact-parent candidates retain their old basis.
 pub fn readmit_current_basis<Schema, Operation, Input, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    program: Option<&WorthQueryInstalledProgramSupport<Schema>>,
     admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
     retained: WorthQueryApplicationSnapshotLease,
     mut current: crate::basis::WorthQueryProductBranchLease,
@@ -58,7 +65,7 @@ pub fn readmit_current_basis<Schema, Operation, Input, Scope>(
             )
         })?;
     let current_admission = acquire_current_lease(execution, &retained, current.retained_clone())?;
-    if let Some(support) = application.program_support.as_ref() {
+    if let Some(support) = program {
         super::super::super::program_occurrence_gate::require_readmitted_program_matches(
             execution,
             support,

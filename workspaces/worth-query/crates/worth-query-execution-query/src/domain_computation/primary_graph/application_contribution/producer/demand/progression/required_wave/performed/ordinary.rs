@@ -53,14 +53,13 @@ impl PerformedMembers {
             }
 
             let candidate = runtime
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .output_lineage_ref()
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .resolve_required_settlement(
-                    runtime.runtime.authority_identity().as_u64(),
+                    runtime.authority_identity().as_u64(),
                     &runtime.installed_schema.binding_identity(),
                     completion,
                 )

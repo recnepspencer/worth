@@ -2,7 +2,8 @@
 use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
     DirectedPatchDenial, PatchDirection, PatchStanding, PatchStandingReport,
@@ -18,7 +19,7 @@ use super::{
     decision, settlement, DraftPurpose, Drafting, WorthQueryMergePolicies, WorthQueryMergePreview,
     WorthQueryMergeResolutions, WorthQuerySettledOutput, WorthQuerySettlementCouplingContext,
 };
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
+
 use {
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -89,15 +90,20 @@ pub fn patch_branch<Schema: ApplicationSchema>(
     coupling: Option<&WorthQuerySettlementCouplingContext<'_, Schema>>,
 ) -> Result<(WorthQueryPatchOutcome, super::BridgeLivePublicationWakes), Denial> {
     let _aftermath = (usage == WorthQueryPatchUse::Revert)
-        .then(|| super::custody::lock_settled_aftermath(application, target, patched.commit))
+        .then(|| {
+            super::custody::lock_settled_aftermath(
+                &application.inner.aftermath.recovery_handles,
+                &application.inner.aftermath.dispatch_journal,
+                target,
+                patched.commit,
+            )
+        })
         .transpose()?;
-    let execution =
-        phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let execution = phase.checked_execution_request_for(&application.inner.product_runtime)?;
     {
         let lane = application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .application_branch_commit_lane(target);
         let _coordination = lane.enter();
         let _custody = super::obligation_custody::lock_admitted(
@@ -185,9 +191,8 @@ pub(super) fn edge<Schema: ApplicationSchema>(
     patched: WorthQueryPatchedCommit<'_>,
     usage: WorthQueryPatchUse,
 ) -> Result<Option<(RetainedDirectedPatch, PatchStandingReport)>, Denial> {
-    let execution =
-        &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
-    let port = home_world_ports(application).branch_port();
+    let execution = &phase.checked_execution_request_for(&application.inner.product_runtime)?;
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let named = patched.parent.named();
     let patch = match port.directed_patch(execution, patched.commit, named, WALKED_COMMITS) {
         Ok(patch) => patch,

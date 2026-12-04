@@ -72,11 +72,10 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
     let branch = lease.product().lifecycle_incarnation();
     let snapshot_release = lease.release_custody();
     application
-        .runtime
         .primary_provider
         .observe_managed_application_cleanup();
     let cleanup = cleanup.finish(
-        &application.runtime.primary_provider,
+        &application.primary_provider,
         running,
         terminal,
         snapshot_release,
@@ -86,7 +85,6 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
         // An interrupted handoff leaves custody with the run owner. The
         // next admission or Home retirement can retry with a live request.
         let _ = application
-            .runtime
             .execution()
             .managed_run_custody()
             .settle_run_after_cleanup(execution, attempt, custody);
@@ -99,9 +97,9 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
             let mut retained = original_completion.cleanup_envelope().fill(
                 evidence,
                 failure,
-                application.runtime.product_runtime.clone(),
+                application.product_runtime.clone(),
                 original,
-                Box::new(application.runtime.bridge.conditional_operations()),
+                Box::new(application.bridge.conditional_operations()),
             );
             if let Some(support) = application
                 .installed_program_support()
@@ -121,17 +119,10 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
         return committed;
     }
     // Park after World's commit resolved and before returning the answer.
-    application
-        .runtime
-        .primary_provider
-        .pause_before_commit_answer();
+    application.primary_provider.pause_before_commit_answer();
     // The resolved outcome (and any receipt) is dropped unread: World keeps
     // whatever it did, and only the answer is lost.
-    let committed = if application
-        .runtime
-        .primary_provider
-        .take_lost_commit_answer()
-    {
+    let committed = if application.primary_provider.take_lost_commit_answer() {
         drop(committed);
         WorthQueryApplicationCommitOutcome::Indeterminate(unknown_commit_recovery_evidence(
             "application commit answer was lost before classification",

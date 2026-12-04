@@ -13,7 +13,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
         branch: &str,
     ) -> Result<worth_runtime_world::facade::ProductBranchObservation, Denial> {
-        let world = self.runtime.product_runtime.owner_ref().observation_port();
+        let world = self.product_runtime.owner_ref().observation_port();
         let request_stop = |cause| {
             Denial::new(
                 Kind::ExecutionRequest(
@@ -89,7 +89,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         lifecycle: u64,
         owner: worth_foundational::facade::DurableWorldOwnerIdentity,
     ) -> Result<worth_runtime_world::facade::ProductBranchObservation, Denial> {
-        let world = self.runtime.product_runtime.owner_ref().observation_port();
+        let world = self.product_runtime.owner_ref().observation_port();
         let request_stop = |cause| {
             Denial::new(
                 Kind::ExecutionRequest(

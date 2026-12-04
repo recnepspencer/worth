@@ -21,22 +21,17 @@ pub enum WorthQuerySignalRuntimeDiagnosticsDenial {
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Returns the retained Bridge action explanation, when available.
     pub fn explain_last_bridge_action(&self) -> Option<BridgeStandardDiagnosticsExplanation> {
-        self.runtime.bridge.ordinary().diagnostics().explain_last()
+        self.bridge.ordinary().diagnostics().explain_last()
     }
 
     /// Returns the retained Bridge route explanation, when available.
     pub fn explain_last_bridge_route(&self) -> Option<BridgeRouteExplanation> {
-        self.runtime
-            .bridge
-            .ordinary()
-            .diagnostics()
-            .explain_last_route()
+        self.bridge.ordinary().diagnostics().explain_last_route()
     }
 
     /// Returns the retained Bridge evaluation explanation, when available.
     pub fn explain_last_bridge_evaluation(&self) -> Option<BridgeHistoricalEvaluationExplanation> {
-        self.runtime
-            .bridge
+        self.bridge
             .ordinary()
             .diagnostics()
             .explain_last_evaluation()
@@ -44,10 +39,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 
     /// Materializes the installed Bridge baseline’s policy provenance.
     pub fn bridge_policy_provenance_report(&self) -> BridgePolicyProvenanceReport {
-        self.runtime
-            .bridge
-            .ordinary()
-            .runtime_policy_provenance_report()
+        self.bridge.ordinary().runtime_policy_provenance_report()
     }
 
     /// Materializes diagnostics from Signal's live root branch.
@@ -56,13 +48,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<SignalRuntimeDiagnosticsSummary, WorthQuerySignalRuntimeDiagnosticsDenial> {
         use WorthQuerySignalRuntimeDiagnosticsDenial as Denial;
         let head = self
-            .runtime
             .product_runtime
             .owner_ref()
             .observation_port()
             .observe_root_product_branch()
             .map_err(Denial::World)?;
-        let port = match self.runtime.bridge.conditional() {
+        let port = match self.bridge.conditional() {
             ConditionalExecutionOwner::Memory(owner) => owner.signal_owner_services().basis_port(),
             ConditionalExecutionOwner::Authored(owner) => owner.signal_owner().basis_port(),
             ConditionalExecutionOwner::Stopped => return Err(Denial::SignalOwnerStopped),

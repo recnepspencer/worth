@@ -62,7 +62,6 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         })?;
         if context
             .application
-            .runtime
             .product_runtime
             .environment_of(product.branch_identity().name().as_str())
             .is_some()
@@ -95,7 +94,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             .ok_or_else(|| {
                 HandlerExecutionDenial::new(AdmissionDenial::ForeignConditionalOperation)
             })?;
-        let bridge_root = context.application.runtime.bridge.conditional_operations();
+        let bridge_root = context.application.bridge.conditional_operations();
         let resolved = port
             .resolve_predecessor(
                 &bridge_root,

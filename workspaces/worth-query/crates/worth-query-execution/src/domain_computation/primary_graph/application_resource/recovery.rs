@@ -9,7 +9,7 @@ use crate::domain_computation::application_aftermath::{
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::ports::RecoveryHandleInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -21,14 +21,14 @@ pub(super) fn require_authority<Schema: ApplicationSchema>(
     access: &OriginalResourceAccess,
     product: &crate::basis::WorthQueryProductBranchLease,
 ) -> Result<(), ResourceCause> {
-    match runtime.inner.runtime.product_runtime_ref().owner_ref().owner_identity().admit_incarnation(handle.home_owner()) {
+    match (&runtime.inner.product_runtime).owner_ref().owner_identity().admit_incarnation(handle.home_owner()) {
         Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(ResourceCause::Recovery(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenial::new(worth_query_execution_runtime::facade::WorthQueryRecoveryHandleDenialKind::StaleIncarnation))),
         Err(worth_proof::HomeIncarnationDenial::ForeignHome) | Ok(()) => {}
     }
     authority
         .ensure_for(handle)
         .map_err(ResourceCause::Recovery)?;
-    if handle.runtime_authority() != runtime.inner.runtime.authority_identity() {
+    if handle.runtime_authority() != runtime.inner.execution().authority_identity() {
         return Err(ResourceCause::RecoveryAffinity(Affinity::Runtime));
     }
     if handle.binding().principal_scope().binding_identity()
@@ -70,23 +70,12 @@ pub(super) fn require_unresolved<Schema: ApplicationSchema>(
     // provenance only. It does not establish current effect status.
     let original = runtime
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .committed_dispatch_outbox_for_binding(
             execution,
             handle.binding(),
-            &runtime
-                .inner
-                .runtime
-                .product_runtime_ref()
-                .owner_ref()
-                .observation_port(),
-            &runtime
-                .inner
-                .runtime
-                .product_runtime_ref()
-                .owner_ref()
-                .inspection_port(),
+            &runtime.inner.product_runtime.owner_ref().observation_port(),
+            &runtime.inner.product_runtime.owner_ref().inspection_port(),
         )
         .map_err(ResourceCause::EffectOutbox)?;
     drop(original);

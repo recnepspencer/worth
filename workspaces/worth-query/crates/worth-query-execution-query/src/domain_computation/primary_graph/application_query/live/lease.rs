@@ -158,7 +158,7 @@ where
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         request: &WorthQueryRequestScope,
     ) -> WorthQueryApplicationLiveOutcome<Query, QueryResult> {
-        let phase_request = match execution_request_for(phase, &self.runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => return WorthQueryApplicationLiveOutcome::AuthorizationDenied(Box::new(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
@@ -188,7 +188,7 @@ where
             };
             let expected_scope = &self.scope_identity;
             self.queue.fill(
-                &self.runtime.runtime.primary_provider.live_delivery_ref(),
+                &self.runtime.primary_provider.live_delivery_ref(),
                 basis,
                 Binding::effect(),
                 self.controls.buffer_capacity(),

@@ -41,10 +41,7 @@ where
 
     validate_static_authority_prefix(runtime, principal, scope, operation.installed_view())
         .map_err(Stop::Authorization)?;
-    if !current.belongs_to(
-        runtime.runtime.installed_packages(),
-        runtime.installed_schema(),
-    ) {
+    if !current.belongs_to(runtime.installed_packages(), runtime.installed_schema()) {
         return Err(Stop::Authorization(denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::StaleInstalledOperation,

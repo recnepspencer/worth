@@ -16,7 +16,7 @@ fn pending_correction_cutover_never_looks_unseen_on_another_branch() {
         .application
         .with_host_advancement(|phase| world.selected_product(&phase.test_host_request_for_test()))
         .unwrap();
-    let _delivery = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let _delivery = (*world.application.primary_provider_for_test())
         .observe_application_commit_causality_for_test(selected.product());
     let request = live_scope();
     let sibling = world
@@ -92,7 +92,7 @@ fn pending_correction_cutover_never_looks_unseen_on_another_branch() {
         ),
         "the held real post-commit boundary must leave pending custody: {outcome:?}"
     );
-    let provider = (*world.application.runtime_for_test()).primary_provider_for_test();
+    let provider = world.application.primary_provider_for_test();
     let Observed::Pending(Some(admitted_binding)) =
         provider.observe_correction_key_for_test(&sibling_observation, binding.key_identity())
     else {

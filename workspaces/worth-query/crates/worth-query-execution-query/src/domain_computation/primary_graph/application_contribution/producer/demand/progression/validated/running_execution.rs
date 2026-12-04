@@ -35,13 +35,12 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         FamilySourceValue<Schema, Family>: 'static,
         FamilySourceQuery<Schema, Family>: 'static,
     {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "advancement phase",
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "advancement phase",
+            )
+        })?;
         let RunningOutputPreparation {
             selected_execution_finish,
             ordinary_readiness,
@@ -50,7 +49,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             successor_of,
             commit_authority,
         } = running;
-        let runtime_identity = self.runtime.authority_identity().as_u64();
+        let runtime_identity = self.authority_identity().as_u64();
         let root = demand.observed_source.source_root();
         let original_publication = demand.original_producing_publication.clone();
         let finish = move |result, readiness| {

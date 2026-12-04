@@ -43,9 +43,7 @@ fn local_full_verification_requirement_overrides_a_clean_actor_row() {
         .expect("the fixture read owns its installed host call");
     let (_, product, _) = selected.into_parts_for_test();
     let observation = product.observation_for_test();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
     let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
@@ -80,9 +78,7 @@ fn local_full_verification_requirement_overrides_a_clean_actor_row() {
         "local-requirement".to_owned().into(),
         vec![(TypeId::of_for_test::<StatusOutput>(), "output".to_owned())],
     )]));
-    let runtime_authority = (*world.application.runtime_for_test())
-        .authority_identity_for_test()
-        .as_u64();
+    let runtime_authority = world.application.authority_identity_for_test().as_u64();
     let schema = (*world.application.installed_schema_for_test()).binding_identity();
     let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(entity);
     lineage.record_restoration_for_test(

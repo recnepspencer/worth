@@ -12,9 +12,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         worth_relational::facade::runtime::RelationalColdSymbolPlacementForTest,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)?;
+        let execution = execution_request_for(phase, &self.product_runtime)?;
         Ok(self
-            .runtime
             .primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {

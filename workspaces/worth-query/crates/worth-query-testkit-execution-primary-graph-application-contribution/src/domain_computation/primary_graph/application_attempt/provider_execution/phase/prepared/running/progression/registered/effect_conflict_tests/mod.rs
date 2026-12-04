@@ -15,10 +15,10 @@ pub fn assert_conflicting_effect_program_is_rejected(
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         None,
     );
-    let receipt = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let receipt = (*world.application.primary_provider_for_test())
         .capture_application_read_set_for_test(execution, &staged.read_authority(), control)
         .expect("real registered facts must produce a decision read set");
-    let fresh = match (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let fresh = match (*world.application.primary_provider_for_test())
         .compare_application_read_set_for_test(
             execution,
             &staged.read_authority(),
@@ -68,10 +68,7 @@ pub fn assert_conflicting_effect_program_is_rejected(
         .effect_authority()
         .lower_shared_provisional_program_for_test(&fresh, std::sync::Arc::from([]))
         .expect("an empty program is valid until matched to the registered mutation");
-    let provider = world
-        .application
-        .runtime_for_test()
-        .primary_provider_for_test();
+    let provider = world.application.primary_provider_for_test();
     let denial = match provider.stage_commit_candidate(staged, fresh, lowered) {
         Ok(_) => panic!("a different program must not stage the registered attempt"),
         Err(denial) => denial,

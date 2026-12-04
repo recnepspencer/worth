@@ -125,12 +125,11 @@ where
     {
         self.validate_approval_descriptor()
             .map_err(WorkflowApprovalBodyDenial::Authentication)?;
-        let request =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
-                WorkflowApprovalBodyDenial::Handler(
-                    MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
-                )
-            })?;
+        let request = execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
+            WorkflowApprovalBodyDenial::Handler(
+                MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
+            )
+        })?;
         if let Some(settled) = self
             .resolve_transition_replay(&request, runtime, idempotency)
             .map_err(WorkflowApprovalBodyDenial::Idempotency)?

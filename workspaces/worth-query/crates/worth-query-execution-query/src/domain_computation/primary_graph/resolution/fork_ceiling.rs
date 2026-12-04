@@ -31,7 +31,7 @@ impl IdentityBasis<'_> {
         identity: &WorthQueryExternalPrincipalIdentity,
         kind: KindId,
     ) -> Result<Option<EntityId>, WorthQueryPrincipalResolutionDenial> {
-        let graph = application.runtime.primary_provider.graph_ref();
+        let graph = application.primary_provider.graph_ref();
         for (binding, layout) in graph.layout_ref().principal_bindings() {
             if layout.principal_kind != kind {
                 continue;
@@ -74,7 +74,7 @@ impl IdentityBasis<'_> {
             layout,
             expected_identity: &expected_identity,
             mode: WorthQueryPrincipalResolutionMode::Ordinary,
-            runtime_authority: application.runtime.execution().authority_identity(),
+            runtime_authority: application.execution().authority_identity(),
             binding_identity: application.installed_schema().binding_identity(),
         };
         let resolved = match self.resolve(&view, &resolution) {
@@ -159,7 +159,6 @@ impl<Schema: ApplicationSchema>
         let snapshot = self.request_basis().application_basis().snapshot_handle();
         let environment = self
             .application()
-            .runtime
             .product_runtime
             .environment_of_relational(&snapshot.branch_id().0);
         match environment {

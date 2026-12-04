@@ -9,7 +9,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
         for recorded in self
-            .runtime
+            .aftermath
             .dispatch_journal
             .recorded_recovery_claims()
             .map_err(Denial::journal)?

@@ -41,7 +41,7 @@ where
     let request = authority.request().clone();
     let inspected = registered.inspect_coupled(
         execution,
-        &application.runtime.primary_provider,
+        &application.primary_provider,
         &request,
         candidate,
         own_outputs,

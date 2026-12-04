@@ -14,7 +14,7 @@ use worth_query_declaration::facade::{
     },
     application_schema::{ApplicationScalarValueBinding, ApplicationSchema},
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -116,12 +116,11 @@ where
     {
         return Err(Denial::TargetIncarnationChanged);
     }
-    let execution = execution_request_for(phase, application.inner.runtime.product_runtime_ref())
+    let execution = execution_request_for(phase, &application.inner.product_runtime)
         .map_err(|_| Denial::ForeignPhase)?;
     let ancestry = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .owner_ref()
         .observation_port()
         .select_retained_product_branch_ancestor(
@@ -134,8 +133,7 @@ where
     if source.occurrence().home_material().is_some() {
         application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .observe_correction_material(
                 source.occurrence().commit_reference(),
                 source.occurrence().member(),

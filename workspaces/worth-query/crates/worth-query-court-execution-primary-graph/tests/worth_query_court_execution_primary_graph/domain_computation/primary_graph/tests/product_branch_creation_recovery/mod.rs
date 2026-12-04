@@ -77,9 +77,7 @@ fn real_sibling_denial_is_inspectable_releasable_and_leaves_no_recovery_orphan()
         .readmit_product_publication_recovery(generic_row.handle())
         .expect("the application facade must readmit the creation record without raw work access");
 
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let integration = graph.integration_handle_for_test();
     let active_transaction = integration.with_runtime(request_execution, |runtime| {
         let identity = runtime
@@ -161,9 +159,8 @@ fn cleanup_capacity_denial_precedes_world_retirement() {
         })
         .expect("the fixture read owns its installed host call");
     let mut held = Vec::new();
-    while let Ok(reservation) = (*(*world.application.runtime_for_test())
-        .product_runtime_for_test())
-    .reserve_owner_cleanup_for_creation_for_test()
+    while let Ok(reservation) = (*world.application.product_runtime_for_test())
+        .reserve_owner_cleanup_for_creation_for_test()
     {
         held.push(reservation);
     }
@@ -222,7 +219,7 @@ fn unwind_after_retirement_install_leaves_discoverable_cleanup() {
                 .expect("the forked product must publish")
         })
         .expect("the fixture read owns its installed host call");
-    let hook = (*(*world.application.runtime_for_test()).product_runtime_for_test())
+    let hook = (*world.application.product_runtime_for_test())
         .arm_owner_cleanup_after_install_for_test(|| {
             panic!("injected unwind after retirement cleanup installation")
         });
@@ -280,7 +277,7 @@ fn retry_unwind_restores_progress_without_repeating_owner_retirement() {
                 .expect("the two-component product must publish")
         })
         .expect("the fixture read owns its installed host call");
-    let hook = (*(*world.application.runtime_for_test()).product_runtime_for_test())
+    let hook = (*world.application.product_runtime_for_test())
         .arm_owner_cleanup_after_component_progress_for_test(|| {
             panic!("injected unwind after one owner retirement")
         });

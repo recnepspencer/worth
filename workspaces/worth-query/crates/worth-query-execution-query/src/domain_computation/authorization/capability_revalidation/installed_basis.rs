@@ -12,8 +12,7 @@ where
         &super::super::capability_registry::WorthQueryInstalledCapabilityPlan,
         WorthQueryOperationAuthorizationDenial,
     > {
-        self.runtime
-            .authorization
+        self.authorization
             .capability_plan_by_identity(&request.capability_identity())
             .ok_or_else(|| {
                 denial(
@@ -32,8 +31,7 @@ where
         crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
         WorthQueryOperationAuthorizationDenial,
     > {
-        self.runtime
-            .authorization_clock
+        self.authorization_clock
             .sample(installed.request().timeline)
             .map_err(|cause| {
                 WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(

@@ -103,15 +103,14 @@ where
 {
     let _observation = observation::Scope::begin(Binding::IDENTITY, Gate::ExecutionRequest);
     let scope = operation.operation_scope_binding();
-    let execution =
-        execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
-            WorthQueryOutputDemandDenial::new(
-                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                "advancement phase",
-            )
-        })?;
+    let execution = execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
+        WorthQueryOutputDemandDenial::new(
+            WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+            "advancement phase",
+        )
+    })?;
     let observation = selected.product().observation();
-    let handle = runtime.runtime.primary_provider.graph_ref();
+    let handle = runtime.primary_provider.graph_ref();
     let source_owner = &handle.source_owner_ref().invalidation_owner;
     if edition.retains_computation() {
         observation::reach(Gate::ComputationPrior);

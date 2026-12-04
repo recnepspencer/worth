@@ -2,7 +2,7 @@
 use super::program_runtime::WorthQueryProgramApplicationRuntime;
 use worth_query_execution_contracts::facade::WorthQueryCorrectionRetentionDenial;
 use worth_query_execution_contracts::facade::WorthQueryCorrectionSourceCoordinates;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
@@ -16,16 +16,14 @@ impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Sch
         let runtime = self.runtime();
         let originals = runtime
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .inspection_port()
             .observe_program_activation_history(execution)
             .map_err(WorthQueryCorrectionRetentionDenial::World)?;
         runtime
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .expire_optional_correction_material(&originals, coordinates, execution)
     }
 }

@@ -56,7 +56,9 @@ fn contract_incompatible_projection_mask_denies_before_result_construction() {
         )]),
         diagnostic_mask: AspectMask::<DiagnosticMask>::new([CanonicalFieldPath::single(field_key)]),
     };
-    let layout = (*context.world.application.runtime_for_test())
+    let layout = context
+        .world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test();
@@ -394,7 +396,5 @@ pub fn controls(
     )
 }
 
-#[path = "filter_access/mod.rs"]
 pub mod filter_access;
-#[path = "predicate_access/mod.rs"]
 pub mod predicate_access;

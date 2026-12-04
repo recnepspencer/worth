@@ -41,7 +41,8 @@ pub fn elevation_status(
         )
         .unwrap();
     let field = select_field::<_, _, _, CapabilityElevationStatus, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ElevationRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevation, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationStatusField");
-    let locator = (*world.application.runtime_for_test())
+    let locator = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test()
@@ -65,7 +66,8 @@ pub fn review_status(
 ) -> CapabilityReviewStatus {
     let (review, kind) = resolved_review(phase_custody, execution, world);
     let field = select_field::<_, _, _, CapabilityReviewStatus, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReview, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewStatusField");
-    let locator = (*world.application.runtime_for_test())
+    let locator = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test()
@@ -83,9 +85,7 @@ pub fn has_exact_reviewer(
     reviewer: EntityId,
 ) -> bool {
     let (review, _) = resolved_review(phase_custody, execution, world);
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let relation_kind = *graph
         .layout_for_test()
         .relation(CapabilityReviewer::reference().name())
@@ -140,9 +140,7 @@ pub fn has_exact_approver(
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let relation_kind = *graph
         .layout_for_test()
         .relation(CapabilityElevationApprover::reference().name())
@@ -212,9 +210,7 @@ pub fn observed_field<Schema>(
 where
     Schema: worth_query_installation::facade::ApplicationSchema,
 {
-    let graph = (*runtime.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = runtime.primary_graph_for_test().unwrap();
     let selected = runtime
         .select_product_branch_for_test(
             execution,

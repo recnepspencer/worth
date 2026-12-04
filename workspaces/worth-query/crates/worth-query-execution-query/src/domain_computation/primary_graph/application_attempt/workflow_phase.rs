@@ -23,7 +23,7 @@ pub(super) fn request<'scope, Schema, Denial>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     denial: impl FnOnce(WorthQueryForeignAdvancementPhase) -> Denial,
 ) -> Result<ExecutionRequest<'scope, 'scope>, Denial> {
-    execution_request_for(phase, &runtime.runtime.product_runtime).map_err(denial)
+    execution_request_for(phase, &runtime.product_runtime).map_err(denial)
 }
 
 pub(super) fn commit_denial(

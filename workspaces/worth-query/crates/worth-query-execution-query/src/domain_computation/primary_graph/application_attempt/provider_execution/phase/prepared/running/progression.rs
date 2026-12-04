@@ -108,7 +108,6 @@ pub struct WorthQueryApplicationCommitProgressionAuthority<
         &'a crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
             Schema,
         >,
-    outer_application: Option<&'a dyn crate::ports::ApplicationRuntimeRef<Schema>>,
     mode: ApplicationCommitMode,
     provider: &'a std::sync::Arc<WorthQueryPrimaryGraphProvider>,
     admission: &'a crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation<
@@ -165,10 +164,6 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
         self.application
     }
 
-    pub fn outer_application(&self) -> Option<&'a dyn crate::ports::ApplicationRuntimeRef<Schema>> {
-        self.outer_application
-    }
-
     pub fn provider(&self) -> &'a std::sync::Arc<WorthQueryPrimaryGraphProvider> {
         self.provider
     }
@@ -205,35 +200,10 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
 pub fn progress_application_commit<Schema, Operation, Input, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     phase: &WorthQueryAdvancementPhase<'_>,
-    application: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
-    running_commit: WorthQueryRunningApplicationCommit<Schema, Operation, Input, Scope>,
-    allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    held: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
-) -> super::completion_storage::CompletedApplicationCommit
-where
-    Schema: worth_query_installation::facade::ApplicationSchema,
-    Input: Clone + Send + Sync + 'static,
-{
-    progress_application_commit_with_outer(
-        execution,
-        phase,
-        application.runtime_inner(),
-        Some(application),
-        running_commit,
-        allocation_policy,
-        held,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn progress_application_commit_with_outer<Schema, Operation, Input, Scope>(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    phase: &WorthQueryAdvancementPhase<'_>,
 
     application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
         Schema,
     >,
-    outer_application: Option<&dyn crate::ports::ApplicationRuntimeRef<Schema>>,
     running_commit: WorthQueryRunningApplicationCommit<Schema, Operation, Input, Scope>,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     held: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
@@ -266,8 +236,8 @@ where
             coupled_outputs,
             application,
             running: &mut running,
-            graph: application.runtime.primary_graph_authority(),
-            provider: &application.runtime.primary_provider,
+            graph: application.primary_graph_authority(),
+            provider: &application.primary_provider,
             admission: &admission,
             prepared: provider_attempt,
             outcome_identity,
@@ -280,7 +250,6 @@ where
         &original_completion,
         allocation_policy,
         held,
-        outer_application,
         mode,
     )
     .finish(
@@ -303,7 +272,6 @@ fn progress_provider_application<Schema, Operation, Input, Scope>(
     original_completion: &crate::domain_computation::primary_graph::provider::OriginalCompletionReceiver,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     held: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
-    outer_application: Option<&dyn crate::ports::ApplicationRuntimeRef<Schema>>,
     mode: ApplicationCommitMode,
 ) -> WorthQueryProviderProgressionCompletion
 where
@@ -360,12 +328,10 @@ where
     };
     provider.after_application_attempt_registration_for_test();
     let command_lane = application
-        .runtime
         .primary_provider
         .correction_commit_lane(&idempotency);
     let _command = command_lane.as_ref().map(|lane| lane.enter());
     let commit_lane = application
-        .runtime
         .primary_provider
         .application_branch_commit_lane(product.observation());
 
@@ -380,7 +346,6 @@ where
     let authority = WorthQueryApplicationCommitProgressionAuthority {
         coupled_outputs: &coupled_outputs,
         application,
-        outer_application,
         mode,
         provider,
         admission,

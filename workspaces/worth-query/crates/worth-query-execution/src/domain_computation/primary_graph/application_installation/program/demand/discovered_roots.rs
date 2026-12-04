@@ -8,7 +8,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_query_execution_lineage::facade::ports::PreparedRequiredOutputSourceInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -61,7 +61,7 @@ where
             + worth_query_declaration::facade::application_program::ApplicationDiscoveredOutputRoot,
         RootConnection<Schema, Root>: WorthQueryApplicationDiscoveredOutputConnection<Schema>,
     {
-        let phase_request = match execution_request_for(phase, self.backing.runtime().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, &self.backing.runtime().inner.product_runtime) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "program-source-phase")),
         };
@@ -73,7 +73,7 @@ where
                 .backing
                 .runtime()
                 .inner
-                .runtime
+                .execution()
                 .authority_identity()
                 .as_u64()
             || prepared.source_commit() != receipt.source_commit()
@@ -86,7 +86,7 @@ where
                 "discovered continuation differs from its original runtime or publication",
             ));
         }
-        self.backing.runtime().inner.runtime.output_demands_ref().validate_recovery_root_kind(
+        (&self.backing.runtime().inner.outputs.output_demands).validate_recovery_root_kind(
             receipt,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Discovered(TypeId::of::<Root>()),
         )?;
@@ -143,7 +143,7 @@ where
                 .backing
                 .runtime()
                 .inner
-                .runtime
+                .execution()
                 .authority_identity()
                 .as_u64()
         {
@@ -152,7 +152,7 @@ where
                 "the program source belongs to another runtime",
             ));
         }
-        self.backing.runtime().inner.runtime.output_demands_ref().retain_program_source(
+        (&self.backing.runtime().inner.outputs.output_demands).retain_program_source(
             prepared,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Discovered(TypeId::of::<Root>()),
         )
@@ -231,7 +231,7 @@ where
             + worth_query_declaration::facade::application_program::ApplicationDiscoveredOutputRoot,
         RootConnection<Schema, Root>: WorthQueryApplicationDiscoveredOutputConnection<Schema>,
     {
-        let phase_request = match execution_request_for(phase, self.backing.runtime().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, &self.backing.runtime().inner.product_runtime) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "output-demand-phase")),
         };
@@ -291,7 +291,7 @@ where
             + worth_query_declaration::facade::application_program::ApplicationDiscoveredOutputRoot,
         RootConnection<Schema, Root>: WorthQueryApplicationDiscoveredOutputConnection<Schema>,
     {
-        let phase_request = match execution_request_for(phase, self.backing.runtime().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, &self.backing.runtime().inner.product_runtime) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "output-demand-phase")),
         };

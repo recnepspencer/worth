@@ -206,7 +206,7 @@ pub fn journey(case: Case) {
 
                     if failure && case == Case::AfterProjection { cancellation.cancel(); }
                     if failure && case == Case::StaleProduct {
-                        let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+                        let graph = world.application.primary_graph_for_test().unwrap();
                         let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
                         let locator = (*graph.layout_for_test()).field_locator_for_test(field.entity(), field.aspect(), field.field()).unwrap().clone();
                         let prepared = graph.managed_derived_views_for_test().prepare_publication_for_test(

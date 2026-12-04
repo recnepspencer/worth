@@ -134,7 +134,7 @@ where
         scope: EntityId,
         scope_kind: KindId,
     ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
-        let installed = runtime.runtime.authorization.policy(requirement)?;
+        let installed = runtime.authorization.policy(requirement)?;
         self.validate_installation(runtime, installed, requirement, scope_kind)?;
         let judge = |snapshot: &SnapshotHandle, principal: EntityId| {
             let scope = if scope == self.principal_entity_id {
@@ -180,11 +180,11 @@ where
         requirement: &WorthQueryInstalledAbilityRequirement,
         site: (&SnapshotHandle, EntityId, EntityId),
     ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
-        let installed = runtime.runtime.authorization.policy(requirement)?;
+        let installed = runtime.authorization.policy(requirement)?;
         let relational = self.observe_relational(execution, installed, requirement, site)?;
         let dependency_identity = *relational.observation_identity().bytes();
         let observation = lower_bridge_observation(installed, &relational, requirement.policy())?;
-        let bridge_runtime = runtime.runtime.authorization.bridge();
+        let bridge_runtime = runtime.authorization.bridge();
         let bridge = bridge_runtime.evaluate(observation).map_err(|cause| {
             WorthQueryOperationAuthorizationDenial::bridge_evaluation_rejected(
                 requirement.policy(),
@@ -218,21 +218,17 @@ where
                 requirement.scope_entity(),
             ));
         }
-        let matches = runtime
-            .runtime
-            .authorization
-            .bridge()
-            .matches_installed_policy(
-                installed.correspondence(),
-                &bridge_authorization_binding_identity(self.binding_identity),
-                requirement.ability(),
-                requirement.scope_entity(),
-                requirement.policy(),
-                installed
-                    .bridge_rule_bindings()
-                    .iter()
-                    .map(BridgeRuleBinding::rule),
-            );
+        let matches = runtime.authorization.bridge().matches_installed_policy(
+            installed.correspondence(),
+            &bridge_authorization_binding_identity(self.binding_identity),
+            requirement.ability(),
+            requirement.scope_entity(),
+            requirement.policy(),
+            installed
+                .bridge_rule_bindings()
+                .iter()
+                .map(BridgeRuleBinding::rule),
+        );
         if matches {
             Ok(())
         } else {

@@ -53,9 +53,7 @@ pub fn set_status(
         )
         .unwrap();
     let field = select_field::<_, _, _, CapabilityElevationStatus, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ElevationRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevation, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationStatusField");
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let locator = graph
         .layout_for_test()
         .field_locator_for_test(field.entity(), field.aspect(), field.field())
@@ -102,9 +100,7 @@ pub fn add_self_approver(
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let relation_kind = *graph
         .layout_for_test()
         .relation(CapabilityElevationApprover::reference().name())
@@ -172,9 +168,7 @@ pub fn replace_elevation_resource(
             .unwrap()
             .entity_id_for_test()
     });
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let relation_kind = *graph
         .layout_for_test()
         .relation(CapabilityElevationResource::reference().name())
@@ -257,9 +251,7 @@ pub fn add_elevation_resource(
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let relation_kind = *graph
         .layout_for_test()
         .relation(CapabilityElevationResource::reference().name())

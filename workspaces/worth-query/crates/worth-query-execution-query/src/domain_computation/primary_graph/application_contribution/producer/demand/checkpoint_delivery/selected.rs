@@ -159,7 +159,7 @@ where
         receipt: crate::domain_computation::primary_graph::application_output_demand::OutputPublicationView<'_>,
     ) -> Result<PreparedSelectedDelivery<'a>, WorthQueryOutputDemandDenial> {
         let route = self
-            .runtime
+            .outputs
             .output_readiness_routes
             .get(producer_identity)
             .expect("installation retains one readiness route per producer");

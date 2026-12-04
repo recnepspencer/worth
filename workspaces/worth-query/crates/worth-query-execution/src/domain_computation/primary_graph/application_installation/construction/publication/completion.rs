@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::query_obligations::history::journa
 
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 #[inline(never)]
 pub(super) fn complete<S: ApplicationSchemaComposition>(
@@ -29,8 +29,7 @@ pub(super) fn complete<S: ApplicationSchemaComposition>(
     application.inner.installed_conditionals = installed_conditionals;
     application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .output_lineage_ref()
         .lock()
@@ -39,8 +38,7 @@ pub(super) fn complete<S: ApplicationSchemaComposition>(
     if let Some(support) = admitted_program_support {
         application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .activations_ref()
             .require_program_coordination();
         let installed_support =
@@ -53,14 +51,14 @@ pub(super) fn complete<S: ApplicationSchemaComposition>(
             .attach_obligation_basis_pins(
                 application
                     .inner
-                    .runtime
-                    .recovered_outputs_ref()
+                    .outputs
+                    .recovered_outputs
                     .basis_pins_handle(),
             );
-        let runtime = &application.inner.runtime;
+        let runtime = &application.inner;
         installed_support
             .obligation_history()
-            .bind_live_receivers(runtime.primary_provider_ref(), runtime.execution())
+            .bind_live_receivers(&runtime.primary_provider, runtime.execution())
             .map_err(|_| Denial::ProgramAdmissionIncomplete)?;
         application.inner.program_support = Some(installed_support);
     }

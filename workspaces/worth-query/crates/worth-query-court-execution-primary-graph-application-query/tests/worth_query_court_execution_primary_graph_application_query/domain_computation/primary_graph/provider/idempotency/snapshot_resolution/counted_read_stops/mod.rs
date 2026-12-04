@@ -16,10 +16,7 @@ fn durable_idempotency_door_preserves_stops_at_every_consult() {
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
-    let provider = &world
-        .application
-        .runtime_for_test()
-        .primary_provider_for_test();
+    let provider = &world.application.primary_provider_for_test();
     let layout = provider
         .graph_for_test()
         .layout_for_test()

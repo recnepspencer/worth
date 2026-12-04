@@ -9,7 +9,8 @@
 //! fence is held until the step is installed, and the step then signals the
 //! product's publication pulse, as adopting a root does.
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
@@ -19,7 +20,7 @@ use worth_runtime_world::facade::{
 };
 
 use super::branch_merge::{custody, obligation_custody, rewind, WorthQueryBranchMergeDenial};
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
+
 use {
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -61,9 +62,12 @@ pub fn observe_workspace_step<Schema: ApplicationSchema>(
 ) -> Result<ProductBranchObservation, WorthQueryWorkspaceStepDenial> {
     use WorthQueryWorkspaceStepDenial as Denial;
     let execution = phase
-        .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
+        .checked_execution_request_for(&application.inner.product_runtime)
         .map_err(|cause| Denial::Custody(cause.into()))?;
-    home_world_ports(application)
+    application
+        .inner
+        .product_runtime
+        .owner_ref()
         .branch_port()
         .observe_recorded_step(&execution, head, ordinal, STEP_COMMITS)
         .map_err(Denial::Target)
@@ -88,8 +92,7 @@ pub fn with_workspace_branch_custody<Schema: ApplicationSchema, R>(
 ) -> R {
     let lane = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .application_branch_commit_lane_for_occurrence(branch.occurrence());
     let _turn = lane.enter();
     body()
@@ -103,8 +106,7 @@ pub fn with_workspace_cursor_custody<Schema: ApplicationSchema, R>(
 ) -> R {
     let lane = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .application_branch_commit_lane_for_occurrence(branch.occurrence());
     let custody = lane.try_enter();
     body(custody.is_some())
@@ -122,17 +124,16 @@ pub fn step_workspace<Schema: ApplicationSchema>(
     use WorthQueryWorkspaceStepDenial as Denial;
     let custody = held_custody(application, phase, head, target)?;
     let execution = phase
-        .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
+        .checked_execution_request_for(&application.inner.product_runtime)
         .map_err(|cause| Denial::Custody(cause.into()))?;
-    let live = application
-        .inner
-        .runtime
-        .primary_provider_ref()
-        .live_delivery_ref();
+    let live = application.inner.primary_provider.live_delivery_ref();
     let delivery = live
         .reserve(&execution, head)
         .map_err(|cause| Denial::Custody(cause.into()))?;
-    let moved = home_world_ports(application)
+    let moved = application
+        .inner
+        .product_runtime
+        .owner_ref()
         .branch_port()
         .navigate_workspace(&execution, head, target, Some(principal))
         .map_err(Denial::Navigation)?;
@@ -159,18 +160,22 @@ fn held_custody<'a, Schema: ApplicationSchema>(
 ) -> Result<HeldCustody<'a>, WorthQueryWorkspaceStepDenial> {
     use WorthQueryWorkspaceStepDenial as Denial;
     let execution = phase
-        .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
+        .checked_execution_request_for(&application.inner.product_runtime)
         .map_err(|cause| Denial::Custody(cause.into()))?;
     let gestures = custody::lock_settled_gestures(application, &execution, head, head)
         .map_err(Denial::Custody)?;
     let in_flight = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .has_outstanding_dispatch_for_branch(head.lifecycle_incarnation());
     custody::admit_settled_dispatches(in_flight).map_err(Denial::Custody)?;
-    let aftermath =
-        custody::lock_settled_aftermath(application, head, head).map_err(Denial::Custody)?;
+    let aftermath = custody::lock_settled_aftermath(
+        &application.inner.aftermath.recovery_handles,
+        &application.inner.aftermath.dispatch_journal,
+        head,
+        head,
+    )
+    .map_err(Denial::Custody)?;
     let obligations = obligation_custody::lock_admitted(application, &execution, head, head)
         .map_err(Denial::Custody)?;
     let rewinding = target.selected_commit().ordinal() < head.selected_commit().ordinal();

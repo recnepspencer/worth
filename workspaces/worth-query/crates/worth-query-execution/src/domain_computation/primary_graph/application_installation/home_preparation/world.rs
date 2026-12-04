@@ -7,7 +7,7 @@ use crate::domain_computation::execution_runtime::product_world::WorthQueryProdu
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_query::facade::ports::QueryProductRuntimeInternalPort as _;
 use worth_runtime_world::facade::*;
 mod creation_originals;
@@ -304,15 +304,14 @@ where
             .attach_obligation_basis_pins(
                 application
                     .inner
-                    .runtime
-                    .recovered_outputs_ref()
+                    .outputs
+                    .recovered_outputs
                     .basis_pins_handle(),
             );
         application.inner.program_support = Some(installed_support);
         application
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .output_lineage_ref()
             .lock()

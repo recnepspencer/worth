@@ -1,6 +1,5 @@
 //! Host maintenance borrows the exact application's original advancement request.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::WorthQueryStorageRetentionDenial;
@@ -28,17 +27,16 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryStorageRetentionProgress, WorthQueryStorageRetentionDenial> {
         let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &self.inner.product_runtime).map_err(|cause| {
                 WorthQueryStorageRetentionDenial {
                     progress: WorthQueryStorageRetentionProgress::default(),
                     stop: WorthQueryStorageRetentionStop::ForeignPhase(cause),
                 }
             })?;
         let handle = self
-            .runtime
-            .primary_graph()
-            .expect("installed primary graph")
-            .integration_handle();
+            .inner
+            .retain_primary_graph_integration_handle()
+            .expect("installed primary graph");
         handle.with_query_runtime(&execution, |runtime, _| {
             runtime
                 .retention()

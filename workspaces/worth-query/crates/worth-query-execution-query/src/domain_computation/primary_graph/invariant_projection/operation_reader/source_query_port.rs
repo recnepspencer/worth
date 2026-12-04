@@ -49,7 +49,7 @@ impl<S: ApplicationSchema + 'static> SourceQueryReaderPort<S> for SourceQueryRea
                 outputs: Vec::new(),
             });
         };
-        let found = self.application.runtime.primary_provider.applied_outputs(
+        let found = self.application.primary_provider.applied_outputs(
             execution,
             binding_identity,
             family,
@@ -69,7 +69,6 @@ impl<S: ApplicationSchema + 'static> SourceQueryReaderPort<S> for SourceQueryRea
         visit: &mut dyn FnMut(&RelationalRuntime),
     ) {
         self.application
-            .runtime
             .primary_provider
             .graph_ref()
             .with_runtime(execution, |native| visit(native));

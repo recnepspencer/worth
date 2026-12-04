@@ -40,7 +40,7 @@ where
                 requested,
             ));
         }
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(_) => {
                 return Err((

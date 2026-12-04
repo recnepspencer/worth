@@ -42,7 +42,7 @@ impl WorthQueryWorkflowDefinitionPublicationAdapter {
     {
         let selected = selected.selected_inner();
 
-        let phase_request = match execution_request_for(phase, &selected.application().runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &selected.application().product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(WorkflowDefinitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
@@ -71,7 +71,7 @@ impl WorthQueryWorkflowDefinitionPublicationAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request = match execution_request_for(phase, &runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &runtime.product_runtime) {
             Ok(request) => request,
             Err(cause) => {
                 return WorkflowDefinitionPublicationOutcome::Application(

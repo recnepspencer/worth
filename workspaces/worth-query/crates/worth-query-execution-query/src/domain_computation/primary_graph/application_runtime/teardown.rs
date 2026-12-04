@@ -1,5 +1,9 @@
 //! Ordered destruction of concrete custody interleaved with typed registries.
-use super::WorthQueryApplicationRuntimeCore;
+use super::super::application_query::observed_source::source_identity::WorthQueryObservedSourceMeaningRegistry;
+use super::super::provider::PrimaryProviderCustody;
+use super::aftermath_state::ApplicationAftermathState;
+use super::home_retirement::PrimaryGraphParticipationCustody;
+use super::outputs_state::ApplicationOutputState;
 use crate::domain_computation::primary_graph::{
     application_contribution, application_output_demand, provider::WorthQueryPrimaryGraphProvider,
     workflow,
@@ -19,23 +23,31 @@ pub struct ApplicationPostConditionalTeardown {
     recovery: Option<std::sync::Arc<crate::domain_computation::managed_run::WorthQueryRecoveryHandleRegistry>>,
 }
 impl ApplicationPostConditionalTeardown {
-    pub fn take_from(&mut self, core: &mut WorthQueryApplicationRuntimeCore) {
-        self.provider = core.primary_provider.retained_for_teardown();
-        self.authority = core.primary_graph_authority.take();
-        self.meanings = core.source_meanings.take();
-        self.transport = core.external_effect_transport.take();
+    pub fn take_from(
+        &mut self,
+        provider: &PrimaryProviderCustody,
+        participation: &mut Option<PrimaryGraphParticipationCustody>,
+        source_meanings: &mut Option<WorthQueryObservedSourceMeaningRegistry>,
+        aftermath: &mut ApplicationAftermathState,
+    ) {
+        self.provider = provider.retained_for_teardown();
+        self.authority = participation.take();
+        self.meanings = source_meanings.take();
+        self.transport = aftermath.external_effect_transport.take();
         self.verifiers = std::mem::take(
-            core.inbound_verifiers
+            aftermath
+                .inbound_verifiers
                 .get_mut()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        self.inbound = Some(std::sync::Arc::clone(&core.inbound_custody));
+        self.inbound = Some(std::sync::Arc::clone(&aftermath.inbound_custody));
         self.completions = std::mem::take(
-            core.transport_completion_custody
+            aftermath
+                .transport_completion_custody
                 .get_mut()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        self.recovery = Some(std::sync::Arc::clone(&core.recovery_handles));
+        self.recovery = Some(std::sync::Arc::clone(&aftermath.recovery_handles));
     }
 }
 impl Drop for ApplicationPostConditionalTeardown {
@@ -60,13 +72,13 @@ pub struct ApplicationOutputTeardown {
 }
 
 impl ApplicationOutputTeardown {
-    pub fn take_from(&mut self, core: &mut WorthQueryApplicationRuntimeCore) {
-        self.producers = Some(std::mem::take(&mut core.output_producer_routes));
-        self.readiness = Some(std::mem::take(&mut core.output_readiness_routes));
+    pub fn take_from(&mut self, outputs: &mut ApplicationOutputState) {
+        self.producers = Some(std::mem::take(&mut outputs.output_producer_routes));
+        self.readiness = Some(std::mem::take(&mut outputs.output_readiness_routes));
         // A registry Default allocates. Retain the same Arc instead: the core's
         // earlier decrement cannot destroy this backing before its old slot.
-        self.demands = Some(core.output_demands.clone());
-        self.recovered = Some(std::mem::take(&mut core.recovered_outputs));
+        self.demands = Some(outputs.output_demands.clone());
+        self.recovered = Some(std::mem::take(&mut outputs.recovered_outputs));
     }
 }
 
@@ -85,8 +97,11 @@ pub struct ApplicationWorkflowTeardown {
 }
 
 impl ApplicationWorkflowTeardown {
-    pub fn take_from(&mut self, core: &mut WorthQueryApplicationRuntimeCore) {
-        self.coverage = Some(std::mem::take(&mut core.workflow_coverage));
+    pub fn take_from(
+        &mut self,
+        coverage: &mut workflow::adoption::WorkflowVocabularyCoverageRegistry,
+    ) {
+        self.coverage = Some(std::mem::take(coverage));
     }
 }
 

@@ -13,7 +13,8 @@ pub fn body<Q>(
     source: &WorthQueryObservedSource<Q>,
     request: &WorthQueryRequestScope,
 ) -> Arc<ComponentSelection> {
-    let layout = (*world.application.runtime_for_test())
+    let layout = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test();
