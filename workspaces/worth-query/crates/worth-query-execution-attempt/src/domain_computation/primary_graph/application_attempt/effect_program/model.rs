@@ -1,3 +1,4 @@
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -64,7 +65,8 @@ pub(crate) struct EffectProgramCore {
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>
 {
-    pub(in crate::domain_computation::primary_graph::application_attempt) fn workflow_effects(
+    /// Carries already-derived effects from a specialized program's authoring boundary.
+    pub(in crate::domain_computation::primary_graph::application_attempt) fn from_specialized_effects(
         read_set: WorthQueryCompleteApplicationReadSet<
             Schema,
             Operation,
@@ -72,6 +74,7 @@ impl<Schema, Operation, Input, Scope>
             Scope,
             WorthQueryProjectedApplicationMutation,
         >,
+        effect_posture: WorthQueryApplicationEffectPosture,
         effects: Vec<WorthQueryApplicationRealizedEffect>,
         output_currentness_facts: Option<super::super::OutputCurrentnessFacts>,
     ) -> Self {
@@ -85,7 +88,7 @@ impl<Schema, Operation, Input, Scope>
             core: EffectProgramCore {
                 effects,
                 conditional_definition: None,
-                effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
+                effect_posture,
                 persistent_names: Default::default(),
                 output_correspondence: Default::default(),
                 retain_output_demand_observation: false,

@@ -674,6 +674,8 @@ internal_packages = [
   "worth-query-execution-runtime",
   "worth-query-execution-naming",
   "worth-query-execution-lineage",
+  "worth-query-execution-kernel",
+  "worth-query-execution-invariants",
   "worth-query-execution-attempt",
   "worth-query-execution-query",
   "worth-query-execution",
@@ -1362,3 +1364,65 @@ root = "workspaces/worth-query/crates"
 forbidden_identifiers = ["compare_and_commit_application"]
 forbidden_identifier_fragments = ["compare_and_commit_application_"]
 guidance = "Build a CommitPlan and submit it to compare_and_commit; plan kind selects the publication guards."
+
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+exclude_paths = [
+  "workspaces/worth-query/crates/worth-query-execution-kernel/src/",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/specialized.rs",
+]
+forbidden_identifiers = ["LifecyclePublication", "SpecializedProgram"]
+forbidden_identifier_fragments = []
+guidance = "#773 K1: the installed specialized-publication boundary is the only extension of the kernel's sealed receiver"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+exclude_paths = [
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_definition_program/retirement.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_definition_program.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_instance_program/cancellation.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_instance_program/migration.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_instance_program.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_proposal_program.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/advance/timeout.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/navigation.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/transition_publication.rs",
+  "workspaces/worth-query/crates/worth-query-execution-kernel/src/specialized_publication.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/assessment.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/condition.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/operation/settlement.rs",
+]
+forbidden_identifiers = ["seal_specialized"]
+forbidden_identifier_fragments = []
+guidance = "#773 K1: Only the workflow authors that own the completed candidate may seal its custody"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+exclude_paths = [
+  "workspaces/worth-query/crates/worth-query-execution-kernel/src/specialized_publication.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/specialized.rs",
+]
+forbidden_identifiers = ["unseal_specialized"]
+forbidden_identifier_fragments = []
+guidance = "#773 K1: Only the installed specialized publication route may consume sealed candidate custody"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+exclude_paths = [
+  "workspaces/worth-query/crates/worth-query-execution-kernel/src/specialized_publication.rs",
+  "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/publication/authentication.rs",
+]
+forbidden_identifiers = ["with_specialized_authentication"]
+forbidden_identifier_fragments = []
+guidance = "#773 K1: the signing owner is the only mutable observer of sealed candidate custody"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+exclude_paths = [
+  "workspaces/worth-query/crates/worth-query-execution-kernel/src/specialized_publication.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/workflow_transition_program/publication/body.rs",
+]
+forbidden_identifiers = ["refine_specialized"]
+forbidden_identifier_fragments = []
+guidance = "#773 K1: only the installed body owner may enrich and return the same sealed candidate"

@@ -1,7 +1,7 @@
 {
   "cross_domain_references": 14034,
   "cross_domain_type_references": 9927,
-  "kernel_upward_references": 903,
+  "kernel_upward_references": 901,
   "order": [
     "composition",
     "product",
@@ -52,7 +52,7 @@
     "kernel -> outputs": 145,
     "kernel -> product": 79,
     "kernel -> read": 166,
-    "kernel -> workflow": 68,
+    "kernel -> workflow": 66,
     "outputs -> aftermath": 2,
     "outputs -> composition": 108,
     "outputs -> conditional": 23,
@@ -71,6 +71,6 @@
     "workflow -> product": 7
   },
   "upward_edges": 38,
-  "upward_references": 1672,
-  "upward_type_references": 1516
+  "upward_references": 1670,
+  "upward_type_references": 1514
 }

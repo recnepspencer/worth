@@ -1368,6 +1368,7 @@ dependencies = [
  "worth-query-execution-contracts",
  "worth-query-execution-diagnostics",
  "worth-query-execution-foundation",
+ "worth-query-execution-invariants",
  "worth-query-execution-layout",
  "worth-query-execution-lineage",
  "worth-query-execution-naming",
@@ -1399,6 +1400,7 @@ dependencies = [
  "worth-query-execution-contracts",
  "worth-query-execution-diagnostics",
  "worth-query-execution-foundation",
+ "worth-query-execution-kernel",
  "worth-query-execution-layout",
  "worth-query-execution-lineage",
  "worth-query-execution-obligations",
@@ -1414,6 +1416,7 @@ dependencies = [
 name = "worth-query-execution-contracts"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "worth-execution",
  "worth-foundational",
  "worth-proof",
@@ -1454,6 +1457,23 @@ dependencies = [
  "worth-relational",
  "worth-runtime-bridge",
  "worth-runtime-world",
+]
+
+[[package]]
+name = "worth-query-execution-invariants"
+version = "0.1.0"
+dependencies = [
+ "worth-execution",
+ "worth-query-execution-kernel",
+ "worth-relational",
+]
+
+[[package]]
+name = "worth-query-execution-kernel"
+version = "0.1.0"
+dependencies = [
+ "worth-execution",
+ "worth-relational",
 ]
 
 [[package]]
@@ -1544,6 +1564,7 @@ dependencies = [
  "worth-query-execution-contracts",
  "worth-query-execution-diagnostics",
  "worth-query-execution-foundation",
+ "worth-query-execution-kernel",
  "worth-query-execution-layout",
  "worth-query-execution-lineage",
  "worth-query-execution-naming",
@@ -1574,6 +1595,7 @@ dependencies = [
  "worth-query-execution-diagnostics",
  "worth-query-execution-foundation",
  "worth-query-execution-layout",
+ "worth-query-execution-naming",
  "worth-query-execution-obligations",
  "worth-query-installation",
  "worth-relational",
@@ -1684,7 +1706,11 @@ name = "worth-relational-indexes"
 version = "0.1.0"
 dependencies = [
  "im",
+ "rmp-serde",
+ "serde",
+ "sha2",
  "sized-chunks",
+ "smallvec",
  "worth-execution",
  "worth-foundational",
  "worth-relational-branch",
@@ -1812,6 +1838,7 @@ dependencies = [
 name = "worth-store"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "getrandom",
  "serde_json",
  "sha2",

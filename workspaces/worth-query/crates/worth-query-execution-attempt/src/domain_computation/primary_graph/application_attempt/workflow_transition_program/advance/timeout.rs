@@ -1,10 +1,12 @@
 //! Materialize the sticky deadline and its optional terminal timeout route.
 
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_program::{
     ApplicationProgramRevision, ApplicationWorkflowControlOutcome,
 };
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 use worth_relational::facade::identity::EntityId;
 
 use super::*;
@@ -39,13 +41,20 @@ impl PreparedWorkflowDeadline {
             WorthQueryProjectedApplicationMutation,
         >,
     ) -> (
-        WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
         ApplicationProgramRevision,
         [u8; 32],
         Option<String>,
     ) {
         (
-            WorthQueryApplicationEffectProgram::workflow_effects(reads, self.effects, None),
+            PreparedSpecialization::seal_specialized(
+                WorthQueryApplicationEffectProgram::from_specialized_effects(
+                    reads,
+                    WorthQueryApplicationEffectPosture::Platform,
+                    self.effects,
+                    None,
+                ),
+            ),
             self.revision,
             self.identity,
             self.timeout_target,

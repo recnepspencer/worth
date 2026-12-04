@@ -7,7 +7,9 @@ use crate::domain_computation::primary_graph::workflow::{
     instance::{AdmittedWorkflowTransition, PreparedWorkflowProgressUpdate},
     schema::WorthQueryWorkflowLayout,
 };
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 
 pub(super) enum TransitionSettlement {
     Terminal,
@@ -51,10 +53,13 @@ pub(super) fn finish<Schema, Operation, Input, Scope>(
         } => (None, Some(projection), Some(identity)),
     };
     PreparedWorkflowAdvance::Transition {
-        program: WorthQueryApplicationEffectProgram::workflow_effects(
-            admitted.into_read_set(),
-            effects,
-            currentness,
+        program: PreparedSpecialization::seal_specialized(
+            WorthQueryApplicationEffectProgram::from_specialized_effects(
+                admitted.into_read_set(),
+                WorthQueryApplicationEffectPosture::Platform,
+                effects,
+                currentness,
+            ),
         ),
         program_revision,
         transition_identity,

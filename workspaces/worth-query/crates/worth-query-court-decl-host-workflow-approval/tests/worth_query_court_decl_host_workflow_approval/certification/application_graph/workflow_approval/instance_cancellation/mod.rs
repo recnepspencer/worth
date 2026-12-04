@@ -102,6 +102,24 @@ fn a_cancel_prepared_before_the_effect_goes_stale_when_the_effect_lands_first() 
     // reports the effect that won the race.
     let done = cancelled(cancel_instance(&application, instance.clone(), 88_211));
     assert_eq!(done.performed_node_paths(), ["apply".to_owned()]);
+    if let Some(trace) = std::env::var_os("WORTH_WORKFLOW_PUBLICATION_TRACE") {
+        let recovered = crate::recorded_receipt::cancelled(cancel_instance(
+            &application,
+            instance.clone(),
+            88_211,
+        ));
+        crate::recorded_receipt::assert_agrees(&recovered, done.receipt());
+        std::fs::write(trace, r##"{
+  "#meta": {"format": "ITF", "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html"},
+  "vars": ["kind", "stale", "outcome"],
+  "states": [
+    {"#meta": {"index": 0}, "kind": "", "stale": false, "outcome": ""},
+    {"#meta": {"index": 1}, "kind": "cancellation", "stale": true, "outcome": "stale"},
+    {"#meta": {"index": 2}, "kind": "cancellation", "stale": false, "outcome": "landed"},
+    {"#meta": {"index": 3}, "kind": "cancellation", "stale": false, "outcome": "recovered"}
+  ]
+}"##).expect("write observed workflow lifecycle trace");
+    }
     assert_eq!(read_retention(application.runtime(), instance.branch()), 8);
 }
 

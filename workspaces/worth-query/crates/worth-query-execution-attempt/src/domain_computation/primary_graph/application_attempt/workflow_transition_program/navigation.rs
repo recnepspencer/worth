@@ -1,5 +1,7 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 use worth_relational::facade::identity::RelationId;
 
 use super::*;
@@ -106,10 +108,13 @@ where
             },
         )?;
 
-        let program = WorthQueryApplicationEffectProgram::workflow_effects(
-            admitted.into_read_set(),
-            effects,
-            None,
+        let program = PreparedSpecialization::seal_specialized(
+            WorthQueryApplicationEffectProgram::from_specialized_effects(
+                admitted.into_read_set(),
+                WorthQueryApplicationEffectPosture::Platform,
+                effects,
+                None,
+            ),
         );
         Ok(PreparedWorkflowAdvance::Transition {
             program,

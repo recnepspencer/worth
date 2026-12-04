@@ -31,24 +31,3 @@ where
         worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
     >;
 }
-
-pub trait WorkflowDefinitionRetirementPort<Schema, Operation, Input, Scope>: Sized {
-    fn into_retirement_commit_parts(
-        self,
-    ) -> (
-        crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEffectProgram<
-            Schema,
-            Operation,
-            Input,
-            Scope,
-        >,
-        worth_query_declaration::facade::application_program::ApplicationProgramRevision,
-        crate::domain_computation::primary_graph::application_attempt::workflow_definition_program::PublishedWorkflowDefinitionRef,
-        [u8; 32],
-    );
-
-    fn complete_retirement(
-        definition: crate::domain_computation::primary_graph::application_attempt::workflow_definition_program::PublishedWorkflowDefinitionRef,
-        receipt: crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitReceipt,
-    ) -> crate::domain_computation::primary_graph::application_attempt::workflow_definition_program::retirement::PerformedWorkflowDefinitionRetirement;
-}

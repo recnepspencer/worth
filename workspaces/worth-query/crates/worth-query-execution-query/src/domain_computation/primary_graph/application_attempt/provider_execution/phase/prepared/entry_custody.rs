@@ -111,6 +111,7 @@ pub mod preparation;
 mod progression;
 mod publication_guards;
 mod publication_lane;
+pub(crate) mod specialized;
 pub use preparation::prepare_application_commit;
 
 mod court_doors_for_test {

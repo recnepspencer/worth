@@ -425,6 +425,26 @@ K4 and K5 require no new execution-family implementation contract. The domain
 crate split can move these modules from their current execution packages as
 their remaining dependencies converge.
 
+## Step 3E — Specialized publication and candidate evaluation
+
+`worth-query-execution-kernel` owns the sealed specialized publication
+receiver. The Query publication owner implements its contract once for the
+typed preparation carrier. Governance keeps its exact binding and declared
+currentness. Workflow definition publication and retirement readmit the
+candidate before presenting the installed program. Instance start, proposal,
+advance, cancellation, and deadline settlement present the program first.
+The same settlement boundary consumes the candidate and projects the typed
+outcome, including a recovered commit. Common effect-program assembly carries
+the author's exact ordered effects and currentness observations.
+
+The kernel also owns the staged candidate evaluation contract.
+`worth-query-execution-invariants` supplies its single implementation.
+Composition injects the evaluator when installing the primary provider.
+Both the application candidate route and coupled settlement call it after
+staging and before they can bind a validated candidate for publication.
+Each route keeps its existing optional managed-source context and execution
+allocation policy.
+
 ## Compile-time baseline
 
 [The frozen commit list](churn-commits.txt) includes execution family edits

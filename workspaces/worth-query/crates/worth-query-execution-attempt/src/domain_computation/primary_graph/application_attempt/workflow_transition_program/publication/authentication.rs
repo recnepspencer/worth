@@ -281,28 +281,29 @@ impl<Schema, Operation, Input, Scope> PreparedWorkflowAdvance<Schema, Operation,
                     .ok_or(WorthQueryAuthenticationEventDenial::MissingSigningProof)?;
                 *approval_authentication =
                     Some(if pending.mode == ApprovalAuthenticationMode::SignedBody {
-                        let state = program
-                            .read_set
-                            .signed_creation
-                            .as_mut()
-                            .ok_or(WorthQueryAuthenticationEventDenial::MissingSigningProof)?;
-                        let sealed = state
-                            .sealed
-                            .as_ref()
-                            .ok_or(WorthQueryAuthenticationEventDenial::MissingSigningProof)?;
-                        if state.authentication.is_some() {
-                            return Err(WorthQueryAuthenticationEventDenial::EventUnavailable);
-                        }
-                        if principal.identity() != sealed.principal.as_ref() {
-                            return Err(WorthQueryAuthenticationEventDenial::PrincipalMismatch);
-                        }
-                        state.authentication = Some(sealed.owner.consume_for_signing(
-                            event,
-                            principal,
-                            &sealed.intent,
-                            program.read_set.admission.publication_request(),
-                        )?);
-                        pending
+                        program.with_specialized_authentication(|program| {
+                            let state =
+                                program.read_set.signed_creation.as_mut().ok_or(
+                                    WorthQueryAuthenticationEventDenial::MissingSigningProof,
+                                )?;
+                            let sealed = state
+                                .sealed
+                                .as_ref()
+                                .ok_or(WorthQueryAuthenticationEventDenial::MissingSigningProof)?;
+                            if state.authentication.is_some() {
+                                return Err(WorthQueryAuthenticationEventDenial::EventUnavailable);
+                            }
+                            if principal.identity() != sealed.principal.as_ref() {
+                                return Err(WorthQueryAuthenticationEventDenial::PrincipalMismatch);
+                            }
+                            state.authentication = Some(sealed.owner.consume_for_signing(
+                                event,
+                                principal,
+                                &sealed.intent,
+                                program.read_set.admission.publication_request(),
+                            )?);
+                            Ok(pending)
+                        })?
                     } else {
                         pending.sign(event, principal, scope)?
                     });

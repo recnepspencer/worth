@@ -20,6 +20,8 @@ members = [
     "crates/worth-query-execution-runtime",
     "crates/worth-query-execution-naming",
     "crates/worth-query-execution-lineage",
+    "crates/worth-query-execution-kernel",
+    "crates/worth-query-execution-invariants",
     "crates/worth-query-execution-attempt",
     "crates/worth-query-execution-query",
     "crates/worth-query-execution",

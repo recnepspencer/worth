@@ -64,6 +64,7 @@ pub(in crate::domain_computation::primary_graph) fn prepare_home_application_ser
             .maximum_concurrent_graph_work(),
         bootstrap.resource_support.clone(),
         installed.installed_view().retain_operation_catalog(),
+        &worth_query_execution_invariants::facade::InstalledCandidateEvaluator,
     );
     provider.install_managed_views_execution(
         crate::domain_computation::primary_graph::lineage_ports::retain_managed_views(
