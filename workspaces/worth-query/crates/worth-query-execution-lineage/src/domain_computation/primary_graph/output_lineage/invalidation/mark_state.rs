@@ -101,6 +101,8 @@ pub struct MarkState {
     pub source_publication_postings: OrdMap<super::output_availability::PublicationSourceKey, OrdSet<Arc<crate::domain_computation::primary_graph::application_contribution::OutputSourceAddress>>>,
     pub source_publication_posting_count: usize,
     pub source_publication_head_count: usize,
+    pub(crate) current_output_publications:
+        OrdMap<super::super::SemanticSource, Arc<super::selection_publication::SelectionPublication>>,
 
     pub posting_count: usize,
 
@@ -148,6 +150,7 @@ impl MarkState {
             source_publication_postings: OrdMap::new(),
             source_publication_posting_count: 0,
             source_publication_head_count: 0,
+            current_output_publications: OrdMap::new(),
 
             posting_count: 0,
 

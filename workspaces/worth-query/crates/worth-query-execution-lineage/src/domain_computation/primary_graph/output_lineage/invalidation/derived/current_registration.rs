@@ -10,7 +10,7 @@ use super::SettlementRegistration;
 use super::SettlementRegistrationCleanup;
 use super::SourceInvalidationOwner;
 use super::StoppedSettlementRegistration;
-use super::{RegistrationOutputBasis, RegistrationReadBasis};
+use super::{RegistrationOutputBasis, RegistrationReadBasis, SettlementPublication};
 use crate::domain_computation::primary_graph::output_lineage::input_cutoff::StableEqualityConsequence;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use worth_query_execution_contracts::facade::SettlementRegistrationStop;
@@ -94,7 +94,7 @@ impl SourceInvalidationOwner {
             registration,
             RegistrationReadBasis::CurrentOnly,
             RegistrationOutputBasis::Ordinary,
-            None,
+            SettlementPublication::None,
         )?;
         Ok(PreparedCurrentSettlementRegistration {
             prepared,
@@ -122,7 +122,7 @@ impl SourceInvalidationOwner {
             registration,
             RegistrationReadBasis::CurrentOnly,
             RegistrationOutputBasis::VerifiedCutoff(&equality),
-            equality.partition(),
+            SettlementPublication::Completed(equality.partition()),
         )?;
         Ok(PreparedCurrentSettlementRegistration {
             prepared,
@@ -158,7 +158,7 @@ impl SourceInvalidationOwner {
             registration,
             RegistrationReadBasis::CurrentOnly,
             RegistrationOutputBasis::ExecutedAdoption(&equality),
-            equality.partition(),
+            SettlementPublication::Completed(equality.partition()),
         )?;
         Ok(PreparedCurrentSettlementRegistration {
             prepared,

@@ -74,7 +74,7 @@ pub struct WorthQueryApplicationInvariantProjectionReader<'runtime, Schema> {
         HashMap<TypeId, Arc<super::super::WorthQueryApplicationOutputCorrespondence>>,
     pub(crate) current_output_families: HashMap<
         (TypeId, worth_relational::facade::identity::EntityId),
-        Vec<super::operation_reader::CertifiedOutputCorrespondence>,
+        super::operation_reader::current_output::certified_correspondence::CertifiedFamilySelection,
     >,
     pub(crate) dependent_source_facts:
         super::super::application_attempt::retained_decision_facts::AuthoringSourceFacts,

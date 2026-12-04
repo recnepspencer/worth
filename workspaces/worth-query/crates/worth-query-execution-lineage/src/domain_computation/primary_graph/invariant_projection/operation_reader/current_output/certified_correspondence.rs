@@ -1,8 +1,15 @@
 //! A correspondence cached only after its computation passed certification.
+use crate::domain_computation::primary_graph::output_lineage::current_selection::SelectedFamilyFrontier;
 use crate::domain_computation::primary_graph::{
     output_lineage::CurrentComputation, WorthQueryApplicationOutputCorrespondence,
 };
 use std::sync::Arc;
+
+#[derive(Clone)]
+pub(crate) struct CertifiedFamilySelection {
+    pub(crate) correspondences: Vec<CertifiedOutputCorrespondence>,
+    pub(crate) frontier: Arc<SelectedFamilyFrontier>,
+}
 
 #[derive(Clone)]
 pub struct CertifiedOutputCorrespondence {

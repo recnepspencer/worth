@@ -63,7 +63,9 @@ mod identifier_token;
 mod identity_member;
 mod invariant;
 mod managed_index;
+#[cfg(feature = "persistent-naming")]
 mod name_discriminator;
+#[cfg(feature = "persistent-naming")]
 mod name_role;
 mod one_of;
 mod producer;
@@ -74,6 +76,7 @@ mod query;
 mod read_operation;
 mod reading;
 mod record;
+#[cfg(feature = "schedules")]
 mod recurring_rule;
 mod relation;
 mod resource;
@@ -155,6 +158,7 @@ pub fn derive_worth_query_action(input: TokenStream) -> TokenStream {
 
 /// Declares a persistent-name scheme's roles from an enum and orders it by
 /// canonical role order, then numeric index.
+#[cfg(feature = "persistent-naming")]
 #[proc_macro_derive(WorthQueryNameRole, attributes(worth_query, depends_on))]
 pub fn derive_worth_query_name_role(input: TokenStream) -> TokenStream {
     expand(input, name_role::expand)
@@ -162,6 +166,7 @@ pub fn derive_worth_query_name_role(input: TokenStream) -> TokenStream {
 
 /// Declares a persistent-name discriminator's canonical encoding from its
 /// fields or variants.
+#[cfg(feature = "persistent-naming")]
 #[proc_macro_derive(ApplicationNameDiscriminator, attributes(worth_query))]
 pub fn derive_application_name_discriminator(input: TokenStream) -> TokenStream {
     expand(input, name_discriminator::expand)
@@ -278,6 +283,7 @@ pub fn __worth_query_access_write_markers(input: TokenStream) -> TokenStream {
         .into()
 }
 
+#[cfg(feature = "schedules")]
 #[proc_macro_derive(WorthQueryRecurringRule, attributes(worth_query))]
 pub fn derive_recurring_rule(input: TokenStream) -> TokenStream {
     expand(input, recurring_rule::expand)

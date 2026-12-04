@@ -12,6 +12,7 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 
+#[cfg(feature = "schedules")]
 use super::live::LiveSessionAffinity;
 use super::live_slot::{HeldLive, LiveSlot};
 use super::live_subscription::{WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription};
@@ -101,6 +102,7 @@ where
         Ok(WorthQueryTypedLiveSubscription::from_slot(
             LiveSlot::Held(held),
             current,
+            #[cfg(feature = "schedules")]
             LiveSessionAffinity::of(self),
         ))
     }

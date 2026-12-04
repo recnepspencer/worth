@@ -9,7 +9,7 @@ use worth_query_declaration::facade::application_operation::WorthQueryExactlyOne
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::worth_query_operation_creates;
 worth_query_operation!(pub OwnWriteComputation for IdentityExecutionSchema, input TouchAccountInputBinding);
-worth_query_operation_reads!(OwnWriteComputation => [AccountStatus]);
+worth_query_operation_reads!(OwnWriteComputation => [Account, AccountStatus]);
 worth_query_operation_writes!(OwnWriteComputation => [AccountStatus, AccountMembershipTag]);
 worth_query_operation_creates!(OwnWriteComputation => [Account]);
 impl
@@ -34,6 +34,7 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(operation, 32)
+        .operation_read_entity(operation, Account::reference())
         .operation_requires_ability(operation, ViewAccount::reference())
         .operation_read_field(
             operation,

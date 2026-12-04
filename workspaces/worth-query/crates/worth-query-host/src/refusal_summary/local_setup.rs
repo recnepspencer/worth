@@ -9,6 +9,7 @@ use worth_query_admission::facade::authenticated_principal::{
 };
 use worth_runtime_world::facade::RuntimeWorldBudgetDenial;
 
+#[cfg(feature = "schedules")]
 use crate::local_calendar::WorthQueryLocalCalendarDenial;
 
 use super::request::{CANCELLED, TIMED_OUT, VERSION_MISMATCH};
@@ -58,6 +59,7 @@ impl WorthQueryUserFacingRefusal for RuntimeWorldBudgetDenial {
     }
 }
 
+#[cfg(feature = "schedules")]
 impl WorthQueryUserFacingRefusal for WorthQueryLocalCalendarDenial {
     fn user_summary(&self) -> Summary {
         match self {

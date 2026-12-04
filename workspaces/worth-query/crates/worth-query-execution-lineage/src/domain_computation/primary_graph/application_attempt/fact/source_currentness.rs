@@ -35,7 +35,7 @@ pub enum WorthQuerySourceCurrentnessFailure {
     OutputObservation(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop),
 }
 
-pub(super) fn attempt_failure(
+pub(crate) fn attempt_failure(
     denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
 ) -> Failure {
     use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;

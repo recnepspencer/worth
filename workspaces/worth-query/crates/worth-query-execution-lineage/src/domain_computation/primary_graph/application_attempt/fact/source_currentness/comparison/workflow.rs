@@ -119,3 +119,26 @@ pub(super) fn paired_workflow_definition(
     };
     pair.adjacency(execution, kind, lineage, Direction::Outgoing, limit, true)
 }
+
+/// A retained workflow journal prefix is independent of staged workflow links.
+pub(super) fn compare_history(
+    fact: &super::WorthQueryApplicationObservedFact,
+    image: &super::FactReadImage<'_>,
+) -> Result<bool, super::Stop> {
+    let super::WorthQueryApplicationObservedFact::WorkflowHistoryBasis {
+        requirement,
+        transition_count,
+        snapshot: origin,
+        ..
+    } = fact
+    else {
+        unreachable!("workflow history fact")
+    };
+    Ok(super::super::super::workflow_history_basis::remains_equal(
+        image.runtime,
+        image.before,
+        origin,
+        *requirement,
+        *transition_count,
+    ))
+}

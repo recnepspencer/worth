@@ -1,12 +1,17 @@
 //! Why an undo or redo did not move, and how an end user is told.
+#[cfg(feature = "gestures-undo")]
 use worth_query_execution::facade::application_home_integration::WorthQueryWorkspaceStepDenial as StepDenial;
+#[cfg(feature = "gestures-undo")]
 use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
+#[cfg(feature = "gestures-undo")]
 use worth_runtime_world::facade::ProductBranchNavigationDenial as NavigationDenial;
 
 use super::UndoHeadToken;
 use crate::application_home::branch_catalog::BranchDenial;
 use crate::application_home::branch_catalog::BranchName;
+#[cfg(feature = "gestures-undo")]
 use crate::application_home::environment_fork::ForkDenial;
+#[cfg(feature = "gestures-undo")]
 use crate::session::workspace::SessionWorkspaceDenial;
 
 /// What an undo would have to pass and must not.
@@ -77,6 +82,7 @@ worth_query_admission::query_denial_report!(
 );
 
 /// The barrier a step's custody refusal is, if it is one.
+#[cfg(feature = "gestures-undo")]
 pub(crate) fn barrier_of(denial: &StepDenial) -> Option<UndoRewindBarrier> {
     use UndoRewindBarrier as Barrier;
     match denial {
@@ -100,6 +106,7 @@ pub(crate) fn barrier_of(denial: &StepDenial) -> Option<UndoRewindBarrier> {
 }
 
 /// A step refusal as the caller sees it.
+#[cfg(feature = "gestures-undo")]
 pub(crate) fn from_step(denial: &StepDenial) -> UndoDenial {
     use worth_execution::report::Reportable as _;
     if matches!(
@@ -145,6 +152,7 @@ pub(crate) fn from_branch(denial: BranchDenial) -> UndoDenial {
     }
 }
 
+#[cfg(feature = "gestures-undo")]
 pub(crate) fn from_workspace(denial: SessionWorkspaceDenial) -> UndoDenial {
     use worth_execution::report::Reportable as _;
     use SessionWorkspaceDenial as Workspace;

@@ -18,6 +18,7 @@ use worth_query_execution::facade::{
     application_contribution::WorthQueryApplicationContributionTuple,
     application_installation::WorthQueryApplicationProgramRoots,
 };
+#[cfg(feature = "external-effects")]
 use worth_query_publication::facade::application_entry::WorthQueryApplicationInboundOccurrences;
 
 use crate::application_home::branch_catalog::MergeDenial;
@@ -30,10 +31,13 @@ use crate::facade::storage::HomeStorage;
 mod checkpoint;
 mod close;
 mod observation;
+#[cfg(feature = "remote-sessions")]
 mod shared_access;
+#[cfg(feature = "workflows")]
 mod workflow;
 
 pub use close::{HomeCloseRefused, HomeCloseWithRefused};
+#[cfg(feature = "workflows")]
 pub use workflow::HomeWorkflowBindingRefused;
 
 /// Selects the authored schema for the program's ordinary Host entry.
@@ -137,6 +141,7 @@ impl<P: InstallableProgram> Home<P> {
 
     /// Lend the operator's ability to advance the installed desktop clock.
     /// A Session needs this exact handle to update its Home's time.
+    #[cfg(feature = "schedules")]
     pub fn desktop_clock<Binding>(
         &self,
     ) -> Option<crate::facade::temporal_contribution::WorthQueryDesktopClockHandle<
@@ -175,6 +180,7 @@ impl<P: InstallableProgram> Home<P> {
         self.home.branches()
     }
 
+    #[cfg(feature = "external-effects")]
     pub fn inbound(&self) -> WorthQueryApplicationInboundOccurrences<'_, P::Schema> {
         self.home.inbound()
     }

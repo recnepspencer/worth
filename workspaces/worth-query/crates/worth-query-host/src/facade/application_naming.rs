@@ -287,29 +287,30 @@
 //! ```
 
 pub use worth_query_declaration::facade::application_naming::{
-    DiscriminatorScanError, DiscriminatorScanErrorKind,
     ApplicationGroupKind, ApplicationNameDiscriminator, ApplicationNameDiscriminatorDecode,
     ApplicationNameDiscriminatorDecodeDenial, ApplicationNameDiscriminatorDecoder,
-    EntityNameSubject, ErasedWorthQueryName, GroupMemberName, IndexedRoleDiscriminator, NameBirth,
-    NameBirthDecodeDenial, NameCandidate, NameOwnerHop, NameOwnerHopDirection, NameOwnerPath,
-    NameOwnerScope, NameOwnerStep, NameRef, NameResolutionDenial, NameSelection,
-    NameSelectionDenial, NameSubjectRole, NamedTarget, NamedTargetDelegate, NoNameOwner,
-    OccurrencePath, OccurrencePathDenial, OccurrenceSegment, OwnedThrough, OwnerVia,
-    OwnerViaReverse, RecordedNameBirth, RelationNameSubject, ResolvedName, StoredNameDenial,
-    Unowned, WorthQueryGroupPartition, WorthQueryName, WorthQueryNameDelegate, WorthQueryNameRole,
-    WorthQueryNamedKind, WorthQuerySameCommitName,
+    DiscriminatorScanError, DiscriminatorScanErrorKind, EntityNameSubject, ErasedWorthQueryName,
+    GroupMemberName, IndexedRoleDiscriminator, NameBirth, NameBirthDecodeDenial, NameCandidate,
+    NameOwnerHop, NameOwnerHopDirection, NameOwnerPath, NameOwnerScope, NameOwnerStep, NameRef,
+    NameResolutionDenial, NameSelection, NameSelectionDenial, NameSubjectRole, NamedTarget,
+    NamedTargetDelegate, NoNameOwner, OccurrencePath, OccurrencePathDenial, OccurrenceSegment,
+    OwnedThrough, OwnerVia, OwnerViaReverse, RecordedNameBirth, RelationNameSubject, ResolvedName,
+    StoredNameDenial, Unowned, WorthQueryGroupPartition, WorthQueryName, WorthQueryNameDelegate,
+    WorthQueryNameRole, WorthQueryNamedKind, WorthQuerySameCommitName,
 };
 /// The envelope naming refusal `WorthQueryDecisionNameDenial::CandidateNaming`
 /// carries, beside the denial that carries it.
 pub use worth_query_execution::facade::application_invariants::CustomInvariantNameReadDenial;
 pub use worth_query_execution::facade::application_naming::{
     AggregateGroupNamingDenial, BeforeNameResolution, DiscriminatorBasisDenialReason,
-    ExecutionNameReadDenial, ExecutionNameReader, ExecutionNameResolveDenial, ExecutionNamingDenial,
-    LineageNameDenial, LineagePostureKind, LineageRecordTarget, NameOwnerOf, NameReadCurrentness,
-    NameReadDependencies, NameReadStaleness, NameResolutionCandidates, ObservedEntityNames,
-    PersistentNameHolder, PersistentNameReadVeto, WorthQueryDecisionGroupResolution,
-    WorthQueryDecisionNameDenial, WorthQueryDecisionNameResolution, WorthQueryLeastMergeKeeper,
-    WorthQueryOutputBirth, WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial,
+    ExecutionNameReadDenial, ExecutionNameReader, ExecutionNameResolveDenial,
+    ExecutionNamingDenial, LineageNameDenial, LineagePostureKind, LineageRecordTarget, NameOwnerOf,
+    NameReadCurrentness, NameReadDependencies, NameReadStaleness, NameResolutionCandidates,
+    ObservedEntityNames, PersistentNameHolder, PersistentNameReadVeto,
+    WorthQueryDecisionGroupResolution, WorthQueryDecisionNameDenial,
+    WorthQueryDecisionNameResolution, WorthQueryLeastMergeKeeper, WorthQueryOutputBirth,
+    WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial,
 };
 /// The derives of the two naming traits, beside the traits they implement.
+#[cfg(feature = "persistent-naming")]
 pub use worth_query_macros::{ApplicationNameDiscriminator, WorthQueryNameRole};

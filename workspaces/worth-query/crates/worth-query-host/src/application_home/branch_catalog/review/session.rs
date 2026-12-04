@@ -3,10 +3,7 @@
 use std::marker::PhantomData;
 
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
-use worth_query_execution::facade::branch_merge::{
-    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryNamingResolutionPosture,
-    WorthQueryResolvedSide,
-};
+use worth_query_execution::facade::branch_merge::WorthQueryResolvedSide;
 use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 
 use super::super::audit_trail::{BranchAuditOperation as Operation, BranchLabel};

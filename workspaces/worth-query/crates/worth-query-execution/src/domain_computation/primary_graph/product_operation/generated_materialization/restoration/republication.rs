@@ -72,8 +72,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             )?;
             Some((republished, read_basis))
         });
+        let branch = observation
+            .basis()
+            .relational_basis()
+            .identity()
+            .branch_id();
         let Some((republished, read_basis)) = republished else {
-            lineage.record_restoration(
+            let restored = lineage.record_restoration(
                 producer.output_binding_type,
                 producer.runtime_authority,
                 producer.schema,
@@ -89,6 +94,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 None,
                 producer.producing_implementation,
             );
+            drop(lineage);
+            if let Some(record) = restored {
+                owner.retain_output_selection_visibility(branch, &record.identity);
+            }
             return;
         };
         let Some(record) = lineage.record_republished_restoration(
@@ -109,6 +118,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         };
         drop(lineage);
         let Some(witness) = record.witness.get() else {
+            owner.retain_output_selection_visibility(branch, &record.identity);
             // A row that holds no sealed witness has nothing to register:
             // its first reader verifies it in full.
             graph
@@ -132,6 +142,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             witness,
             read_basis,
         ) {
+            owner.retain_output_selection_visibility(branch, &record.identity);
             graph
                 .output_lineage_ref()
                 .lock()

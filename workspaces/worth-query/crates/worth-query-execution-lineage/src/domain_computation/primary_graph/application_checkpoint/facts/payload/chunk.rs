@@ -120,6 +120,7 @@ pub fn deep_clone_bytes(fact: &Fact) -> Option<u64> {
         | Fact::ManagedIndexSource { .. }
         | Fact::SourceReadAuthorization { .. }
         | Fact::SourcePublication { .. }
+        | Fact::CurrentOutput { .. }
         | Fact::DerivedSource { .. }
         | Fact::StructuralWalk { .. }
         | Fact::IndexedRelationSelection { .. }

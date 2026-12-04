@@ -110,9 +110,11 @@ impl WorthQueryApplicationOutputLineage {
                 family_installed: false,
                 ambiguous_publication: false,
                 candidates: Vec::new(),
+                sources: Vec::new(),
             });
         };
         let mut publications = PublicationHeads::default();
+        let mut sources = Vec::with_capacity(bindings.len());
         for (output_binding, output_role) in bindings {
             execution
                 .consult()
@@ -125,6 +127,7 @@ impl WorthQueryApplicationOutputLineage {
                     .binding_identity(*output_binding)
                     .expect("output family binding is installed"),
             };
+            sources.push(source.clone());
             if !self.by_source.contains_key(&source) {
                 continue;
             }
@@ -181,6 +184,7 @@ impl WorthQueryApplicationOutputLineage {
             family_installed: true,
             ambiguous_publication,
             candidates,
+            sources,
         })
     }
 }

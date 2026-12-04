@@ -129,17 +129,20 @@ pub fn register_republished(
         .ok_or(Reason::NativeRevisionUnavailable)?;
     let upstream = collect_consumed_output_upstream(consumed_outputs).map_err(stopped)?;
     owner
-        .register_settlement(SettlementRegistration {
-            computation: None,
-            work_membership: None,
-            identity,
-            facts,
-            output_facts: Some(output_facts),
-            read_basis,
-            stale_at_read_basis: im::OrdSet::new(),
-            requirement: Some(requirement),
-            upstream,
-        })
+        .register_completed_settlement(
+            SettlementRegistration {
+                computation: None,
+                work_membership: None,
+                identity,
+                facts,
+                output_facts: Some(output_facts),
+                read_basis,
+                stale_at_read_basis: im::OrdSet::new(),
+                requirement: Some(requirement),
+                upstream,
+            },
+            None,
+        )
         .map_err(registration_reason)
 }
 
