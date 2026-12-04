@@ -17,7 +17,9 @@ impl<K: ClosureKey, V: ClosureKey> ReachabilityGraph<K, V> {
 
     /// Recompute the whole closure from the edge set by a breadth-first walk
     /// from every source, in canonical source order, stopping at the first
-    /// declared limit it trips.
+    /// vertex that trips a declared limit: one hop past `maximum_depth`, or
+    /// one pair past `maximum_pairs`. Its work is bounded by the capacity,
+    /// not by the graph.
     pub(super) fn rederive_all<E>(
         &mut self,
         capacity: ReachabilityCapacity,
@@ -41,17 +43,24 @@ impl<K: ClosureKey, V: ClosureKey> ReachabilityGraph<K, V> {
                     if distance.contains_key(&successor) {
                         continue;
                     }
+                    // The first vertex past either declared limit stops the
+                    // build, so a graph over budget costs no more than the
+                    // budget it exceeds.
+                    if next > capacity.maximum_depth {
+                        return Err(ReachabilityClosureStop::DepthExceeded {
+                            maximum_depth: capacity.maximum_depth,
+                        });
+                    }
+                    if self.pairs.saturating_add(distance.len() as u64) >= capacity.maximum_pairs {
+                        return Err(ReachabilityClosureStop::PairsExceeded {
+                            maximum_pairs: capacity.maximum_pairs,
+                        });
+                    }
                     distance.insert(successor, next);
                     queue.push_back((successor, next));
                 }
             }
             for (target, depth) in distance {
-                // Breadth-first distances are final: a deep one stops here.
-                if depth > capacity.maximum_depth {
-                    return Err(ReachabilityClosureStop::DepthExceeded {
-                        maximum_depth: capacity.maximum_depth,
-                    });
-                }
                 self.write_pair(source, target, depth, &mut limits, meter)?;
             }
         }

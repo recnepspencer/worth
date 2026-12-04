@@ -1,7 +1,7 @@
 import ReachabilityClosure.Reach
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:32-83 sha256:b2cb43d050586a6f093b83149df424f964126fc7a6c0ffd632e71d1c27a8cf64
+-- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:32-88 sha256:6ce94b9a3c282dc9d794258e6cbdbaa5bc5caa29f055e6912ffa57d355e49d53
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:92-142 sha256:c3e6b27934f8375c93811d70cd8ddd7b67fae03e283c9e219c461e27e38cacea
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:185-211 sha256:03c6cc3657dc2be7af64971dda8e5b8e2fe3d3fa1186020c34e39d738507f0d6
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/closure.rs:213-266 sha256:dfe9c0487e6bf9315b05410f5da0448b78d1bfe2de45925065717bd55f98efd5

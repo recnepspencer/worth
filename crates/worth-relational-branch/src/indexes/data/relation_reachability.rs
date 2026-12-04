@@ -25,6 +25,8 @@ mod commit;
 pub mod edges;
 mod rebuild;
 #[cfg(test)]
+mod budget_tests;
+#[cfg(test)]
 mod tests;
 
 pub use closure::{ReachabilityCapacity, ReachabilityClosureStop};

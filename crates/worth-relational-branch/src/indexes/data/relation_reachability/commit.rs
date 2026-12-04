@@ -75,6 +75,11 @@ impl<K: ClosureKey, V: ClosureKey> ReachabilityGraph<K, V> {
                 edges.set(relation, coordinate);
             }
         }
+        // An over-budget closure whose edges did not move stays as it is: its
+        // state is a function of the edges alone.
+        if !changed {
+            return Ok(false);
+        }
         let settled = Self::canonical(edges, capacity, meter)?;
         changed |= settled.over_budget != self.over_budget;
         self.report_moved_pairs(&settled, meter)?;
