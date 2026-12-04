@@ -4,7 +4,7 @@ use worth_foundational::{
     PhysicalArtifactFamily, PhysicalArtifactGeneration, PhysicalArtifactIdentity, PhysicalByteRange,
 };
 
-use super::families::read_namespace_identity;
+use super::families::{read_namespace_identity, NAMESPACE_IDENTITY_BYTES};
 use super::unknown_artifact::{relative_path, unknown_artifact};
 use super::{
     BoundedMediaWalk, OfflineArtifactObservation, OfflineIndeterminatePhysicalReason,
@@ -119,7 +119,10 @@ fn observation(
         PhysicalArtifactFamily::NamespaceIdentity.into(),
         PhysicalArtifactIdentity::new(identity).expect("namespace identity label"),
         PhysicalArtifactGeneration::NotEncoded,
-        Some(PhysicalByteRange::new(0, 72).expect("fixed namespace identity declaration")),
+        Some(
+            PhysicalByteRange::new(0, NAMESPACE_IDENTITY_BYTES as u64)
+                .expect("fixed namespace identity declaration"),
+        ),
         outcome,
     )
 }

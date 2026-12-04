@@ -13,11 +13,16 @@ use super::{
 pub(super) struct AdmittedStoreIdentity {
     stable: StableStoreIdentity,
     owner: MediaOwnerIdentity,
+    physical_root_identity: [u8; 32],
 }
 
 impl AdmittedStoreIdentity {
     pub(super) const fn stable_identity(&self) -> StableStoreIdentity {
         self.stable
+    }
+
+    pub(super) fn matches_physical_root(&self, observed: [u8; 32]) -> bool {
+        self.physical_root_identity == observed
     }
 
     pub(super) fn belongs_to(&self, owner: MediaOwnerIdentity) -> bool {
@@ -27,8 +32,21 @@ impl AdmittedStoreIdentity {
 
 pub(super) fn admit_store_identity(
     owner: &FilesystemMediaOwner,
+    physical_root_identity: [u8; 32],
 ) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
-    admit_store_identity_with_policy(owner, OrdinaryIdentityAdmission)
+    admit_store_identity_with_policy(owner, OrdinaryIdentityAdmission(physical_root_identity))
+}
+
+#[cfg(test)]
+pub(super) fn admit_fixture_store_identity(
+    owner: &FilesystemMediaOwner,
+) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
+    let profile = super::profile_observation::observe_profile(
+        owner.root_directory_handle(),
+        owner.boundary(),
+    )
+    .expect("observe the owned fixture root");
+    admit_store_identity(owner, profile.root_identity())
 }
 
 #[cfg(feature = "recovery-runtime-owner")]
@@ -61,14 +79,15 @@ fn admit_store_identity_with_policy<P: IdentityAdmissionPolicy>(
                     if transfer.bytes() == STORE_NAMESPACE_IDENTITY_RECORD_LENGTH as u64 => {}
                 _ => return Err(identity_read(owner)),
             }
-            let identity = StoreNamespaceIdentityRecord::decode(&bytes)
-                .map(|record| record.published_identity())
-                .map_err(|_| identity_read(owner))?;
-            policy.reconcile_existing(owner)?;
-            Ok(AdmittedStoreIdentity {
-                stable: identity,
+            let (record, physical_root_identity) =
+                StoreNamespaceIdentityRecord::decode(&bytes).map_err(|_| identity_read(owner))?;
+            let identity = AdmittedStoreIdentity {
+                stable: record.published_identity(),
                 owner: owner.identity(),
-            })
+                physical_root_identity,
+            };
+            policy.reconcile_existing(owner, &identity)?;
+            Ok(identity)
         }
         NamespaceFileOpenResult::Failed(failure)
             if failure.context().io_kind() == Some(std::io::ErrorKind::NotFound) =>
@@ -83,6 +102,7 @@ trait IdentityAdmissionPolicy {
     fn reconcile_existing(
         self,
         owner: &FilesystemMediaOwner,
+        identity: &AdmittedStoreIdentity,
     ) -> Result<(), MediaQualificationPostOwnershipCause>;
 
     fn admit_missing(
@@ -92,13 +112,17 @@ trait IdentityAdmissionPolicy {
 }
 
 #[derive(Clone, Copy)]
-struct OrdinaryIdentityAdmission;
+struct OrdinaryIdentityAdmission([u8; 32]);
 
 impl IdentityAdmissionPolicy for OrdinaryIdentityAdmission {
     fn reconcile_existing(
         self,
         owner: &FilesystemMediaOwner,
+        identity: &AdmittedStoreIdentity,
     ) -> Result<(), MediaQualificationPostOwnershipCause> {
+        if !identity.matches_physical_root(self.0) {
+            return Err(MediaQualificationPostOwnershipCause::RelocatedStoreRoot);
+        }
         reconcile_identity_publication(owner)
     }
 
@@ -106,7 +130,7 @@ impl IdentityAdmissionPolicy for OrdinaryIdentityAdmission {
         self,
         owner: &FilesystemMediaOwner,
     ) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
-        publish_store_identity(owner)
+        publish_store_identity(owner, self.0)
     }
 }
 
@@ -119,6 +143,7 @@ impl IdentityAdmissionPolicy for ExistingRecoveryIdentityAdmission {
     fn reconcile_existing(
         self,
         _owner: &FilesystemMediaOwner,
+        _identity: &AdmittedStoreIdentity,
     ) -> Result<(), MediaQualificationPostOwnershipCause> {
         Ok(())
     }
@@ -157,6 +182,7 @@ fn reconcile_identity_publication(
 
 fn publish_store_identity(
     owner: &FilesystemMediaOwner,
+    physical_root_identity: [u8; 32],
 ) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
     let proposed = ProposedStoreIdentity::from_nonzero_bytes(random_nonzero(owner)?)
         .ok_or_else(|| identity_publication(owner))?;
@@ -168,7 +194,7 @@ fn publish_store_identity(
         StagedNamespaceFileOutcome::Created(staged) => staged,
         _ => return Err(identity_publication(owner)),
     };
-    let completed = match staged.write_all(&record.encode()) {
+    let completed = match staged.write_all(&record.encode(physical_root_identity)) {
         StagedNamespaceWriteOutcome::Completed(completed) => completed,
         _ => return Err(identity_publication(owner)),
     };
@@ -184,6 +210,7 @@ fn publish_store_identity(
         super::DurableNamespacePublicationOutcome::Published(_) => Ok(AdmittedStoreIdentity {
             stable: record.published_identity(),
             owner: owner.identity(),
+            physical_root_identity,
         }),
         _ => Err(identity_publication(owner)),
     }

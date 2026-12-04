@@ -157,7 +157,8 @@ pub use crate::application_home::{ApplicationHomeCheckpointDenial, ApplicationHo
 /// The typed physical causes returned by a Home's `physical_refusal`.
 pub use crate::application_home::{
     ApplicationHomePhysicalRefusal, ApplicationHomePhysicalRefusalKind,
-    ApplicationHomePhysicalStage,
+    ApplicationHomePhysicalStage, ApplicationHomeServingOpenCause,
+    ApplicationHomeServingOpenRefusal,
 };
 /// End-user refusal summaries: `denial.user_message()` for UIs, `{denial:?}` for logs;
 /// an application rule's own structured refusal: `denial.domain_refusal()`.

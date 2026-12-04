@@ -61,7 +61,7 @@ fn publish_identity(root: &std::path::Path) {
     let record = StoreNamespaceIdentityRecord::new(StoreNamespaceVersion::CURRENT, proposed);
     std::fs::write(root.join("namespace/mutation.lock"), []).unwrap();
     let staged = root.join("namespace/fixture-identity");
-    std::fs::write(&staged, record.encode()).unwrap();
+    std::fs::write(&staged, record.encode([1; 32])).unwrap();
     std::fs::rename(staged, root.join("namespace/identity")).unwrap();
 }
 

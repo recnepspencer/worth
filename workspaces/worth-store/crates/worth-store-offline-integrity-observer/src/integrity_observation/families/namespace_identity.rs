@@ -10,7 +10,7 @@ use super::super::{
     OfflinePhysicalFormatField, OfflineUnsupportedPhysicalVersion, OfflineUnsupportedVersionAxis,
 };
 
-pub(crate) const NAMESPACE_IDENTITY_BYTES: usize = 72;
+pub(crate) const NAMESPACE_IDENTITY_BYTES: usize = 108;
 const MAGIC: &[u8; 8] = b"WSTNSID\0";
 
 pub(crate) struct OfflineNamespaceIdentityFacts {
@@ -52,6 +52,7 @@ pub(crate) fn read_namespace_identity(
         return Err(unsupported(
             OfflineUnsupportedVersionAxis::NamespaceEncoding,
             encoding,
+            "2",
             8,
         ));
     }
@@ -60,10 +61,11 @@ pub(crate) fn read_namespace_identity(
         return Err(unsupported(
             OfflineUnsupportedVersionAxis::NamespaceSchema,
             namespace,
+            "1",
             10,
         ));
     }
-    if read_u32(bytes, 12) != 72 {
+    if read_u32(bytes, 12) != NAMESPACE_IDENTITY_BYTES as u32 {
         return Err(field_damage(
             OfflinePhysicalDamageCause::Framing,
             12,
@@ -71,7 +73,7 @@ pub(crate) fn read_namespace_identity(
             OfflinePhysicalFormatField::RecordLength,
         ));
     }
-    if read_u16(bytes, 16) != 1 || bytes[18..20] != [0, 0] {
+    if read_u16(bytes, 16) != 2 || bytes[18..20] != [0, 0] {
         return Err(field_damage(
             OfflinePhysicalDamageCause::MalformedPayload,
             16,
@@ -83,6 +85,14 @@ pub(crate) fn read_namespace_identity(
         return Err(field_damage(
             OfflinePhysicalDamageCause::MalformedPayload,
             20,
+            4,
+            OfflinePhysicalFormatField::IdentityField,
+        ));
+    }
+    if read_u16(bytes, 40) != 2 || read_u16(bytes, 42) != 32 {
+        return Err(field_damage(
+            OfflinePhysicalDamageCause::MalformedPayload,
+            40,
             4,
             OfflinePhysicalFormatField::IdentityField,
         ));
@@ -144,7 +154,7 @@ fn unsupported_declaration() -> OfflineIntegrityOutcome {
         OfflineUnsupportedVersionAxis::IntegrityAlgorithm,
         0,
         "one sha256 checksum with fixed ranges",
-        PhysicalByteRange::new(40, 32).expect("namespace checksum field"),
+        PhysicalByteRange::new(76, 32).expect("namespace checksum field"),
     ))
 }
 
@@ -157,10 +167,16 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
 }
 
 fn length_damage(observed: usize) -> OfflineIntegrityOutcome {
-    let (offset, length) = if observed < 72 {
-        (observed as u64, (72 - observed) as u64)
+    let (offset, length) = if observed < NAMESPACE_IDENTITY_BYTES {
+        (
+            observed as u64,
+            (NAMESPACE_IDENTITY_BYTES - observed) as u64,
+        )
     } else {
-        (72, (observed - 72) as u64)
+        (
+            NAMESPACE_IDENTITY_BYTES as u64,
+            (observed - NAMESPACE_IDENTITY_BYTES) as u64,
+        )
     };
     field_damage(
         OfflinePhysicalDamageCause::Truncation,
@@ -187,12 +203,13 @@ fn field_damage(
 fn unsupported(
     axis: OfflineUnsupportedVersionAxis,
     observed: u16,
+    supported: &'static str,
     offset: u64,
 ) -> OfflineIntegrityOutcome {
     OfflineIntegrityOutcome::Unsupported(OfflineUnsupportedPhysicalVersion::new(
         axis,
         u64::from(observed),
-        "1",
+        supported,
         PhysicalByteRange::new(offset, 2).expect("version field"),
     ))
 }

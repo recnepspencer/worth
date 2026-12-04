@@ -42,11 +42,11 @@ impl Operator {
 pub(super) fn edit(root: &Path, operator: Operator) {
     let path = root.join(IDENTITY);
     let mut bytes = std::fs::read(&path).unwrap();
-    assert_eq!(bytes.len(), 72);
+    assert_eq!(bytes.len(), 108);
     match operator {
         Operator::Clean => return,
         Operator::CoveredByte => bytes[24] ^= 1,
-        Operator::ChecksumByte => bytes[40] ^= 1,
+        Operator::ChecksumByte => bytes[76] ^= 1,
         Operator::Truncate => {
             bytes.pop();
         }
@@ -60,9 +60,9 @@ pub(super) fn edit(root: &Path, operator: Operator) {
             } else {
                 10
             };
-            bytes[offset..offset + 2].copy_from_slice(&2_u16.to_le_bytes());
-            let digest = Sha256::digest(&bytes[..40]);
-            bytes[40..72].copy_from_slice(&digest);
+            bytes[offset..offset + 2].copy_from_slice(&unsupported_version(operator).to_le_bytes());
+            let digest = Sha256::digest(&bytes[..76]);
+            bytes[76..108].copy_from_slice(&digest);
         }
     }
     write(&path, &bytes);
@@ -97,26 +97,37 @@ pub(super) fn audit(root: &Path, pristine: &[u8], operator: Operator) {
             let changed = if matches!(operator, Operator::CoveredByte) {
                 24
             } else {
-                40
+                76
             };
             assert_eq!(actual.len(), pristine.len());
-            for index in 0..72 {
+            for index in 0..108 {
                 assert_eq!(actual[index] ^ pristine[index], u8::from(index == changed));
             }
         }
-        Operator::Truncate => assert_eq!(actual, pristine[..71]),
+        Operator::Truncate => assert_eq!(actual, pristine[..107]),
         Operator::Encoding | Operator::Schema => {
             let offset = if matches!(operator, Operator::Encoding) {
                 8
             } else {
                 10
             };
-            assert_eq!(actual.len(), 72);
+            assert_eq!(actual.len(), 108);
             assert_eq!(&actual[..offset], &pristine[..offset]);
-            assert_eq!(&actual[offset..offset + 2], &[2, 0]);
-            assert_eq!(&actual[offset + 2..40], &pristine[offset + 2..40]);
-            assert_eq!(&actual[40..72], &Sha256::digest(&actual[..40])[..]);
+            assert_eq!(
+                &actual[offset..offset + 2],
+                &unsupported_version(operator).to_le_bytes()
+            );
+            assert_eq!(&actual[offset + 2..76], &pristine[offset + 2..76]);
+            assert_eq!(&actual[76..108], &Sha256::digest(&actual[..76])[..]);
         }
         Operator::Remove => unreachable!(),
+    }
+}
+
+pub(super) const fn unsupported_version(operator: Operator) -> u16 {
+    if matches!(operator, Operator::Encoding) {
+        3
+    } else {
+        2
     }
 }

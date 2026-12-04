@@ -4,13 +4,16 @@ use super::store_identity::STORE_IDENTITY_BYTES;
 use super::{ProposedStoreIdentity, StoreNamespaceVersion};
 
 const MAGIC: [u8; 8] = *b"WSTNSID\0";
-pub(super) const STORE_NAMESPACE_IDENTITY_ENCODING_VERSION: u16 = 1;
+pub(super) const STORE_NAMESPACE_IDENTITY_ENCODING_VERSION: u16 = 2;
 const IDENTITY_FIELD_TAG: u16 = 1;
+const ROOT_IDENTITY_FIELD_TAG: u16 = 2;
+const ROOT_IDENTITY_LENGTH: usize = 32;
 const HEADER_LENGTH: usize = 20;
 const FIELD_HEADER_LENGTH: usize = 4;
 const CHECKSUM_LENGTH: usize = 32;
-pub const STORE_NAMESPACE_IDENTITY_RECORD_LENGTH: usize =
-    HEADER_LENGTH + FIELD_HEADER_LENGTH + STORE_IDENTITY_BYTES + CHECKSUM_LENGTH;
+const ROOT_IDENTITY_OFFSET: usize = HEADER_LENGTH + FIELD_HEADER_LENGTH + STORE_IDENTITY_BYTES;
+const CHECKSUM_OFFSET: usize = ROOT_IDENTITY_OFFSET + FIELD_HEADER_LENGTH + ROOT_IDENTITY_LENGTH;
+pub const STORE_NAMESPACE_IDENTITY_RECORD_LENGTH: usize = CHECKSUM_OFFSET + CHECKSUM_LENGTH;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreNamespaceIdentityRecord {
@@ -46,23 +49,31 @@ impl StoreNamespaceIdentityRecord {
         super::StableStoreIdentity::from_published_record(self.proposed_identity)
     }
 
-    pub fn encode(&self) -> [u8; STORE_NAMESPACE_IDENTITY_RECORD_LENGTH] {
+    /// Encode the stable namespace identity with its physical root observation.
+    pub fn encode(
+        &self,
+        physical_root_identity: [u8; 32],
+    ) -> [u8; STORE_NAMESPACE_IDENTITY_RECORD_LENGTH] {
         let mut bytes = [0; STORE_NAMESPACE_IDENTITY_RECORD_LENGTH];
         bytes[..8].copy_from_slice(&MAGIC);
         bytes[8..10].copy_from_slice(&STORE_NAMESPACE_IDENTITY_ENCODING_VERSION.to_le_bytes());
         bytes[10..12].copy_from_slice(&self.namespace_version.value().to_le_bytes());
         bytes[12..16]
             .copy_from_slice(&(STORE_NAMESPACE_IDENTITY_RECORD_LENGTH as u32).to_le_bytes());
-        bytes[16..18].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[16..18].copy_from_slice(&2_u16.to_le_bytes());
         bytes[20..22].copy_from_slice(&IDENTITY_FIELD_TAG.to_le_bytes());
         bytes[22..24].copy_from_slice(&(STORE_IDENTITY_BYTES as u16).to_le_bytes());
         bytes[24..40].copy_from_slice(&self.proposed_identity.bytes());
-        let digest = Sha256::digest(&bytes[..40]);
-        bytes[40..].copy_from_slice(&digest);
+        bytes[40..42].copy_from_slice(&ROOT_IDENTITY_FIELD_TAG.to_le_bytes());
+        bytes[42..44].copy_from_slice(&(ROOT_IDENTITY_LENGTH as u16).to_le_bytes());
+        bytes[44..CHECKSUM_OFFSET].copy_from_slice(&physical_root_identity);
+        let digest = Sha256::digest(&bytes[..CHECKSUM_OFFSET]);
+        bytes[CHECKSUM_OFFSET..].copy_from_slice(&digest);
         bytes
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self, StoreNamespaceIdentityDecodeError> {
+    /// The second result is the checksum-verified physical root observation.
+    pub fn decode(bytes: &[u8]) -> Result<(Self, [u8; 32]), StoreNamespaceIdentityDecodeError> {
         if bytes.len() < HEADER_LENGTH {
             return Err(StoreNamespaceIdentityDecodeError::IncorrectLength);
         }
@@ -80,8 +91,8 @@ impl StoreNamespaceIdentityRecord {
         if bytes.len() < declared_length {
             return Err(StoreNamespaceIdentityDecodeError::IncorrectLength);
         }
-        let expected = Sha256::digest(&bytes[..40]);
-        if bytes[40..] != expected[..] {
+        let expected = Sha256::digest(&bytes[..CHECKSUM_OFFSET]);
+        if bytes[CHECKSUM_OFFSET..] != expected[..] {
             return Err(StoreNamespaceIdentityDecodeError::ChecksumMismatch);
         }
         let encoding = u16::from_le_bytes([bytes[8], bytes[9]]);
@@ -96,10 +107,10 @@ impl StoreNamespaceIdentityRecord {
             return Err(StoreNamespaceIdentityDecodeError::ReservedBytesNonzero);
         }
         let field_count = u16::from_le_bytes([bytes[16], bytes[17]]);
-        if field_count == 0 {
+        if field_count < 2 {
             return Err(StoreNamespaceIdentityDecodeError::MissingIdentityField);
         }
-        if field_count > 1 {
+        if field_count > 2 {
             return Err(StoreNamespaceIdentityDecodeError::DuplicateIdentityField {
                 declared_count: field_count,
             });
@@ -120,7 +131,18 @@ impl StoreNamespaceIdentityRecord {
         identity.copy_from_slice(&bytes[24..40]);
         let proposed_identity = ProposedStoreIdentity::from_nonzero_bytes(identity)
             .ok_or(StoreNamespaceIdentityDecodeError::ZeroIdentity)?;
-        Ok(Self::new(StoreNamespaceVersion::CURRENT, proposed_identity))
+        if u16::from_le_bytes([bytes[40], bytes[41]]) != ROOT_IDENTITY_FIELD_TAG
+            || u16::from_le_bytes([bytes[42], bytes[43]]) as usize != ROOT_IDENTITY_LENGTH
+        {
+            return Err(StoreNamespaceIdentityDecodeError::InvalidRootIdentityField);
+        }
+        let physical_root_identity = bytes[44..CHECKSUM_OFFSET]
+            .try_into()
+            .expect("fixed root identity");
+        Ok((
+            Self::new(StoreNamespaceVersion::CURRENT, proposed_identity),
+            physical_root_identity,
+        ))
     }
 }
 
@@ -136,6 +158,7 @@ pub enum StoreNamespaceIdentityDecodeError {
     DuplicateIdentityField { declared_count: u16 },
     UnexpectedIdentityFieldTag(u16),
     IncorrectIdentityFieldLength(u16),
+    InvalidRootIdentityField,
     ChecksumMismatch,
     ZeroIdentity,
 }

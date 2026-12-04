@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use worth_foundational::CanonicalDigestId;
 
 const IDENTITY_RELATIVE_PATH: &str = "namespace/identity";
-const IDENTITY_RECORD_LENGTH: usize = 72;
+const IDENTITY_RECORD_LENGTH: usize = 108;
 const IDENTITY_MAGIC: &[u8; 8] = b"WSTNSID\0";
 const IDENTITY_FIELD_TAG: u16 = 1;
 
@@ -58,9 +58,9 @@ fn decode_identity_record(bytes: &[u8]) -> Result<IdentityObservation, &'static 
     if &bytes[..8] != IDENTITY_MAGIC {
         return Err("identity record has the wrong magic");
     }
-    let namespace_version = u16::from_le_bytes([bytes[8], bytes[9]]);
-    let encoding_version = u16::from_le_bytes([bytes[10], bytes[11]]);
-    if namespace_version != 1 || encoding_version != 1 {
+    let encoding_version = u16::from_le_bytes([bytes[8], bytes[9]]);
+    let namespace_version = u16::from_le_bytes([bytes[10], bytes[11]]);
+    if namespace_version != 1 || encoding_version != 2 {
         return Err("identity record version is unsupported");
     }
     if u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize
@@ -68,7 +68,7 @@ fn decode_identity_record(bytes: &[u8]) -> Result<IdentityObservation, &'static 
     {
         return Err("identity record declared length is invalid");
     }
-    if u16::from_le_bytes([bytes[16], bytes[17]]) != 1 {
+    if u16::from_le_bytes([bytes[16], bytes[17]]) != 2 {
         return Err("identity record field count is invalid");
     }
     if bytes[18..20] != [0, 0] {
@@ -80,7 +80,12 @@ fn decode_identity_record(bytes: &[u8]) -> Result<IdentityObservation, &'static 
     if u16::from_le_bytes([bytes[22], bytes[23]]) != 16 {
         return Err("identity record field length is invalid");
     }
-    if bytes[40..] != Sha256::digest(&bytes[..40])[..] {
+    if u16::from_le_bytes([bytes[40], bytes[41]]) != 2
+        || u16::from_le_bytes([bytes[42], bytes[43]]) != 32
+    {
+        return Err("physical root identity field is invalid");
+    }
+    if bytes[76..] != Sha256::digest(&bytes[..76])[..] {
         return Err("identity record checksum is invalid");
     }
     let mut identity = [0_u8; 16];

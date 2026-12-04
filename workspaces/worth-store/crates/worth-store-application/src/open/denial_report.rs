@@ -63,7 +63,9 @@ impl Reportable for ApplicationHomePhysicalRefusal {
         use ApplicationHomePhysicalRefusalKind as Kind;
         match self.kind() {
             Kind::MutationOwnerContended => DenialClass::Conflict,
-            Kind::UnsupportedRootSchema { .. } => DenialClass::InvalidInput,
+            Kind::UnsupportedRootSchema { .. } | Kind::RelocatedStoreRoot => {
+                DenialClass::InvalidInput
+            }
             Kind::DiscardPending | Kind::PhysicalStep => DenialClass::Unavailable,
         }
     }
@@ -72,18 +74,28 @@ impl Reportable for ApplicationHomePhysicalRefusal {
         use ApplicationHomePhysicalRefusalKind as Kind;
         match self.kind() {
             Kind::MutationOwnerContended => Disposition::Retry(RetryHint::AfterBackoff),
-            Kind::UnsupportedRootSchema { .. } | Kind::DiscardPending | Kind::PhysicalStep => {
-                Disposition::Escalate
-            }
+            Kind::UnsupportedRootSchema { .. }
+            | Kind::RelocatedStoreRoot
+            | Kind::DiscardPending
+            | Kind::PhysicalStep => Disposition::Escalate,
         }
     }
 
     fn report_code(&self) -> ReportCode {
-        ReportCode::new("store.home.physical_open").expect("static report code")
+        let code = match self.kind() {
+            ApplicationHomePhysicalRefusalKind::RelocatedStoreRoot => "store.home.relocated_root",
+            _ => "store.home.physical_open",
+        };
+        ReportCode::new(code).expect("static report code")
     }
 
     fn diagnostic_summary(&self) -> &'static str {
-        "The Home storage could not be opened."
+        match self.kind() {
+            ApplicationHomePhysicalRefusalKind::RelocatedStoreRoot => {
+                "The Home was copied to a different physical directory."
+            }
+            _ => "The Home storage could not be opened.",
+        }
     }
 }
 
@@ -93,7 +105,11 @@ impl fmt::Display for ApplicationHomePhysicalRefusal {
     }
 }
 
-impl Error for ApplicationHomePhysicalRefusal {}
+impl Error for ApplicationHomePhysicalRefusal {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.serving_open().map(|refusal| refusal as &dyn Error)
+    }
+}
 
 #[cfg(test)]
 mod tests {

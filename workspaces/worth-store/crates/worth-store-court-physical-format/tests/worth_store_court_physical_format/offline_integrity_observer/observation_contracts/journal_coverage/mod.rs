@@ -6,7 +6,7 @@ use crate::{
 use worth_store_offline_integrity_observer::observe_store;
 
 #[test]
-fn namespace_truncation_and_absence_preserve_declared_seventy_two_byte_scope() {
+fn namespace_truncation_and_absence_preserve_declared_scope() {
     let fixture = clean_store("namespace-expected-scope");
     let path = fixture.store.join("namespace/identity");
     let bytes = std::fs::read(&path).unwrap();
@@ -14,7 +14,7 @@ fn namespace_truncation_and_absence_preserve_declared_seventy_two_byte_scope() {
         if absent {
             std::fs::remove_file(&path).unwrap();
         } else {
-            std::fs::write(&path, &bytes[..71]).unwrap();
+            std::fs::write(&path, &bytes[..107]).unwrap();
         }
         let report = observe_store(&request(&fixture)).unwrap();
         let row = report
@@ -26,7 +26,7 @@ fn namespace_truncation_and_absence_preserve_declared_seventy_two_byte_scope() {
             .unwrap();
         assert_eq!(
             row.range(),
-            Some(worth_foundational::PhysicalByteRange::new(0, 72).unwrap())
+            Some(worth_foundational::PhysicalByteRange::new(0, 108).unwrap())
         );
         assert!(
             matches!(row.outcome(), worth_store_offline_integrity_observer::OfflineIntegrityOutcome::Damaged(d)

@@ -1,3 +1,4 @@
+mod copied_directory;
 mod descriptor_accounting;
 mod descriptor_admission;
 mod fork_listing;

@@ -24,7 +24,8 @@ fn successful_backend_mutation_invalidates_zero_effect_evidence() {
     );
     let owner = FilesystemMediaOwner::admit(&root, FilesystemMediaAdmissionAuthority::for_test())
         .expect("ordinary media owner");
-    let _ = namespace_identity_admission::admit_store_identity(&owner).expect("persisted identity");
+    let _ = namespace_identity_admission::admit_fixture_store_identity(&owner)
+        .expect("persisted identity");
     let path = owner.staged_identity_path(&name);
     let handle = match owner.create_new(&path).into_result() {
         NamespaceFileOpenResult::Opened {
@@ -158,7 +159,7 @@ fn recovery_root_protocol_and_namespace_return_exact_scheduled_receipts() {
 fn initialize_store(root: &std::path::Path) {
     let owner = FilesystemMediaOwner::admit(root, FilesystemMediaAdmissionAuthority::for_test())
         .expect("ordinary media owner");
-    namespace_identity_admission::admit_store_identity(&owner).expect("persisted identity");
+    namespace_identity_admission::admit_fixture_store_identity(&owner).expect("persisted identity");
     let _ = owner.close();
 }
 

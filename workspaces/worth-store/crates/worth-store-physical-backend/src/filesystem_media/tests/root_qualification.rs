@@ -236,7 +236,7 @@ fn classification_resumes_exact_scaffold_but_rejects_foreign_and_damaged_roots()
     std::fs::write(damaged.join("namespace/mutation.lock"), []).unwrap();
     let proposed = ProposedStoreIdentity::from_nonzero_bytes([7; 16]).unwrap();
     let record = StoreNamespaceIdentityRecord::new(StoreNamespaceVersion::CURRENT, proposed);
-    std::fs::write(damaged.join("namespace/identity"), record.encode()).unwrap();
+    std::fs::write(damaged.join("namespace/identity"), record.encode([1; 32])).unwrap();
     std::fs::remove_dir(damaged.join("families")).unwrap();
     assert!(matches!(
         FilesystemMediaOwner::qualify(request(&damaged)).into_raw(),

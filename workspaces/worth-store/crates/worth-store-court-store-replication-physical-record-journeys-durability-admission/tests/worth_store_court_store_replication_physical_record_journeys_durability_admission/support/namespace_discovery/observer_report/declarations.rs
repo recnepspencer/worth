@@ -59,8 +59,8 @@ pub(crate) fn observe_namespace(root: &Path) -> ObserverReport {
 
 pub(crate) fn assert_namespace_shape(report: &ObserverReport) {
     assert_eq!(report.value("namespace_version"), "1");
-    assert_eq!(report.value("encoding_version"), "1");
-    assert_eq!(report.value("identity_record_length"), "72");
+    assert_eq!(report.value("encoding_version"), "2");
+    assert_eq!(report.value("identity_record_length"), "108");
     let paths = report
         .entries
         .iter()

@@ -65,7 +65,7 @@ pub(crate) fn expected_store_manifest() -> Vec<String> {
     [
         "directory:0:-:families",
         "directory:0:-:namespace",
-        "file:72:<valid-identity-record>:namespace/identity",
+        "file:108:<valid-identity-record>:namespace/identity",
         "file:*:<valid-mutation-observation>:namespace/mutation.lock",
         "directory:0:-:staging",
     ]

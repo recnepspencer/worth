@@ -20,6 +20,7 @@ pub(crate) struct QualifiedRecoveryParts {
     binding: super::qualification_basis::RootProfileBinding,
     backend_profile: QualifiedPhysicalBackendProfile,
     media_generation: PhysicalRecoveryMediaGeneration,
+    origin: NamespaceAdmissionOrigin,
 }
 
 pub struct AdmittedRecoveryParts {
@@ -88,7 +89,7 @@ fn qualify_recovery_with_schedule(
         }
     }
     .map_err(map_owner_failure)?;
-    let parts = finish_existing_qualification(root, owner, access)?;
+    let parts = finish_existing_qualification(root, owner, access, origin)?;
     if let Some(expected) = &expected
         && super::qualification_basis_drift::basis_drift(expected, &parts.binding).is_some()
     {
@@ -101,6 +102,7 @@ fn finish_existing_qualification(
     root: &Path,
     owner: FilesystemMediaOwner,
     access: super::FilesystemAccessContract,
+    origin: NamespaceAdmissionOrigin,
 ) -> Result<QualifiedRecoveryParts, RecoveryFilesystemQualificationError> {
     let profile = match super::profile_observation::observe_profile(
         owner.root_directory_handle(),
@@ -143,6 +145,7 @@ fn finish_existing_qualification(
         binding,
         backend_profile: QualifiedPhysicalBackendProfile::from_report(&report),
         media_generation,
+        origin,
     })
 }
 
@@ -177,6 +180,16 @@ impl QualifiedRecoveryParts {
         let identity =
             super::namespace_identity_admission::admit_existing_store_identity(&self.owner)
                 .map_err(|_| RecoveryFilesystemQualificationError::PersistedIdentityUnavailable)?;
+        // A Home is opening for ordinary serving. Recovery-only callers may
+        // inspect copies without acquiring serving authority for them.
+        if matches!(self.origin, NamespaceAdmissionOrigin::Home)
+            && !identity.matches_physical_root(self.binding.root_identity)
+        {
+            return Err(close_with(
+                self.owner,
+                RecoveryFilesystemQualificationError::RelocatedStoreRoot,
+            ));
+        }
         let (execution_capability, ..) = super::capability_qualification::qualify_backend_claims(
             &self.owner,
             &identity,

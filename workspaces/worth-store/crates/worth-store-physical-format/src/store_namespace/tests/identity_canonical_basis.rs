@@ -28,8 +28,9 @@ fn meaning(
 fn decoded_published_meaning(byte: u8) -> StoreNamespaceIdentityCanonicalMeaning {
     let proposed = ProposedStoreIdentity::from_nonzero_bytes([byte; 16]).expect("nonzero identity");
     let encoded =
-        StoreNamespaceIdentityRecord::new(StoreNamespaceVersion::CURRENT, proposed).encode();
-    let decoded = StoreNamespaceIdentityRecord::decode(&encoded).expect("valid identity record");
+        StoreNamespaceIdentityRecord::new(StoreNamespaceVersion::CURRENT, proposed).encode([1; 32]);
+    let (decoded, _) =
+        StoreNamespaceIdentityRecord::decode(&encoded).expect("valid identity record");
     StoreNamespaceIdentityCanonicalMeaning::from_published_identity(
         StableStoreIdentity::from_published_record(decoded.proposed_identity()),
     )

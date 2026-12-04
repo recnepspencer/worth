@@ -558,7 +558,12 @@ in the format owner.
 ```
 
 - `namespace/identity` is a checksummed, length-framed record containing magic,
-  namespace format version, persistent store identity, and encoding version.
+  namespace format version, persistent store identity, encoding version, and the
+  filesystem root identity observed when publishing the record. The root
+  observation is independent of the stable Store identity. Ordinary serving
+  admission and recovery for a Home compare it to the held directory before
+  proceeding. A mismatch is `RelocatedStoreRoot`. Recovery-only admission can
+  still identify a copied Store for inspection.
 - `namespace/mutation.lock` is a persistent lock target. Its optional owner
   payload is diagnostic and may be stale; the live OS lock is authoritative.
 - `families/` is initially empty and reserved for responsibility-specific

@@ -4,11 +4,25 @@ use worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifa
 use worth_store_physical_integrity::{PhysicalIntegrityRejection, PhysicalIntegrityVersionAxis};
 use worth_store_recovery_runtime::{
     PhysicalRecoveryIntegrityObservationOutcome as Outcome,
-    PhysicalRecoveryIntegrityRejection as Rejection, PhysicalRecoveryRootProtocolDenial,
-    PhysicalRecoverySourceDenial,
+    PhysicalRecoveryIntegrityRejection as Rejection, PhysicalRecoveryRefusalKind,
+    PhysicalRecoveryRootProtocolDenial, PhysicalRecoverySourceDenial,
 };
 
 pub(super) fn classify(outcome: PhysicalRecoveryOutcome) -> Refusal {
+    if let PhysicalRecoveryOutcome::Refused(refused) = &outcome
+        && matches!(
+            refused.kind,
+            PhysicalRecoveryRefusalKind::PersistedStoreAdmission(
+                worth_store::physical_runtime::RecoveryFilesystemQualificationError::RelocatedStoreRoot
+            )
+        )
+    {
+        let mut refusal = Refusal::new(Stage::RecoveryAdmission, "RelocatedStoreRoot");
+        refusal.kind = ApplicationHomePhysicalRefusalKind::RelocatedStoreRoot;
+        refusal.recovery_effects = Some(refused.recovery_effects());
+        return refusal;
+    }
+
     let (sources, observations, effects) = match &outcome {
         PhysicalRecoveryOutcome::Blocked(block) => (
             block.evidence().source_denials.as_slice(),

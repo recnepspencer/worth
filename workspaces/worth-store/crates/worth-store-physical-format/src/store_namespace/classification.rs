@@ -291,7 +291,7 @@ fn decode_published_identity(
     bytes: &[u8],
 ) -> Result<StoreNamespaceIdentityRecord, StoreNamespaceClassification> {
     match StoreNamespaceIdentityRecord::decode(bytes) {
-        Ok(record) => Ok(record),
+        Ok((record, _)) => Ok(record),
         Err(error @ StoreNamespaceIdentityDecodeError::UnsupportedEncodingVersion(_))
         | Err(error @ StoreNamespaceIdentityDecodeError::UnsupportedNamespaceVersion(_)) => {
             Err(StoreNamespaceClassification::UnsupportedVersion(error))

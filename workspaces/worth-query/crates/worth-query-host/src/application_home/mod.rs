@@ -97,7 +97,8 @@ pub use worth_store_application::{
 /// Store's physical refusal vocabulary, for `physical_refusal`.
 pub use worth_store_application::{
     ApplicationHomePhysicalRefusal, ApplicationHomePhysicalRefusalKind,
-    ApplicationHomePhysicalStage,
+    ApplicationHomePhysicalStage, ApplicationHomeServingOpenCause,
+    ApplicationHomeServingOpenRefusal,
 };
 
 mod runtime_diagnostics;

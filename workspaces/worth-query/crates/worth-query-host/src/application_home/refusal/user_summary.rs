@@ -27,6 +27,10 @@ const OPEN_ELSEWHERE: Summary = Summary::with_message(
     Category::Unavailable,
     "This data is already open in another window or app. Close it there and try again.",
 );
+const RELOCATED: Summary = Summary::with_message(
+    Category::Storage,
+    "This Home was copied to a different directory. Open the original Home.",
+);
 const DAMAGED: Summary = Summary::with_message(
     Category::Storage,
     "The saved data couldn't be read. It may be incomplete or damaged.",
@@ -101,6 +105,7 @@ fn physical_open(cause: &ApplicationHomeOpenRefusal) -> Summary {
             ApplicationHomePhysicalRefusalKind::MutationOwnerContended
             | ApplicationHomePhysicalRefusalKind::DiscardPending => OPEN_ELSEWHERE,
             ApplicationHomePhysicalRefusalKind::UnsupportedRootSchema { .. } => VERSION_MISMATCH,
+            ApplicationHomePhysicalRefusalKind::RelocatedStoreRoot => RELOCATED,
             ApplicationHomePhysicalRefusalKind::PhysicalStep => STORAGE,
         },
         ApplicationHomeOpenRefusal::Descriptor(descriptor) => descriptor_open(descriptor),

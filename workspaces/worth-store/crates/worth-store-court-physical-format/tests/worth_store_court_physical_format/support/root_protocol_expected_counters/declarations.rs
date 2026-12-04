@@ -24,7 +24,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         crate::root_protocol_corruption_matrix::Operator::B
         | crate::root_protocol_corruption_matrix::Operator::K => ExpectedCounters {
             entries: 5,
-            bytes: 670,
+            bytes: 706,
             files: 16,
             open_high_water: 5,
             checksums: 4,
@@ -38,7 +38,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         },
         crate::root_protocol_corruption_matrix::Operator::L => ExpectedCounters {
             entries: 5,
-            bytes: 670,
+            bytes: 706,
             files: 16,
             open_high_water: 5,
             checksums: 3,
@@ -53,7 +53,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         crate::root_protocol_corruption_matrix::Operator::S
         | crate::root_protocol_corruption_matrix::Operator::P => ExpectedCounters {
             entries: 5,
-            bytes: 670,
+            bytes: 706,
             files: 16,
             open_high_water: 5,
             checksums: 4,
@@ -73,7 +73,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         },
         crate::root_protocol_corruption_matrix::Operator::T => ExpectedCounters {
             entries: 5,
-            bytes: 669,
+            bytes: 705,
             files: 16,
             open_high_water: 5,
             checksums: 3,
@@ -87,7 +87,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         },
         crate::root_protocol_corruption_matrix::Operator::R if selector => ExpectedCounters {
             entries: 4,
-            bytes: 563,
+            bytes: 599,
             files: 12,
             open_high_water: 5,
             checksums: 3,
@@ -101,7 +101,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         },
         crate::root_protocol_corruption_matrix::Operator::R => ExpectedCounters {
             entries: 4,
-            bytes: 286,
+            bytes: 322,
             files: 11,
             open_high_water: 4,
             checksums: 3,
@@ -115,7 +115,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         },
         crate::root_protocol_corruption_matrix::Operator::D if selector => ExpectedCounters {
             entries: 6,
-            bytes: 670,
+            bytes: 706,
             files: 20,
             open_high_water: 5,
             checksums: 4,
@@ -129,7 +129,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         },
         crate::root_protocol_corruption_matrix::Operator::D => ExpectedCounters {
             entries: 6,
-            bytes: 670,
+            bytes: 706,
             files: 21,
             open_high_water: 5,
             checksums: 4,
@@ -144,7 +144,7 @@ pub(crate) fn expected_counters(target: Target, operator: Operator) -> ExpectedC
         crate::root_protocol_corruption_matrix::Operator::USchema
         | crate::root_protocol_corruption_matrix::Operator::UFormat => ExpectedCounters {
             entries: 5,
-            bytes: 670,
+            bytes: 706,
             files: 16,
             open_high_water: 5,
             checksums: 3,

@@ -1,11 +1,14 @@
 //! Admit recovered serving custody after the recovery frame has returned.
-use super::{admit_durability, profile, unfinished_outcome, PhysicalOpening, Refusal, Stage};
+use super::{
+    admit_durability, profile, unfinished_outcome, ApplicationHomeServingOpenCause as Cause,
+    ApplicationHomeServingOpenRefusal, PhysicalOpening, Refusal, Stage,
+};
 use std::path::Path;
 use worth_proof::TransitionOutcome;
 use worth_store::physical_runtime::{
     FilesystemMediaAdmission, PhysicalRecordOpen, PhysicalRecoveryYieldpointStage,
-    PhysicalRuntimeAdmission, PhysicalStore, RecoveredMediaOwnedPhysicalRuntime,
-    RecoveredPhysicalServingHandoff, ServingPhysicalRuntime,
+    PhysicalRuntimeAdmission, PhysicalStore, RecordStoreOpenOutcome,
+    RecoveredMediaOwnedPhysicalRuntime, RecoveredPhysicalServingHandoff, ServingPhysicalRuntime,
 };
 
 /// No serving-handoff result storage is retained by the physical recovery caller.
@@ -68,27 +71,33 @@ fn open_record_store(
     let open = PhysicalRecordOpen::new(profile::record_format(), profile::access(), durability)
         .with_residency_policy(profile::residency())
         .with_journal_registry(crate::registry::registry());
-    match media.open_record_store(open).into_raw() {
-        TransitionOutcome::Success(serving) => Ok(serving),
+    finish_record_open(media.open_record_store(open))
+}
+
+fn finish_record_open(outcome: RecordStoreOpenOutcome) -> Result<ServingPhysicalRuntime, Refusal> {
+    let (cause, release) = match outcome.into_raw() {
+        TransitionOutcome::Success(serving) => return Ok(serving),
         TransitionOutcome::Denied(denial) => {
-            let reason = format!("{:?}", denial.reason());
-            denial.into_runtime().close();
-            Err(Refusal::new(Stage::ServingOpen, reason))
+            let cause = Cause::Denied(denial.reason());
+            (cause, denial.into_runtime().close().release())
         }
+        TransitionOutcome::Deferred(never) => match never {},
         TransitionOutcome::Stale(stale) => {
-            let reason = format!("{:?}", stale.reason());
-            stale.into_runtime().close();
-            Err(Refusal::new(Stage::ServingOpen, reason))
+            let cause = Cause::Stale(stale.reason());
+            (cause, stale.into_runtime().close().release())
         }
         TransitionOutcome::RebindRequired(rebind) => {
-            let reason = format!("{:?}", rebind.reason());
-            rebind.into_runtime().close();
-            Err(Refusal::new(Stage::ServingOpen, reason))
+            let cause = Cause::RebindRequired(rebind.reason());
+            (cause, rebind.into_runtime().close().release())
         }
-        TransitionOutcome::Failed(failure) => Err(Refusal::new(
-            Stage::ServingOpen,
-            format!("{:?}", failure.cause()),
-        )),
-        other => Err(Refusal::new(Stage::ServingOpen, unfinished_outcome(&other))),
-    }
+        TransitionOutcome::Failed(failure) => {
+            (Cause::Failed(failure.cause()), failure.terminal().release())
+        }
+    };
+    Err(Refusal::from_serving_open(
+        ApplicationHomeServingOpenRefusal::new(cause, release),
+    ))
 }
+
+#[cfg(test)]
+mod tests;

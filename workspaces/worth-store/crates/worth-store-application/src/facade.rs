@@ -67,7 +67,8 @@ pub use crate::home_retention::{
 pub use crate::open::physical_admission::ApplicationHomeCertificationProfile;
 pub use crate::open::physical_admission::{
     ApplicationHomePhysicalRefusal, ApplicationHomePhysicalRefusalKind,
-    ApplicationHomePhysicalStage,
+    ApplicationHomePhysicalStage, ApplicationHomeServingOpenCause,
+    ApplicationHomeServingOpenRefusal,
 };
 pub use crate::open::readmission::transition::{
     select_home_program_opening, AdmittedApplicationHomeProgramStep,
@@ -101,7 +102,8 @@ pub use crate::storage::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
     ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
-    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass, RelationalStoreColdReadCounters,
+    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
+    RelationalStoreColdReadCounters,
 };
 pub use crate::world_section::{
     readmit_query_world, readmit_world, ApplicationHomeOwnerAdmissionRefused,

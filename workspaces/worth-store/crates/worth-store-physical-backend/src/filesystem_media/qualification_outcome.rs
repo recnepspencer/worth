@@ -142,6 +142,7 @@ pub enum MediaQualificationPostOwnershipCause {
     },
     IdentityPublication,
     IdentityRead,
+    RelocatedStoreRoot,
     QualificationTransaction,
     QualificationIdentityExhausted,
     Denied(Box<MediaQualificationDenial>),
