@@ -70,11 +70,12 @@ behavior.
 | `worth-query-cert-replay` | Certification only, from `cert`-band crates | Certification-cost types from `worth-query-execution`, its only dependency |
 | `worth-query-certification` | Certification only | Provider comparison and hostile scenarios, with no construction authority |
 
-`tools/boundary-check/snapshots/facades.toml` snapshots the exports of
-`worth-query-decl`, `worth-query-host`, `worth-query-host::primary_graph`,
-`worth-query-cert-replay`, and
-`worth-query-certification`. Adding, removing, or renaming one of those exports
-is a deliberate snapshot update, not a side effect.
+Review export changes in the Rust facade source. `agent-context check`
+compares the checked-in `AGENT_CONTEXT.md` files with text generated from
+current source and configuration. The generated facade lists record top-level
+public modules and re-exports, including unexpanded glob routes. See
+[How the boundaries are enforced](../../../docs/api.md#8-how-the-boundaries-are-enforced)
+for what the boundary checker and context generator verify.
 
 ## Runtime Authority Owners
 
@@ -387,18 +388,24 @@ the same descriptive association cannot substitute for that owner.
 
 Counts read the authoritative Native recipe and retain its physical and empty
 adjacency dependencies as decision facts.
-Source laws, walks, orbits, components, logical member
-domains and CAD adoption remain separate Phase 6 completion gates. See the
-[graph obligation guide](domain-capabilities/canonical-graph-obligation-progression.md#derived-relation-meaning).
+The [graph obligation guide](domain-capabilities/canonical-graph-obligation-progression.md#derived-relation-meaning)
+describes the derived source contracts used beyond endpoint counts.
 
-**Projected member domains (Phases 5–6 prerequisite).** Typed domain/case
-declarations describe finite read-only carrier/case meaning without declaring a
-stored entity. Fresh schema admission validates the actual stored carrier and
-canonical case roster; archive tag44/v1 preserves that meaning. Installation
-returns `ProjectedMemberDomainUnavailable` until Native can issue genuine
-members. Follow the [declaration contract](../crates/worth-query-decl/README.md#projected-member-domain-meaning)
-for current APIs and the [component guide](modeling/relation-laws.md#component-set-declarations)
-for available entity-domain reads and the remaining CAD shell boundary.
+**Projected member domains.** Typed declarations define finite, read-only
+carrier/case domains without declaring a stored entity. Schema validation checks
+the stored carrier and canonical case roster. An invalid domain definition yields
+`ApplicationSchemaDeclarationDenial::InvalidProjectedMemberDomain` with an
+`ApplicationProjectedMemberDomainDefinitionDenial` cause. Archive tag 44
+preserves the domain in its version 1 subgrammar.
+
+Installation binds schemas containing valid domains through the installed
+schema index. Execution registers the domains with Native during schema
+lowering. Invariant views can then observe a declared case of a genuine carrier
+through `projected_member`. See the
+[declaration contract](../crates/worth-query-decl/README.md#projected-member-domain-meaning)
+for authoring and the
+[logical component reader](modeling/relation-laws.md#privileged-logical-component-inspection)
+for committed inspection.
 
 Ordinary handlers return the installed owner's `decision_plan`, which carries
 that same request through preparation, computation and completion. Use

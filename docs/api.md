@@ -47,14 +47,14 @@ facades expose on its behalf. See [§7](#7-internal-crates-do-not-import).
 
 | Level | Meaning | Crates |
 |---|---|---|
-| **Stable** | The exported names are snapshotted in `tools/boundary-check/snapshots/facades.toml`. Adding, removing, or renaming an export fails boundary-check until the snapshot is updated deliberately. | `worth-query-decl`, `worth-query-host` (including `facade::application_entry` and `facade::primary_graph`), `worth-query-cert-replay`, `worth-query-certification`, `worth-schema-core`, `worth-schema-graph` |
-| **Active** | Maintained and used, with a documented entry point, but not snapshotted. Expect change. | `worth-signal`, `worth-signal-wasm`, `worth-relational`, `worth-store` |
+| **Stable** | Supported facade. Review additions, removals, and renames in the Rust facade source. | `worth-query-decl`, `worth-query-host` (including `facade::application_entry` and `facade::primary_graph`), `worth-query-cert-replay`, `worth-query-certification`, `worth-schema-core`, `worth-schema-graph` |
+| **Active** | Maintained and used, with a documented entry point. Expect change. | `worth-signal`, `worth-signal-wasm`, `worth-relational`, `worth-store` |
 | **Dormant** | Present, but nothing active depends on it. | Nine Store crates for semantic durable programs; `worth-ui` and `worth-ui-native-platform` are parked and do not build ([#262](https://github.com/recnepspencer/worth/issues/262)) |
 
 Separately from status, every crate in [§7](#7-internal-crates-do-not-import) is **internal**: whatever its status, applications reach it only through the facades above.
 
-WORTH does not yet publish numbered versions. "Stable" means that a change
-to the surface is visible and deliberate, not that it cannot happen.
+WORTH does not yet publish numbered versions. [§8](#8-how-the-boundaries-are-enforced)
+describes the automated checks that apply to these surfaces.
 
 ---
 
@@ -319,32 +319,15 @@ re-export when one exists.
 
 ## 8. How the boundaries are enforced
 
-The rules on this page are checked by a tool, not left to review.
-
-`tools/boundary-check` reads the repository's machine-checked rules from
-`tools/boundary-check/config/road1.toml` ("Road 1" is the name of the current
-rule set) and fails on:
-
-- **Facade drift.** An export was added to, removed from, or renamed on a
-  stable facade without updating `snapshots/facades.toml`.
-- **Audience violations.** Crates whose names follow
-  `{tier}-{band}-{domain}` are checked by band, and the band decides what
-  they may import. Crates with other names (for example `bank-*`,
-  and `worth-ui-*`) are not band-checked today; the
-  dependency denials below still apply to them. The band rules:
-  - `worth-query-decl` and `worth-query-host` may be used only by `entry`-band
-    and `cert`-band crates;
-  - `worth-query-cert-replay` may be used only by `cert`-band crates;
-  - so an application crate inside this repository is an `entry`-band crate
-    (for example `worth-entry-<domain>`);
-  - `schema` crates may depend on nothing, and `entry` crates only on `schema`,
-    `resolver`, and `derived` crates.
-- **Dependency denials.** An owner may not import what the constitution
-  forbids. For example, Runtime Bridge may not depend on any Query crate.
-- **Identifier denials.** Some constructors may be named only inside their
-  owning module, so no other module can mint that authority.
-- **Tier direction.** Platform crates (`worth-*`) never depend on product
-  crates built on top of the platform.
+[Boundary-check](../tools/boundary-check/README.md) enforces the configured
+dependency denials, dependency allowlists, and source identifier denials in
+[Road 1](../tools/boundary-check/config/road1.toml). For example, its Cargo
+graph check rejects Runtime Bridge dependencies whose names start with
+`worth-query`, and its source check rejects archive decode authority
+identifiers in `worth-query-decl`. The checker also restricts references to
+named test controls and certification factories to their owners and listed
+callers. For the configured consumer docs, it checks relative links and
+compares marked excerpts against their Rust source.
 
 Run it before you finish any change that touches a manifest or a facade:
 
@@ -352,8 +335,18 @@ Run it before you finish any change that touches a manifest or a facade:
 cargo run --manifest-path tools/boundary-check/Cargo.toml -- --root .
 ```
 
-`tools/agent-context` generates each governed crate's `AGENT_CONTEXT.md` from
-the same model. Do not hand-edit those files. Check them with:
+`agent-context` generates crate guidance from Road 1 and current source. It
+records the configured band and Query audience policies in that guidance.
+For the crates discovered in Road 1's configured subworkspaces, it also
+checks that `src/lib.rs` exposes only the `facade` module and declares any
+other modules privately.
+
+For the facade lists it generates, `agent-context` reads top-level public
+modules and re-exports from the facade source and records glob routes as
+written. The `check` command compares the generated text with the checked-in
+`AGENT_CONTEXT.md` files. Changes behind an existing glob can leave the
+generated text unchanged. Rust resolves the actual exports, and export
+changes are reviewed in source. Check the generated files with:
 
 ```bash
 cargo run --manifest-path tools/agent-context/Cargo.toml -- check

@@ -568,12 +568,10 @@ calls move behind `advanced()` in the phase that lands its owner: fixed and
 source-only in Phase A, discovered in Phase B, workflow in Phase C. Lanes with no
 owner equivalent (two-phase `prepare_in_program` and the program-less runtime's
 calls) move in Phase A. Every covered
-ordinary consumer cuts over or is deleted by Phase D. Update
-`tools/boundary-check/snapshots/facades.toml` for the reviewed exports and extend
-the existing `tools/boundary-check/src/query_audience/` checks to deny those
-covered legacy exports on the ordinary surface. Compile-fail public examples
-prove the ordinary action entry cannot invoke the old manual transitions; real
-advanced certification examples prove legitimate native control remains usable.
+ordinary consumer cuts over or is deleted by Phase D. Review the resulting
+exports in the facade source. Public compile-fail examples prove the ordinary
+action entry cannot invoke the old manual transitions. Advanced certification
+examples prove legitimate native control remains usable.
 This is a facade/type boundary, not a new caller allowlist or a regex ban on
 ordinary domain code.
 
