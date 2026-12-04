@@ -35,6 +35,7 @@ vectors below.
 -- proof-mirror: crates/worth-relational-contracts/src/schema/data/authority_snapshot/encoding.rs:28-42 sha256:d8eae695e198ceeb9236becb1ccade765225970b00ffa9cb935b4c4e5121fc3c
 -- proof-mirror: crates/worth-relational-contracts/src/schema/data/authority_snapshot/encoding.rs:61-92 sha256:6e99c1cfbd0fb0fa96ec58699ad796293f97633626c17bad32f76c6de780a89c
 -- proof-mirror: crates/worth-relational-contracts/src/schema/data/authority_snapshot/decoding.rs:26-40 sha256:31f657796517cdf4a15435bea671e822b9b3356ea410e38a9158a5bf2711948a
+-- proof-mirror: crates/worth-relational-contracts/src/schema/data/authority_snapshot/decoding.rs:169-242 sha256:876250ef9037f11ec4b07873a90a997060a4adafaf2a7b83feade2f643853f9e
 namespace SchemaAuthorityInterning
 
 /-- A schema: its id bytes and its version. -/
@@ -125,8 +126,9 @@ theorem canonical (p : Primary) (ws : List WireKind) (ks : List Kind)
 
 /-! ## Size: a member's schema slot costs one byte -/
 
-/-- MessagePack bytes of one schema slot: `nil`, or a 2-array of a short
-string and a small version. -/
+/-- Minimum MessagePack bytes of one schema slot: `nil` (`1`), or a 2-array
+of a schema id string and version (exact `3 + id.length` for fixstr `≤ 31 B`
+and fixint version `≤ 127`; a conservative lower bound for longer `str8` ids). -/
 def slotBytes : Option Schema → Nat
   | none => 1
   | some (id, _) => 3 + id.length
