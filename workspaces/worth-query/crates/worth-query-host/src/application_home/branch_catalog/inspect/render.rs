@@ -17,7 +17,7 @@ use worth_query_execution::facade::application_home_integration::{
 use worth_query_execution::facade::branch_merge::AspectValue;
 
 use super::{DynamicFieldValue, InspectCursor, InspectDenial};
-use crate::shared_access::{constant_time_eq_32, hmac_sha256};
+use crate::message_authentication::{constant_time_eq_32, hmac_sha256};
 
 const HANDLE_DOMAIN: &[u8] = b"worth.query.inspect.handle.v1\0";
 const CURSOR_DOMAIN: &[u8] = b"worth.query.inspect.cursor.v1\0";
@@ -34,7 +34,11 @@ pub(super) fn key_text(
     match key {
         WorthQueryInspectedKey::Unique(value) => scalar_text(value),
         WorthQueryInspectedKey::Keyless(coordinate) => {
-            let mac = mac(home, HANDLE_DOMAIN, &[schema, entity.as_bytes(), coordinate]);
+            let mac = mac(
+                home,
+                HANDLE_DOMAIN,
+                &[schema, entity.as_bytes(), coordinate],
+            );
             format!("#{}", hex(&mac[..16]))
         }
     }

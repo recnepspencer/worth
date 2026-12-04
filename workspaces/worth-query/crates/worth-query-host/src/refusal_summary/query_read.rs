@@ -8,6 +8,7 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryEntityResolutionRefusalKind as Refused,
 };
 
+#[cfg(feature = "persistent-naming")]
 use crate::session::SessionNamingReadDenial;
 
 use super::request::{
@@ -114,6 +115,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryEntityResolutionDenial {
     }
 }
 
+#[cfg(feature = "persistent-naming")]
 impl WorthQueryUserFacingRefusal for SessionNamingReadDenial {
     fn user_summary(&self) -> Summary {
         match self {

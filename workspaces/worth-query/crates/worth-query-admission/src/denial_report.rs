@@ -7,24 +7,24 @@ pub use worth_execution::report;
 #[macro_export]
 macro_rules! query_denial_report {
     ($error:ty, $code:literal, $summary:literal, match {
-        $($pattern:pat $(if $guard:expr)? => $description:tt),+ $(,)?
+        $($(#[$arm:meta])* $pattern:pat $(if $guard:expr)? => $description:tt),+ $(,)?
     }) => {
         $crate::query_denial_report!(impl [] $error, $code, $summary, match {
-            $($pattern $(if $guard)? => $description),+
+            $($(#[$arm])* $pattern $(if $guard)? => $description),+
         });
     };
     (impl [$($bound:tt)*] $error:ty, $code:literal, $summary:literal, match {
-        $($pattern:pat $(if $guard:expr)? => $description:tt),+ $(,)?
+        $($(#[$arm:meta])* $pattern:pat $(if $guard:expr)? => $description:tt),+ $(,)?
     }) => {
         $crate::query_denial_report!(impl [$($bound)*] $error, denial => {
             match denial {
-                $($pattern $(if $guard)? => $crate::query_denial_report!(@describe $code, $summary, $description)),+
+                $($(#[$arm])* $pattern $(if $guard)? => $crate::query_denial_report!(@describe $code, $summary, $description)),+
             }
         });
         impl<$($bound)*> std::error::Error for $error {
             fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
                 match self {
-                    $($pattern $(if $guard)? => $crate::query_denial_report!(@source $description)),+
+                    $($(#[$arm])* $pattern $(if $guard)? => $crate::query_denial_report!(@source $description)),+
                 }
             }
         }

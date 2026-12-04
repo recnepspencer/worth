@@ -19,6 +19,7 @@ use worth_store_application::{HomeBranchCustodyDenial, HomeForkDenial, HomeRevie
 use super::{BranchAbility, MergeSide, ProductRevision};
 
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum BranchDenial {
     InvalidName,
     /// The Home gives its own references names like this.
@@ -101,6 +102,7 @@ pub enum BranchDenial {
     /// The review's recorded heads or sides cannot be read back as recorded.
     ReviewUnreadable,
     /// A portable review archive failed its wire admission.
+    #[cfg(feature = "archives")]
     ReviewArchive(worth_query_package_archive::facade::WorthQueryPackageArchiveDenial),
     /// The branch is not the occurrence the request named: it was deleted, or
     /// cut again under its name.
@@ -285,6 +287,7 @@ worth_query_admission::query_denial_report!(
         Self::StaleReview => (code "query.host.branch.stale_review", Conflict),
         Self::ReviewedTargetMoved { .. } => (code "query.host.branch.reviewed_target_moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::ReviewUnreadable => (code "query.host.branch.review_unreadable", NotFound),
+        #[cfg(feature = "archives")]
         Self::ReviewArchive(_) => (code "query.host.branch.review_archive_invalid", InvalidInput),
         Self::BranchIncarnationMismatch => (code "query.host.branch.branch_incarnation_mismatch", Conflict),
         Self::PreviouslyUndoneMerge { .. } => (code "query.host.branch.previously_undone_merge", Conflict),

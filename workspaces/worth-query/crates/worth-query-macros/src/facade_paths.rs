@@ -15,6 +15,7 @@ pub(crate) fn fragment() -> TokenStream {
 
 /// `worth_query_decl::facade::application_naming`: persistent-name roles
 /// and discriminators.
+#[cfg(feature = "persistent-naming")]
 pub(crate) fn naming() -> TokenStream {
     quote!(::worth_query_decl::facade::application_naming)
 }

@@ -1,23 +1,27 @@
 //! A session's workspace provides modal gestures on the serving branch.
 
+use crate::application_home::WorthQueryPreviewForkDenial;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+#[cfg(feature = "gestures-undo")]
+use worth_query_execution::facade::product::{
+    WorthQueryProductBranchCloseReceipt, WorthQueryProductBranchReadIdentity,
+    WorthQueryWorkspaceGestureFork,
+};
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementDenial,
-    product::{
-        WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
-        WorthQueryProductBranchInventoryDenial, WorthQueryProductBranchReadIdentity,
-        WorthQueryWorkspaceGestureFork,
-    },
+    product::{WorthQueryProductBranch, WorthQueryProductBranchInventoryDenial},
 };
 
 pub use worth_foundational::facade::DurableProductBranchReference as ProductRef;
 
+#[cfg(feature = "gestures-undo")]
 use crate::application_home::{
     with_default_preview_deadline, WorthQueryApplicationHome, WorthQueryPreviewDiscardFailure,
-    WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
+    WorthQueryPreviewFork,
 };
 
 use super::WorthQueryHostSession;
+#[cfg(feature = "gestures-undo")]
 use crate::program::InstallableProgram;
 
 pub struct SessionWorkspace<'call, 'home, S: ApplicationSchema, P> {
@@ -65,6 +69,7 @@ impl From<WorthQueryPreviewForkDenial> for SessionWorkspaceDenial {
 
 /// The original preview fork for one gesture, carrying its Session and Home.
 #[must_use = "complete or cancel the workspace gesture"]
+#[cfg(feature = "gestures-undo")]
 pub struct PersonalWorkspacePermit<'call, 'home, S: ApplicationSchema, P> {
     session: &'call WorthQueryHostSession<'home, S, P>,
     home: &'home WorthQueryApplicationHome<S, P>,
@@ -96,6 +101,7 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
     /// Creation waits for busy
     /// publication for up to 15 seconds if the Session has no deadline; the
     /// gesture itself never times out.
+    #[cfg(feature = "gestures-undo")]
     pub fn begin_gesture(
         &self,
         label: impl Into<String>,
@@ -140,6 +146,7 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
     }
 }
 
+#[cfg(feature = "gestures-undo")]
 impl<'home, S: ApplicationSchema, P> PersonalWorkspacePermit<'_, 'home, S, P> {
     pub fn source(&self) -> WorthQueryProductBranchReadIdentity {
         self.preview.expected_source()

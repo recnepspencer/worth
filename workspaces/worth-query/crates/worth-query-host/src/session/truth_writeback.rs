@@ -219,7 +219,7 @@ where
                     }
                     let principal = self.call_principal();
                     let request = self.request_as(&principal, &scope);
-                    let mut staged = request
+                    let staged = request
                         .advanced()
                         .mutate(intent)
                         .without_source()

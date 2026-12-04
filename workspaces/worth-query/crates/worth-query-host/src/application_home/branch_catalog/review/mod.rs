@@ -47,8 +47,11 @@
 //! ```
 
 mod approval;
+#[cfg(feature = "archives")]
 mod archive;
+#[cfg(feature = "archives")]
 mod import;
+#[cfg(feature = "archives")]
 mod import_authoring;
 mod occurrence;
 mod options;
@@ -61,6 +64,7 @@ mod session;
 mod session_choice;
 
 pub use approval::{ApprovedMerge, CompleteRefused};
+#[cfg(feature = "archives")]
 pub use archive::{ReviewArchive, ReviewArchiveDigest};
 pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};

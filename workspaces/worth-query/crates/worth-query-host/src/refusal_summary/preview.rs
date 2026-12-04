@@ -3,12 +3,13 @@ use crate::application_home::{
     WorthQueryPreviewAdoptDenial, WorthQueryPreviewDiscardDenial, WorthQueryPreviewForkDenial,
 };
 
-use crate::session::{
-    workspace::SessionWorkspaceDenial, WorkspaceGestureAdoptDenial,
-    WorthQueryPreviewSubscriptionDenial,
-};
+#[cfg(feature = "gestures-undo")]
+use crate::session::WorkspaceGestureAdoptDenial;
+use crate::session::{workspace::SessionWorkspaceDenial, WorthQueryPreviewSubscriptionDenial};
 
-use super::request::{BUSY, SESSION_EXPIRED, STALE};
+#[cfg(feature = "gestures-undo")]
+use super::request::STALE;
+use super::request::{BUSY, SESSION_EXPIRED};
 use worth_query_execution::facade::product::WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial;
 
 use super::summary::{
@@ -80,6 +81,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewDiscardDenial {
     }
 }
 
+#[cfg(feature = "gestures-undo")]
 impl WorthQueryUserFacingRefusal for WorkspaceGestureAdoptDenial {
     fn user_summary(&self) -> Summary {
         match self {

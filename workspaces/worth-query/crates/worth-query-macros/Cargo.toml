@@ -11,6 +11,12 @@ publish = false
 [lib]
 proc-macro = true
 
+[features]
+default = ["full"]
+full = ["persistent-naming", "schedules"]
+persistent-naming = []
+schedules = []
+
 [dependencies]
 proc-macro2 = "1"
 quote = "1"

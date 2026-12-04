@@ -27,16 +27,20 @@ report_summaries!(
     crate::facade::RuntimeWorldCloseDenial,
     crate::facade::world_management::RuntimeWorldRecoveryRequestDenial,
     crate::facade::world_management::RuntimeWorldRetainedBranchAdmissionDenial,
-    crate::facade::SessionLiveClockDenial,
     crate::facade::branches::WorthQueryChangeStreamDenial,
-    crate::facade::temporal_contribution::WorthQueryDesktopClockAdvanceDenial,
-    crate::facade::temporal_contribution::WorthQueryDesktopTemporalInstallationDenial,
     crate::facade::audit::WorthQueryHistoryPaginationDenial,
     crate::facade::audit::WorthQueryPreviewBranchDivergenceDenial,
     crate::facade::program_transition::WorthQueryProgramTransitionConfigDenial,
+    crate::facade::world_management::WorthQueryRetainedBranchForkDenial,
+);
+
+#[cfg(feature = "schedules")]
+report_summaries!(
+    crate::facade::SessionLiveClockDenial,
+    crate::facade::temporal_contribution::WorthQueryDesktopClockAdvanceDenial,
+    crate::facade::temporal_contribution::WorthQueryDesktopTemporalInstallationDenial,
     crate::facade::temporal_contribution::WorthQueryRecurringFireDenial,
     crate::facade::temporal_contribution::WorthQueryRecurringNodeDenial,
-    crate::facade::world_management::WorthQueryRetainedBranchForkDenial,
     crate::facade::temporal_contribution::WorthQueryTemporalCatchUpClockStop,
 );
 
@@ -60,6 +64,7 @@ classified_summaries!(Conflict;
     crate::facade::writeback::WorthQueryResourceWritebackDenial,
 );
 
+#[cfg(feature = "schedules")]
 classified_summaries!(Internal;
     crate::facade::temporal_contribution::WorthQueryTemporalInvocationFailure,
 );
@@ -84,7 +89,6 @@ classified_summaries!(Unavailable;
 classified_summaries!(Validation;
     crate::facade::ordered_index::WorthQueryStockIndexDenial,
     crate::facade::application_naming::ApplicationNameDiscriminatorDecodeDenial,
-    crate::facade::temporal_contribution::DeltaThresholdSpecDenial,
     crate::facade::application_naming::NameBirthDecodeDenial,
     crate::facade::application_naming::NameSelectionDenial,
     crate::facade::application_naming::OccurrencePathDenial,
@@ -95,28 +99,38 @@ classified_summaries!(Validation;
     crate::facade::WorthQueryDomainRefusalDenial,
     crate::facade::WorthQueryGraphObligationAdoptionDenial,
     crate::facade::WorthQueryInstalledApplicationSchemaDenial,
-    crate::facade::temporal_contribution::WorthQueryPortableFamilyIdentityDenial,
     crate::facade::program_transition::WorthQueryProgramTransitionDeclarationDenial,
+);
+
+#[cfg(feature = "schedules")]
+classified_summaries!(Validation;
+    crate::facade::temporal_contribution::DeltaThresholdSpecDenial,
+    crate::facade::temporal_contribution::WorthQueryPortableFamilyIdentityDenial,
     crate::facade::temporal_contribution::WorthQuerySemanticTruthDependencyDenial,
 );
 
 use super::request::{ALREADY_DONE, BUSY, INTERNAL, MISSING_ITEM, PERMISSION};
 use super::WorthQueryRefusalCategory as Category;
+#[cfg(feature = "gestures-undo")]
+use crate::facade::workspace::WorthQueryFeatureRefreshFailure;
 use crate::facade::{
     application_naming::{ExecutionNameResolveDenial, NameResolutionDenial},
     branches::CompleteRefused,
-    workspace::WorthQueryFeatureRefreshFailure,
     HomeWorldAccessDenial, ManagedComputeDenial, RuntimeWorldServiceDenial,
     UnadmittedHomeQueryCustodyRefused, WorthQueryApplicationHomeOpeningCloseRefused,
     WorthQueryBackgroundDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardFailure,
+};
+#[cfg(feature = "workflows")]
+use crate::facade::{
     WorthQuerySessionWorkflowBirthDenial, WorthQuerySessionWorkflowOperationDenial,
     WorthQueryWorkflowHomeBindingRefused,
 };
 use std::fmt::Debug;
 use worth_execution::report::Reportable;
-use worth_query_declaration::facade::{
-    application_program::ApplicationWorkflowSpec,
-    application_schema::{ApplicationSchema, ApplicationSchemaComposition},
+#[cfg(feature = "workflows")]
+use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationSchema, ApplicationSchemaComposition,
 };
 
 impl<S> WorthQueryUserFacingRefusal for CompleteRefused<S> {
@@ -189,6 +203,7 @@ impl<D: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal for WorthQueryB
     }
 }
 
+#[cfg(feature = "gestures-undo")]
 impl<S: ApplicationSchema, D: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal
     for WorthQueryFeatureRefreshFailure<'_, S, D>
 {
@@ -209,6 +224,7 @@ impl<S: ApplicationSchema> WorthQueryUserFacingRefusal for WorthQueryPreviewDisc
     }
 }
 
+#[cfg(feature = "workflows")]
 impl<D: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal
     for WorthQuerySessionWorkflowBirthDenial<D>
 {
@@ -223,6 +239,7 @@ impl<D: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal
     }
 }
 
+#[cfg(feature = "workflows")]
 impl<D: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal
     for WorthQuerySessionWorkflowOperationDenial<D>
 {
@@ -235,6 +252,7 @@ impl<D: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal
     }
 }
 
+#[cfg(feature = "workflows")]
 impl<S: ApplicationSchema, Spec: ApplicationWorkflowSpec<Schema = S>, P> WorthQueryUserFacingRefusal
     for WorthQueryWorkflowHomeBindingRefused<S, Spec, P>
 {
