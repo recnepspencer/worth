@@ -19,6 +19,10 @@ use worth_query_execution::facade::query_obligations::{
     QueryResourceHandoff, QueryResourceObligation, QueryResourceOriginal, QueryResourceRecord,
     QueryStoppedBranchSetObligation,
 };
+use worth_query_execution_lineage::facade::primary_graph::query_obligations::history::{
+    QueryObligationHistory, QueryObligationJournalState,
+};
+use worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_roster;
 use worth_relational::facade::identity::{EntityId, PartitionId};
 use worth_runtime_bridge::facade::{
     BridgeOwnedAsyncDeclarationDescription, BridgeOwnedAsyncRetention,
@@ -27,7 +31,7 @@ use worth_runtime_world::facade::ProductBranchObservation;
 
 pub(super) fn assert_refused_custody(
     fixture: &WorldHomeFixture,
-    medium: &dyn QueryObligationsMedium,
+    medium: Arc<dyn QueryObligationsMedium>,
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
 ) {
@@ -40,89 +44,124 @@ pub(super) fn assert_refused_custody(
     );
     let home = fixture.home.home_identity();
     let revision = fixture.home.binding().selected().revision();
-    let mut admitted = QueryObligationLedger::empty(home);
-    let mut generations = QueryObligationPublicationGenerations::from_journal(&admitted);
     let successor = CanonicalDigestId::new([7; 32]);
+    let history = QueryObligationHistory::installed(&admitted_home_roster());
+    history.medium.set(Arc::clone(&medium)).unwrap();
+    history.state().journal = Some(QueryObligationJournalState::from_ledger(
+        QueryObligationLedger::empty(home),
+    ));
+    let driver = history.lock_publication().unwrap();
     for revision in [revision, successor] {
-        let installed = admitted
-            .prepare(
+        driver
+            .publish(
+                medium.as_ref(),
                 QueryProgramSupportRecord::Install { revision },
-                &mut generations,
+                execution,
             )
             .unwrap();
-        assert!(matches!(
-            drive(medium, &installed, execution),
-            Outcome::Committed(_)
-        ));
-        admitted.readmit(installed).unwrap();
     }
-    let mut plan = admitted.clone();
-
-    let conditional = plan
-        .prepare(
-            QueryConditionalDecisionRecord::Retain(QueryConditionalDecision {
-                key: [3; 32],
-                intent: [5; 32],
-                product: branch,
-                posture: QueryConditionalPosture::Retryable,
-            }),
-            &mut generations,
-        )
+    let installed_position = history.state().journal.as_ref().unwrap().ledger.position();
+    let conditional = QueryConditionalDecisionRecord::Retain(QueryConditionalDecision {
+        key: [3; 32],
+        intent: [5; 32],
+        product: branch,
+        posture: QueryConditionalPosture::Retryable,
+    });
+    driver
+        .stage(medium.as_ref(), conditional, execution)
         .unwrap();
-    plan.readmit(conditional.clone()).unwrap();
-    let original = plan
-        .prepare_scoped(
-            QueryOriginalOperationRecord::Retain(QueryOriginalOperationObligation {
-                identity: ProgramSupportObligationIdentity::from_recorded(
-                    home,
-                    NonZeroU64::new(conditional.position() + 1).unwrap(),
-                ),
-                data: QueryOriginalOperationData {
-                    revision: *revision.bytes(),
-                    program: "court".to_owned(),
-                    action: "commit".to_owned(),
-                    binding: "set-balance".to_owned(),
-                    branch: observed.branch_identity().name().as_str().to_owned(),
-                    description: vec![1],
-                },
-                position: QueryOriginalOperationPosition::Initial,
-            })
-            .into(),
-            Some(branch),
-            &mut generations,
-        )
+    let original_position = installed_position + 2;
+    let original = QueryOriginalOperationRecord::Retain(QueryOriginalOperationObligation {
+        identity: ProgramSupportObligationIdentity::from_recorded(
+            home,
+            NonZeroU64::new(original_position).unwrap(),
+        ),
+        data: QueryOriginalOperationData {
+            revision: *revision.bytes(),
+            program: "court".into(),
+            action: "commit".into(),
+            binding: "set-balance".into(),
+            branch: observed.branch_identity().name().as_str().into(),
+            description: vec![1],
+        },
+        position: QueryOriginalOperationPosition::Initial,
+    });
+    driver
+        .stage_scoped(medium.as_ref(), original, Some(branch), execution)
         .unwrap();
-    plan.readmit(original.clone()).unwrap();
-    let mut staged = vec![conditional, original];
     for acquisition in
-        remaining_acquisitions(observed, branch, revision, successor, plan.position())
+        remaining_acquisitions(observed, branch, revision, successor, original_position)
     {
         let scope = match acquisition {
             QueryObligationRecord::Adoption(_) => None,
             _ => Some(branch),
         };
-        let frame = plan
-            .prepare_scoped(acquisition, scope, &mut generations)
+        driver
+            .stage_scoped(medium.as_ref(), acquisition, scope, execution)
             .unwrap();
-        plan.readmit(frame.clone()).unwrap();
-        staged.push(frame);
     }
-    drop(bootstrap);
-    for frame in &staged {
-        assert!(admitted.has_open_branch_obligations(
-            branch,
-            None,
-            std::slice::from_ref(frame),
-            |_| false
-        ));
-        assert!(matches!(
-            medium.stage_publication(execution, frame),
-            Outcome::Staged
-        ));
-    }
-    let fenced = admitted.has_open_branch_obligations(branch, None, &staged, |_| false);
+    let before = staged_families(&history);
+    assert_eq!(before.len(), 7);
+    let fenced = history.branch_obligations_open(observed);
     assert!(fenced);
 
+    cancel_staged_member(serving);
+
+    driver.settle_branch_prefix(execution).unwrap();
+    let open_after_acknowledgment = history.branch_obligations_open(observed);
+    assert!(!open_after_acknowledgment);
+    assert_eq!(
+        medium
+            .read_frame(execution, installed_position + 1)
+            .unwrap(),
+        None
+    );
+    let after = staged_families(&history);
+    assert!(after.is_empty());
+    emit_trace(fenced, &before, open_after_acknowledgment, &after);
+    driver
+        .publish(
+            medium.as_ref(),
+            QueryProgramSupportRecord::Status {
+                revision,
+                before: ProgramSupportStatus::Active,
+                after: ProgramSupportStatus::Retiring,
+            },
+            execution,
+        )
+        .unwrap();
+    assert_eq!(
+        history.state().journal.as_ref().unwrap().ledger.position(),
+        installed_position + 1
+    );
+}
+
+fn staged_families(history: &QueryObligationHistory) -> Vec<&'static str> {
+    history
+        .state()
+        .journal
+        .as_ref()
+        .unwrap()
+        .staged
+        .iter()
+        .map(|frame| match frame.record() {
+            QueryObligationRecord::ConditionalDecision(_) => "ConditionalDecision",
+            QueryObligationRecord::OriginalOperation(_) => "OriginalOperation",
+            QueryObligationRecord::ManagedRun(_) => "ManagedRun",
+            QueryObligationRecord::ManagedCleanup(_) => "ManagedCleanup",
+            QueryObligationRecord::Resource(_) => "Resource",
+            QueryObligationRecord::Adoption(QueryAdoptionRecord::RetainBranch(_)) => {
+                "BranchAdoption"
+            }
+            QueryObligationRecord::Adoption(QueryAdoptionRecord::RetainStopped(_)) => {
+                "StoppedAdoption"
+            }
+            other => panic!("unexpected staged record: {other:?}"),
+        })
+        .collect()
+}
+
+fn cancel_staged_member(serving: &ServingPhysicalRuntime) {
     let gate = serving.certification_pause_physical_mutation_at(Seam::BeforeEffectCutover);
     let cancellation = CancellationSource::new();
     let stopped =
@@ -139,42 +178,6 @@ pub(super) fn assert_refused_custody(
         assert!(arrived, "the staged member must reach the physical seam");
         assert!(worker.join().unwrap(), "the stages reached their fates");
     });
-
-    for frame in &staged {
-        let Outcome::ProvenNoEffect(proof) = drive(medium, frame, execution) else {
-            panic!(
-                "the actual physical refusal belongs to frame {}",
-                frame.position()
-            );
-        };
-        assert_eq!(proof.subject().position(), frame.position());
-        assert_eq!(proof.subject().payload_digest(), frame.payload_digest());
-        medium.acknowledge_no_effect(proof).unwrap();
-    }
-    assert_eq!(
-        medium
-            .read_frame(execution, admitted.position() + 1)
-            .unwrap(),
-        None
-    );
-    let open_after_acknowledgment =
-        admitted.has_open_branch_obligations(branch, None, &[], |_| false);
-    assert!(!open_after_acknowledgment);
-    emit_trace(fenced, open_after_acknowledgment);
-    let fresh = admitted
-        .prepare(
-            QueryProgramSupportRecord::Status {
-                revision,
-                before: ProgramSupportStatus::Active,
-                after: ProgramSupportStatus::Retiring,
-            },
-            &mut generations,
-        )
-        .unwrap();
-    assert!(matches!(
-        drive(medium, &fresh, execution),
-        Outcome::Committed(_)
-    ));
 }
 
 fn remaining_acquisitions(
@@ -279,20 +282,24 @@ fn balance_resource(
     }
 }
 
-fn emit_trace(fenced: bool, open_after_acknowledgment: bool) {
+fn emit_trace(fenced: bool, before: &[&str], open_after_acknowledgment: bool, after: &[&str]) {
     let Some(directory) = std::env::var_os("WORTH_DST_TRACE_DIR") else {
         return;
     };
     let directory = std::path::PathBuf::from(directory);
     std::fs::create_dir_all(&directory).unwrap();
-    let state = |took, fenced| serde_json::json!({ "took": took, "fenced": fenced, "closed": false, "retained": 0 });
+    let state = |took, fenced, staged: &[&str]| {
+        serde_json::json!({
+            "took": took, "fenced": fenced, "closed": false, "retained": 0, "staged": {"#set": staged}
+        })
+    };
     let trace = serde_json::json!({
         "#meta": {"format": "ITF"},
-        "vars": ["took", "fenced", "closed", "retained"],
+        "vars": ["took", "fenced", "closed", "retained", "staged"],
         "states": [
-            state("Init", false),
-            state("StageRefusedPrefix", fenced),
-            state("AcknowledgeRefusedPrefix", open_after_acknowledgment),
+            state("Init", false, &[]),
+            state("StageRefusedPrefix", fenced, before),
+            state("AcknowledgeRefusedPrefix", open_after_acknowledgment, after),
         ],
     });
     std::fs::write(

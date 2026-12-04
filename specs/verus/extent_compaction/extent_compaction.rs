@@ -1,60 +1,87 @@
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/inline_segment_plan.rs:141-184 sha256:07d9fa08cbade9db3009acfc45a4eb708e30e1166d9179dec20f6582305604e5
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:234-249 sha256:827ced81600d4f702d299d699c9d90c1c54155a9e49bad9ce2d1c635864cac89
 //! proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:62-88 sha256:6b292c7ec7360c6d0686478154d893e458187e9b1e3afa71cea212aad81d603e
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/free_space_routing/successor/repack.rs:100-114 sha256:dd1c5e6f46a14a6c094d038600f179ea699687dc83a47603893710de561965a1
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/extent_copy/adoption.rs:39-58 sha256:66992d396c8a0d7df59fe16fac29fafc30ea0912335af8060cd48f160b2fb2bb
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/member_writes.rs:157-176 sha256:efd70b3bb581fef72e2c4f57b9e6de23272df4ea6649b4662bcfa19e0da75e66
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/free_ranges.rs:142-160 sha256:2cccb5285b85deacdd9b616e1c35377df171fb8fc1633ef9f1708163d4c7b7a4
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-95 sha256:d8c56055b013fcdc8f70604ccfd33cd5131436ac6e92b1ad89c8c4692ff25d65
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-102 sha256:74820a8fa17459ae51a04fa63939cb3e516f9f29c4ae1d9464201a2df6aa3eef
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:36-42 sha256:6c7e0890c9b90274dbd0361267a21208e81bdd31c51a8ba4bc4d38d038179ea0
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:286-294 sha256:36922f0dd1928d9b7816c59b68bbf088e8e988d7d21089821ba763d3a5ea943e
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_evacuation.rs:119-159 sha256:764083e56e7daa755471f9b771d95f99d9b01aa665470521ac98a4d822241490
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_evacuation.rs:114-154 sha256:764083e56e7daa755471f9b771d95f99d9b01aa665470521ac98a4d822241490
 
 use vstd::prelude::*;
 
 verus! {
 
-spec fn batch_admitted(segment: nat, envelope: nat, used: nat, added: nat) -> bool {
-    used + added <= (segment - envelope) as nat
+spec fn envelope(page: nat, reused: nat) -> nat {
+    903 + reused * (24 + page / 40 * 94)
 }
 
-proof fn admitted_wire_bytes_fit_segment(segment: nat, envelope: nat, used: nat, added: nat)
-    requires envelope <= segment, batch_admitted(segment, envelope, used, added)
-    ensures envelope + used + added <= segment
+spec fn record_bytes(page: nat, payload: nat, extent: bool) -> nat {
+    if extent {
+        let chunk = (page - 112) as nat;
+        288 + payload + (payload + ((chunk - 1) as nat)) / chunk * 330
+    } else {
+        372 + payload + page
+    }
+}
+
+spec fn batch_admitted(segment: nat, page: nat, reused: nat, used: nat, added: nat) -> bool {
+    envelope(page, reused) + used + added <= segment
+}
+
+spec fn push_bytes(segment: nat, page: nat, reused: nat, used: nat, added: nat, other_limit_full: bool) -> nat {
+    if other_limit_full || !batch_admitted(segment, page, reused, used, added) { added } else { used + added }
+}
+
+proof fn next_batch_fits(segment: nat, page: nat, reused: nat, used: nat, added: nat, other_limit_full: bool)
+    requires batch_admitted(segment, page, reused, 0, added)
+    ensures batch_admitted(segment, page, reused, 0, push_bytes(segment, page, reused, used, added, other_limit_full))
 {
 }
 
-proof fn referenced_extent_batch_fits(
-    segment: nat,
-    envelope: nat,
-    used: nat,
-    fixed: nat,
-    payload: nat,
-    chunk_count: nat,
-    chunk_header: nat,
-    chunk_fields: nat,
-)
+spec fn release_entries(maximum: nat) -> nat {
+    (maximum - maximum / 2) as nat
+}
+
+spec fn starts_evacuation(maximum: nat, free: nat, holes: nat) -> bool {
+    free >= (release_entries(maximum) + 1) / 2 && holes > 1
+}
+
+spec fn admits_isolated_release(maximum: nat, free: nat, reserved: nat) -> bool {
+    free + 1 + reserved + maximum / 2 <= maximum
+}
+
+proof fn evacuation_precedes_deferral(maximum: nat, reserved: nat, holes: nat)
     requires
-        envelope <= segment,
-        batch_admitted(segment, envelope, used,
-            fixed + payload + chunk_count * (chunk_header + chunk_fields)),
+        (release_entries(maximum) + 1) / 2 + 1 + reserved <= release_entries(maximum),
+        holes > 1,
     ensures
-        envelope + used + fixed + payload + chunk_count * (chunk_header + chunk_fields) <= segment,
+        starts_evacuation(maximum, (release_entries(maximum) + 1) / 2, holes),
+        admits_isolated_release(maximum, (release_entries(maximum) + 1) / 2, reserved),
 {
+}
+
+proof fn conformance_vectors()
+    ensures
+        envelope(16384, 0) == 903,
+        envelope(16384, 1) == 39373,
+        record_bytes(16384, 97, false) == 16853,
+        record_bytes(16384, 16272, true) == 16890,
+        record_bytes(16384, 16273, true) == 17221,
+        !starts_evacuation(16, 3, 3),
+        !starts_evacuation(16, 4, 1),
+        starts_evacuation(16, 4, 4),
+        admits_isolated_release(16, 4, 0),
+        !admits_isolated_release(16, 8, 0),
+{
+    assert(record_bytes(16384, 16273, true) == 17221) by (compute);
+    assert(record_bytes(16384, 16272, true) == 16890) by (compute);
+    assert(envelope(16384, 1) == 39373) by (compute);
 }
 
 proof fn two_index_entries_per_reservation_fit(available: nat, reservations: nat)
     requires reservations <= available / 2
     ensures 2 * reservations <= available
-{
-}
-
-proof fn extent_copy_ranges_fit(current: nat, new_arenas: nat, added: nat)
-    requires added <= 1
-    ensures current + new_arenas + added <= current + (new_arenas + 1)
-{
-}
-
-proof fn extent_copy_allocation_covers_repack(peak: nat, page: nat)
-    ensures peak <= peak + 3 * page
 {
 }
 

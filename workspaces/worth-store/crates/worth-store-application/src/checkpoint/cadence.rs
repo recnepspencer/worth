@@ -25,15 +25,7 @@ pub(crate) fn inspect(
     limits: Limits,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<CheckpointCadence, Denial> {
-    request.consult().map_err(Denial::Execution)?;
-    let reader = serving
-        .try_records_for_checkpoint(request)
-        .map_err(|cause| match cause {
-            PhysicalCheckpointReadProtectionDenial::Request(stop) => {
-                Denial::Execution(worth_execution::WorkCeilingDenial::Stopped(stop))
-            }
-            cause => Denial::CheckpointReadProtection(cause),
-        })?;
+    let reader = super::selected_source::protect_checkpoint_read(serving, request)?;
     let mut observations = names().map(|name| ApplicationHomeCheckpointJournalObservation {
         name,
         covered: 0,

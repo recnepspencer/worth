@@ -138,7 +138,7 @@ fn branch_journey(
 }
 
 fn state(took: &str, fenced: bool, closed: bool, retained: usize) -> Value {
-    json!({ "took": took, "fenced": fenced, "closed": closed, "retained": retained })
+    json!({ "took": took, "fenced": fenced, "closed": closed, "retained": retained, "staged": {"#set": []} })
 }
 
 #[test]

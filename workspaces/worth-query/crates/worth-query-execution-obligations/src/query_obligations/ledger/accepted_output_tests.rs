@@ -208,34 +208,3 @@ fn oversized_control_frames_have_a_typed_size_denial() {
     assert_eq!(ledger.prepare(row, &mut generations), Err(expected));
     assert_eq!(ledger.position(), 0);
 }
-
-#[test]
-fn old_inline_output_is_read_as_a_reference_without_rewriting_its_prefix() {
-    let home = HomeIdentity::from_observed_bytes([0x11; 16]).unwrap();
-    let owner =
-        DurableWorldOwnerIdentity::from_recorded(home, WorldOwnerSlotIdentity::from_recorded(1));
-    let mut ledger = QueryObligationLedger::empty(home);
-    let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
-    let payload = vec![0x67; 80 * 1024];
-    let row = accepted_row(owner, 1, &payload);
-    let current = ledger.prepare(row.clone(), &mut generations).unwrap();
-    let mut old = current.bytes()[..current.bytes().len() - 40 - 32].to_vec();
-    old[8..12].copy_from_slice(&2u32.to_le_bytes());
-    old.extend_from_slice(&(payload.len() as u64).to_le_bytes());
-    old.extend_from_slice(&payload);
-    let checksum = Sha256::digest(&old);
-    old.extend_from_slice(&checksum);
-    let (decoded, inline) = QueryObligationFrame::readmit_with_legacy_outputs(&old).unwrap();
-    assert_eq!(decoded.bytes(), old);
-    assert_eq!(inline, [(row.payload, payload.as_slice())]);
-    ledger.readmit(decoded).unwrap();
-    assert!(ledger
-        .output_blob_references()
-        .retained()
-        .contains(&row.payload));
-    let next = ledger
-        .prepare(accepted_row(owner, 2, b"new"), &mut generations)
-        .unwrap();
-    assert_eq!(&next.bytes()[8..12], &4u32.to_le_bytes());
-    ledger.readmit(next).unwrap();
-}

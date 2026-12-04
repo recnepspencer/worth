@@ -4,9 +4,6 @@ use worth_foundational::facade::{CanonicalDigestId, DurableCompositeCommitIdenti
 pub(super) mod codec;
 pub(super) mod fold;
 
-/// Bulk data encountered only while reading a pre-extent obligation frame.
-pub type LegacyOutputPayloads<'a> = Vec<(QueryOutputBlob, &'a [u8])>;
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct QueryOutputSourceObligation {
     pub commit: DurableCompositeCommitIdentity,

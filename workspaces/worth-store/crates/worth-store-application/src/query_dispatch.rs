@@ -115,6 +115,7 @@ fn denial(cause: QueryJournalDenial) -> ApplicationHomeDispatchJournalDenial {
         QueryJournalDenial::PublicationPending => Denial::PublicationPending,
         QueryJournalDenial::PublicationUnresolved => Denial::PublicationUnresolved,
         QueryJournalDenial::Execution(cause) => Denial::Execution(cause),
+        cause @ QueryJournalDenial::FrameTooLarge { .. } => Denial::Storage(format!("{cause:?}")),
         QueryJournalDenial::Storage(detail) => Denial::Storage(detail),
     }
 }

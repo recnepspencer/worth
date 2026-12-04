@@ -1,7 +1,7 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/staged_publication.rs:18-81 sha256:a4ffc555722d7e0ba0694c918c057b225c304a1919a5ee9f6793810f2ef35deb
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/obligation_custody.rs:35-59 sha256:a8d4ea301477f03a11e7923f676273215d39c0265ff2d06b0811864342cf714b
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/journal_publication.rs:29-46 sha256:43b6c7998ad84f83ae61b6fe44040ce9d8e81e5f07e6007641ebb14dd1b7926e
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/managed_run/durable_custody.rs:272-280 sha256:7074448a6c1c2ca7f744fdea6c4258da99c05110c38c5ac0f3eff0d77afe3b2f
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/managed_run/durable_custody.rs:270-278 sha256:7074448a6c1c2ca7f744fdea6c4258da99c05110c38c5ac0f3eff0d77afe3b2f
 // A branch's publication prefix, local lease, and lock order. The abort
 // receipt settles only the matching staged family; an unresolved frame stays.
 module BranchCustody {

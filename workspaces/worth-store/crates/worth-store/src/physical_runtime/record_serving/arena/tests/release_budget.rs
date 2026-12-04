@@ -136,3 +136,23 @@ fn release_headroom_reproduces_the_lean_model_vectors() {
         );
     }
 }
+
+#[test]
+fn fragmentation_starts_before_release_deferral_as_modeled() {
+    let mut owner =
+        ExtentArenaAllocationOwner::new(ExtentArenaCapacity::DEFAULT, 4096, 16, 3).unwrap();
+    for offset in [0, 8192, 16384] {
+        owner.restore_free_range(range(1, offset, 4096)).unwrap();
+    }
+    assert!(owner.fragmented_candidates(3).is_empty());
+    owner.restore_free_range(range(1, 24576, 4096)).unwrap();
+    assert_eq!(
+        owner.fragmented_candidates(3),
+        vec![ExtentArenaId::new(1).unwrap()]
+    );
+    assert!(owner.release_keeps_allocation_headroom(range(1, 32768, 4096)));
+    for offset in [32768, 40960, 49152, 57344] {
+        owner.restore_free_range(range(1, offset, 4096)).unwrap();
+    }
+    assert!(!owner.release_keeps_allocation_headroom(range(1, 65536, 4096)));
+}

@@ -47,7 +47,7 @@ fn run_custody_seeds(shard: u64) {
                     dir.join(format!("obligation-custody-{seed}.itf.json")),
                     serde_json::to_vec(&json!({
                         "#meta": { "format": "ITF" },
-                        "vars": ["took", "fenced", "closed", "retained"],
+                        "vars": ["took", "fenced", "closed", "retained", "staged"],
                         "states": trace,
                     }))?,
                 )?;

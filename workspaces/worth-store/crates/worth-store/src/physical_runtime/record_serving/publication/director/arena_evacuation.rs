@@ -68,19 +68,14 @@ impl RecordPublicationDirector {
             .unwrap_or_else(|e| e.into_inner());
         if pending.is_none() {
             let owner = self.arena_allocation_owner(&allocation, placement, &free)?;
-            let (mut candidates, newest) = {
+            let (candidates, newest) = {
                 let allocator = owner.lock().unwrap_or_else(|e| e.into_inner());
-                (
-                    allocator.fragmented_candidates(free.next_arena()),
-                    allocator.newest_arena_live(free.next_arena()),
-                )
+                let mut candidates = allocator.fragmented_candidates(free.next_arena());
+                candidates.extend(
+                    allocator.sparse_candidates(free.next_arena(), placement.arena_evacuation()),
+                );
+                (candidates, allocator.newest_arena_live(free.next_arena()))
             };
-            candidates.extend(
-                owner
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .sparse_candidates(free.next_arena(), placement.arena_evacuation()),
-            );
             // An arena a durable pin still reads would only be duplicated;
             // it never shadows a later sparse arena or the newest one.
             let pinned = |arena: ExtentArenaId| {

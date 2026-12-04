@@ -2294,6 +2294,7 @@ dependencies = [
  "worth-proof",
  "worth-query-decl",
  "worth-query-execution",
+ "worth-query-execution-lineage",
  "worth-query-host",
  "worth-query-testkit-document-retention",
  "worth-query-testkit-host",

@@ -9,8 +9,8 @@ use worth_store_physical_format::integrity_declarations::families::{
     WAL_FRAME_V1_FOOTER_BYTES, WAL_FRAME_V1_HEADER_BYTES,
 };
 use worth_store_physical_format::{
-    DURABLE_EXTENT_FRAME_HEADER_BYTES, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
-    EXTENT_CHUNK_METADATA_BYTES,
+    DURABLE_EXTENT_FRAME_HEADER_BYTES, DURABLE_INLINE_SLOT_BYTES,
+    EXTENT_ARENA_MANIFEST_FRAME_BYTES, EXTENT_CHUNK_METADATA_BYTES,
 };
 
 const FIELD: u64 = 8;
@@ -55,13 +55,20 @@ const MEMBER_ENVELOPE: u64 = (WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BY
 pub(super) struct MemberWalBudget {
     segment: u64,
     page: u64,
+    envelope: u64,
 }
 
 impl MemberWalBudget {
-    pub(super) const fn new(segment: u64, page: u32) -> Self {
+    pub(super) const fn new(segment: u64, page: u32, reusable_inline_segments: u64) -> Self {
+        let page = page as u64;
+        // A copied tail page includes routes of already published slots.
+        let tail_slots = page / DURABLE_INLINE_SLOT_BYTES as u64;
+        let envelope = MEMBER_ENVELOPE
+            + reusable_inline_segments * (INLINE_SEGMENT_ALLOCATION + tail_slots * INLINE_ROUTE);
         Self {
             segment,
-            page: page as u64,
+            page,
+            envelope,
         }
     }
 
@@ -84,7 +91,7 @@ impl MemberWalBudget {
     }
 
     pub(super) const fn fits(self, used: u64, added: u64) -> bool {
-        used.saturating_add(added) <= self.segment.saturating_sub(MEMBER_ENVELOPE)
+        self.envelope.saturating_add(used).saturating_add(added) <= self.segment
     }
 }
 
@@ -93,3 +100,6 @@ const fn chunk_fields(coordinate: u64) -> u64 {
     // frame entry length, coordinate, and the persisted header's length.
     FIELD + coordinate + 32 + FIELD + coordinate + FIELD
 }
+
+#[cfg(test)]
+mod tests;

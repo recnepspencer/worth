@@ -83,7 +83,7 @@ impl QueryObligationsMedium for ApplicationQueryObligations {
         position: u64,
     ) -> Result<Option<Vec<u8>>, QueryObligationDenial> {
         self.journal
-            .read_frame(request, position, QueryObligationFrame::MAX_READ_BYTES)
+            .read_frame(request, position, QUERY_OBLIGATION_FRAME_MAX_BYTES)
             .map_err(denial)
     }
     fn retain_output_blobs(
@@ -197,6 +197,12 @@ fn incarnation(cause: worth_proof::HomeIncarnationDenial) -> QueryObligationDeni
 }
 fn denial(cause: QueryJournalDenial) -> QueryObligationDenial {
     match cause {
+        QueryJournalDenial::FrameTooLarge { bytes, maximum } => {
+            QueryObligationDenial::FrameTooLarge {
+                bytes: usize::try_from(bytes).unwrap_or(usize::MAX),
+                maximum,
+            }
+        }
         QueryJournalDenial::PrefixMismatch => QueryObligationDenial::PrefixMismatch,
         QueryJournalDenial::IdentityExhausted => QueryObligationDenial::IdentityExhausted,
         QueryJournalDenial::OwnerUnavailable => QueryObligationDenial::OwnerUnavailable,

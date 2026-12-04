@@ -1,7 +1,6 @@
 //! Source and demand payloads inside the one Query obligation envelope.
 use super::*;
 use crate::query_obligations::{codec::Reader, QueryObligationDenial as Denial};
-use sha2::{Digest, Sha256};
 use std::num::NonZeroU64;
 use worth_foundational::facade::{DurableWorldOwnerIdentity, HomeIdentity, WorldOwnerSlotIdentity};
 
@@ -262,9 +261,8 @@ pub(in crate::query_obligations) fn encode_accepted(
     bytes.extend_from_slice(&row.payload.sha256);
     bytes.extend_from_slice(&row.payload.bytes.to_le_bytes());
 }
-pub(in crate::query_obligations) fn decode_accepted<'a>(
-    reader: &mut Reader<'a>,
-    legacy: Option<&mut super::LegacyOutputPayloads<'a>>,
+pub(in crate::query_obligations) fn decode_accepted(
+    reader: &mut Reader<'_>,
 ) -> Result<QueryAcceptedOutputReference, Denial> {
     let commit = decode_commit(reader)?;
     let branch = text(reader)?;
@@ -275,19 +273,9 @@ pub(in crate::query_obligations) fn decode_accepted<'a>(
         u32::from_le_bytes(reader.take()?),
     );
     let partition = reader.take()?;
-    let payload = if let Some(legacy) = legacy {
-        let bytes = read_blob(reader)?;
-        let blob = QueryOutputBlob {
-            sha256: Sha256::digest(bytes).into(),
-            bytes: bytes.len() as u64,
-        };
-        legacy.push((blob, bytes));
-        blob
-    } else {
-        QueryOutputBlob {
-            sha256: reader.take()?,
-            bytes: u64::from_le_bytes(reader.take()?),
-        }
+    let payload = QueryOutputBlob {
+        sha256: reader.take()?,
+        bytes: u64::from_le_bytes(reader.take()?),
     };
     Ok(QueryAcceptedOutputReference {
         commit,
@@ -309,15 +297,11 @@ pub(in crate::query_obligations) fn encode_accepted_group(
     }
 }
 
-pub(in crate::query_obligations) fn decode_accepted_group<'a>(
-    reader: &mut Reader<'a>,
-    mut legacy: Option<&mut super::LegacyOutputPayloads<'a>>,
+pub(in crate::query_obligations) fn decode_accepted_group(
+    reader: &mut Reader<'_>,
 ) -> Result<Vec<QueryAcceptedOutputReference>, Denial> {
-    let minimum = if legacy.is_some() { 104 } else { 136 };
-    let size = count(reader, minimum)?;
-    (0..size)
-        .map(|_| decode_accepted(reader, legacy.as_deref_mut()))
-        .collect()
+    let size = count(reader, 136)?;
+    (0..size).map(|_| decode_accepted(reader)).collect()
 }
 
 fn encode_bindings(bytes: &mut Vec<u8>, bindings: Option<&[([u8; 32], (u32, u64, u32))]>) {

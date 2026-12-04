@@ -1,44 +1,76 @@
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/inline_segment_plan.rs:141-184 sha256:07d9fa08cbade9db3009acfc45a4eb708e30e1166d9179dec20f6582305604e5
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:234-249 sha256:827ced81600d4f702d299d699c9d90c1c54155a9e49bad9ce2d1c635864cac89
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:62-88 sha256:6b292c7ec7360c6d0686478154d893e458187e9b1e3afa71cea212aad81d603e
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/free_space_routing/successor/repack.rs:100-114 sha256:dd1c5e6f46a14a6c094d038600f179ea699687dc83a47603893710de561965a1
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/extent_copy/adoption.rs:39-58 sha256:66992d396c8a0d7df59fe16fac29fafc30ea0912335af8060cd48f160b2fb2bb
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/member_writes.rs:157-176 sha256:efd70b3bb581fef72e2c4f57b9e6de23272df4ea6649b4662bcfa19e0da75e66
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/free_ranges.rs:142-160 sha256:2cccb5285b85deacdd9b616e1c35377df171fb8fc1633ef9f1708163d4c7b7a4
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-95 sha256:d8c56055b013fcdc8f70604ccfd33cd5131436ac6e92b1ad89c8c4692ff25d65
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-102 sha256:74820a8fa17459ae51a04fa63939cb3e516f9f29c4ae1d9464201a2df6aa3eef
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:36-42 sha256:6c7e0890c9b90274dbd0361267a21208e81bdd31c51a8ba4bc4d38d038179ea0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:286-294 sha256:36922f0dd1928d9b7816c59b68bbf088e8e988d7d21089821ba763d3a5ea943e
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_evacuation.rs:119-159 sha256:764083e56e7daa755471f9b771d95f99d9b01aa665470521ac98a4d822241490
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_evacuation.rs:114-154 sha256:764083e56e7daa755471f9b771d95f99d9b01aa665470521ac98a4d822241490
 
 import Lean
 
 namespace ExtentCompaction
 
-def fits (segment overhead used added : Nat) : Bool :=
-  decide (used + added ≤ segment - overhead)
+-- Canonical v3 member binding and v18 recovery projection. The reusable
+-- page can carry one route per existing 40-byte inline slot.
+def memberEnvelope (page reused : Nat) : Nat :=
+  903 + reused * (24 + page / 40 * 94)
 
-theorem admitted_batch_fits (segment overhead used added : Nat)
-    (header : overhead ≤ segment) (admitted : fits segment overhead used added = true) :
-    overhead + used + added ≤ segment := by
-  simp only [fits, decide_eq_true_eq] at admitted
-  omega
+def recordBytes (page payload : Nat) (extent : Bool) : Nat :=
+  if extent then
+    let chunkPayload := page - 112
+    288 + payload + (payload + (chunkPayload - 1)) / chunkPayload * 330
+  else
+    372 + payload + page
 
-def extentCost (payload chunks chunkHeader chunkFields fixed : Nat) : Nat :=
-  fixed + payload + chunks * (chunkHeader + chunkFields)
+def fits (segment page reused used added : Nat) : Bool :=
+  decide (memberEnvelope page reused + used + added ≤ segment)
 
-theorem extent_projection_does_not_repeat_the_redo_payload
-    (payload chunks chunkHeader targetFields projectionFields fixed : Nat) :
-    extentCost payload chunks chunkHeader (targetFields + projectionFields) fixed =
-      fixed + (payload + chunks * targetFields) +
-        chunks * (chunkHeader + projectionFields) := by
-  simp only [extentCost, Nat.mul_add]
-  omega
+-- Count, payload and range limits also force the batch boundary.
+def pushBytes (segment page reused used added : Nat) (otherLimitFull : Bool) : Nat :=
+  if otherLimitFull then added
+  else if fits segment page reused used added then used + added else added
 
-theorem extent_copy_ranges_fit (current newArenas added : Nat) (oneSplit : added ≤ 1) :
-    current + newArenas + added ≤ current + (newArenas + 1) := by
-  omega
+theorem next_batch_fits (segment page reused used added : Nat) (otherLimitFull : Bool)
+    (singleton : fits segment page reused 0 added = true) :
+    fits segment page reused 0 (pushBytes segment page reused used added otherLimitFull) = true := by
+  unfold pushBytes
+  split
+  · exact singleton
+  · split
+    · rename_i h
+      simpa [fits, Nat.add_assoc] using h
+    · exact singleton
 
-theorem extent_copy_allocation_covers_repack (peak page : Nat) :
-    peak ≤ peak + page * 3 := by
-  omega
+def releaseEntries (maximum : Nat) : Nat := maximum - maximum / 2
+def startsEvacuation (maximum free holes : Nat) : Bool :=
+  decide ((releaseEntries maximum + 1) / 2 ≤ free ∧ 1 < holes)
+
+def admitsIsolatedRelease (maximum free reserved : Nat) : Bool :=
+  decide (free + 1 + reserved + maximum / 2 ≤ maximum)
+
+theorem evacuation_precedes_deferral (maximum reserved holes : Nat)
+    (room : (releaseEntries maximum + 1) / 2 + 1 + reserved ≤ releaseEntries maximum)
+    (fragmented : 1 < holes) :
+    let start := (releaseEntries maximum + 1) / 2
+    startsEvacuation maximum start holes = true ∧
+      admitsIsolatedRelease maximum start reserved = true := by
+  simp only [startsEvacuation, admitsIsolatedRelease, decide_eq_true_eq]
+  constructor
+  · exact ⟨Nat.le_refl _, fragmented⟩
+  · unfold releaseEntries at *
+    omega
+
+theorem wire_vectors :
+    memberEnvelope 16384 0 = 903 ∧ memberEnvelope 16384 1 = 39373 ∧
+    recordBytes 16384 97 false = 16853 ∧ recordBytes 16384 16272 true = 16890 ∧
+    recordBytes 16384 16273 true = 17221 := by decide
+
+theorem fragmentation_vectors :
+    startsEvacuation 16 3 3 = false ∧ startsEvacuation 16 4 1 = false ∧
+    startsEvacuation 16 4 4 = true ∧ admitsIsolatedRelease 16 4 0 = true ∧
+    admitsIsolatedRelease 16 8 0 = false := by decide
 
 structure Evacuation where
   unmoved : Nat

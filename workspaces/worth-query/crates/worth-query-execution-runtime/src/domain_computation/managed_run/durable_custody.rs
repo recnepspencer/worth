@@ -206,9 +206,7 @@ impl ManagedRunCustodyRegistry {
         attempt: &str,
         owner: &Arc<ManagedRunCustody>,
     ) -> Result<(), QueryObligationDenial> {
-        if (owner.has_ephemeral_lease() || owner.identity().is_some())
-            && owner.settle(request, attempt)?
-        {
+        if owner.settle(request, attempt)? {
             self.remove(attempt, owner);
         }
         Ok(())

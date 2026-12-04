@@ -9,11 +9,10 @@ use worth_foundational::facade::{
     CanonicalDigestId, ProgramSupportObligationIdentity, ProgramSupportObligationKind,
 };
 use worth_query_execution_obligations::facade::{
-    ledger_inspect, query_obligations::QueryObligationDenial,
+    ledger_inspect,
+    query_obligations::{QueryColdObligationFold, QueryObligationDenial},
 };
 use worth_runtime_world::facade::WorldProgramActivationHistory;
-
-mod journal_frames;
 
 pub trait QueryObligationHistoryJournalReadmissionExt {
     fn bind_live_receivers(
@@ -78,7 +77,18 @@ impl QueryObligationHistoryJournalReadmissionExt for QueryObligationHistory {
                 })?;
             Arc::clone(installed)
         } else {
-            let (ledger, ended) = journal_frames::read(medium.as_ref(), request)?;
+            let mut fold = QueryColdObligationFold::new(medium.home());
+            while let Some(bytes) = medium.read_frame(
+                request,
+                fold.ledger()
+                    .position()
+                    .checked_add(1)
+                    .ok_or(Denial::IdentityExhausted)?,
+            )? {
+                request.consult().map_err(Denial::Execution)?;
+                fold.readmit(QueryObligationFrame::readmit(&bytes)?)?;
+            }
+            let (ledger, ended) = fold.finish();
             // Joined originals retain their durable counts. Adoption's owning
             // consumer remains a separate admission requirement.
             join_original_interpretations(self, &ledger, originals, material)?;

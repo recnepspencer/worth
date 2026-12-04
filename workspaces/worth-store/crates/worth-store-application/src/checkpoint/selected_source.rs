@@ -36,14 +36,7 @@ impl SelectedHomeSource {
         let funding = request
             .reserve_retained_memory(u64::try_from(layout.size()).map_err(|_| Denial::SizeLimit)?)
             .map_err(Denial::Execution)?;
-        let reader = serving
-            .try_records_for_checkpoint(request)
-            .map_err(|cause| match cause {
-                PhysicalCheckpointReadProtectionDenial::Request(cause) => {
-                    Denial::Execution(worth_execution::WorkCeilingDenial::Stopped(cause))
-                }
-                cause => Denial::CheckpointReadProtection(cause),
-            })?;
+        let reader = protect_checkpoint_read(serving, request)?;
         Ok(Self {
             backing: Arc::new(SelectedHomeSourceBacking {
                 cut: Mutex::new(HomeReadCut {
@@ -122,10 +115,9 @@ impl SelectedHomeSource {
             .try_lock()
             .map_err(|_| Denial::ReadSourceBusy)?;
         let manifest = read::selected(&mut cut, serving, request)?;
-        let anchor_generation = cut
-            .selected
-            .as_ref()
-            .map_or(0, |read| read.membership.membership().version().generation());
+        let anchor_generation = cut.selected.as_ref().map_or(0, |read| {
+            read.membership.membership().version().generation()
+        });
         Ok((manifest, anchor_generation))
     }
     pub(crate) fn journal_head(
@@ -237,5 +229,24 @@ impl SelectedHomeSource {
             .try_lock()
             .map_err(|_| Denial::ReadSourceBusy)?;
         native_anchor::read(&cut, serving, request)
+    }
+}
+
+pub(super) fn protect_checkpoint_read(
+    serving: &ServingPhysicalRuntime,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<PhysicalRecordReader, Denial> {
+    loop {
+        request.consult().map_err(Denial::Execution)?;
+        match serving.try_records_for_checkpoint(request) {
+            Ok(reader) => return Ok(reader),
+            Err(PhysicalCheckpointReadProtectionDenial::Busy) => std::thread::yield_now(),
+            Err(PhysicalCheckpointReadProtectionDenial::Request(stop)) => {
+                return Err(Denial::Execution(
+                    worth_execution::WorkCeilingDenial::Stopped(stop),
+                ));
+            }
+            Err(cause) => return Err(Denial::CheckpointReadProtection(cause)),
+        }
     }
 }

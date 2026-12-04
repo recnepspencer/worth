@@ -141,9 +141,6 @@ pub struct QueryObligationFrame {
     digest: [u8; 32],
 }
 impl QueryObligationFrame {
-    /// Readers also admit the wider v2/v3 frames already on disk.
-    pub const MAX_READ_BYTES: u64 = 4 << 20;
-
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -167,14 +164,6 @@ impl QueryObligationFrame {
         &self.record
     }
     pub fn readmit(bytes: &[u8]) -> Result<Self, QueryObligationDenial> {
-        codec::decode(bytes).map(|(frame, _)| frame)
-    }
-
-    /// Decode old inline bytes into the same reference representation. Cold
-    /// readmission externalizes the retained payloads before opening service.
-    pub fn readmit_with_legacy_outputs(
-        bytes: &[u8],
-    ) -> Result<(Self, output_custody::LegacyOutputPayloads<'_>), QueryObligationDenial> {
         codec::decode(bytes)
     }
 }

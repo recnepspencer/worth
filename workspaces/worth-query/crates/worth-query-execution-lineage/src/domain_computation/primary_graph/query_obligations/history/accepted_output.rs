@@ -15,14 +15,7 @@ impl QueryObligationHistory {
             return Ok(());
         };
         let driver = self.lock_publication()?;
-        // Drain any prior interrupted publication first: if an earlier stopped
-        // caller proved no-effect, `finish_pending` has already acknowledged it
-        // and cleared `journal.pending`, so this healthy caller can proceed to
-        // publish `row`.
-        match driver.finish_pending(medium.as_ref(), request) {
-            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
-            Err(cause) => return Err(cause),
-        }
+        driver.settle_branch_prefix(request)?;
         let row = externalize(medium.as_ref(), request, vec![row])?
             .pop()
             .expect("one retained output");
@@ -73,10 +66,7 @@ impl QueryObligationHistory {
         let Some(medium) = self.medium.get() else {
             return Ok(());
         };
-        match driver.finish_pending(medium.as_ref(), request) {
-            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
-            Err(cause) => return Err(cause),
-        }
+        driver.settle_branch_prefix(request)?;
         let rows = externalize(medium.as_ref(), request, rows)?;
         let already_known = self.state().journal.as_ref().is_some_and(|journal| {
             let output = ledger_inspect::output(&journal.ledger);
@@ -167,26 +157,17 @@ impl QueryObligationHistory {
         }) else {
             return Ok(());
         };
-        let is_prepared = || {
-            self.state().journal.as_ref().is_some_and(|journal| {
-                ledger_inspect::output(&journal.ledger)
-                    .prepared_settlements
-                    .contains_key(&commit)
-            })
-        };
-        if !is_prepared() {
+        let Some(medium) = self.medium.get() else {
             return Ok(());
-        }
-        let medium = self
-            .medium
-            .get()
-            .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        };
         let driver = self.lock_publication()?;
-        match driver.finish_pending(medium.as_ref(), request) {
-            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
-            Err(cause) => return Err(cause),
-        }
-        if is_prepared() {
+        driver.settle_branch_prefix(request)?;
+        let is_prepared = self.state().journal.as_ref().is_some_and(|journal| {
+            ledger_inspect::output(&journal.ledger)
+                .prepared_settlements
+                .contains_key(&commit)
+        });
+        if is_prepared {
             driver.publish(
                 medium.as_ref(),
                 QueryObligationRecord::DischargedSettlementOutputs(commit),

@@ -235,3 +235,27 @@ fn material(
     sha.update((batch as u64).to_le_bytes());
     sha.finalize().into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physical_runtime::anchored_records::publication::wal_bytes::MemberWalBudget;
+
+    #[test]
+    fn batch_grouping_splits_on_framed_bytes_with_a_reusable_tail() {
+        // The model admits one inline row and one two-chunk extent exactly.
+        let capacity = BatchCapacity {
+            records: 10,
+            bytes: u64::MAX,
+            extents: 10,
+            extent_threshold: 4096,
+            wal: MemberWalBudget::new(39373 + 16853 + 17221, 16384, 1),
+        };
+        let mut grouped = BatchGrouping::default();
+        for (key, length) in [(1, 97), (2, 16273), (3, 97)] {
+            grouped.push([key; 32], vec![key; length], capacity);
+        }
+        let batches = grouped.into_batches();
+        assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1]);
+    }
+}

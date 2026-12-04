@@ -28,10 +28,10 @@ journal transition on the clean path.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:79-81 sha256:15a383e633cb44df67b7b6691e52a686fe882ba399343c7fcb757537aa0f865c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:83-86 sha256:6680a5f6e47d7d5db3e74c888e1949fa8acc9752f2144ab5634690fc661e8988
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:232-249 sha256:48387946beb9953ae249cddb095e58557a3014436c69faa7dc5d1d94342f8f0d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:23-48 sha256:a45c26ab546064533f3f540d5dda0f32455b4af2044a2f2f6a6f155e675e387a
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:23-50 sha256:e5f978b6998bbeb7985c7925d76183c413e9c6ec14557b0feee0f6e47cfcd3fc
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-obligations/src/query_obligations/managed_run/mod.rs:118-129 sha256:2fb57c38f1155cab075f262959254b36968a2d641a113fd832fa3d1fa6f9b00c
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/managed_run.rs:121-171 sha256:47f690fbf4936da9bfb0788ab6d2795ebfed87facff857fa8a687de71a70b39f
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/managed_run/durable_custody.rs:272-281 sha256:f136cde9e41f7341a17d1e59e8cfb75fd4ed692e1ea4b2956d4d4bab1a502107
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/managed_run/durable_custody.rs:270-279 sha256:f136cde9e41f7341a17d1e59e8cfb75fd4ed692e1ea4b2956d4d4bab1a502107
 namespace SustainedCommitRetention
 
 /-! ## TimeM -/

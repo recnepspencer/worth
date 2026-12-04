@@ -49,6 +49,7 @@ pub(crate) enum WorldDurablePublicationStop {
 struct JournalFlight {
     subject: Option<WorldDurableArtifact>,
     in_caller: bool,
+    follower_receipt_pending: bool,
     barrier: Option<PublicationBarrier>,
 }
 #[derive(Debug, Clone, Copy)]

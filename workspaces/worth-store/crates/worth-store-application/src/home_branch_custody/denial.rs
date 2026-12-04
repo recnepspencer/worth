@@ -54,6 +54,7 @@ impl From<QueryJournalDenial> for HomeBranchCustodyDenial {
             QueryJournalDenial::Unavailable => {
                 Self::Storage("the request deadline is below physical resolution".to_owned())
             }
+            cause @ QueryJournalDenial::FrameTooLarge { .. } => Self::Storage(format!("{cause:?}")),
             QueryJournalDenial::Storage(detail) => Self::Storage(detail),
         }
     }

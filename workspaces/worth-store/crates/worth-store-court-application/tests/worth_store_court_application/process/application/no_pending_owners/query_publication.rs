@@ -387,7 +387,7 @@ fn a_refused_wal_member_proves_no_effect_for_each_staged_obligation() {
     let fixture = open(directory.path(), &execution);
     let medium = fixture.home.query_obligations_medium();
     let serving = fixture.home.physical_serving_for_test();
-    refused_stage::assert_refused_custody(&fixture, medium.as_ref(), serving, &execution);
+    refused_stage::assert_refused_custody(&fixture, Arc::clone(&medium), serving, &execution);
     drop(medium);
     close(fixture.home, &execution);
 }

@@ -45,7 +45,9 @@ impl BatchCapacity {
             bytes: u64::from(access.append_byte_limit().get()).min(u64::from(u32::MAX)),
             extents,
             extent_threshold: u64::from(placement.extent_threshold().get()),
-            wal: MemberWalBudget::new(segment, placement.page_bytes()),
+            // Ordinary append planning can reuse one selected inline tail across
+            // all sources. Additional working segments are charged per new row.
+            wal: MemberWalBudget::new(segment, placement.page_bytes(), 1),
         }
     }
 
