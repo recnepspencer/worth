@@ -1,4 +1,3 @@
-mod feature_touches;
 pub mod materialized_field;
 pub use materialized_field::MaterializedCommittedField;
 pub mod field_effect;

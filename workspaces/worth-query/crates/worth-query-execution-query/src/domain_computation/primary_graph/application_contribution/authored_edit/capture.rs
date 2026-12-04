@@ -48,6 +48,8 @@ pub struct CapturedAuthoredEditStage<S> {
     pub(in crate::domain_computation::primary_graph) contracts:
         worth_query_installation::facade::WorthQueryOperationReadTouchOverlapIndex,
     pub(in crate::domain_computation::primary_graph::application_contribution) ordered: bool,
+    pub(in crate::domain_computation::primary_graph::application_contribution) discovery:
+        Option<Arc<super::AuthoredStageDiscovery<S>>>,
 }
 
 impl<S: 'static> From<CapturedAuthoredEditStage<S>>
@@ -74,6 +76,7 @@ impl<S> Clone for CapturedAuthoredEditStage<S> {
             producer_barrier: self.producer_barrier.clone(),
             required: self.required.clone(),
             ordered: self.ordered,
+            discovery: self.discovery.clone(),
         }
     }
 }
@@ -295,6 +298,7 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
             producer_barrier: Vec::new(),
             required: None,
             ordered: false,
+            discovery: None,
             identity,
             binding: B::IDENTITY,
             executor: Arc::new(TypedStage::<S, B> {
@@ -322,6 +326,24 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
 }
 
 impl<S> CapturedAuthoredEditStage<S> {
+    pub fn with_discovery(
+        mut self,
+        _: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
+        discovery: Arc<super::AuthoredStageDiscovery<S>>,
+    ) -> Self {
+        self.discovery = Some(discovery);
+        self
+    }
+
+    pub fn ordered(
+        mut self,
+        _: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
+    ) -> Self {
+        self.executor.order_authored();
+        self.ordered = true;
+        self
+    }
+
     pub fn with_correction_intent(
         self,
         _: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,

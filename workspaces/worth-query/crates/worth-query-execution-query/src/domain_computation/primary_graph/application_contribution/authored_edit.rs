@@ -21,6 +21,8 @@ mod admission;
 mod capture;
 mod dag;
 mod dependencies;
+mod discovery;
+pub use discovery::{AuthoredStageDiscovery, AuthoredStageImage};
 mod envelope;
 mod envelope_admission;
 mod execution;

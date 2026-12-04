@@ -67,12 +67,21 @@ worth_query_admission::query_denial_report!(
     }
 );
 
+#[derive(Clone, Copy)]
+pub struct AppliedReadingImage<'a> {
+    pub before: &'a worth_relational::facade::runtime::RelationalPinnedRead,
+    pub current: &'a worth_relational::facade::runtime::RelationalPinnedRead<
+        worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+    >,
+}
+
 /// One admitted request for one installed reading.
 pub struct AdmittedReading<'a, A, Parameters> {
     pub phase: &'a WorthQueryAdvancementPhase<'a>,
     pub runtime: &'a WorthQueryProductRuntime,
     pub admission: A,
     pub retained: Option<&'a WorthQueryProductBranchLease>,
+    pub applied: Option<AppliedReadingImage<'a>>,
     pub parameters: &'a Parameters,
 }
 
@@ -101,6 +110,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             runtime,
             admission,
             retained,
+            applied,
             parameters,
         } = request;
         admission
@@ -119,6 +129,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 .expect("admitted operation retains its selected mutation lease")
         });
         let key = memo
+            .filter(|_| applied.is_none())
             .map(|memo| {
                 ReadingMemoKey {
                     installation: self.graph.installation_contract_digest(),
@@ -139,7 +150,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             }
         }
         let observed = self
-            .observe_admitted(&execution, &admission, product, |reader, root| {
+            .observe_admitted(&execution, &admission, product, applied, |reader, root| {
                 reading.observe(reader, root, parameters)
             })
             .map_err(Denial::Projection)?;

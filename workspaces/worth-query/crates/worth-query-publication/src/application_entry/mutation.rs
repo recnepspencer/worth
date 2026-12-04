@@ -1,12 +1,12 @@
 pub(in crate::application_entry) mod envelope;
 pub use envelope::{
-    AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages, WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope,
-    WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
-    WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
-    WorthQueryEditStageControls,
-    WorthQueryEditStageDomainDenial, WorthQueryEditStageExecutionDenial,
-    WorthQueryEditStageResultDenial, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
-    WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope, WorthQuerySharedEditStageKey,
+    AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages,
+    WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope, WorthQueryEditEnvelopeExecutionDenial,
+    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
+    WorthQueryEditStageControls, WorthQueryEditStageDomainDenial,
+    WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
+    WorthQueryExplicitEditStageKey, WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope,
+    WorthQuerySharedEditStageKey,
 };
 mod attempt;
 mod producer_round_limits;
@@ -86,3 +86,6 @@ pub use prepared_program::{
 #[cfg(test)]
 #[path = "mutation_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+#[doc(hidden)]
+pub use authorization::WorthQueryBindingAdmission;

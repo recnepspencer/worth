@@ -11,6 +11,7 @@ use super::super::super::{
     ordinary_read::projection::{
         InspectProjectionReader, WorthQueryApplicationProjectionAuthority,
     },
+    ordinary_read::reading_execution::AppliedReadingImage,
     WorthQueryInvariantEntityIdentity,
 };
 use super::super::{
@@ -38,6 +39,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         execution: &ExecutionRequest<'_, '_>,
         admission: &A,
         product: &WorthQueryProductBranchLease,
+        applied: Option<AppliedReadingImage<'_>>,
         observe: impl FnOnce(
             &mut InspectProjectionReader<'_, '_, Schema, A::Operation>,
             &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
@@ -60,6 +62,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             })
             .map_err(refused)?;
         let recorder = ReadFootprintRecorder::default();
+        let access = applied.map_or(NativeReadAccess::AcquireRecorded(&recorder), |image| {
+            NativeReadAccess::Applied(image.before, image.current, None)
+        });
         let read = catch_unwind(AssertUnwindSafe(|| {
             self.read_native_with_access(
                 execution,
@@ -69,7 +74,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 ),
                 basis,
                 &snapshot,
-                NativeReadAccess::AcquireRecorded(&recorder),
+                access,
                 |reader| {
                     let (output, _reads) = admitted::project(
                         self,
@@ -92,7 +97,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         let read = read.unwrap_or_else(|panic| resume_unwind(panic));
         Ok(Observed {
             observation: read.map_err(refused)?.output,
-            footprint: recorder.finish(),
+            footprint: applied.is_none().then(|| recorder.finish()).flatten(),
             basis: basis.observation().commit_id(),
         })
     }

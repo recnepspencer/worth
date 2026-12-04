@@ -203,6 +203,7 @@ mod cold;
 mod mixed;
 
 mod stages;
+mod stale_discovered_stage;
 
 mod stage_record_conflict;
 

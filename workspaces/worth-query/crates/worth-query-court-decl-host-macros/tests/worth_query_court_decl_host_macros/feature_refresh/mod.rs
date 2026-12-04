@@ -1,4 +1,5 @@
 //! An edit that refreshes the parts downstream of it, and what each call cost.
+mod atomic_settlement_courts;
 pub(super) mod family;
 mod graph_law_catalog_court;
 pub(super) mod invariant;
@@ -32,6 +33,15 @@ impl Shop {
     /// Parts `1..=parts` of base 1, already rebuilt. Each link names a
     /// consumer and an earlier part as its source; `caps` limits some parts.
     pub(super) fn open(parts: u64, links: &[(u64, u64)], caps: &[(u64, u64)]) -> Self {
+        Self::open_on(None, parts, links, caps)
+    }
+
+    fn open_on(
+        directory: Option<&std::path::Path>,
+        parts: u64,
+        links: &[(u64, u64)],
+        caps: &[(u64, u64)],
+    ) -> Self {
         let caps: BTreeMap<_, _> = caps.iter().copied().collect();
         let mut shapes = BTreeMap::new();
         let mut seeded = Vec::new();
@@ -45,7 +55,7 @@ impl Shop {
         }
         let clock = WorthQueryAdmissionClock::system();
         let editor = PartEditor::default();
-        let home = program::open(&clock, &editor, &seeded, links);
+        let home = program::open(directory, &clock, &editor, &seeded, links);
         Self {
             home,
             clock,
@@ -61,7 +71,7 @@ impl Shop {
 
     /// The parts rebuilt since this was last asked, in order.
     fn rebuilt(&self) -> Vec<u64> {
-        std::mem::take(&mut *self.editor.0.lock().unwrap())
+        std::mem::take(&mut *self.editor.rebuilt.lock().unwrap())
     }
 
     /// The shapes of parts `1..=parts` on the active branch.

@@ -1,7 +1,7 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/feature_refresh.rs:33-98 sha256:310131458dbda8e8351b9bc1387565080e0864e1cc877a349a08caa59aa0f853
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/compare_and_commit/commit_receipt/committed_changes/feature_touches.rs:10-64 sha256:2757fbded21a8c1fa1c832eec8d32f2d6431f9d4ad5dfb362b7d74635906c0bc
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh.rs:240-302 sha256:8b3f77f7e47ce85149d0bd27948ffa43ba22424c8c588cdd0a59b527ce16d975
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh/touch_coverage.rs:22-101 sha256:5401edf82f4c6d0bcc59a10855411906b01182d60371ece19a0ca02cd22d1bbb
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/authored_edit/discovery.rs:1-89 sha256:66ca28d643d85ad7a40e0ec51a99c7e993c7cf96a285563c4a7107662a780c18
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh/touch_coverage.rs:1-75 sha256:4b350d8054196771902c7d72929e6b00433025375a8c32185909cb2a4c2d16e2
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh/schedule.rs:1-185 sha256:7779745c3a49677d8cd8c28e786409ae0c8bf15f8f01dbc616cf45920e8b5eb2
 /-
 The order an edit's downstream features settle in.
 

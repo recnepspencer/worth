@@ -38,10 +38,10 @@ use worth_query_execution::facade::{
 };
 use worth_query_execution::publication_boundary::authored_edit::{
     with_resolved_edit_envelope, AuthoredEditStageAdmission, AuthoredEnvelopeResolution,
-    AuthoredEnvelopeResolutionPurpose, AuthoredStageExecutionDenial, AuthoredStageRun,
-    AuthoredStageRunSlot, CapturedAuthoredEditStage, DeclaredEditDependency,
-    DeclaredEditOrderRefusal, DeclaredEditScopeCycle, DeclaredEditStage,
-    RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
+    AuthoredEnvelopeResolutionPurpose, AuthoredStageDiscovery, AuthoredStageDiscoveryContext,
+    AuthoredStageExecutionDenial, AuthoredStageImage, AuthoredStageRun, AuthoredStageRunSlot,
+    CapturedAuthoredEditStage, DeclaredEditDependency, DeclaredEditOrderRefusal,
+    DeclaredEditScopeCycle, DeclaredEditStage, RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
 };
 use worth_query_installation::facade::ApplicationSchema;
 mod builder;
@@ -67,8 +67,7 @@ pub use builder::{
 };
 pub use entry::{CaptureEditStages, EditStageList};
 pub use outcome::{
-    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt,
-    WorthQueryEditStageDomainDenial,
+    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt, WorthQueryEditStageDomainDenial,
     WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
 };
 pub use worth_query_execution::publication_boundary::authored_edit::AuthoredStageExecutionCause;

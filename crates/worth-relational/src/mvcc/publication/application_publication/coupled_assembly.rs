@@ -38,6 +38,7 @@ pub use contribution::RelationalCoupledContribution;
 mod ordinary_roles;
 mod part;
 mod part_corruption;
+mod prefix_validation;
 mod prepared_route;
 mod stage;
 pub use producer_posture::RelationalCoupledProducerPosture;
@@ -55,6 +56,10 @@ pub use touches::{
 /// Installed producer dispatch over the real unpublished authored candidate.
 /// It may append only the Native-admitted owners' own successor publications.
 pub trait RelationalAuthoredCoupledProducerAssembly {
+    fn discovers_authored_stages(&self) -> bool {
+        false
+    }
+
     fn assemble(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -75,9 +80,12 @@ pub struct RelationalAuthoredCoupledCandidate<'a> {
     pub(crate) runtime: &'a RelationalPreparationRuntime,
     pub(crate) transaction: &'a mut BranchBoundRelationalTransaction,
     pub(crate) prepared: &'a mut PreparedWorkingStateScope,
+    selected: crate::branch::SelectedRelationalBranchRead<'a>,
     pub(crate) mutation: &'a mut AppliedMutationCore,
     pub(crate) identity: &'a RelationalMutationProposalIdentity,
-    pub(crate) binding: &'a BoundAuthoredCoupling,
+    pub(crate) binding: &'a mut Arc<BoundAuthoredCoupling>,
+    discovers_authored_stages: bool,
+    late_admission_failed: bool,
     input_issuance: std::cell::RefCell<Option<Arc<inputs::InputIssuance>>>,
     pub(crate) parts: Vec<CoupledPublicationPart>,
     pub(crate) stages: Vec<CoupledAuthoredStagePart>,

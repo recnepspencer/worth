@@ -1,5 +1,6 @@
 //! Append-time semantic touches and exclusive-write-set chain overlays for
 //! coupled candidates (PR C §1.4–§1.5).
+use worth_relational_publication::internal_port::mvcc::publication::application_publication::coupled_owners::RelationalAuthoredCoupledOwnersFieldsPort as _;
 use super::{continuation, part, touch_projection, RelationalAuthoredCoupledCandidate};
 use crate::identity::data::EntityId;
 use crate::publication::data::CoupledProvenancePostponement as Reason;
@@ -12,6 +13,28 @@ pub use touch_projection::{
 };
 
 impl RelationalAuthoredCoupledCandidate<'_> {
+    /// The same exact touch graph publication would seal for the currently
+    /// applied candidate. Before an append, this describes the authored prefix.
+    pub fn applied_descriptive_touches(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<crate::history::data::RelationalDescriptiveTouchGraph, TransactionCommitError> {
+        let selected =
+            crate::branch::root_selection::SelectedRelationalBranchState::from_admitted_basis(
+                self.binding.owners.before(),
+            );
+        let effect = &self.mutation.outcome.effect;
+        worth_relational_publication::internal_port::authority::commit::pipeline::artifact_execution::descriptive_touches::prepare(
+            self.runtime.commit_work_budget.as_ref(),
+            &self.runtime.index_definitions.capture_catalog(),
+            &selected,
+            &self.mutation.state,
+            &effect.publication.canonical_deltas,
+            &effect.adjacency.deltas,
+            execution,
+        )
+    }
+
     /// Certified touches of producer part `index`'s latest applied round.
     pub fn part_append_touches(
         &self,

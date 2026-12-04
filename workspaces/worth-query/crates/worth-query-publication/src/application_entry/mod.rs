@@ -249,3 +249,6 @@ pub use worth_query_execution::facade::primary_graph::WorthQueryApplicationQuery
 #[cfg(test)]
 #[path = "mod_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+#[doc(hidden)]
+pub use mutation::WorthQueryBindingAdmission;

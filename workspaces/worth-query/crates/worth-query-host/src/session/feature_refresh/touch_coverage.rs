@@ -1,102 +1,75 @@
-//! Verify gesture hints and lower exact commit touches to feature keys.
-use std::collections::BTreeMap;
-use worth_query_execution::facade::primary_graph::RecordStructuralChange;
-
+//! Check that the candidate's exact native touches are covered by disclosed feature keys.
+use super::links::consumers_of;
+use super::schedule::FeatureImages;
 use super::*;
+use worth_query_execution::facade::primary_graph::WorthQueryFeatureLinks;
 
 pub(super) struct CoveredEdit<Key> {
     pub(super) edited: BTreeSet<Key>,
-    pub(super) births: BTreeSet<Key>,
-    pub(super) retired: BTreeSet<Key>,
-    pub(super) links_before: WorthQueryFeatureLinks<Key>,
+    pub(super) lifecycle: BTreeSet<Key>,
+    pub(super) before: WorthQueryFeatureLinks<Key>,
 }
 
-impl<S, P, F> FeatureRefresh<'_, '_, S, P, F>
-where
-    S: ApplicationSchema,
-    P: ApplicationProgramDefinition<S>,
-    F: WorthQueryFeatureRefresh<S, Refresh: WorthQuerySessionIntent<S>>,
-    FeatureKeyValue<S, F>: Ord + Clone + Send + Sync,
-    OutputValue<S, F>: PartialEq + Send + Sync + 'static,
-{
-    pub(super) fn cover_edit<Intent: WorthQuerySessionIntent<S>>(
+impl<S: ApplicationSchema> FeatureImages<'_, '_, '_, S> {
+    pub(super) fn cover_edit<F, I>(
         &self,
-        after: &WorthQuerySessionSnapshot<'_, '_, S, P>,
-        before: &WorthQuerySessionSnapshot<'_, '_, S, P>,
         hints: &BTreeSet<FeatureKeyValue<S, F>>,
-        mut links_before: WorthQueryFeatureLinks<FeatureKeyValue<S, F>>,
-        commit: &Committed<S, Intent>,
-    ) -> Result<CoveredEdit<FeatureKeyValue<S, F>>, Denial<S, F, Intent>> {
+    ) -> Result<CoveredEdit<FeatureKeyValue<S, F>>, Denial<S, F, I>>
+    where
+        F: WorthQueryFeatureRefresh<S>,
+        I: WorthQuerySessionIntent<S>,
+        FeatureKeyValue<S, F>: Ord + Clone + Send + Sync,
+    {
         use WorthQueryFeatureRefreshDenial as Refused;
-        if after.selected_commit()
-            != commit
-                .receipt()
-                .committed_product_publication()
-                .composite_commit()
-        {
-            return Err(Refused::IncompleteTouchCoverage);
-        }
-        let changes = commit.receipt().committed_changes();
-        let touched = self
-            .fork
-            .home
-            .graph_runtime()
-            .feature_edit_touches::<F>(before.observation.relational_commit_id(), changes)
+        let (touched, lifecycle) = self
+            .stage
+            .feature_touches::<F>(self.image)
             .ok_or(Refused::IncompleteTouchCoverage)?;
-        let mut hinted = consumers_of(&links_before, hints);
-        hinted.extend(hints.iter().cloned());
-        let mut hinted_after = Self::links(after, &hinted).map_err(Refused::Links)?;
+        let mut before = self.links::<F>(false, hints).map_err(Refused::Links)?;
+        let mut roots = consumers_of(&before, hints);
+        roots.extend(hints.iter().cloned());
+        let mut after = self.links::<F>(true, &roots).map_err(Refused::Links)?;
         if let Some(unknown) = hints
             .iter()
-            .find(|key| !links_before.contains(key) && !hinted_after.contains(key))
+            .find(|key| !before.contains(key) && !after.contains(key))
         {
             return Err(Refused::UnknownFeature(unknown.clone()));
         }
-        let lifecycle = changes.entity_changes().collect::<BTreeMap<_, _>>();
         let mut edited = BTreeSet::new();
-        let mut births = BTreeSet::new();
-        let mut retired = BTreeSet::new();
+        let mut births_or_retirements = BTreeSet::new();
         for id in touched {
-            let change = lifecycle.get(&id);
-            if change != Some(&RecordStructuralChange::Created)
-                && links_before.observed_key(id).is_none()
-                && let Some(key) = hinted_after.observed_key(id)
+            if before.observed_key(id).is_none()
+                && let Some(key) = after.observed_key(id)
             {
-                links_before.absorb(
-                    &Self::links(before, &BTreeSet::from([key.clone()])).map_err(Refused::Links)?,
+                before.absorb(
+                    &self
+                        .links::<F>(false, &BTreeSet::from([key.clone()]))
+                        .map_err(Refused::Links)?,
                 );
             }
-            if change != Some(&RecordStructuralChange::Deleted)
-                && hinted_after.observed_key(id).is_none()
-                && let Some(key) = links_before.observed_key(id)
+            if after.observed_key(id).is_none()
+                && let Some(key) = before.observed_key(id)
             {
-                hinted_after.absorb(
-                    &Self::links(after, &BTreeSet::from([key.clone()])).map_err(Refused::Links)?,
+                after.absorb(
+                    &self
+                        .links::<F>(true, &BTreeSet::from([key.clone()]))
+                        .map_err(Refused::Links)?,
                 );
             }
-            match (
-                change,
-                links_before.observed_key(id),
-                hinted_after.observed_key(id),
-            ) {
-                (Some(RecordStructuralChange::Created), _, Some(key)) => {
-                    births.insert(key.clone());
+            match (before.observed_key(id), after.observed_key(id)) {
+                (Some(old), Some(new)) => edited.extend([old.clone(), new.clone()]),
+                (Some(key), None) | (None, Some(key)) if lifecycle.contains(&id) => {
+                    births_or_retirements.insert(key.clone());
                     edited.insert(key.clone());
                 }
-                (Some(RecordStructuralChange::Deleted), Some(key), _) => {
-                    retired.insert(key.clone());
-                    edited.insert(key.clone());
-                }
-                (_, Some(old), Some(new)) => edited.extend([old.clone(), new.clone()]),
                 _ => return Err(Refused::IncompleteTouchCoverage),
             }
         }
-        links_before.absorb(&Self::links(before, &edited).map_err(Refused::Links)?);
+        before.absorb(&self.links::<F>(false, &edited).map_err(Refused::Links)?);
         Ok(CoveredEdit {
             edited,
-            births,
-            retired,
-            links_before,
+            lifecycle: births_or_retirements,
+            before,
         })
     }
 }

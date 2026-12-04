@@ -28,9 +28,9 @@ where
             Self::Links(cause) => cause.user_summary(),
             Self::Output { cause, .. } => cause.user_summary(),
             Self::UnknownFeature(_) => super::request::MISSING_ITEM,
-            Self::Snapshot(cause) => Summary::from_denial(cause),
+            Self::Envelope(cause) => Summary::from_denial(cause),
             Self::IncompleteTouchCoverage => Summary::of(Category::Internal),
-            Self::LinksMoved => Summary::of(Category::Internal),
+            Self::Settlement(_) | Self::LinksMoved => Summary::of(Category::Internal),
         }
     }
 }
