@@ -43,8 +43,6 @@ impl WorthQueryPrimaryGraphPublication {
     }
 }
 
-mod court_doors_for_test;
-
 /// Crate-boundary internal port for `WorthQueryPrimaryGraphPublication`
 /// construction. Never exported on `worth-query-execution::facade` or Host.
 pub trait PrimaryGraphPublicationInternalPort: Sized {

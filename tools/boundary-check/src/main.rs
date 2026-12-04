@@ -23,7 +23,12 @@ fn main() {
     let mut args = env::args().skip(1).peekable();
     let consumer = args.peek().is_some_and(|arg| arg == "domain-values");
     let baseline = args.peek().is_some_and(|arg| arg == "execution-baseline");
-    if consumer || baseline {
+    let split_pub = args.peek().and_then(|arg| match arg.as_str() {
+        "--update-baseline" => Some(false),
+        "--initialize-split-pub-baseline" => Some(true),
+        _ => None,
+    });
+    if consumer || baseline || split_pub.is_some() {
         args.next();
     }
     while let Some(arg) = args.next() {
@@ -37,7 +42,7 @@ fn main() {
             }
             _ => {
                 eprintln!(
-                    "usage: boundary-check [--root PATH] [--config PATH] [--ratchet-base REV] [--format human|json]\n       boundary-check domain-values --root PATH --registry TOML [--format human|json]\n       boundary-check execution-baseline --root PATH"
+                    "usage: boundary-check [--root PATH] [--config PATH] [--ratchet-base REV] [--format human|json]\n       boundary-check domain-values --root PATH --registry TOML [--format human|json]\n       boundary-check execution-baseline --root PATH\n       boundary-check --update-baseline --root PATH\n       boundary-check --initialize-split-pub-baseline --root PATH"
                 );
                 std::process::exit(2);
             }
@@ -54,6 +59,20 @@ fn main() {
             });
         return match result {
             Ok(counts) => print!("{counts}"),
+            Err(error) => emit(Outcome::InputFailure(error), json),
+        };
+    }
+    if let Some(initialize) = split_pub {
+        let result = canonical_root
+            .as_ref()
+            .map_err(|error| error.to_string())
+            .and_then(|root| {
+                Inputs::read_execution_sources(root).and_then(|input| {
+                    execution_boundaries::split_pub_baseline(&input, root, initialize)
+                })
+            });
+        return match result {
+            Ok(baseline) => print!("{baseline}"),
             Err(error) => emit(Outcome::InputFailure(error), json),
         };
     }

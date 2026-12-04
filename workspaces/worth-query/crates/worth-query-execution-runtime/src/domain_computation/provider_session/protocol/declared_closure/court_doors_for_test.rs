@@ -35,38 +35,12 @@ impl WorthQueryProviderPlanDeclarations {
 
 impl WorthQueryProviderPlanDeclarations {
     #[doc(hidden)]
-    pub fn test_effect_with_decision_facts_and_invariants_for_test(
-        graph_role: &str,
-        decision_fact_families: Vec<worth_query_installation::facade::WorthQueryDecisionFactFamily>,
-        invariant_requirements: Vec<
-            worth_query_installation::facade::WorthQueryInstalledInvariantExecutionRequirement,
-        >,
-    ) -> Self {
-        Self::effect_with_decision_facts_and_invariants_for_test(
-            graph_role,
-            decision_fact_families,
-            invariant_requirements,
-        )
-    }
-}
-
-impl WorthQueryProviderPlanDeclarations {
-    #[doc(hidden)]
     pub fn test_workflow_stage_for_test(
         stage_identity: &str,
         graph_role: &str,
         read_access: WorthQueryOperationGraphAccess,
     ) -> Self {
         Self::workflow_stage_for_test(stage_identity, graph_role, read_access)
-    }
-}
-
-impl WorthQueryProviderPlanDeclarations {
-    #[doc(hidden)]
-    pub fn decision_fact_families_for_test(
-        &self,
-    ) -> &[worth_query_installation::facade::WorthQueryDecisionFactFamily] {
-        Self::decision_fact_families(self)
     }
 }
 

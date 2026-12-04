@@ -83,10 +83,6 @@ mod court_doors_for_test {
     impl<Schema, Query, Parameters, QueryResult, Scope>
         WorthQueryApplicationQueryContinuation<Schema, Query, Parameters, QueryResult, Scope>
     {
-        #[doc(hidden)]
-        pub fn provider_identity_for_test(&self) -> &String {
-            &self.provider_identity
-        }
     }
 
     impl<Schema, Query, Parameters, QueryResult, Scope>

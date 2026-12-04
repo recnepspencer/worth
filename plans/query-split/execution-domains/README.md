@@ -7,31 +7,42 @@ A reference is one source file and one resolved defining item or module.
 Unexpanded macros, inferred receiver types, and unresolved paths are outside the
 reference count.
 
-| Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B | K1 governance | K1 CommitPlan |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,232 | 14,155 | 14,162 |
-| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,320 | 10,257 | 10,260 |
-| Upward edges | 40 | 40 | 38 | 38 | 38 | 38 |
-| Upward references | 2,094 | 2,085 | 1,943 | 1,862 | 1,830 | 1,829 |
-| Upward type references | 1,912 | 1,904 | 1,763 | 1,684 | 1,663 | 1,662 |
-| Kernel upward references | 1,107 | 1,102 | 1,033 | 957 | 930 | 929 |
+| Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B | K1 governance | K1 CommitPlan | Dead door cleanup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,232 | 14,155 | 14,162 | 14,155 |
+| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,320 | 10,257 | 10,260 | 10,255 |
+| Upward edges | 40 | 40 | 38 | 38 | 38 | 38 | 38 |
+| Upward references | 2,094 | 2,085 | 1,943 | 1,862 | 1,830 | 1,829 | 1,821 |
+| Upward type references | 1,912 | 1,904 | 1,763 | 1,684 | 1,663 | 1,662 | 1,656 |
+| Kernel upward references | 1,107 | 1,102 | 1,033 | 957 | 930 | 929 | 926 |
 
-| Ratchet | Step 1 | Step 2A | Step 2B | K1 governance | K1 CommitPlan |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| F1 Split modules | 47 | 47 | 46 | 46 | 46 |
-| F2 Source twins | 0 | 0 | 0 | 0 | 0 |
-| F3 Cross-crate trait implementations | 94 | 94 | 94 | 94 | 94 |
-| F4 Erasure and downcasts | 623 | 623 | 622 | 622 | 612 |
-| F5 Forwarding | 480 | 480 | 480 | 469 | 464 |
-| F6 Cross-crate re-exports | 2,608 | 2,558 | 2,426 | 2,422 | 2,422 |
-| F7 Unreachable public items | 1,367 | 1,367 | 1,367 | 1,367 | 1,366 |
-| F8 Compatibility mechanisms | 15 | 15 | 15 | 15 | 15 |
-| F9 Kernel feature names | 0 | 0 | 0 | 0 | 0 |
+| Ratchet | Step 1 | Step 2A | Step 2B | K1 governance | K1 CommitPlan | Dead door cleanup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| F1 Split modules | 47 | 47 | 46 | 46 | 46 | 46 |
+| F2 Source twins | 0 | 0 | 0 | 0 | 0 | 0 |
+| F3 Cross-crate trait implementations | 94 | 94 | 94 | 94 | 94 | 94 |
+| F4 Erasure and downcasts | 623 | 623 | 622 | 622 | 612 | 600 |
+| F5 Forwarding | 480 | 480 | 480 | 469 | 464 | 435 |
+| F6 Cross-crate re-exports | 2,608 | 2,558 | 2,426 | 2,422 | 2,422 | 2,422 |
+| F7 Unreachable public items | 1,367 | 1,367 | 1,367 | 1,367 | 1,366 | 1,329 |
+| F8 Compatibility mechanisms | 15 | 15 | 15 | 15 | 15 | 15 |
+| F9 Kernel feature names | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Step 1 landed at `03f4c3e681`. Step 2A landed at `49a7b540d9`. The gate
 caps every upward edge using [the coupling baseline](coupling-baseline.json).
 Direct imports make more downward references visible to the source model.
 F9 applies when the split introduces the kernel crate.
+
+The split crate visibility check uses the public-reach inventory and checks each
+crate-local bare `pub` item against the
+[generated baseline](../../../tools/boundary-check/config/split-crate-pub-baseline.txt).
+When a baseline entry becomes unnecessary, regenerate the file from the root.
+The command refuses new entries, and CI compares the file against the PR base.
+
+```sh
+cargo run --manifest-path tools/boundary-check/Cargo.toml -- --update-baseline --root . > /tmp/split-crate-pub-baseline.txt &&
+    mv /tmp/split-crate-pub-baseline.txt tools/boundary-check/config/split-crate-pub-baseline.txt
+```
 
 ## Step 2 vocabulary placements
 

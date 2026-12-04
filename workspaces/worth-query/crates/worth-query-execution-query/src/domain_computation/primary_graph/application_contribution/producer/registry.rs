@@ -317,42 +317,6 @@ where
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
-
-    #[doc(hidden)]
-    pub fn installed_identities_for_test(&self) -> Vec<&str> {
-        self.entries.keys().map(String::as_str).collect()
-    }
-}
-
-impl<Schema: 'static> WorthQueryInstalledApplicationProducerRegistry<Schema> {
-    #[doc(hidden)]
-    pub fn retain_entry_for_test(&self) -> Option<Box<dyn Any>> {
-        self.entries
-            .values()
-            .next()
-            .map(|entry| Box::new(entry.clone()) as Box<dyn Any>)
-    }
-    #[doc(hidden)]
-    pub fn retain_weak_entry_for_test(&self) -> Option<Box<dyn Any>> {
-        self.entries
-            .values()
-            .next()
-            .map(|entry| Box::new(Arc::downgrade(entry)) as Box<dyn Any>)
-    }
-    #[doc(hidden)]
-    pub fn retain_executor_for_test(&self) -> Option<Box<dyn Any>> {
-        self.entries
-            .values()
-            .next()
-            .map(|entry| Box::new(entry.executor.clone()) as Box<dyn Any>)
-    }
-    #[doc(hidden)]
-    pub fn retain_weak_executor_for_test(&self) -> Option<Box<dyn Any>> {
-        self.entries
-            .values()
-            .next()
-            .map(|entry| Box::new(Arc::downgrade(&entry.executor)) as Box<dyn Any>)
-    }
 }
 
 fn denial(

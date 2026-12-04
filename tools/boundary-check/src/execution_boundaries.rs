@@ -6,6 +6,7 @@ mod mechanisms;
 mod public_reach;
 mod ratchet;
 mod source_twins;
+mod split_pub_baseline;
 #[cfg(test)]
 mod tests;
 
@@ -166,6 +167,20 @@ pub(super) fn baseline_counts(input: &Inputs, repository: &Path) -> Result<Strin
     inventory(&input.files, &input.manifests, repository).map(|findings| findings.counts())
 }
 
+pub fn split_pub_baseline(
+    input: &Inputs,
+    repository: &Path,
+    initialize: bool,
+) -> Result<String, String> {
+    let findings = inventory(&input.files, &input.manifests, repository)?;
+    let current = split_pub_baseline::from_findings(&findings, &input.files);
+    let previous = input
+        .files
+        .get(split_pub_baseline::PATH)
+        .map(String::as_str);
+    split_pub_baseline::update(&current, previous, initialize)
+}
+
 pub fn check(
     input: &Inputs,
     repository: &Path,
@@ -173,8 +188,9 @@ pub fn check(
 ) -> Vec<Diagnostic> {
     let result: Result<Vec<Diagnostic>, String> = (|| {
         let baseline = Baseline::parse(read(&input.files, BASELINE)?)?;
-        let mut violations =
-            inventory(&input.files, &input.manifests, repository)?.check(&baseline);
+        let findings = inventory(&input.files, &input.manifests, repository)?;
+        let mut violations = findings.check(&baseline);
+        violations.extend(split_pub_baseline::check(&findings, &input.files)?);
         if let Some(revision) = previous_revision
             && let Some(previous) = crate::inputs::read_at_revision(
                 repository,
@@ -183,6 +199,12 @@ pub fn check(
             )?
         {
             violations.extend(baseline.regressions(&Baseline::parse(&previous)?));
+        }
+        if let Some(revision) = previous_revision
+            && let Some(previous) =
+                crate::inputs::read_at_revision(repository, revision, split_pub_baseline::PATH)?
+        {
+            violations.extend(split_pub_baseline::regressions(&input.files, &previous)?);
         }
         Ok(violations)
     })();

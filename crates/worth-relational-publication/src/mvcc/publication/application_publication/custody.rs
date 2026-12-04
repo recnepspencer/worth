@@ -304,8 +304,6 @@ impl crate::transactions::data::outcomes::commit_result::CommitResult {
     }
 }
 
-pub mod publication_custody_doors_for_test;
-
 #[doc(hidden)]
 pub trait RelationalRequiredOutputPublicationFieldsPort: Sized {
     fn origin(&self) -> &Arc<worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::CanonicalRequiredOutputOrigin>;

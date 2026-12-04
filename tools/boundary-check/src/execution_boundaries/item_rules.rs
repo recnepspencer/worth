@@ -56,10 +56,9 @@ pub(super) fn inspect_sources(
     }
     findings.extend(Rule::Traits, contract_problems);
     contracts.verify()?;
-    findings.extend(
-        Rule::Unreachable,
-        public_reach::unneeded(&scopes, sources, files, roots),
-    );
+    let unreachable = public_reach::unneeded(&scopes, sources, files, roots);
+    findings.extend(Rule::Unreachable, unreachable.items);
+    findings.unreachable_modules = unreachable.modules;
     Ok(())
 }
 

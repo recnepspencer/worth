@@ -109,40 +109,6 @@ mod domain_computation_primary_graph_application_output_demand_registry_required
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         #[doc(hidden)]
-        pub fn joined_stable_roots_for_test(&self) -> Vec<Root> {
-            self.inner.joined_stable_roots_for_test()
-        }
-        #[doc(hidden)]
-        pub fn retained_source_selections_for_test(&self) -> Vec<(Root, Commit, Commit)> {
-            self.inner.retained_source_selections_for_test()
-        }
-        #[doc(hidden)]
-        pub fn pause_stable_join_for_test(&self, root: Root) -> StableJoinPauseForTest {
-            self.inner.pause_stable_join_for_test(root)
-        }
-        #[doc(hidden)]
-        pub fn registry_row_keys_for_test(&self) -> Vec<(String, Root, u64, [u8; 32])> {
-            self.inner.registry_row_keys_for_test()
-        }
-        #[doc(hidden)]
-        pub fn registry_successor_claims_for_test(&self) -> usize {
-            self.inner.registry_successor_claims_for_test()
-        }
-        #[doc(hidden)]
-        pub fn stable_ready_sources_for_test(&self) -> Vec<(Root, Commit, [u8; 32])> {
-            self.inner.stable_ready_sources_for_test()
-        }
-        #[doc(hidden)]
-        pub fn required_refresh_stops_for_test(
-            &self,
-        ) -> Vec<(Root, WorthQueryOutputDemandDenialKind)> {
-            self.inner.required_refresh_stops_for_test()
-        }
-        #[doc(hidden)]
-        pub fn has_required_row_for_test(&self, root: Root) -> bool {
-            self.inner.has_required_row_for_test(root)
-        }
-        #[doc(hidden)]
         pub fn registry_row_count_for_test(&self) -> usize {
             self.inner.registry_row_count_for_test()
         }

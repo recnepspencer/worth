@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const LOW: &str = "worth-query-execution-lower";
 const HIGH: &str = "worth-query-execution-higher";
@@ -283,4 +283,76 @@ fn baselines_can_shrink_and_twin_debt_cannot_be_recorded() {
     assert!(empty.regressions(&split).is_empty());
     assert_eq!(split.regressions(&empty)[0].subject, "F1");
     assert!(Baseline::parse(&zero.replace("F2 = 0", "F2 = 1")).is_err());
+}
+
+#[test]
+fn split_pub_guard_reports_local_functions_and_modules() {
+    let empty = split_pub_baseline::update(&BTreeSet::new(), None, true).unwrap();
+    let files = Files::from([(split_pub_baseline::PATH.into(), empty)]);
+    let findings = fixture(
+        &[
+            (
+                LOW,
+                "src/lib.rs",
+                "
+                pub mod exported { pub struct Receipt; }
+                pub mod unused {}
+                pub fn crate_local() {}
+                pub(crate) fn private() {}
+                fn local() { crate_local(); }
+            ",
+            ),
+            (
+                HIGH,
+                "src/lib.rs",
+                "
+                use worth_query_execution_lower::exported::Receipt;
+                fn inspect(_: Receipt) {}
+            ",
+            ),
+        ],
+        &[],
+    );
+    let diagnostics = split_pub_baseline::check(&findings, &files).unwrap();
+    let subjects: Vec<_> = diagnostics
+        .iter()
+        .map(|entry| entry.subject.as_str())
+        .collect();
+    assert_eq!(
+        subjects,
+        [
+            "worth_query_execution_lower::crate_local",
+            "worth_query_execution_lower::unused",
+        ]
+    );
+    assert!(diagnostics
+        .iter()
+        .all(|entry| entry.message.contains("make it pub(crate) or delete it")));
+}
+
+#[test]
+fn closed_factory_callers_keep_the_registered_split_item_public() {
+    let empty = split_pub_baseline::update(&BTreeSet::new(), None, true).unwrap();
+    let policy = format!("{CONFIG}certification-construction-callers.txt");
+    let files = Files::from([
+        (split_pub_baseline::PATH.into(), empty),
+        (
+            policy,
+            "query-original-withdrawal app/src/lib.rs
+"
+            .into(),
+        ),
+    ]);
+    let findings = fixture(
+        &[(
+            FACADE,
+            "src/lib.rs",
+            "pub fn withdraw_no_effect_original_operation_in_advancement() {}",
+        )],
+        &[],
+    );
+    assert_eq!(findings.count(Rule::Unreachable), 1);
+    assert!(split_pub_baseline::check(&findings, &files)
+        .unwrap()
+        .is_empty());
 }

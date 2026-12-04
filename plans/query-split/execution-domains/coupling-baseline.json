@@ -1,7 +1,7 @@
 {
-  "cross_domain_references": 14162,
-  "cross_domain_type_references": 10260,
-  "kernel_upward_references": 929,
+  "cross_domain_references": 14155,
+  "cross_domain_type_references": 10255,
+  "kernel_upward_references": 926,
   "order": [
     "composition",
     "product",
@@ -17,18 +17,18 @@
     "substrate"
   ],
   "production_lines": {
-    "aftermath": 21059,
+    "aftermath": 20376,
     "authorization": 31096,
-    "composition": 68155,
+    "composition": 67447,
     "conditional": 15816,
     "governance": 6668,
     "invariants": 31987,
-    "kernel": 122774,
-    "outputs": 110402,
+    "kernel": 122574,
+    "outputs": 110051,
     "product": 39805,
-    "read": 77723,
+    "read": 77633,
     "substrate": 112053,
-    "workflow": 43826
+    "workflow": 43819
   },
   "upward_by_edge": {
     "aftermath -> composition": 14,
@@ -43,7 +43,7 @@
     "conditional -> product": 4,
     "governance -> composition": 17,
     "governance -> product": 1,
-    "kernel -> aftermath": 130,
+    "kernel -> aftermath": 127,
     "kernel -> authorization": 96,
     "kernel -> composition": 145,
     "kernel -> conditional": 9,
@@ -54,13 +54,13 @@
     "kernel -> read": 167,
     "kernel -> workflow": 68,
     "outputs -> aftermath": 2,
-    "outputs -> composition": 113,
+    "outputs -> composition": 112,
     "outputs -> conditional": 23,
     "outputs -> invariants": 62,
     "outputs -> product": 58,
     "product -> composition": 117,
     "read -> composition": 135,
-    "read -> invariants": 23,
+    "read -> invariants": 19,
     "read -> outputs": 16,
     "read -> product": 56,
     "substrate -> composition": 1,
@@ -71,6 +71,6 @@
     "workflow -> product": 7
   },
   "upward_edges": 38,
-  "upward_references": 1829,
-  "upward_type_references": 1662
+  "upward_references": 1821,
+  "upward_type_references": 1656
 }

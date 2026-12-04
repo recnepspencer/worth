@@ -103,8 +103,6 @@ impl CommittedAftermathCausalityExt for WorthQueryCommittedAftermathCausality {
     }
 }
 
-pub mod court_doors_for_test;
-
 impl PartialEq for WorthQueryPendingAftermathCausality {
     fn eq(&self, other: &Self) -> bool {
         self.role == other.role

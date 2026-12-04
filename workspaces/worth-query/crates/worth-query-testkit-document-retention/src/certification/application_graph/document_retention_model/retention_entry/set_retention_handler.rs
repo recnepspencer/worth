@@ -19,16 +19,6 @@ impl Default for SetRetentionHandler {
     }
 }
 
-impl SetRetentionHandler {
-    /// Place a readonly observer during the ordinary synchronous installation.
-    /// It is captured once by this receiver, never consulted for runtime decisions.
-    pub fn observe_installation_for_test<T>(
-        build: impl FnOnce() -> T,
-    ) -> (T, RetentionHandlerObservationForTest) {
-        observation::install(build)
-    }
-}
-
 impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetRetentionHandler {
     fn declared_durable_capabilities() -> Option<
         &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],

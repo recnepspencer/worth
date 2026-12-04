@@ -104,13 +104,6 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
         })
     }
 
-    pub fn available_capacity_for_test(&self) -> Option<usize> {
-        let state = lock(&self.state);
-        state.maximum.map(|maximum| {
-            maximum.saturating_sub(state.entries.len().saturating_add(state.reserved))
-        })
-    }
-
     pub(super) fn pending_identities(&self) -> Vec<u64> {
         lock(&self.state).entries.keys().copied().collect()
     }

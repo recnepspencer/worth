@@ -54,7 +54,6 @@ impl WorthQueryPreparedProductPublication {
             control.cancellation(),
         ))
     }
-
 }
 
 fn relational_outcome(
@@ -116,7 +115,6 @@ impl WorthQueryProductPublicationBinding {
         Denial<worth_runtime_world::facade::RuntimeWorldSettledRelationalAdoptionDenial>,
     > {
         let control = self.request_control(request).ok_or(Denial::ClockMismatch)?;
-        self.adoption_preparation.reached();
         let prepared =
             prepare(control.cancellation(), control.deadline()).map_err(Denial::adoption)?;
         Ok(WorthQueryPreparedProductPublication {
@@ -156,7 +154,6 @@ impl WorthQueryProductPublicationBinding {
             _request_cancellation: request_cancellation,
         })
     }
-
 
     pub(crate) fn prepare_relational_candidate(
         &self,

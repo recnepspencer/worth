@@ -329,8 +329,6 @@ pub trait PersistentNameBranchIndexFixturePort {
     fn names_for_test(&self) -> std::collections::BTreeMap<PersistentNameKey, NameEntry>;
     /// Copy-on-write fork of this index for rollback/refusal assertions in tests.
     fn fork_for_test(&self) -> PersistentNameBranchIndex;
-    /// Alias of [`Self::fork_for_test`] for Phase 7B-2b test callers.
-    fn duplicate_for_test(&self) -> Self;
 }
 
 impl PersistentNameBranchIndexFixturePort for PersistentNameBranchIndex {
@@ -344,9 +342,5 @@ impl PersistentNameBranchIndexFixturePort for PersistentNameBranchIndex {
 
     fn fork_for_test(&self) -> PersistentNameBranchIndex {
         self.fork_to(self.branch_id.clone(), self.names.base().cloned())
-    }
-
-    fn duplicate_for_test(&self) -> Self {
-        self.fork_for_test()
     }
 }

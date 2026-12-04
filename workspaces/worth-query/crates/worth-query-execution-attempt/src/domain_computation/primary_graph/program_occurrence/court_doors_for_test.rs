@@ -3,23 +3,6 @@ use super::*;
 
 impl<Schema> WorthQueryInstalledProgramSupport<Schema> {
     #[doc(hidden)]
-    pub fn complete_native_installation_for_test<
-        P: crate::ports::SupportedProgramRecordPort + 'static,
-    >(
-        &mut self,
-        programs: Box<[Arc<P>]>,
-    ) {
-        let erased: Vec<Arc<dyn crate::ports::SupportedProgramRecordPort>> = programs
-            .into_vec()
-            .into_iter()
-            .map(|program| program as Arc<dyn crate::ports::SupportedProgramRecordPort>)
-            .collect();
-        Self::complete_native_installation(self, erased.into_boxed_slice())
-    }
-}
-
-impl<Schema> WorthQueryInstalledProgramSupport<Schema> {
-    #[doc(hidden)]
     pub fn installed_for_test(
         roster: Arc<WorthQueryProgramSupportRoster<Schema>>,
         activation: WorthQueryProgramActivationCell,

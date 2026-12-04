@@ -11,15 +11,6 @@ impl WorthQueryRestoredAcceptedOutput {
     }
 }
 
-impl WorthQueryRestoredAcceptedOutput {
-    #[doc(hidden)]
-    pub fn source_scope_for_test(
-        &self,
-    ) -> &worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding {
-        &self.source_scope
-    }
-}
-
 impl WorthQueryOutputDemandRegistry {
     #[doc(hidden)]
     pub fn admit_restored_for_test(

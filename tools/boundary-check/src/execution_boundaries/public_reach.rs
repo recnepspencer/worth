@@ -12,18 +12,27 @@ use super::{
     ExecutionSource,
 };
 
+pub(super) struct Unreachable {
+    pub items: Vec<String>,
+    pub modules: Vec<String>,
+}
+
 pub(super) fn unneeded(
     scopes: &Scopes,
     sources: &[ExecutionSource<'_>],
     files: &Files,
     roots: &[(&str, &str)],
-) -> Vec<String> {
+) -> Unreachable {
     let mut facade_items = BTreeSet::new();
     let mut visited = BTreeSet::new();
     for root in scopes
         .keys()
         .filter(|module| module.len() == 2 && module[1] == "facade")
     {
+        facade_items.insert(ItemId {
+            module: root[..1].to_vec(),
+            name: root[1].clone(),
+        });
         visit_exports(scopes, root, &mut facade_items, &mut visited);
     }
 
@@ -66,7 +75,25 @@ pub(super) fn unneeded(
                 .map(|member| format!("{}::{member}", item.qualified())),
         );
     }
-    unused
+    let modules = scopes
+        .iter()
+        .flat_map(|(module, scope)| {
+            scope.public_modules.iter().map(move |name| ItemId {
+                module: module.clone(),
+                name: name.clone(),
+            })
+        })
+        .filter(|id| {
+            !facade_items.contains(id)
+                && !cross_crate.modules.contains(id)
+                && !cross_crate.items.contains(id)
+        })
+        .map(|id| id.qualified())
+        .collect();
+    Unreachable {
+        items: unused,
+        modules,
+    }
 }
 
 fn visit_exports(
@@ -90,6 +117,10 @@ fn visit_exports(
         }
     }
     for name in &scope.public_modules {
+        output.insert(ItemId {
+            module: module.clone(),
+            name: name.clone(),
+        });
         let mut child = module.clone();
         child.push(name.clone());
         visit_exports(scopes, &child, output, visited);
@@ -101,6 +132,7 @@ fn visit_exports(
         if provided_item(scopes, &target).is_some() && !import.glob {
             output.insert(target);
         } else {
+            output.insert(target.clone());
             let mut child = target.module;
             child.push(target.name);
             visit_exports(scopes, &child, output, visited);
@@ -111,7 +143,33 @@ fn visit_exports(
 #[derive(Default)]
 struct ExternalReferences {
     items: BTreeSet<ItemId>,
+    modules: BTreeSet<ItemId>,
     members: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl ExternalReferences {
+    fn record_path(&mut self, scopes: &Scopes, item: ItemId, glob: bool, public: bool) {
+        let mut module = item.module.clone();
+        // The declaration's ancestor modules may have carried the external path.
+        while module.len() > 1 {
+            let name = module.pop().unwrap();
+            self.modules.insert(ItemId {
+                module: module.clone(),
+                name,
+            });
+        }
+
+        let mut child = item.module.clone();
+        child.push(item.name.clone());
+        if scopes.contains_key(&child) {
+            self.modules.insert(item);
+            if public {
+                visit_exports(scopes, &child, &mut self.items, &mut BTreeSet::new());
+            }
+        } else if !glob {
+            self.items.insert(item);
+        }
+    }
 }
 
 fn external_references(
@@ -179,11 +237,15 @@ fn observe_paths(
             && let Ok(import) = syn::parse_str::<syn::ItemUse>(&source[token.start..end.end])
         {
             exports(&import.tree, &mut Vec::new(), &mut |path, glob, _alias| {
-                if !glob
-                    && let Some(item) = resolve(scopes, module, path)
+                if let Some(item) = resolve(scopes, module, path)
                     && item.module.first().is_some_and(|package| package != owner)
                 {
-                    references.items.insert(item);
+                    references.record_path(
+                        scopes,
+                        item,
+                        glob,
+                        super::mechanisms::is_public(&import.vis),
+                    );
                 }
             });
         }
@@ -200,7 +262,7 @@ fn observe_paths(
             if let Some(item) = resolve(scopes, module, &path)
                 && item.module.first().is_some_and(|package| package != owner)
             {
-                references.items.insert(item);
+                references.record_path(scopes, item, false, false);
             }
         }
         // Syntax supplies a member name for method calls and associated paths,

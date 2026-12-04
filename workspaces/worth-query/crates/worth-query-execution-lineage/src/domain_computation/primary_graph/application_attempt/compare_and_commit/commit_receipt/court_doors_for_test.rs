@@ -3,20 +3,6 @@ use super::*;
 
 impl WorthQueryApplicationCommitReceipt {
     #[doc(hidden)]
-    pub fn authority_binding_for_test(&self) -> &WorthQueryApplicationCommitAuthorityBinding {
-        &self.authority_binding
-    }
-}
-
-impl WorthQueryApplicationCommitReceipt {
-    #[doc(hidden)]
-    pub fn provider_runtime_instance_id_for_test(&self) -> &u64 {
-        &self.provider_runtime_instance_id
-    }
-}
-
-impl WorthQueryApplicationCommitReceipt {
-    #[doc(hidden)]
     pub fn exact_output_settlement_mut_for_test(
         &mut self,
     ) -> &mut Option<

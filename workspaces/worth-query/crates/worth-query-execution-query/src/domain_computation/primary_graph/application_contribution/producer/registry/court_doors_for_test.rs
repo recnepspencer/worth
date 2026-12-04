@@ -10,16 +10,6 @@ impl DeclaredProducerBinding {
 
 impl DeclaredProducerBinding {
     #[doc(hidden)]
-    pub fn installed_output_equivalence_for_test(
-        &self,
-    ) -> &Option<Arc<super::super::output_equivalence_contract::InstalledProducerOutputEquivalence>>
-    {
-        &self.installed_output_equivalence
-    }
-}
-
-impl DeclaredProducerBinding {
-    #[doc(hidden)]
     pub fn output_equivalence_for_test(
         &self,
     ) -> &Option<super::super::super::native_field_contract::NativeFieldBindingExpectation> {
@@ -38,13 +28,6 @@ impl DeclaredProducerBinding {
     #[doc(hidden)]
     pub fn output_role_for_test(&self) -> &String {
         &self.output_role
-    }
-}
-
-impl DeclaredProducerBinding {
-    #[doc(hidden)]
-    pub fn output_role_descriptors_for_test(&self) -> &Vec<worth_query_declaration::facade::application_operation::ApplicationMutationOutputRoleDescriptor>{
-        &self.output_role_descriptors
     }
 }
 

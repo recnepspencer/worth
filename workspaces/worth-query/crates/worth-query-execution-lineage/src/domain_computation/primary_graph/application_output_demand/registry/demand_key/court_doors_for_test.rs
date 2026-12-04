@@ -3,13 +3,6 @@ use super::*;
 
 impl WorthQueryOutputDemandKey {
     #[doc(hidden)]
-    pub fn applicability_for_test(&self) -> &WorthQueryProducerApplicability {
-        &self.applicability
-    }
-}
-
-impl WorthQueryOutputDemandKey {
-    #[doc(hidden)]
     pub fn producer_for_test(&self) -> &String {
         &self.producer
     }

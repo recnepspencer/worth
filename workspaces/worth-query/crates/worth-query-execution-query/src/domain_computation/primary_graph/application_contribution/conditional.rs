@@ -165,12 +165,7 @@ mod court_doors_for_test {
         }
     }
 
-    impl DeclaredConditionalBinding {
-        #[doc(hidden)]
-        pub fn installed_type_for_test(&self) -> &TypeId {
-            &self.installed_type
-        }
-    }
+    impl DeclaredConditionalBinding {}
 
     impl DeclaredConditionalBinding {
         #[doc(hidden)]
@@ -179,12 +174,7 @@ mod court_doors_for_test {
         }
     }
 
-    impl DeclaredConditionalBinding {
-        #[doc(hidden)]
-        pub fn required_producers_for_test(&self) -> &Vec<String> {
-            &self.required_producers
-        }
-    }
+    impl DeclaredConditionalBinding {}
 
     impl DeclaredConditionalBinding {
         #[doc(hidden)]

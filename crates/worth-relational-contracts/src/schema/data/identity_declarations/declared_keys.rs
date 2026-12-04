@@ -62,7 +62,6 @@ pub trait DeclaredIdentityKeysOwnerPort: Sized {
         memory: Option<ExecutionMemoryReservation>,
     ) -> Result<(), Option<ExecutionMemoryReservation>>;
     fn control_bytes() -> Option<u64>;
-    fn declared_keys_storage_bytes_for_test(count: usize) -> Option<u64>;
 }
 
 impl DeclaredIdentityKeysOwnerPort for DeclaredIdentityKeys {
@@ -75,13 +74,5 @@ impl DeclaredIdentityKeysOwnerPort for DeclaredIdentityKeys {
 
     fn control_bytes() -> Option<u64> {
         AdmittedShared::<[Element]>::control_bytes()
-    }
-
-    fn declared_keys_storage_bytes_for_test(count: usize) -> Option<u64> {
-        let layout = worth_foundational::allocation_layout::arc_layout(
-            std::alloc::Layout::array::<Element>(count).ok()?,
-        )
-        .ok()?;
-        Self::control_bytes()?.checked_add(u64::try_from(layout.size()).ok()?)
     }
 }

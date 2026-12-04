@@ -17,13 +17,6 @@ impl WorthQueryApplicationProjectionNode {
 
 impl WorthQueryApplicationProjectionNode {
     #[doc(hidden)]
-    pub fn relations_for_test(&self) -> &Vec<WorthQueryApplicationProjectedRelation> {
-        &self.relations
-    }
-}
-
-impl WorthQueryApplicationProjectionNode {
-    #[doc(hidden)]
     pub fn entity_id_mut_for_test(&mut self) -> &mut EntityId {
         &mut self.entity_id
     }
@@ -73,13 +66,6 @@ impl WorthQueryApplicationProjectionNode {
             fields,
             relations,
         )
-    }
-}
-
-impl WorthQueryApplicationProjectedRelation {
-    #[doc(hidden)]
-    pub fn predicate_sources_for_test(&self) -> &Vec<EntityId> {
-        &self.predicate_sources
     }
 }
 

@@ -3,13 +3,6 @@ use super::*;
 
 impl PreparedNativeOutputWitness {
     #[doc(hidden)]
-    pub fn roles_for_test(&self) -> &Vec<RoleProbe> {
-        &self.roles
-    }
-}
-
-impl PreparedNativeOutputWitness {
-    #[doc(hidden)]
     pub fn finish_for_test(
         self,
         correspondence: &WorthQueryApplicationOutputCorrespondence,
@@ -41,13 +34,6 @@ impl SealedNativeOutputWitness {
     }
 }
 
-impl SealedNativeOutputWitness {
-    #[doc(hidden)]
-    pub fn roles_for_test(&self) -> &Vec<RoleProbe> {
-        &self.roles
-    }
-}
-
 impl RoleProbe {
     #[doc(hidden)]
     pub fn kind_mut_for_test(&mut self) -> &mut KindId {
@@ -73,13 +59,6 @@ impl PreparedNativeOutputFacts<'_> {
     #[doc(hidden)]
     pub fn count_for_test(&self) -> usize {
         Self::count(self)
-    }
-}
-
-impl RoleProbe {
-    #[doc(hidden)]
-    pub fn retirement_for_test(&self) -> &Option<RetirementMetadata> {
-        &self.retirement
     }
 }
 

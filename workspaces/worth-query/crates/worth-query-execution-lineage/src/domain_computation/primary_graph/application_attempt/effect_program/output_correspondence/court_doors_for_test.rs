@@ -52,13 +52,6 @@ impl WorthQueryApplicationOutputCorrespondence {
 
 impl WorthQueryCheckpointOutputRole {
     #[doc(hidden)]
-    pub fn entity_mut_for_test(&mut self) -> &mut EntityId {
-        &mut self.entity
-    }
-}
-
-impl WorthQueryCheckpointOutputRole {
-    #[doc(hidden)]
     pub fn entity_name_mut_for_test(&mut self) -> &mut String {
         &mut self.entity_name
     }

@@ -4,17 +4,6 @@ use crate::equality_type_id::EqualityTypeId as TypeId;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[doc(hidden)]
-    pub fn installed_producers_for_test(
-        &self,
-    ) -> &super::super::application_contribution::WorthQueryInstalledApplicationProducerRegistry<
-        Schema,
-    > {
-        &self.inner.installed_producers
-    }
-}
-
-impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    #[doc(hidden)]
     pub fn installed_schema_for_test(&self) -> &WorthQueryInstalledApplicationSchema<Schema> {
         &self.inner.installed_schema
     }
@@ -114,15 +103,6 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[doc(hidden)]
     pub fn runtime_mut_for_test(&mut self) -> &mut WorthQueryApplicationRuntimeCore {
         &mut self.inner.runtime
-    }
-
-    #[doc(hidden)]
-    pub fn observe_next_correction_pin_transfer_for_test(
-        &self,
-        observer: Box<dyn FnOnce() + Send>,
-    ) {
-        self.inner
-            .observe_next_correction_pin_transfer_for_test(observer);
     }
 
     #[doc(hidden)]

@@ -22,7 +22,6 @@ pub(crate) struct WorthQueryProductRuntimeFields {
     pub(super) branch_program_source_owner:
         Option<Arc<worth_proof::InstalledBranchProgramSourceOwner>>,
     pub(super) named_read_probe: Arc<super::read_consult::NamedReadProbe>,
-    pub(super) adoption_preparation: Arc<super::adoption_preparation::AdoptionPreparationControl>,
     pub(crate) owner: super::world_ports::WorthQueryProductWorldPorts,
     pub(crate) activations: Arc<WorthQueryProductActivationRegistry>,
     pub(crate) clock:
@@ -114,7 +113,6 @@ impl WorthQueryProductRuntime {
             inner: Arc::new(WorthQueryProductRuntimeFields {
                 branch_program_source_owner: None,
                 owner,
-                adoption_preparation: Arc::default(),
                 named_read_probe: Arc::default(),
                 activations: Arc::new(activations),
                 clock,
