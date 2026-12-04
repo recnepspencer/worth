@@ -83,3 +83,23 @@ impl Error for RelationalDurableMediumFailure {
 }
 
 display_error!(RelationalDurabilityUnresolved, error => &error.detail(); error => Some(error.failure()));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_publication_explains_limit_and_smaller_seed_batches() {
+        let refusal = RelationalDurableMediumFailure::new(Stop::EntryTooLarge {
+            entry_bytes: 8_192,
+            maximum_bytes: 4_096,
+        });
+
+        assert_eq!(refusal.denial_class(), Exhausted);
+        assert_eq!(refusal.disposition(), CorrectInput);
+        let explanation = refusal.explanation();
+        assert!(explanation.contains("holds 8192 bytes"));
+        assert!(explanation.contains("at most 4096 bytes in one publication"));
+        assert!(explanation.contains("smaller independent seed batches"));
+    }
+}
