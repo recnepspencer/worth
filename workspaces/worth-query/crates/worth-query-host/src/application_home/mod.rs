@@ -9,6 +9,7 @@ mod close_policy;
 mod desktop_open;
 pub(crate) mod diagnostics;
 mod home_config;
+mod seed_work;
 pub use home_config::WorthQueryHomeConfig;
 mod discard;
 mod dispatch_journal;

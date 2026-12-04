@@ -108,10 +108,9 @@ impl StoreJournalMedium {
         else {
             return publication_failure::no_effect(RelationalDurableMediumStop::DeadlineElapsed);
         };
-        let bytes = artifact.as_bytes();
-        let publication = OrderedJournalPublication::new(
+        let publication = OrderedJournalPublication::from_immutable_bytes(
             artifact.position().0,
-            bytes.to_vec(),
+            artifact.clone().into_bytes(),
             self.placement,
             deadline,
         );

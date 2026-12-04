@@ -70,6 +70,7 @@ where
     pub(super) branch_authorization: Option<super::branch_catalog::BranchAuthorization<Schema>>,
     pub(super) fork_authorization: Option<super::environment_fork::ForkAuthorization<Schema>>,
     pub(super) initial_state: InitialStateFn<'authoring, Schema>,
+    initial_state_rows: u64,
 }
 
 impl<'authoring, Schema, Program> WorthQueryHomeConfig<'authoring, Schema, Program>
@@ -116,6 +117,7 @@ where
             branch_authorization: None,
             fork_authorization: None,
             initial_state: Box::new(|_, _, _| Ok(())),
+            initial_state_rows: 0,
         }
     }
 
@@ -303,6 +305,19 @@ where
         self.initial_state = Box::new(initial_state);
         self
     }
+    /// Declares the expected number of entity and relation rows in the initial
+    /// state. The desktop opener budgets work for this population, including
+    /// its canonical publication and indexes. Serving requests keep the
+    /// installed execution policy.
+    pub const fn with_initial_state_rows(mut self, rows: u64) -> Self {
+        self.initial_state_rows = rows;
+        self
+    }
+
+    pub(super) fn opening_execution_policy(&self) -> ExecutionRequestPolicy {
+        super::seed_work::opening_policy(self.execution_policy, self.initial_state_rows)
+    }
+
     pub(super) fn prepare_limits(
         &mut self,
     ) -> Result<WorthQueryApplicationLimits, RuntimeWorldBudgetDenial> {

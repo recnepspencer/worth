@@ -32,8 +32,8 @@ use super::{
     WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeRequest, WorthQueryHomeConfig,
 };
 
-/// Explicit finite work ceiling used by default Host bootstrap, session, and
-/// clean-close operations when the caller does not override the policy.
+/// Explicit finite work ceiling used by default Host opening, session, and
+/// clean-close operations. A declared initial state adds work only to opening.
 ///
 /// Reopening a Directory Home rebuilds its admission image from retained
 /// history, and the first requests after a reopen may admit more of it. That
@@ -159,6 +159,7 @@ where
             .map_err(Denial::ProgramValidation)?;
         let limits = config.prepare_limits().map_err(Denial::Limits)?;
         let admission_clock = limits.admission_clock().clone();
+        let opening_policy = config.opening_execution_policy();
         let mut request = WorthQueryApplicationHomeRequest::new(
             location,
             program,
@@ -187,11 +188,10 @@ where
             Some(calendar) => super::capability_calendar::with_calendar(Some(source), calendar),
             None => source,
         });
-        let home = with_bootstrap_advancement(config.execution_policy, |phase| {
-            request.open_in_advancement(&phase)
-        })
-        .map_err(Denial::Advancement)?
-        .map_err(Denial::Home)?;
+        let home =
+            with_bootstrap_advancement(opening_policy, |phase| request.open_in_advancement(&phase))
+                .map_err(Denial::Advancement)?
+                .map_err(Denial::Home)?;
         Ok(home)
     }
 }

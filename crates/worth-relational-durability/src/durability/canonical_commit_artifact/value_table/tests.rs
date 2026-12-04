@@ -6,11 +6,11 @@ const NAME: &[u8] = b"\xa7example";
 fn first_occurrence_declares_one_index_and_later_occurrences_reference_it() {
     let logical = [&[0x92][..], NAME, NAME].concat();
     let encoded = [&[0x92][..], NAME, &[0xc1, 0]].concat();
-    let plan = Normalization::build(&logical, |_| Ok::<_, ()>(None))
+    let plan = Normalization::build(&[&logical], |_| Ok::<_, ()>(None))
         .ok()
         .unwrap();
     let mut actual = Vec::new();
-    plan.emit(&logical, |bytes| {
+    plan.emit(&[&logical], |bytes| {
         actual.extend_from_slice(bytes);
         Ok::<_, ()>(())
     })
@@ -53,11 +53,11 @@ fn byte_suffixes_share_a_value_across_string_binary_and_index_encodings() {
     logical.extend_from_slice(&bytes);
     logical.extend_from_slice(&[0xdc, 0x10, 0x02, 4, 5]);
     logical.extend_from_slice(&bytes);
-    let plan = Normalization::build(&logical, |_| Ok::<_, ()>(None))
+    let plan = Normalization::build(&[&logical], |_| Ok::<_, ()>(None))
         .ok()
         .unwrap();
     let mut normalized = Vec::new();
-    plan.emit(&logical, |piece| {
+    plan.emit(&[&logical], |piece| {
         normalized.extend_from_slice(piece);
         Ok::<_, ()>(())
     })
@@ -75,4 +75,30 @@ fn byte_suffixes_share_a_value_across_string_binary_and_index_encodings() {
     )
     .is_ok());
     assert_eq!(expanded, logical);
+}
+
+#[test]
+fn repeated_values_reference_their_declaration_in_an_earlier_slice() {
+    let value = b"\xa7invoice";
+    let parts: &[&[u8]] = &[&[0x92], value, value];
+    let plan = Normalization::build(parts, |_| Ok::<_, ()>(None))
+        .ok()
+        .unwrap();
+    let mut wire = Vec::new();
+    plan.emit(parts, |bytes| {
+        wire.extend_from_slice(bytes);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(wire, b"\x92\xa7invoice\xc1\x00");
+    assert_eq!(plan.body_len(), wire.len());
+}
+
+#[test]
+fn complete_slices_do_not_allow_extra_top_level_values() {
+    let parts: &[&[u8]] = &[&[0x91, 1], &[2]];
+    assert!(matches!(
+        Normalization::build(parts, |_| Ok::<_, ()>(None)),
+        Err(Failure::Malformed),
+    ));
 }

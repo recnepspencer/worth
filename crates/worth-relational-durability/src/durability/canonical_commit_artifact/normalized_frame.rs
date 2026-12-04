@@ -25,13 +25,14 @@ pub(super) fn payload_len(plan: &Normalization) -> usize {
 
 pub(super) fn seal<E>(
     plan: &Normalization,
-    logical: &[u8],
+    logical: &[&[u8]],
+    logical_len: usize,
     header: &CanonicalCommitArtifactHeader,
     mut charge: impl FnMut(u64) -> Result<(), E>,
 ) -> Result<[u8; SEAL_LEN], E> {
     let mut seal =
         NormalizedPayloadSeal::new(header.position.0, header.commit_id.0, &header.digest);
-    seal.update(&(logical.len() as u64).to_le_bytes());
+    seal.update(&(logical_len as u64).to_le_bytes());
     let mut pending = LENGTH_LEN;
     plan.emit(logical, |bytes| {
         for part in bytes.chunks(4096) {
@@ -50,12 +51,13 @@ pub(super) fn seal<E>(
 
 pub(super) fn emit<E>(
     plan: &Normalization,
-    logical: &[u8],
+    logical: &[&[u8]],
+    logical_len: usize,
     seal: &[u8; SEAL_LEN],
     mut sink: impl FnMut(&[u8]) -> Result<(), E>,
 ) -> Result<(), E> {
     sink(seal)?;
-    sink(&(logical.len() as u64).to_le_bytes())?;
+    sink(&(logical_len as u64).to_le_bytes())?;
     plan.emit(logical, sink)
 }
 

@@ -69,7 +69,7 @@ impl fmt::Display for RelationalDurableMediumFailure {
                 maximum_bytes,
             } => write!(
                 formatter,
-                "The publication holds {entry_bytes} bytes; the durable medium admits at most {maximum_bytes} bytes"
+                "The publication holds {entry_bytes} bytes. The durable medium admits at most {maximum_bytes} bytes in one publication. Use smaller independent seed batches if the import allows separate commits."
             ),
             _ => formatter.write_str(self.diagnostic_summary().trim_end_matches('.')),
         }

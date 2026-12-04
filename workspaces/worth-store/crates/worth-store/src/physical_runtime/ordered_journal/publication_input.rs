@@ -4,7 +4,7 @@ use super::{chunks, frame, AdmittedRecordPlacementPolicy, PhysicalMutationDeadli
 /// One requested publication at `position`, which must be the head plus one.
 pub struct OrderedJournalPublication {
     pub(super) position: u64,
-    pub(super) payload: Vec<u8>,
+    pub(super) payload: JournalPublicationBytes,
     pub(super) chunked: Option<chunks::ChunkedPayload>,
     pub(super) placement: AdmittedRecordPlacementPolicy,
     pub(super) deadline: PhysicalMutationDeadline,
@@ -29,12 +29,30 @@ impl OrderedJournalPublication {
         let input_memory = request.reserve_retained_memory(bytes)?;
         Ok(Self {
             position,
-            payload: payload.to_vec(),
+            payload: JournalPublicationBytes::Owned(payload.to_vec()),
             chunked: None,
             placement,
             deadline,
             input_memory,
         })
+    }
+
+    /// Lend the encoder's immutable allocation through journal settlement.
+    /// Chunk staging copies only the current physical record from it.
+    pub fn from_immutable_bytes(
+        position: u64,
+        payload: worth_execution::ExecutionImmutableBytes,
+        placement: AdmittedRecordPlacementPolicy,
+        deadline: PhysicalMutationDeadline,
+    ) -> Self {
+        Self {
+            position,
+            payload: JournalPublicationBytes::Immutable(payload),
+            chunked: None,
+            placement,
+            deadline,
+            input_memory: None,
+        }
     }
 
     pub(super) fn payload_identity(&self) -> (u64, [u8; 32]) {
@@ -64,11 +82,34 @@ impl OrderedJournalPublication {
     ) -> Self {
         Self {
             position,
-            payload,
+            payload: JournalPublicationBytes::Owned(payload),
             chunked: None,
             placement,
             deadline,
             input_memory: None,
         }
+    }
+}
+
+/// The bytes remain with their original funding until the last owner drops.
+pub(super) enum JournalPublicationBytes {
+    Owned(Vec<u8>),
+    Immutable(worth_execution::ExecutionImmutableBytes),
+}
+
+impl std::ops::Deref for JournalPublicationBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Immutable(bytes) => bytes.bytes(),
+        }
+    }
+}
+
+impl AsRef<[u8]> for JournalPublicationBytes {
+    fn as_ref(&self) -> &[u8] {
+        self
     }
 }

@@ -277,15 +277,17 @@ fn frame_refuses_a_retired_merge_slot_after_wire_verification() {
         leaf("canonical"),
         leaf("original_inputs"),
     );
-    let plan = super::value_table::Normalization::build(&payload, |_| Ok::<_, ()>(None))
+    let plan = super::value_table::Normalization::build(&[&payload], |_| Ok::<_, ()>(None))
         .ok()
         .unwrap();
-    let seal =
-        super::normalized_frame::seal(&plan, &payload, &header, |_| Ok::<_, ()>(())).unwrap();
+    let seal = super::normalized_frame::seal(&plan, &[&payload], payload.len(), &header, |_| {
+        Ok::<_, ()>(())
+    })
+    .unwrap();
     let mut frame = header
         .emit(super::normalized_frame::payload_len(&plan) as u64)
         .to_vec();
-    super::normalized_frame::emit(&plan, &payload, &seal, |bytes| {
+    super::normalized_frame::emit(&plan, &[&payload], payload.len(), &seal, |bytes| {
         frame.extend_from_slice(bytes);
         Ok::<_, ()>(())
     })

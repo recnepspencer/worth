@@ -142,18 +142,21 @@ impl PreparedOriginalCanonicalPayload {
             .checked_add(encoded_position(position).1)?
             .checked_add(self.fields.bytes().len())
     }
-    /// The logical payload map at `position`, in order: the payload framing
-    /// around the encoded position and the committed field bytes.
-    pub(super) fn emit_payload<E>(
+    /// Lend the logical payload in emission order. Each slice starts and ends
+    /// on a MessagePack token boundary, so normalization can scan the same
+    /// token stream directly without assembling an intermediate frame.
+    pub(super) fn with_payload<R>(
         &self,
         position: PatchStreamPosition,
-        sink: impl FnMut(&[u8]) -> Result<(), E>,
-    ) -> Result<(), E> {
+        read: impl FnOnce(&[&[u8]]) -> R,
+    ) -> R {
         let (bytes, length) = encoded_position(position);
         let (canonical, inputs) = self.fields.bytes().split_at(self.canonical_len);
-        super::payload_wire::framed_payload(&bytes[..length], canonical, inputs)
-            .into_iter()
-            .try_for_each(sink)
+        read(&super::payload_wire::framed_payload(
+            &bytes[..length],
+            canonical,
+            inputs,
+        ))
     }
 }
 

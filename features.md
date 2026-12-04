@@ -12,6 +12,12 @@ Each entry explains **what the feature is for**, **how it works at a high level*
 WORTH runs every application either in memory (for tests and ephemeral work) or on disk as a crash-atomic `.worth` directory with a single-writer lock, backed by WORTH's own native WAL, LSM, buffer-pool, and aspect-native storage engine. Both modes share the database contracts. Use a Directory Home to exercise crash recovery and cold reopen.
 - **Tie in when:** Adding any new durable state — it must persist inside the same atomic commit barrier and survive a cold reopen identically to memory.
 
+### Atomic Initial Population
+A fresh Memory or Directory Home can publish its initial graph in one commit.
+Declare the seed size to fund opening separately from interactive requests.
+Directory Home publishes large artifacts through one journal manifest so a
+crash cannot expose half of the seed.
+
 ### Checkpoints & Fast Cold Reopen
 Instead of replaying an entire history log on every startup, WORTH writes periodic whole-database checkpoints that capture every layer (data, branches, indexes, workflows) at once. A Directory Home can start recovery from a retained checkpoint instead of replaying history from the beginning.
 - **Tie in when:** Adding any new durable subsystem state (metadata, leases, indexes, counters) — checkpoints must include it so reopening from a checkpoint never drops it.

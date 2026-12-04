@@ -9956,12 +9956,28 @@ bootstrap. A nonempty unrelated batch also consumes unused selection. A recovere
 bootstrap rejects initialization; an installed runtime has no initialization method.
 
 Each seed batch, and the final bootstrap publication, is one canonical commit
-whose artifact encodes exactly the rows that batch installs: its size grows with
-the batch, never with rows already committed. A single frame is capped at
-256 MiB, and an oversized batch refuses `RelationalCommitRejected` naming
-`CanonicalArtifactEncoding(SizeLimit)` with nothing installed. Install a large
-population in bounded `commit_seed_batch` calls; a relation seed must join
-endpoints seeded in its own batch.
+whose artifact encodes exactly the rows that batch installs. Open a desktop
+Memory or Directory Home with `WorthQueryHomeConfig::with_initial_state_rows`
+to declare its initial entity and relation count alongside `with_initial_state`.
+The opener adds 65,536 work units per declared row to its opening allowance.
+This sizes work for ordinary scalar rows. Installed invariants, indexes and
+large field values can use more work. Increase the declared opening allowance
+via the row estimate for expensive rows, or pass a separately funded opening
+request to `with_bootstrap_advancement_from_request`. The serving policy still
+uses its installed work ceiling, which defaults to 2^32 units. The opening
+allowance does not change memory admission.
+
+Both Homes prepare one v14 canonical artifact. Normalization scans the
+prepared field bytes in place, then writes the final frame. Directory stores
+large frames as journal chunks selected by one manifest. A crash during
+provisional chunk writes leaves the previous journal position selected.
+The 256 MiB bound only applies to journal providers that cannot supply a
+protected, length-declared read. Use Directory Home or a provider with
+protected owned reads for larger frames. The Directory medium can refuse a
+commit too large to represent with one journal manifest. Its refusal supplies
+the observed and maximum byte counts. If the import can tolerate independent
+atomic publications, split it with `commit_seed_batch` and keep both endpoints
+of each relation in its batch.
 
 Once that attempt ends, ordinary new/cold scopes still refuse under `Refuse`.
 A fresh public `rebuild_index` can refill an existing cold association after its

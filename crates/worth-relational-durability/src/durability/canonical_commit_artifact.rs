@@ -123,9 +123,7 @@ impl RelationalCanonicalCommitArtifact {
         worth_foundational::facade::BoundaryProtocolIdentity::new(
             "worth.relational.canonical-commit",
         );
-    /// The artifact format version this build writes. It also readmits
-    /// version 12 logical frames; any other version is refused, never
-    /// reinterpreted.
+    /// The only artifact format this build writes and readmits.
     pub const FORMAT_VERSION: u16 = frame::FORMAT_VERSION;
 
     /// Accept bytes from an untrusted medium after checking the frame only:

@@ -1,5 +1,6 @@
 //! End-user summary of a refused Home open, classified at the Store composition.
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
+use worth_query_execution::facade::application_installation::WorthQueryApplicationPreparationDenial as Preparation;
 use worth_store_application::{
     ApplicationHomeDescriptorDenial as Descriptor, ApplicationHomeOpenRefusal,
     ApplicationHomePhysicalRefusalKind,
@@ -7,7 +8,7 @@ use worth_store_application::{
 
 use super::{OpenFailure as Phase, WorthQueryApplicationHomeOpenRefused};
 use crate::refusal_summary::{
-    WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
+    refusal_category, WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
     WorthQueryUserFacingRefusal,
 };
 
@@ -46,6 +47,10 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
             | Phase::TransitionProgrammeHandoff { .. }
             | Phase::TransitionSignalProgramPreparation { .. }
             | Phase::TransitionComposition { .. } => VERSION_MISMATCH,
+            Phase::Preparation(Preparation::InitialState(cause) | Preparation::Publication(cause)) =>
+                Summary::of(refusal_category(cause)),
+            Phase::InitialState { cause, .. } => Summary::of(refusal_category(cause)),
+            Phase::SeedPublication { cause, .. } => Summary::of(refusal_category(cause)),
             Phase::Preparation { .. } => INTERNAL,
             Phase::SignalProgramPreparation { .. }
             | Phase::RelationalAttachment { .. }
@@ -68,8 +73,6 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
             | Phase::WorldReadmission { .. }
             | Phase::Composition { .. }
             | Phase::SourceAttachment { .. }
-            | Phase::InitialState { .. }
-            | Phase::SeedPublication { .. }
             | Phase::CheckpointMaintenance { .. }
             | Phase::WorldRoot { .. }
             | Phase::QueryAttachment { .. }

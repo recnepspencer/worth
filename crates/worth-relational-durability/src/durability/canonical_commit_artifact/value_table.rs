@@ -166,35 +166,54 @@ fn token<'a, E>(
 fn scan<'a, E>(
     input: &'a [u8],
     references: bool,
+    visit: impl FnMut(usize, Token<'a>, usize) -> Result<(), Failure<E>>,
+) -> Result<usize, Failure<E>> {
+    scan_parts(&[input], references, visit)
+}
+
+/// The producer can lend the framing and already encoded fields as slices.
+/// Each slice must end on a whole token. Tree state and byte offsets carry
+/// across all slices, so the value table observes the original wire order.
+fn scan_parts<'a, E>(
+    parts: &[&'a [u8]],
+    references: bool,
     mut visit: impl FnMut(usize, Token<'a>, usize) -> Result<(), Failure<E>>,
 ) -> Result<usize, Failure<E>> {
-    let mut cursor = Cursor::for_frame(input);
     let mut pending = 1_usize;
-    let mut offset = 0;
-    let mut charged = 0;
-    while pending != 0 {
-        let token = token(&mut cursor, &input[offset..], references)?;
-        let (length, children) = match token {
-            Token::Literal {
-                original, children, ..
-            } => (original.len(), children),
-            Token::Reference { original, .. } => (original.len(), 0),
-        };
-        pending = (pending - 1)
-            .checked_add(children)
-            .ok_or(Failure::Malformed)?;
-        let uncharged = offset + length - charged;
-        let charge = if uncharged >= WORK_BYTES {
-            charged += uncharged;
-            uncharged
-        } else {
-            0
-        };
-        visit(offset, token, charge)?;
-        offset += length;
+    let mut offset = 0_usize;
+    let mut uncharged = 0_usize;
+    for &part in parts {
+        let mut cursor = Cursor::for_frame(part);
+        let mut local = 0;
+        while local < part.len() {
+            let token = token(&mut cursor, &part[local..], references)?;
+            let (length, children) = match token {
+                Token::Literal {
+                    original, children, ..
+                } => (original.len(), children),
+                Token::Reference { original, .. } => (original.len(), 0),
+            };
+            pending = pending
+                .checked_sub(1)
+                .and_then(|rest| rest.checked_add(children))
+                .ok_or(Failure::Malformed)?;
+            let end = offset.checked_add(length).ok_or(Failure::Malformed)?;
+            uncharged += length;
+            let charge = if uncharged >= WORK_BYTES {
+                std::mem::take(&mut uncharged)
+            } else {
+                0
+            };
+            visit(offset, token, charge)?;
+            offset = end;
+            local += length;
+        }
+        cursor.finish().map_err(|_| Failure::Malformed)?;
     }
-    cursor.finish().map_err(|_| Failure::Malformed)?;
-    Ok(offset - charged)
+    if pending != 0 {
+        return Err(Failure::Malformed);
+    }
+    Ok(uncharged)
 }
 
 #[cfg(test)]
