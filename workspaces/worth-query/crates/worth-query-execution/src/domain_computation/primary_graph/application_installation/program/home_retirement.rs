@@ -37,7 +37,7 @@ struct HomeQueryRetirementState<Schema, Program> {
 /// The prepared allocation carries its concrete owner into reclaim custody.
 trait HomeQueryRetirementBacking<Schema, Program>: Send + Sync {
     fn state_mut(&mut self) -> &mut HomeQueryRetirementState<Schema, Program>;
-    fn into_retired(self: Box<Self>) -> Box<dyn std::any::Any + Send + Sync>;
+    fn into_retired(self: Box<Self>) -> Box<dyn Send + Sync>;
 }
 
 impl<Schema: 'static, Program: 'static> HomeQueryRetirementBacking<Schema, Program>
@@ -47,7 +47,7 @@ impl<Schema: 'static, Program: 'static> HomeQueryRetirementBacking<Schema, Progr
         self
     }
 
-    fn into_retired(self: Box<Self>) -> Box<dyn std::any::Any + Send + Sync> {
+    fn into_retired(self: Box<Self>) -> Box<dyn Send + Sync> {
         self
     }
 }
@@ -60,7 +60,7 @@ pub enum WorthQueryHomeRetirementAdvance<Schema, Program> {
 /// Retains the original inert payload after actual operational retirement.
 /// Its destruction belongs to explicit unbudgeted reclaim or abandonment.
 pub struct WorthQueryRetiredHomeQuery {
-    _payload: Box<dyn std::any::Any + Send + Sync>,
+    _payload: Box<dyn Send + Sync>,
     _funding: Option<ExecutionMemoryReservation>,
 }
 
