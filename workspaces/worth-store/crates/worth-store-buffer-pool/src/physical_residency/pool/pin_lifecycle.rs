@@ -36,9 +36,7 @@ impl PoolInner {
             .expect("a resident frame has an installed byte-image generation");
         let was_unpinned = entry.pins == 0;
         if was_unpinned {
-            state.detach_evictable(key.coordinate);
             if state.accounting.pinned_frames() >= self.limits.pinned_frames() {
-                state.append_evictable(key.coordinate);
                 let current = u64::from(state.accounting.pinned_frames());
                 return Err(self.pressure(
                     state,
@@ -52,6 +50,7 @@ impl PoolInner {
                     },
                 ));
             }
+            state.detach_evictable(key.coordinate);
         }
         state
             .frames
@@ -78,8 +77,7 @@ impl PoolInner {
         }
         entry.pins -= 1;
         let became_unpinned = entry.pins == 0;
-        let became_evictable =
-            became_unpinned && !entry.dirty && matches!(entry.state, FrameState::Resident(_));
+        let became_evictable = entry.is_evictable();
         state.accounting.unpin(became_unpinned);
         if became_evictable {
             state.append_evictable(key.coordinate);

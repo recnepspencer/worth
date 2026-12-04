@@ -21,6 +21,12 @@ impl PoolInner {
                 PhysicalResidencyDenial::FrameNotDirty,
             ));
         }
+        if entry.writeback_claimed {
+            return Err(Self::deny(
+                &mut state,
+                PhysicalResidencyDenial::WriteBackFrameAlreadyClaimed,
+            ));
+        }
         entry.dirty = false;
         let was_candidate = entry.origin.is_candidate();
         // A committed candidate's validated bytes are exactly the bytes now

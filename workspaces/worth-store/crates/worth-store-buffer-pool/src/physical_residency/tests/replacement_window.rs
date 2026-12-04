@@ -166,3 +166,80 @@ fn pinning_an_unlinked_dirty_frame_leaves_the_window_unchanged() {
     drop(repinned);
     assert_eq!(window(&pool), (16, 1));
 }
+
+/// Refusing to pin an unpinned dirty frame under `PinnedFrames` pressure must
+/// never link the dirty frame into the eviction order.
+#[test]
+fn pinned_frames_pressure_on_unpinned_dirty_frame_leaves_the_window_unchanged() {
+    let identity = store(44);
+    let mut cfg = limits(128, 1, 2, candidate_batch_bytes(1) + 64, 3);
+    cfg.pin_leases = NonZeroU32::new(2).unwrap();
+    let pool = PhysicalResidencyPool::open(identity, cfg).unwrap();
+    let (dirty_key, pinned_key) = (key(identity, 1, 8), key(identity, 2, 16));
+    {
+        let write = pool
+            .begin_foreground_write_operation(nonzero_bytes(8))
+            .unwrap();
+        let source = expect_fault(&pool, &write, dirty_key)
+            .load(|bytes| fill(bytes, 1))
+            .unwrap();
+        let dirty = source
+            .begin_dirty_replacement(&write)
+            .unwrap()
+            .replace(|_, target| fill(target, 2))
+            .unwrap();
+        drop(dirty);
+    }
+    assert_eq!(window(&pool), (0, 0));
+    let read = allocation(&pool, READ_SCOPE);
+    let held = expect_fault(&pool, &read, pinned_key)
+        .load(|bytes| fill(bytes, 3))
+        .unwrap();
+    assert!(matches!(
+        pool.access_frame(&read, dirty_key),
+        Err(PhysicalResidencyDenial::Pressure(demand))
+            if demand.dimension() == PhysicalResidencyDimension::PinnedFrames
+    ));
+    assert_eq!(window(&pool), (0, 0));
+    drop(held);
+    drop(read);
+    assert_eq!(window(&pool), (16, 1));
+    let candidate = [PhysicalCandidateFrameKey::fragment(key(identity, 3, 16))];
+    let write = candidate_allocation(&pool, 1);
+    let batch = pool.reserve_candidate_frames(&write, &candidate).unwrap();
+    drop(batch);
+    drop(write);
+    assert_eq!(window(&pool), (16, 1));
+}
+
+/// A dirty candidate that writeback has already claimed cannot be published
+/// clean out from under writeback or linked into the eviction order.
+#[test]
+fn writeback_claimed_candidate_refuses_clean_publication_and_stays_unlinked() {
+    let identity = store(45);
+    let owner = PhysicalResidencyPoolOwner::open(
+        identity,
+        limits(128, 4, 4, candidate_batch_bytes(1) + 64, 4),
+    )
+    .unwrap();
+    let (pool, candidate_clean, writeback_clean) = owner.into_parts();
+    let write = candidate_allocation(&pool, 1);
+    let candidate_key = key(identity, 1, 16);
+    let dirty = pool
+        .materialize_dirty_candidate(&write, candidate_key, |bytes| bytes.fill(7))
+        .unwrap();
+    let claim = writeback_claim(&pool, &[candidate_key]);
+    assert!(matches!(
+        dirty.complete_candidate_publication(&candidate_clean),
+        Err(PhysicalResidencyDenial::WriteBackFrameAlreadyClaimed)
+    ));
+    assert_eq!(window(&pool), (0, 0));
+    claim.complete_writeback(&writeback_clean).unwrap();
+    assert_eq!(window(&pool), (16, 1));
+    let batch_key = [PhysicalCandidateFrameKey::fragment(key(identity, 2, 16))];
+    drop(write);
+    let write2 = candidate_allocation(&pool, 1);
+    let batch = pool.reserve_candidate_frames(&write2, &batch_key).unwrap();
+    drop(batch);
+    drop(write2);
+}

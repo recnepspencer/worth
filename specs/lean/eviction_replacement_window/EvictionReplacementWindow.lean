@@ -47,8 +47,8 @@ model's list search is specification, not cost: costs are `TimeM` ticks).
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/eviction/order.rs:3-21 sha256:1446e923f7013e56f4c8991b38ab184d916c47ef46c3a0cbc08a9f012c0a648b
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/eviction/order.rs:32-120 sha256:1bf9316d6ffb742b74149cb1930d1bc4b1aa65a56a852590c95b846c4e6b179d
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/candidate_admission.rs:115-161 sha256:f6e035fbd0fa4f590f9f26ddf409f257ee5d78a0f749b097416554178472654d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/eviction/order.rs:32-132 sha256:e909aa874eb0f129d0385ceb6320985d44e2ad1f5b84a8ec4fb1415c9ae840e8
+-- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/candidate_admission.rs:115-162 sha256:469e76693d7e81ff19b8dccde07ae3f058d16c6ca4b9273f832ca4ea181f6633
 
 namespace EvictionReplacementWindow
 

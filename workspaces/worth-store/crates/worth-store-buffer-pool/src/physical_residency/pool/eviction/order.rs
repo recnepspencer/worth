@@ -32,6 +32,7 @@ impl PoolInner {
 impl PoolState {
     /// The replacement window recounted from every frame's eligibility: the
     /// debug-build cross-check of the order's membership.
+    #[cfg(any(test, debug_assertions))]
     pub(in crate::physical_residency::pool) fn evictable_by_scan(&self) -> (u64, usize) {
         self.frames
             .values()
@@ -50,10 +51,21 @@ impl PoolState {
             .slot_id_for_coordinate(coordinate)
             .expect("an evictable frame remains resident");
         let prior_tail = self.eviction.tail;
+        let head = self.eviction.head;
         let entry = self
             .frames
             .frame_at_slot_mut(slot)
             .expect("an evictable frame remains resident");
+        debug_assert!(
+            entry.is_evictable(),
+            "only legal evictable frames may enter the eviction order"
+        );
+        debug_assert!(
+            entry.older_evictable.is_none()
+                && entry.newer_evictable.is_none()
+                && head != Some(slot),
+            "already-linked frame cannot be appended to the eviction order twice"
+        );
         entry.older_evictable = prior_tail;
         entry.newer_evictable = None;
         let bytes = entry.bytes;

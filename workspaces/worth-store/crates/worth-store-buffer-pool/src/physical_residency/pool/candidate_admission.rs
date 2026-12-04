@@ -119,6 +119,7 @@ impl PoolInner {
         max_frame: u64,
     ) -> Result<(), PhysicalResidencyDenial> {
         let (evictable_bytes, evictable_frames) = state.eviction.evictable();
+        #[cfg(debug_assertions)]
         debug_assert_eq!(
             (evictable_bytes, evictable_frames),
             state.evictable_by_scan(),

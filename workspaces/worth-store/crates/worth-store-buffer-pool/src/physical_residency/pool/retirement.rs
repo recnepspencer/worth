@@ -35,7 +35,6 @@ impl PoolInner {
         }
         let key = lease.key;
         let last_pin = entry.pins == 1;
-        let evictable = last_pin && !entry.dirty;
         state.accounting.check_pin_retirement(last_pin)?;
         let recorder = state.accounting.retirement_recorder();
         request.consult().map_err(Denial::Execution)?;
@@ -46,11 +45,12 @@ impl PoolInner {
 
         // No fallible work follows. Resident bytes and this temporary original
         // pool owner remain held while the local frame shares are relinquished.
-        state
+        let entry = state
             .frames
             .get_mut(&key.coordinate)
-            .expect("validated resident")
-            .pins -= 1;
+            .expect("validated resident");
+        entry.pins -= 1;
+        let evictable = entry.is_evictable();
         state.accounting.release_pin_counters(last_pin);
         if evictable {
             state.append_evictable(key.coordinate);
