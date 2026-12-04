@@ -1,5 +1,4 @@
 //! Run with `cargo run -p worth-query-topology-entry --example required_feature`.
-#![recursion_limit = "256"]
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,

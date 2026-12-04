@@ -36,7 +36,7 @@ fn not_due_commits_skip_the_worker_until_the_exact_entry_crossing() {
     let probe = home
         .checkpoint_operation(limits(u64::MAX, u64::MAX))
         .unwrap();
-    assert!(probe.automatic_checkpoint_maintenance().is_err());
+    assert!(probe.automatic_checkpoint_maintenance(&execution).is_err());
     // A funded explicit inspection is exact and retains its answer.
     let before = home
         .inspect_checkpoint(limits(u64::MAX, u64::MAX), &execution)
@@ -62,7 +62,10 @@ fn not_due_commits_skip_the_worker_until_the_exact_entry_crossing() {
     for label in ["quiet-1", "quiet-2"] {
         commit(label);
         assert!(
-            matches!(operation.automatic_checkpoint_maintenance(), Ok(None)),
+            matches!(
+                operation.automatic_checkpoint_maintenance(&execution),
+                Ok(None)
+            ),
             "{label}: a not-due commit never enters the one-unit worker"
         );
     }
@@ -73,7 +76,9 @@ fn not_due_commits_skip_the_worker_until_the_exact_entry_crossing() {
     assert!(due.due);
     assert_eq!(due.journals[0].head - due.journals[0].covered, crossing);
     assert!(
-        operation.automatic_checkpoint_maintenance().is_err(),
+        operation
+            .automatic_checkpoint_maintenance(&execution)
+            .is_err(),
         "the exact crossing enters the worker, which this allowance cannot fund"
     );
     let captured = operation.after_advancement(&execution).unwrap().unwrap();
@@ -126,7 +131,10 @@ fn not_due_commits_skip_the_worker_until_the_exact_payload_bytes_crossing() {
         .unwrap();
     commit("payload-5");
     assert!(
-        matches!(operation.automatic_checkpoint_maintenance(), Ok(None)),
+        matches!(
+            operation.automatic_checkpoint_maintenance(&execution),
+            Ok(None)
+        ),
         "strictly below payload_bytes limit skips the one-unit worker"
     );
     // A slightly longer label guarantees crossing `>= crossing` on this commit.
@@ -136,7 +144,9 @@ fn not_due_commits_skip_the_worker_until_the_exact_payload_bytes_crossing() {
         .unwrap();
     assert!(due.due);
     assert!(
-        operation.automatic_checkpoint_maintenance().is_err(),
+        operation
+            .automatic_checkpoint_maintenance(&execution)
+            .is_err(),
         "crossing payload_bytes enters the worker, which this allowance cannot fund"
     );
     let captured = operation.after_advancement(&execution).unwrap().unwrap();

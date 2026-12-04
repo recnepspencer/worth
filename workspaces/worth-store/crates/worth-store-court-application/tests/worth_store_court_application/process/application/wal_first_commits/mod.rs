@@ -35,7 +35,7 @@ const READ_LIMIT: u32 = 1 << 23;
 
 /// Opens (or, after a crash, recovers) a Directory World Home at
 /// `location` under `durability`.
-pub(super) fn open(
+pub(crate) fn open(
     location: &Path,
     durability: StoreCommitDurability,
     bootstrap: bool,
@@ -155,7 +155,7 @@ pub(super) fn completed(outcome: PhysicalMutationOutcome) -> CompletedPhysicalMu
 }
 
 /// Appends one record and returns its acknowledged completion.
-pub(super) fn append(
+pub(crate) fn append(
     serving: &ServingPhysicalRuntime,
     material: [u8; 32],
     payload: &[u8],
@@ -167,7 +167,7 @@ pub(super) fn append(
 }
 
 /// A recognizable payload of `bytes` bytes for commit `step`.
-pub(super) fn payload(step: u8, bytes: usize) -> Vec<u8> {
+pub(crate) fn payload(step: u8, bytes: usize) -> Vec<u8> {
     (0..bytes)
         .map(|index| step.wrapping_mul(31).wrapping_add((index % 251) as u8))
         .collect()

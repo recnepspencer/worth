@@ -35,6 +35,9 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
             ));
         }
         if path.ends_with(".rs") {
+            if let Some(denial) = facade_recursion_limit(path, text) {
+                out.push(denial);
+            }
             let rules: Vec<_> = identifier_rules
                 .iter()
                 .filter(|(root, excludes, _, _, _)| {
@@ -101,6 +104,41 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
     }
     out
 }
+fn facade_recursion_limit(path: &str, source: &str) -> Option<Diagnostic> {
+    const FACADES: [&str; 2] = [
+        "workspaces/worth-query/crates/worth-query-host",
+        "workspaces/worth-query/crates/worth-query-decl",
+    ];
+    if !source.contains("recursion_limit") || !FACADES.iter().any(|root| under(path, root)) {
+        return None;
+    }
+    let rust = tokens(source);
+    for (index, open) in rust.windows(3).enumerate() {
+        if open.iter().map(|token| token.text).ne(["#", "!", "["]) {
+            continue;
+        }
+        let Some(meta) = rust.get(index + 3..close(&rust, index + 2)) else {
+            continue;
+        };
+        let assigned_limit = |tokens: &[crate::lexical::Token<'_>]| {
+            tokens[0].text.trim_start_matches("r#") == "recursion_limit" && tokens[1].text == "="
+        };
+        if meta.windows(2).next().is_some_and(assigned_limit)
+            || (meta.first().is_some_and(|token| token.text == "cfg_attr")
+                && meta
+                    .windows(3)
+                    .any(|part| part[0].text == "," && assigned_limit(&part[1..])))
+        {
+            return Some(diagnostic(
+                Code::OneBuild,
+                path,
+                "public Query facades must build with Rust's default recursion limit",
+            ));
+        }
+    }
+    None
+}
+
 pub fn review_round_stem_reason(stem: &str) -> Option<String> {
     let lower = stem.to_ascii_lowercase();
     let segments: Vec<&str> = lower.split('_').collect();
@@ -240,6 +278,38 @@ pub fn manifest_features(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn public_query_facades_require_the_default_recursion_limit() {
+        for name in ["worth-query-host", "worth-query-decl"] {
+            let path = format!("workspaces/worth-query/crates/{name}/src/lib.rs");
+            for source in [
+                r#"#![recursion_limit = "128"]"#,
+                r#"# ! [ /* reason */ recursion_limit = "256" ]"#,
+                r#"#![cfg_attr(doc, recursion_limit = "256")]"#,
+            ] {
+                assert!(
+                    super::facade_recursion_limit(&path, source).is_some(),
+                    "{name}: {source}"
+                );
+            }
+            for source in [
+                r#"//! #![recursion_limit = "256"]"#,
+                r##"const EXAMPLE: &str = r#"#![recursion_limit = "256"]"#;"##,
+                "#![forbid(unsafe_code)]",
+            ] {
+                assert!(
+                    super::facade_recursion_limit(&path, source).is_none(),
+                    "{name}: {source}"
+                );
+            }
+        }
+        assert!(super::facade_recursion_limit(
+            "workspaces/worth-query/crates/worth-query-execution/src/lib.rs",
+            r#"#![recursion_limit = "256"]"#,
+        )
+        .is_none());
+    }
+
     #[test]
     fn identifier_denials_respect_exclusions_and_token_boundaries() {
         let input = Inputs::fixture(&[("crates/a/src/lib.rs", "Forbidden; NotForbidden; // Forbidden"), ("crates/a/src/allowed.rs", "Forbidden;")], "[[source_identifier_denials]]\nroot='crates/a/src'\nforbidden_identifiers=['Forbidden']\nexclude_paths=['crates/a/src/allowed.rs']");

@@ -115,11 +115,11 @@ impl ArtifactTreeMedia<'_> {
         {
             return denied(ArtifactTreeFailureKind::AccessLimitExceeded);
         }
-        let cache = self.owner.read_handles();
+        let cache = self.owner.artifact_handles();
         let (key, lease, cached) = match cache {
             Some(cache) => {
                 let key = artifact.coordination_key();
-                let (lease, cached) = cache.take(&key);
+                let (lease, cached) = cache.take_read(&key);
                 (Some(key), Some(lease), cached)
             }
             None => (None, None, None),
@@ -170,7 +170,7 @@ impl ArtifactTreeMedia<'_> {
         if matches!(outcome, ArtifactRangeReadOutcome::Completed(_))
             && let (Some(cache), Some(lease), Some(key)) = (cache, lease, key)
         {
-            cache.restore(
+            cache.restore_read(
                 lease,
                 super::read_handle::CachedArtifactRead::new(key, file),
             );

@@ -70,3 +70,36 @@ Quint `panic` transition and run `tools/quint/run_quint.py refute` with
 the concurrent worker unwind court. The model must find a pending attempt
 after panic and the court must time out observing that attempt's terminal
 state.
+
+# Background checkpoint and publication handoff
+
+The bounded model tracks the parked foreground caller, the sole publication
+slot, queued drainers, wake eligibility, and the write failure that makes
+upkeep terminal. It permits the caller's 20 ms poll while publication stays
+parked. A clean handoff makes every queued drainer eligible, and an observed
+write failure must reach the caller as `PublicationStopped` on its next poll.
+
+The court runs 256 seeded schedules across four shards. Every run opens a
+Directory Home, fills its WAL-first backlog to the installed soft bound and
+pauses its actual upkeep worker in frame writeback. Seeds vary payload size,
+drainer arrival order and the cancellation, deadline, write failure or
+successful drain cut. The emitted ITF records the observed pause, applied
+controls and actual caller responses. The court also checks that each distinct
+drainer finishes and a successful drain leaves zero committed backlog bytes.
+
+```sh
+model=specs/quint/store/backlog_upkeep.qnt
+python3 tools/quint/run_quint.py check "$model" backlog_upkeep safe --samples 256 --verify 12
+python3 tools/quint/run_quint.py refute "$model" swallow_publication_stop safe --verify 5
+export WORTH_STORE_BACKLOG_ITF_DIR="$(mktemp -d)"
+cargo nextest run -j 4 --manifest-path workspaces/worth-store/Cargo.toml \
+  -p worth-store-court-application -E 'test(cost::backlog_upkeep)'
+python3 tools/quint/run_quint.py trace "$model" "$WORTH_STORE_BACKLOG_ITF_DIR"/*.itf.json
+```
+
+To reproduce the Rust mutant, replace the terminal `PublicationStopped` arm
+in `checkpoint/maintenance/background.rs` with `continue;` in an isolated
+checkout. Set `WORTH_STORE_BACKLOG_SEED=1` and run the second schedule shard.
+The failure is injected after the first observed writeback pause. The waiting
+caller must time out in the court, which cancels it before joining the helper.
+The healthy protocol returns the original typed refusal for that seed.

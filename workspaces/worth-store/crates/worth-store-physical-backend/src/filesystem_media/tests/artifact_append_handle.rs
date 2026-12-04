@@ -5,7 +5,7 @@
 //! platform. Mutations of unrelated paths and synchronizations of other
 //! artifacts keep it.
 use super::super::*;
-use crate::filesystem_media::artifact_tree::{keys_related, ArtifactAppendHandleCache};
+use crate::filesystem_media::artifact_tree::{keys_related, ArtifactHandleCaches};
 use worth_proof::TransitionOutcome;
 
 fn qualified(root: &std::path::Path, schedule: MediaFaultSchedule) -> QualifiedFilesystemMedia {
@@ -39,8 +39,8 @@ fn opens(media: &QualifiedFilesystemMedia) -> u64 {
 fn cached(media: &QualifiedFilesystemMedia) -> Option<String> {
     media
         .artifact_tree_owner()
-        .append_handle()
-        .and_then(ArtifactAppendHandleCache::cached_key)
+        .artifact_handles()
+        .and_then(ArtifactHandleCaches::cached_append_key)
 }
 
 fn append(media: &QualifiedFilesystemMedia, file: &ArtifactTreeFile, at: u64) -> bool {
@@ -310,15 +310,15 @@ fn a_related_mutation_voids_an_outstanding_lease() {
     let media = qualified(&parent.path().join("leased"), MediaFaultSchedule::default());
     let (_, segment) = segment(&media);
     assert!(append(&media, &segment, 4));
-    let cache = media.artifact_tree_owner().append_handle().unwrap();
+    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
     let key = segment.coordination_key();
     for (path, kept) in [
         ("families/data/00000001.dat", true),
         ("families/wal", false),
     ] {
-        let (lease, open) = cache.take(&key);
+        let (lease, open) = cache.take_append(&key);
         cache.invalidate_related(&[path.to_owned()]);
-        cache.restore(lease, open.expect("the segment handle is cached"));
+        cache.restore_append(lease, open.expect("the segment handle is cached"));
         assert_eq!(cached(&media).is_some(), kept, "{path}");
         if !kept {
             assert!(append(&media, &segment, 12), "the segment reopens");
@@ -333,11 +333,11 @@ fn lost_ownership_seals_in_flight_append_handle_restore() {
     let (_, segment) = segment(&media);
     assert!(append(&media, &segment, 4));
     let key = segment.coordination_key();
-    let cache = media.artifact_tree_owner().append_handle().unwrap();
-    let (lease, open) = cache.take(&key);
+    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
+    let (lease, open) = cache.take_append(&key);
     let open = open.expect("warm append cached the segment handle");
     media.artifact_tree_owner().invalidate_mutation_authority();
-    cache.restore(lease, open);
+    cache.restore_append(lease, open);
     assert_eq!(
         cached(&media),
         None,

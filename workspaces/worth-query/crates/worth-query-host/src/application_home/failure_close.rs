@@ -98,7 +98,7 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
 }
 
 #[inline(never)]
-fn close_unrecovered<Schema: ApplicationSchemaComposition, Program>(
+fn close_unrecovered<Schema: ApplicationSchemaComposition, Program: 'static>(
     home: UnrecoveredApplicationHome,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<
@@ -113,7 +113,7 @@ fn close_unrecovered<Schema: ApplicationSchemaComposition, Program>(
     }
 }
 #[inline(never)]
-fn close_unshared<Schema: ApplicationSchemaComposition, Program>(
+fn close_unshared<Schema: ApplicationSchemaComposition, Program: 'static>(
     home: UnsharedReadmittedApplicationHome,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<
@@ -128,7 +128,7 @@ fn close_unshared<Schema: ApplicationSchemaComposition, Program>(
     }
 }
 #[inline(never)]
-fn close_world_preparation<Schema: ApplicationSchemaComposition, Program>(
+fn close_world_preparation<Schema: ApplicationSchemaComposition, Program: 'static>(
     query: Box<WorldQueryPreparation<Schema, Program>>,
     home: DirectoryHome,
     request: &ExecutionRequest<'_, '_>,
@@ -147,7 +147,7 @@ fn close_world_preparation<Schema: ApplicationSchemaComposition, Program>(
     }
 }
 #[inline(never)]
-fn classify_released<Schema: ApplicationSchemaComposition, Program>(
+fn classify_released<Schema: ApplicationSchemaComposition, Program: 'static>(
     outcome: ApplicationHomeCloseOutcome,
 ) -> Result<
     WorthQueryApplicationHomeOpeningClosed,

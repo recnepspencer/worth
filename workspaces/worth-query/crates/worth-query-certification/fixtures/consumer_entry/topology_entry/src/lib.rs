@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 // Threaded owner tests derive Send/Sync through nested persistent graph storage.
-#![recursion_limit = "256"]
 
 use fixture_values::PositiveLength;
 use worth_query_consumer_values as fixture_values;

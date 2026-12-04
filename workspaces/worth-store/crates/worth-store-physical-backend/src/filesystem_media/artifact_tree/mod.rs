@@ -42,8 +42,6 @@ mod storage_allocator;
 
 #[cfg(test)]
 pub(in crate::filesystem_media) use append_handle::keys_related;
-pub(in crate::filesystem_media) use append_handle::ArtifactAppendHandleCache;
-pub(in crate::filesystem_media) use read_handle::{ArtifactHandleCaches, ArtifactReadHandleCache};
 pub use artifact_append_outcome::{
     ArtifactAppendOutcome, ArtifactAppendRange, CompletedArtifactAppend,
     CompletedScheduledArtifactAppend, IndeterminateArtifactAppend, ScheduledArtifactAppendOutcome,
@@ -88,6 +86,7 @@ pub use range_write_outcome::{
     IndeterminateArtifactRangeWrite, ScheduledArtifactRangeWriteOutcome,
 };
 pub use read_allocator::ArtifactTreeReadAllocator;
+pub(in crate::filesystem_media) use read_handle::ArtifactHandleCaches;
 #[cfg(feature = "recovery-runtime-owner")]
 pub(crate) use resident_read::ArtifactTreeAllocatedReadFailure;
 pub use storage_allocator::ArtifactTreeStorageAllocator;
