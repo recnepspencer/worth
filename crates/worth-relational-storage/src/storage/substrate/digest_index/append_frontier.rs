@@ -75,15 +75,7 @@ impl DigestIndex {
         };
         let value = *value.bytes();
         key.checked_add(1).ok_or_else(invalid)?;
-        let mut node = Node {
-            key,
-            bit: 128,
-            digest: OnceLock::from(hash(1, &[&key.to_be_bytes(), &value])),
-            children: None,
-            nodes: 1,
-            _memory: None,
-        }
-        .allocate(request)?;
+        let mut node = Node::leaf(key, &value, request)?;
         for sibling in frontier.siblings.iter().rev() {
             poll(request)?;
             if sibling.parent_bit >= node.bit
