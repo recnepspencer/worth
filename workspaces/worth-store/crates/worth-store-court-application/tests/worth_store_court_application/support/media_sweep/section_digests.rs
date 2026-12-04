@@ -145,7 +145,7 @@ pub(super) fn verify_and_hash_world(
     out: &mut Sha256,
 ) -> Option<[BTreeMap<u64, [u8; 32]>; 2]> {
     const HEADER: usize = 52;
-    if world.len() < HEADER || &world[..8] != b"WWRLDCP1" {
+    if world.len() < HEADER || !world.starts_with(b"WWRLDCP1\x04\0\0\0") {
         return None;
     }
     if Sha256::digest(world).as_slice() != b.world_image_digest {
@@ -261,7 +261,29 @@ pub(super) fn verify_and_hash_world(
         hash_world_branch(p, &mut cursor, b.home, out)?;
         hash_world_image_head(p, &mut cursor, b.home, out)?;
     }
+    hash_world_mainline(p, &mut cursor, out)?;
     (cursor == p.len()).then_some([branches_digests, custody_digests])
+}
+
+fn hash_world_mainline(payload: &[u8], cursor: &mut usize, out: &mut Sha256) -> Option<()> {
+    let start = *cursor;
+    let count = read_u64(payload, cursor)?;
+    for _ in 0..count {
+        // Each row stores its commit ordinal and depth, followed by three
+        // optional pointers, each containing a commit ordinal and depth.
+        read_slice(payload, cursor, 16)?;
+        for _ in 0..3 {
+            match read_slice(payload, cursor, 1)?[0] {
+                0 => {}
+                1 => {
+                    read_slice(payload, cursor, 16)?;
+                }
+                _ => return None,
+            }
+        }
+    }
+    out.update(payload.get(start..*cursor)?);
+    Some(())
 }
 
 fn insert_world_loc(map: &mut BTreeMap<u64, [u8; 32]>, pos: u64, digest: [u8; 32]) -> Option<()> {

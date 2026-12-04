@@ -50,7 +50,7 @@ fn build_envelope(opts: EnvelopeOptions<'_>) -> Vec<u8> {
     source_payload.extend_from_slice(&cp);
     let source = framed(b"WRTHRCS1", 3, &source_payload);
 
-    let mut world_payload = vec![0u8; 229 + 48];
+    let mut world_payload = vec![0u8; 229 + 56];
     world_payload[0..4].copy_from_slice(&1u32.to_le_bytes());
     world_payload[4..20].copy_from_slice(&opts.home_id);
     if opts.fault == Fault::WorldCovDigest {
@@ -58,7 +58,7 @@ fn build_envelope(opts: EnvelopeOptions<'_>) -> Vec<u8> {
     }
     let mut world = vec![0u8; 52];
     world[..8].copy_from_slice(b"WWRLDCP1");
-    world[8..12].copy_from_slice(&1u32.to_le_bytes());
+    world[8..12].copy_from_slice(&4u32.to_le_bytes());
     world[12..20].copy_from_slice(&(world_payload.len() as u64).to_le_bytes());
     world[20..52].copy_from_slice(&Sha256::digest(&world_payload));
     if opts.fault == Fault::WorldChecksum {
