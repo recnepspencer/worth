@@ -6,7 +6,7 @@ use worth_query_host::facade::branches::{
 
 use super::*;
 
-pub(super) fn key(text: &str) -> BranchRequestKey {
+pub(crate) fn key(text: &str) -> BranchRequestKey {
     BranchRequestKey::new(text).expect("a request key")
 }
 
@@ -22,7 +22,7 @@ pub(super) fn retitled_apart(room: &Stockroom) -> Branch {
     side
 }
 
-pub(super) fn head(room: &Stockroom, branch: Branch) -> ProductRevision {
+pub(crate) fn head(room: &Stockroom, branch: Branch) -> ProductRevision {
     room.session()
         .branches()
         .observe(branch)
@@ -30,7 +30,7 @@ pub(super) fn head(room: &Stockroom, branch: Branch) -> ProductRevision {
         .revision()
 }
 
-pub(super) fn propose(
+pub(crate) fn propose(
     room: &Stockroom,
     into: Branch,
     from: Branch,
@@ -42,7 +42,7 @@ pub(super) fn propose(
         .expect("the merge is proposed")
 }
 
-pub(super) fn conflicted(outcome: ProposeOutcome<StockSchema>) -> MergeSession<StockSchema, Open> {
+pub(crate) fn conflicted(outcome: ProposeOutcome<StockSchema>) -> MergeSession<StockSchema, Open> {
     match outcome {
         ProposeOutcome::Conflicted(session) => session,
         _ => panic!("the proposal conflicts"),

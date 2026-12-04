@@ -36,6 +36,7 @@ mod range_write;
 mod range_write_outcome;
 mod read_allocator;
 mod read_handle;
+mod remove_directory;
 #[cfg(feature = "recovery-runtime-owner")]
 mod resident_read;
 mod storage_allocator;

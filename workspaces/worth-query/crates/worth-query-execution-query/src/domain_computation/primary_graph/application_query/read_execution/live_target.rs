@@ -59,6 +59,7 @@ pub fn read_live_target<
         &super::read_plan::ReadPlan::of(plan),
         &extra,
         WorthQueryApplicationReadExecutionDenialKind::TargetIdentityIndexUnavailable,
+        None,
     )?;
     let runtime = &pinned;
     let capture_indexed_selection = super::relation_field_indexes(graph, contract)

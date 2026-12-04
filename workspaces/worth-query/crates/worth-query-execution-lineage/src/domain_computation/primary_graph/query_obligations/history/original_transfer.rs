@@ -102,8 +102,12 @@ impl QueryObligationHistory {
         driver.finish_pending(medium.as_ref(), request)?;
         {
             let mut state = self.state();
-            let mut membership = token
+            // Only acknowledged publication can leave membership in flight
+            // after the original interpretation drops.
+            let shared_membership = token
                 .membership
+                .get_or_init(|| Arc::new(Mutex::new(InterpretationMembership::Local)));
+            let mut membership = shared_membership
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             match &*membership {
@@ -155,7 +159,7 @@ impl QueryObligationHistory {
             membership.begin()?;
             journal.interpretation_transfer = Some(PendingInterpretationTransfer {
                 revision: token.revision,
-                membership: Arc::clone(&token.membership),
+                membership: Arc::clone(shared_membership),
                 identity,
             });
         }

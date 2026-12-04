@@ -2,6 +2,7 @@ use crate::data::error::SignalError;
 use crate::data::graph::signal_graph::SignalGraph;
 use crate::data::handle::NodeId;
 
+mod dirty_cone;
 mod epoch_capacity;
 mod index_publication;
 mod publication_work;

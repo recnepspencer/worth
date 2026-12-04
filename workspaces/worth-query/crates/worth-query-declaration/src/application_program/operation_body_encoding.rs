@@ -120,7 +120,12 @@ pub(super) fn operation_body_record(body: &ApplicationOperationBodyProgram) -> S
             ),
         )
     };
-    peers::append(body, append_children(body, record))
+    let record = peers::append(body, append_children(body, record));
+    if body.deletes_scope() {
+        framed_record("operation-body-delete-scope-v1", [("body", record)])
+    } else {
+        record
+    }
 }
 fn append_children(body: &ApplicationOperationBodyProgram, record: String) -> String {
     let Some(creation) = body.creation().filter(|c| !c.children().is_empty()) else {

@@ -87,10 +87,9 @@ impl WorthQueryManagedGraphWorkSession {
                 return Err(WorthQueryManagedGraphWorkSessionStartDenial::BasisBranchMismatch);
             }
         };
-        let carried_product = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
-            product.observation(),
-        );
-        if !branch.admits_query_basis(basis) || selected_product != &carried_product {
+        if !branch.admits_query_basis(basis)
+            || !selected_product.matches_exact_observation(product.observation())
+        {
             return Err(WorthQueryManagedGraphWorkSessionStartDenial::BasisBranchMismatch);
         }
         Self::start(

@@ -107,6 +107,7 @@ pub fn complete_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S
                 &read,
                 None,
                 ReadInterruption::Query(plan.controls.request_scope()),
+                None,
             )
         })
         .map_err(|cause| match native_denial {

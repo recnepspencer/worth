@@ -65,6 +65,7 @@ fn exact_public_access<S, Q, P, R, A, I, C>(
         query: _,
         principal,
         scope: _,
+        scope_read: _,
         parameters: _,
         controls,
         canonical_work: _,

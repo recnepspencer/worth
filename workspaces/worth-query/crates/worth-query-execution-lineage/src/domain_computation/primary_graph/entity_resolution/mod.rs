@@ -111,7 +111,7 @@ impl WorthQueryInstalledEntityResolutionContext {
         mode: WorthQueryPrincipalResolutionMode,
     ) -> Result<WorthQueryEntityResolutionTruth<'truth>, WorthQueryEntityResolutionDenial> {
         if snapshot.runtime_instance_id() != self.relational_runtime_instance_id
-            || relational.read_truth().project_snapshot(snapshot).is_none()
+            || !relational.read_truth().snapshot_is_readable(snapshot)
         {
             return Err(entity_denial(
                 WorthQueryEntityResolutionDenialKind::Refused(
@@ -153,6 +153,66 @@ impl WorthQueryEntityResolutionTruth<'_> {
         Result<WorthQueryResolvedEntity, WorthQueryEntityResolutionDenial>,
         usize,
     ) {
+        self.resolve_with_lookup(entity, aspect, field, expected, |request| {
+            interruption_control::cancel_before_lookup_for_test();
+            self.relational
+                .index_access()
+                .execute_bounded_entity_field_lookup(request, parity(self.mode), execution)
+        })
+    }
+
+    /// Preserve the actual Native read pin when a query will use the same
+    /// exact selection again within this operation.
+    pub fn resolve_retaining_read_pin(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        entity: &str,
+        aspect: &str,
+        field: &str,
+        expected: worth_foundational::facade::AspectValue,
+    ) -> Result<
+        (
+            WorthQueryResolvedEntity,
+            worth_relational::facade::runtime::RelationalPinnedRead,
+        ),
+        WorthQueryEntityResolutionDenial,
+    > {
+        let mut pin = None;
+        let (resolved, _) = self.resolve_with_lookup(entity, aspect, field, expected, |request| {
+            interruption_control::cancel_before_lookup_for_test();
+            let (outcome, selected) = self
+                .relational
+                .index_access()
+                .execute_snapshot_field_lookup_retaining_pin(
+                    request,
+                    parity(self.mode),
+                    execution,
+                )?;
+            pin = Some(selected);
+            Ok(outcome)
+        });
+        Ok((
+            resolved?,
+            pin.expect("a successful lookup retained its Native pin"),
+        ))
+    }
+
+    fn resolve_with_lookup(
+        &self,
+        entity: &str,
+        aspect: &str,
+        field: &str,
+        expected: worth_foundational::facade::AspectValue,
+        lookup: impl FnOnce(
+            BoundedEntityFieldLookupRequest,
+        ) -> Result<
+            worth_relational::facade::indexes::BoundedEntityFieldLookupOutcome,
+            worth_relational::facade::indexes::BoundedEntityFieldLookupDenial,
+        >,
+    ) -> (
+        Result<WorthQueryResolvedEntity, WorthQueryEntityResolutionDenial>,
+        usize,
+    ) {
         let mut examined_candidate_count = 0;
         let result = (|| {
             let layout = self
@@ -184,15 +244,10 @@ impl WorthQueryEntityResolutionTruth<'_> {
                 2,
             )
             .map_err(|denial| map_index_denial(denial.kind(), field))?;
-            interruption_control::cancel_before_lookup_for_test();
-            let lookup = self
-                .relational
-                .index_access()
-                .execute_bounded_entity_field_lookup(request, parity(self.mode), execution)
-                .map_err(|denial| {
-                    examined_candidate_count = denial.examined_entry_count();
-                    map_index_denial(denial.kind(), field)
-                })?;
+            let lookup = lookup(request).map_err(|denial| {
+                examined_candidate_count = denial.examined_entry_count();
+                map_index_denial(denial.kind(), field)
+            })?;
             examined_candidate_count = lookup.examined_entry_count();
             if lookup.overflowed() || lookup.candidate_entity_ids().len() > 1 {
                 return Err(entity_denial(

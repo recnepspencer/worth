@@ -182,6 +182,10 @@ macro_rules! __worth_query_complete_feature_lowering {
         $schema.declared_operation::<<$Binding as $crate::facade::declaration::application_operation::ApplicationMutationBinding<$Schema>>::Operation>($operation)
             .application_mutation_binding::<$Binding>()
     };
+    (@declare $schema:ident, $Schema:ty, $Binding:ty, [declare_body $operation:expr]) => {
+        $schema.declared_body_operation::<<$Binding as $crate::facade::declaration::application_operation::ApplicationMutationBinding<$Schema>>::Operation>($operation)
+            .application_mutation_binding::<$Binding>()
+    };
     (@roots) => { $crate::facade::declaration::application_program::ApplicationNoOutputGraph };
     (@roots ($Binding:ty, $Delivery:ty) $($rest:tt)*) => {
         ($crate::facade::declaration::application_program::ApplicationActionOutput<$Binding, $Delivery>,

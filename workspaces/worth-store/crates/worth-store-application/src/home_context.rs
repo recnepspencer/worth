@@ -138,6 +138,7 @@ impl ReadmittedApplicationHome {
         crate::ApplicationHomeStorage {
             context: &self.context,
             relational: &self.relational,
+            world_checkpoint: None,
         }
     }
 

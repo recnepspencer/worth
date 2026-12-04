@@ -75,7 +75,7 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
     )
     .unwrap();
     serving
-        .persist_signal_overlay_page(1, &execution, &hidden)
+        .persist_signal_overlay_page(1, &execution, &hidden, || true)
         .unwrap();
     let sibling = DurableProductBranchIncarnation::from_recorded(owner, 4);
     let sibling_basis = SignalOverlayBasis::new(sibling, first_commit, schema).unwrap();
@@ -83,7 +83,7 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
     assert!(foreign.is_none());
     for slot in 1..=4 {
         serving
-            .persist_signal_overlay_page(slot, &execution, &page)
+            .persist_signal_overlay_page(slot, &execution, &page, || true)
             .expect("publish the checksum-bound leaf");
     }
     let replacement_key = OverlayEntryKey {
@@ -99,10 +99,10 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
     )
     .unwrap();
     serving
-        .persist_signal_overlay_page(2, &execution, &next)
+        .persist_signal_overlay_page(2, &execution, &next, || true)
         .unwrap();
     serving
-        .persist_signal_overlay_page(3, &execution, &replacement)
+        .persist_signal_overlay_page(3, &execution, &replacement, || true)
         .unwrap();
     drop(serving.close());
 
@@ -127,8 +127,8 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
     )
     .unwrap();
     std::fs::copy(
-        path_for(old_basis, other_scope.disclosure_scope_key, 1),
-        path_for(old_basis, scope, 5),
+        path_for(old_basis, scope, 1),
+        path_for(old_basis, other_scope.disclosure_scope_key, 5),
     )
     .unwrap();
     let path = path_for(old_basis, scope, 4);
@@ -155,7 +155,8 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
         lookup(old_basis, 1, other_scope).as_deref(),
         Some(b"hidden output".as_slice()),
     );
-    assert_eq!(lookup(old_basis, 5, key), None, "scope mismatch");
+    let mismatched_scope = lookup(old_basis, 5, other_scope);
+    assert_eq!(mismatched_scope, None, "scope mismatch");
     let mismatches = [
         OverlayEntryKey {
             node_id: NodeId::new(14, 2),
@@ -184,15 +185,16 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
     assert_eq!(mismatched_head, None, "head mismatch");
     assert_eq!(mismatched_version, None, "program mismatch");
     assert_eq!(corrupted, None, "corrupt payload");
-    admission_trace::write(
-        lookup(old_basis, 1, key).is_some(),
-        foreign.is_some(),
-        mismatched_head.is_some(),
-        mismatched_version.is_some(),
-        corrupted.is_some(),
-    );
+    admission_trace::write(admission_trace::AdmissionOutcomes {
+        exact: lookup(old_basis, 1, key).is_some(),
+        foreign: foreign.is_some(),
+        moved: mismatched_head.is_some(),
+        upgraded: mismatched_version.is_some(),
+        wrong_scope: mismatched_scope.is_some(),
+        corrupt: corrupted.is_some(),
+    });
     serving
-        .persist_signal_overlay_page(1, &execution, &replacement)
+        .persist_signal_overlay_page(1, &execution, &replacement, || true)
         .expect("build a new version of the same slot");
     assert_eq!(lookup(old_basis, 1, key).as_deref(), Some(value.as_slice()));
     assert_eq!(

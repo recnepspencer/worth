@@ -1,6 +1,11 @@
 //! New meaning selects a new portable profile; old bodies retain their historical version.
 use super::*;
+pub(super) const SCOPE_DELETION_PROFILE: u16 = 46;
+
 pub(super) fn select(body: &ApplicationOperationBodyProgram) -> u16 {
+    if body.deletes_scope() {
+        return SCOPE_DELETION_PROFILE;
+    }
     if body
         .creation()
         .into_iter()

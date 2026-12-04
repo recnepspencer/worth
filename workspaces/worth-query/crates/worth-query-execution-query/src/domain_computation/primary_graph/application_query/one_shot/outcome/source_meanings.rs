@@ -47,13 +47,12 @@ impl SourceMeanings<'_, '_, '_> {
         let mut equal = |left: &_, right: &_| self.equal(left, right, comparisons);
         for footprint in footprints {
             admit_request(self.request, self.query_name)?;
-            let selection = self.selection.clone();
             let meaning = if let Some(allocation) = self.allocation {
                 self.registry.intern_material_compared(
                     self.query,
                     self.parameters,
                     footprint,
-                    &selection,
+                    self.selection,
                     &mut equal,
                     self.execution,
                     allocation,
@@ -63,7 +62,7 @@ impl SourceMeanings<'_, '_, '_> {
                     self.query,
                     self.parameters,
                     footprint,
-                    &selection,
+                    self.selection,
                     &mut equal,
                 )
             }

@@ -76,6 +76,38 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
         Operation::declare_access(self).operation(definition)
     }
 
+    /// Registers a body action, carrying an authoring refusal to schema finalization.
+    pub fn declared_body_operation<Operation>(
+        mut self,
+        definition: impl Into<
+            Result<
+                ApplicationOperationDefinition<
+                    Schema,
+                    Operation,
+                    <Operation::InputBinding as ApplicationStructuredValueBinding>::Value,
+                >,
+                super::ApplicationOperationBodyAuthoringDenial,
+            >,
+        >,
+    ) -> Self
+    where
+        Operation: ApplicationDeclaredOperation<Schema> + 'static,
+        <Operation::InputBinding as ApplicationStructuredValueBinding>::Value: 'static,
+    {
+        match definition.into() {
+            Ok(definition) => self.declared_operation(definition),
+            Err(cause) => {
+                self.refusal.get_or_insert_with(|| {
+                    super::ApplicationSchemaDeclarationDenial::InvalidOperationBody {
+                        operation: Operation::IDENTIFIER.to_owned(),
+                        cause,
+                    }
+                });
+                self
+            }
+        }
+    }
+
     /// Registers the access `project` appends as one set, the projection
     /// `worth_query_operation!` generates: a read, program or precondition that
     /// included fragments or inline clauses repeat registers once. Repeating a

@@ -121,6 +121,7 @@ pub fn read_bounded_root_rows<
         &read,
         spent,
         ReadInterruption::Query(plan.controls.request_scope()),
+        None,
     )
 }
 
@@ -131,6 +132,7 @@ pub fn read_bounded_plan_rows(
     read: &read_plan::ReadPlan<'_>,
     spent: Option<&OneShotReadWorkObservation<'_>>,
     interruption: ReadInterruption<'_>,
+    scope_pin: Option<worth_relational::facade::runtime::RelationalPinnedRead>,
 ) -> Result<RawNonLiveKernelOutcome, WorthQueryApplicationReadExecutionDenial> {
     let pinned = pin_runtime_read(
         runtime,
@@ -139,7 +141,9 @@ pub fn read_bounded_plan_rows(
         read,
         &[],
         WorthQueryApplicationReadExecutionDenialKind::PredicateIndexUnavailable,
+        scope_pin.as_ref(),
     )?;
+    drop(scope_pin);
     read_prepared_root_rows(&pinned, execution, graph, read, spent, interruption)
 }
 
