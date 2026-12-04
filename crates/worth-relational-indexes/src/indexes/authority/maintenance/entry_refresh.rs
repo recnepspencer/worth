@@ -58,14 +58,17 @@ pub fn empty_entries(
         }
     }
 }
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch;
 
-pub fn update_entries(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn update_entries(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     definition: &DerivedIndexDefinition,
     entries: &mut DerivedIndexEntries,
     changes: &ChangeRouting,
     before: Option<&IndexRootView>,
     after: &IndexRootView,
+    aggregate_touches: Option<&mut Vec<RelationalDescriptiveTouch>>,
     work: &mut MaintenanceWork,
 ) -> Result<bool, DerivedIndexMaintenanceDenialKind> {
     match (&definition.kind, entries) {
@@ -97,7 +100,13 @@ pub fn update_entries(
             let contract = super::incoming_relation_aggregate::Contract::from_kind(kind)
                 .expect("matched aggregate definition");
             super::incoming_relation_aggregate::refresh(
-                execution, entries, contract, changes, before, after, work,
+                execution,
+                entries,
+                contract,
+                changes,
+                (before, after),
+                aggregate_touches.map(|touches| (definition.index_id, touches)),
+                work,
             )
         }
         (DerivedIndexKind::RelationJoin(join), DerivedIndexEntries::RelationJoin(entries)) => {

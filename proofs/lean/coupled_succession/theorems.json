@@ -103,6 +103,10 @@
     {
       "name": "CoupledSuccession.MultiChainGap.stale_guard_refuses",
       "type": "¬ CoupledSuccession.WellGuarded CoupledSuccession.noneStore CoupledSuccession.MultiChainGap.steps"
+    },
+    {
+      "name": "CoupledSuccession.Retraction.successor_observation_is_independent",
+      "type": "∀ {Answer : Type} (observe : CoupledSuccession.Store → Answer) (base : CoupledSuccession.Store) (written cascades : CoupledSuccession.Dom) (own intervening : CoupledSuccession.Eff), CoupledSuccession.Sub own.dom (CoupledSuccession.unionDom written cascades) → CoupledSuccession.Disj intervening.dom (CoupledSuccession.unionDom written cascades) → observe (CoupledSuccession.retract base (CoupledSuccession.unionDom written cascades) (CoupledSuccession.apply intervening (CoupledSuccession.apply own base))) = observe (CoupledSuccession.apply intervening base)"
     }
   ]
 }

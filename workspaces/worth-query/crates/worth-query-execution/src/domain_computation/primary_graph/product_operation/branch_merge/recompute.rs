@@ -74,12 +74,13 @@ impl WorthQueryAffectedOutput {
 }
 
 /// A retained output of the target, and what it consumed.
-struct Retained {
-    family: usize,
-    source: EntityId,
+pub(super) struct Retained {
+    pub(super) family: usize,
+    pub(super) source: EntityId,
     settlement: Arc<RecordedSettlementIdentity>,
     consumed: Vec<Arc<RecordedSettlementIdentity>>,
-    moved: bool,
+    pub(super) moved: bool,
+    pub(super) facts: crate::domain_computation::primary_graph::output_lineage::RetainedSourceFacts,
 }
 
 /// The outputs of `families` the target has to derive again: each it retains whose
@@ -123,7 +124,8 @@ pub fn affected_outputs<Schema: ApplicationSchema>(
                 answers.push(WorthQueryAffectedOutput { family, key });
             }
         };
-        for at in affected(&retained) {
+        let moved: Vec<_> = retained.iter().map(|output| output.moved).collect();
+        for at in affected(&retained, &moved) {
             let (family, source) = (retained[at].family, retained[at].source);
             let (kind, key) = &keys[family];
             // The record of an output may be gone from the target.
@@ -155,7 +157,7 @@ pub fn affected_outputs<Schema: ApplicationSchema>(
 }
 
 /// Every output of `families` the target retains.
-fn retained<Schema: ApplicationSchema>(
+pub(super) fn retained<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
@@ -210,6 +212,7 @@ fn retained<Schema: ApplicationSchema>(
                             .map(|consumed| Arc::clone(consumed.identity()))
                             .collect(),
                         moved,
+                        facts: candidate.observed_source_facts,
                     });
                 }
             }
@@ -222,7 +225,7 @@ fn retained<Schema: ApplicationSchema>(
 }
 
 /// The positions of the outputs to derive again, each after those it consumed.
-fn affected(retained: &[Retained]) -> Vec<usize> {
+pub(super) fn affected(retained: &[Retained], moved: &[bool]) -> Vec<usize> {
     let positions: BTreeMap<_, _> = retained
         .iter()
         .enumerate()
@@ -238,6 +241,5 @@ fn affected(retained: &[Retained]) -> Vec<usize> {
                 .collect()
         })
         .collect();
-    let moved: Vec<bool> = retained.iter().map(|output| output.moved).collect();
-    selected_in_order(&moved, &parents)
+    selected_in_order(moved, &parents)
 }

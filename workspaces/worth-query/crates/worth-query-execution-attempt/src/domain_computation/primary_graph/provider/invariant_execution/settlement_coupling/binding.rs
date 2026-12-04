@@ -21,7 +21,10 @@ pub fn bind_settlement_coupling(
     execution: &ExecutionRequest<'_, '_>,
     installed: &RelationalInstalledApplicationPublicationAuthority,
     transaction: BranchBoundRelationalTransaction,
-    sources: &[worth_relational::facade::identity::EntityId],
+    sources: (
+        &[worth_relational::facade::identity::EntityId],
+        &[worth_relational::facade::identity::EntityId],
+    ),
     coupling: worth_proof::AdmittedSettlementCoupling,
 ) -> Result<RelationalAuthoredCoupledTransaction, TransactionCommitError> {
     let owners = runtime.readmit_settlement_coupled_owners(

@@ -34,6 +34,16 @@ mod inline_capability_tests;
 /// access is still declared on the schema.
 #[macro_export]
 macro_rules! worth_query_operation {
+    (@recurring $vis:vis $Operation:ident for $Schema:ty, input $InputBinding:path;
+        authorization { $($authorization:tt)* }; write_markers $markers:path;
+        access { $($access:tt)* }
+    ) => {
+        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding);
+        $crate::__worth_query_operation_access_flatten!([] { $($access)* }
+            (@recurring ($Operation for $Schema, input $InputBinding;) [$markers] { $($authorization)* })
+            ()
+        );
+    };
     (@generic_action $header:tt [$Schema:ty]; access { $($access:tt)* }) => {
         $crate::__worth_query_operation_access_flatten!([] { $($access)* }
             (@generic_action $header [$Schema];) ()

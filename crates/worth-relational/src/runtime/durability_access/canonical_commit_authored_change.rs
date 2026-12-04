@@ -309,7 +309,8 @@ impl Touched {
                 Touch::AspectRevision { .. }
                 | Touch::AdjacencyRevision { .. }
                 | Touch::IndexMembership { .. }
-                | Touch::IndexDefinition { .. } => continue,
+                | Touch::IndexDefinition { .. }
+                | Touch::AggregateTarget { .. } => continue,
             };
             touched.kinds.insert(record, kind);
         }

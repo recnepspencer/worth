@@ -122,6 +122,7 @@ impl CanonicalCommitEnvelopeDraft {
         let envelope = CanonicalCommitEnvelope {
             original_inputs: Default::default(),
             live_managed_source_history: Default::default(),
+            aggregate_touches: Default::default(),
             decoded_bytes: None,
             decoded_memory: None,
             control_allocation: None,

@@ -76,7 +76,6 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         };
         touch_projection::pin_chain_overlay(
             execution,
-            &self.mutation.state,
             part,
             &self.indexes,
             super::succession::indexes::MemberId::Part(index),

@@ -128,14 +128,13 @@ impl<'r> NativeProjectionRead<'r> {
         let Self::Committed(runtime, recorder) = self else {
             return Err(Denial::IndexUnavailable);
         };
-        let observed = runtime
+        let aggregate = runtime
             .index_access()
-            .incoming_relation_aggregate_observation(execution, snapshot, index, target)?;
-        let value = observed.aggregate();
+            .incoming_relation_aggregate(execution, snapshot, index, target)?;
         if let Some(recorder) = recorder {
-            recorder.incoming_aggregate(relation, observed);
+            recorder.incoming_aggregate(relation, index, target);
         }
-        Ok(value)
+        Ok(aggregate)
     }
 
     /// The recorder of a read whose dependencies the caller wants.

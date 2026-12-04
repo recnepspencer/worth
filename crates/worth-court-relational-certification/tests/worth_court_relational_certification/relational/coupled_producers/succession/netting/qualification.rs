@@ -1,5 +1,5 @@
 //! C-14: a successor part's append touches report what superseding its
-//! predecessor changed (#119 §3.7 H-Q); prior touches stay exact.
+//! predecessor changed. The overlay certifies the live records.
 use super::*;
 
 #[test]
@@ -16,7 +16,7 @@ fn a_successor_parts_touches_include_its_superseded_rounds_and_their_inverses() 
             .pin_chain(execution, 0)?
             .coupled_chain_overlay()
             .expect("chain pin")
-            .prior_touches()
+            .records()
             .to_vec();
         *seen.borrow_mut() = Some((touches, prior));
         Ok(())
@@ -32,22 +32,16 @@ fn a_successor_parts_touches_include_its_superseded_rounds_and_their_inverses() 
         touches.contains(&ValidatedMutationTouch::DeleteEntity { kind }),
         "the dropped x: {touches:?}"
     );
-    assert!(
-        !prior.iter().any(|touch| matches!(
-            touch,
-            ValidatedMutationTouch::UnrepresentableEntityMutation { .. }
-                | ValidatedMutationTouch::UnrepresentableRelationMutation { .. }
-        )),
-        "prior touches stay exact: {prior:?}"
-    );
+    assert_eq!(prior.len(), 1, "only the surviving y: {prior:?}");
+    assert!(matches!(
+        prior[0],
+        worth_relational::facade::transactions::RecordRef::Entity(_)
+    ));
 }
 
-/// A chain that only creates: its overlay's prior touches are the exact
-/// touches of its rounds, never the kind inverses H-Q adds to the append
-/// touches. A synthetic delete there made Query compare a served relation
-/// list's residue at round 3 and refuse a false `PriorEffectRead`.
+/// The retraction certificate contains every live record the creation wrote.
 #[test]
-fn a_creating_chains_prior_touches_carry_no_retraction_inverses() {
+fn a_creating_chains_retraction_certificate_names_its_live_records() {
     let seen = RefCell::new(Vec::new());
     run(false, &|world, execution, candidate| {
         for value in ["1", "2", "3"] {
@@ -68,7 +62,7 @@ fn a_creating_chains_prior_touches_carry_no_retraction_inverses() {
                 .pin_chain(execution, 0)?
                 .coupled_chain_overlay()
                 .expect("chain pin")
-                .prior_touches()
+                .records()
                 .to_vec();
             let append = candidate
                 .part_append_touches(execution, 0)?
@@ -81,20 +75,20 @@ fn a_creating_chains_prior_touches_carry_no_retraction_inverses() {
     .unwrap();
     let (kind, link_kind) = (KindId(1), LINK);
     for (round, (prior, append)) in seen.into_inner().into_iter().enumerate() {
-        assert!(
-            prior.contains(&ValidatedMutationTouch::CreateEntity { kind })
-                && prior.contains(&ValidatedMutationTouch::LinkRelation { kind: link_kind }),
-            "round {}: {prior:?}",
-            round + 1
+        use worth_relational::facade::transactions::RecordRef;
+        assert_eq!(
+            prior
+                .iter()
+                .filter(|record| matches!(record, RecordRef::Entity(_)))
+                .count(),
+            2
         );
-        assert!(
-            !prior.iter().any(|touch| matches!(
-                touch,
-                ValidatedMutationTouch::DeleteEntity { .. }
-                    | ValidatedMutationTouch::UnlinkRelation { .. }
-            )),
-            "round {}: no synthetic inverse in prior touches: {prior:?}",
-            round + 1
+        assert_eq!(
+            prior
+                .iter()
+                .filter(|record| matches!(record, RecordRef::Relation(_)))
+                .count(),
+            1
         );
         // H-Q stays on the append touches of every successor round (C-14).
         let inverse = append.contains(&ValidatedMutationTouch::DeleteEntity { kind })

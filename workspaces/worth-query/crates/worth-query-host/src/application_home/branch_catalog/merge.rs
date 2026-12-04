@@ -2,9 +2,9 @@
 
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryDerivedOutput, WorthQueryDisclosureScope, WorthQueryMergeOutcome,
-    WorthQueryMergePreview, WorthQueryMergeResolutions, WorthQueryMergeReview,
-    WorthQueryPreviewOutcome, WorthQuerySemanticDiff,
+    WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
+    WorthQueryMergeResolutions, WorthQueryMergeReview, WorthQueryPreviewOutcome,
+    WorthQuerySemanticDiff,
 };
 use worth_query_execution::facade::{
     application_home_integration::{
@@ -18,7 +18,7 @@ use worth_store_application::HomeCommitProvenanceKind;
 
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
-use super::recomputation::{remaining_derived, Owed, RecomputedOutput, RecomputedOutputs};
+use super::recomputation::{RecomputedOutput, RecomputedOutputs};
 use super::{BranchAbility, BranchDenial, CommitId, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -32,8 +32,7 @@ pub enum MergeOutcome {
     Conflicted(WorthQueryMergePreview),
     /// `revision` is the target's once the outputs the merge moved were derived
     /// again: the revision a next move of it expects. `commit` is the merge
-    /// commit itself, as disclosed, which reverting the merge names: the outputs
-    /// derived again after it are commits of their own. It is absent only where
+    /// commit itself, as disclosed, with the recomputed outputs. It is absent only where
     /// the target's history could not be read once the merge had settled.
     Merged {
         revision: ProductRevision,
@@ -50,26 +49,6 @@ impl MergeOutcome {
             Self::Merged { recomputed, .. } => recomputed.recomputed(),
             Self::AlreadyCurrent | Self::Conflicted(_) => &[],
         }
-    }
-
-    fn deriving_again<P: InstallableProgram>(
-        mut self,
-        branches: &SessionBranches<'_, '_, P>,
-        into: WorthQueryProductBranch,
-        remaining: Vec<WorthQueryDerivedOutput>,
-    ) -> Self {
-        if let Self::Merged {
-            revision,
-            recomputed,
-            ..
-        } = &mut self
-        {
-            let already = std::mem::take(recomputed);
-            let owed = Owed::Drafted(remaining);
-            *recomputed = branches.derive_remaining(into, owed, already);
-            *revision = recomputed.settled_revision().unwrap_or(*revision);
-        }
-        self
     }
 }
 
@@ -203,16 +182,12 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         from: WorthQueryProductBranch,
         review: &WorthQueryMergeReview,
     ) -> Result<MergeOutcome, BranchDenial> {
-        let mut remaining = Vec::new();
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
             operation.audited(BranchAuditOperation::Merge, label, || {
-                let (outcome, owed) = operation.merge_reviewed(into, from, review)?;
-                remaining = owed;
-                Ok(outcome)
+                operation.merge_reviewed(into, from, review)
             })
         })
-        .map(|outcome| outcome.deriving_again(self, into, remaining))
     }
 
     /// Apply again, under new identities, the merge into `into` that the revert
@@ -225,7 +200,6 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         expected: ProductRevision,
         undo_commit: &CommitId,
     ) -> Result<MergeOutcome, BranchDenial> {
-        let mut remaining = Vec::new();
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
             operation.audited(BranchAuditOperation::Merge, label, || {
@@ -237,12 +211,9 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 if target.reference_generation().get() != expected.get() {
                     return Err(BranchDenial::Moved);
                 }
-                let (outcome, owed) = operation.reapply_undone(&target, undo_commit)?;
-                remaining = owed;
-                Ok(outcome)
+                operation.reapply_undone(&target, undo_commit)
             })
         })
-        .map(|outcome| outcome.deriving_again(self, into, remaining))
     }
 }
 
@@ -252,7 +223,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         into: WorthQueryProductBranch,
         from: WorthQueryProductBranch,
         review: &WorthQueryMergeReview,
-    ) -> Result<(MergeOutcome, Vec<WorthQueryDerivedOutput>), BranchDenial> {
+    ) -> Result<MergeOutcome, BranchDenial> {
         self.admit_merge_authority()?;
         review.check_branches(into, from)?;
         // One movement of a target at a time: an approval or promotion that
@@ -291,9 +262,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         .map(|settlement| self.after_settlement(settlement))
         .map_err(BranchDenial::Merge)?;
         Ok(match merged {
-            WorthQueryMergeOutcome::AlreadyCurrent => (MergeOutcome::AlreadyCurrent, Vec::new()),
+            WorthQueryMergeOutcome::AlreadyCurrent => MergeOutcome::AlreadyCurrent,
             WorthQueryMergeOutcome::Conflicted(preview) => {
-                (MergeOutcome::Conflicted(self.impacted(preview)), Vec::new())
+                MergeOutcome::Conflicted(self.impacted(preview))
             }
             WorthQueryMergeOutcome::Merged {
                 revision,
@@ -305,17 +276,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = source.selected_commit().ordinal();
                 self.record_provenance(branch, revision, HomeCommitProvenanceKind::Merge, origin);
-                let remaining = remaining_derived(merged.derived_outputs(), &recomputed);
                 let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
-                (
-                    MergeOutcome::Merged {
+                MergeOutcome::Merged {
                         revision,
                         commit: self.disclose_at(into, revision),
                         merged,
                         recomputed,
-                    },
-                    remaining,
-                )
+                }
             }
         })
     }

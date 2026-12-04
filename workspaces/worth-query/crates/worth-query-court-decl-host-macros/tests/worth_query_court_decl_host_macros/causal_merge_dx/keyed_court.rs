@@ -53,9 +53,7 @@ fn a_part_both_branches_added_has_its_source_footprint_derived_by_key() {
     assert_eq!(keys, [&AspectValue::UInt64(4)], "{recomputed:?}");
     assert!(recomputed.is_complete(), "{recomputed:?}");
     assert_eq!(footprint(&session, 4), Some(3 * 5));
-    // The merge derived main's footprint for the first time, so it settles on
-    // the next demand as the side's did.
-    assert_eq!(measure(&workshop, &session, 4), 1);
+    // The first demand after the merge finds the footprint already current.
     assert_eq!(
         measure(&workshop, &session, 4),
         0,

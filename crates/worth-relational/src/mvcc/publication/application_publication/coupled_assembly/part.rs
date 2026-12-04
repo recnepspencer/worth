@@ -83,7 +83,6 @@ impl RelationalAuthoredCoupledCandidate<'_> {
             head_journal,
             head_ordinal,
             scope,
-            prior_touches: Vec::new(),
             last_superseded: Vec::new(),
             batches: first_batch..self.transaction.batches().len(),
             superseded: Vec::new(),

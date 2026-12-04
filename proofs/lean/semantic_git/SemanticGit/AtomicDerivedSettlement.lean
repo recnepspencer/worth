@@ -1,3 +1,13 @@
+/-
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/plan.rs:100-172 sha256:52d03966b8d1838d571f2b475dc83e124c9db192ac6f19608d3d6a7f8f0e03c6
+-/
+
+/-
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/synchronous_outputs/wave.rs:296-363 sha256:b42d7b7b95b4bcfd8111519d632231ee6b8b515df721344d2c9ef27a8f640be0
+-/
+
+import SemanticGit.CausalMergeSoundness
+
 /-!
 A single admitted settlement, relative to the target's previous head.
 World commits both row groups together. Query cutover can be interrupted after
@@ -8,10 +18,10 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/do
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/application_attempt_state/commit_preparation/relational_commit/commit_execution/settlement_publication/completion.rs:69-94 sha256:397bc6a2bfe5203c38e42a851df4af6b3d2c08805093d53ff8bcafe95e119e52
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/pending_application_publication/settlement.rs:130-175 sha256:e23a27def6788380ce102995421737cf8993773371256cb588bd7e4fc99b38bc
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/ports/predicate_retirement.rs:19-37 sha256:818b7153003f9bc852868445707a7c200941e0e4b67f2a6aadb1328c357e478a
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:151-183 sha256:6877d24e4382f244df778552645fae5edfaccbbd18c742a20eb19304dfe37ae9
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:192-207 sha256:a5ca249d0fce2b3843e408b4118fed504c82bc14c54d0e8ce8e90d10dada9508
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:233-260 sha256:ecafb5f94f26bea237803028aa7de03bbaf84387a95bbb7bc7cd7faff3a350fc
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:139-162 sha256:070d6e7874b5968fc3d8553b450e1893475ca72368499bc75329b216c222ef93
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:150-182 sha256:6877d24e4382f244df778552645fae5edfaccbbd18c742a20eb19304dfe37ae9
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:191-206 sha256:a5ca249d0fce2b3843e408b4118fed504c82bc14c54d0e8ce8e90d10dada9508
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:232-259 sha256:ecafb5f94f26bea237803028aa7de03bbaf84387a95bbb7bc7cd7faff3a350fc
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:146-182 sha256:8be3a8c4eba57d34fdd24a6702ff160ffd081b7145b801d44ff8da0dcdff63ce
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/provider/branch_commit_coordination.rs:26-31 sha256:3b6d0c0111a7552d9870ba41a9cb497f3dc0e016956ca0bf117af88e0ab3da32
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/provider/branch_commit_coordination.rs:128-139 sha256:3b53faa04f73500259649b700daecf726446eab93f8e0054aa2732042a0ff9cf
 -/
@@ -81,5 +91,31 @@ theorem wakes_require_release (p : Publication) (fresh : p.cutover ≠ .notified
     (wake p).cutover = .notified ↔ p.cutover = .released := by
   cases p with
   | mk commit cutover => cases cutover <;> simp_all [wake]
+
+/-- Assemble the selected lineage in dependency order, then move the target
+    once. If a selected producer refuses, the branch still holds its parent. -/
+def settleSelected (parent : Nat) (authored : List Nat) (moved : List Bool)
+    (dependencies : List (List Nat)) (prepare : List Bool → Option (List Nat)) :
+    Option Publication :=
+  (CausalMergeSoundness.selectedInOrder moved dependencies).bind fun selected =>
+    attempt parent authored (prepare selected)
+
+theorem transitive_settlement_moves_once
+    (parent : Nat) (authored derived : List Nat) (moved selected : List Bool)
+    (dependencies : List (List Nat)) (prepare : List Bool → Option (List Nat))
+    (ordered : CausalMergeSoundness.selectedInOrder moved dependencies = some selected)
+    (allPrepared : prepare selected = some derived) :
+    ∃ published, settleSelected parent authored moved dependencies prepare = some published ∧
+      (resume published).commit = ⟨parent, authored, derived⟩ ∧
+      head parent (some (resume published)) = parent + 1 := by
+  simp [settleSelected, ordered, allPrepared, attempt, resume, head]
+
+theorem transitive_refusal_preserves_parent
+    (parent : Nat) (authored : List Nat) (moved selected : List Bool)
+    (dependencies : List (List Nat)) (prepare : List Bool → Option (List Nat))
+    (ordered : CausalMergeSoundness.selectedInOrder moved dependencies = some selected)
+    (refused : prepare selected = none) :
+    head parent (settleSelected parent authored moved dependencies prepare) = parent := by
+  simp [settleSelected, ordered, refused, attempt, head]
 
 end SemanticGit.AtomicDerivedSettlement

@@ -49,6 +49,7 @@ pub enum FactPostingKey {
         path: CanonicalFieldPath,
         key: AuthoritativeFieldComparisonKey,
     },
+    AggregateTarget(DerivedIndexId, EntityId),
     IndexDefinition(DerivedIndexId),
     /// A committed lineage event ended, split, merged away, replaced or
     /// restored from this lineage.

@@ -16,6 +16,14 @@ pub(super) struct Settling {
 }
 
 impl<S: ApplicationSchema> SynchronousOutputWave<S> {
+    pub(super) fn consumes_fresh(&self, i: usize) -> bool {
+        self.tasks[i].prerequisites.iter().any(|supplier| {
+            self.tasks[self.canonical(*supplier)]
+                .parent()
+                .is_some_and(|parent| parent.fresh)
+        })
+    }
+
     /// Defer `consumers` of reopened task `i` until it derives again. A task
     /// reopened again before then keeps the output its consumers read.
     pub(super) fn defer_consumers(

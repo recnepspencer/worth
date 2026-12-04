@@ -5,7 +5,7 @@ use crate::branch::indexes::data::DerivedIndexEntries;
 use crate::contracts::identity::data::EntityId;
 use crate::contracts::indexes::data::definition::{DerivedIndexId, DerivedIndexKind};
 use crate::contracts::indexes::data::incoming_relation_aggregate::{
-    IncomingRelationAggregateDenial as Denial, IncomingRelationAggregateObservation,
+    IncomingRelationAggregate, IncomingRelationAggregateDenial as Denial,
 };
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 
@@ -15,7 +15,7 @@ pub fn lookup(
     execution: &ExecutionRequest<'_, '_>,
     index: DerivedIndexId,
     target: EntityId,
-) -> Result<IncomingRelationAggregateObservation, Denial> {
+) -> Result<IncomingRelationAggregate, Denial> {
     execution
         .consult()
         .map_err(|stop| Denial::Execution(stop.into()))?;
@@ -36,12 +36,12 @@ pub fn lookup(
         .run_native_with_checkpoint(|context| {
             let comparisons = u64::from(entries.len().checked_ilog2().unwrap_or(0)) + 1;
             result = Some(context.checkpoint(comparisons).map(|()| {
-                IncomingRelationAggregateObservation::from_index_entry(
-                    index,
-                    target,
-                    entries.get(&target).and_then(|rows| rows.retain_row(0)),
-                    *op,
-                )
+                entries
+                    .get(&target)
+                    .and_then(|rows| rows.get(0))
+                    .copied()
+                    .unwrap_or_default()
+                    .evaluate(*op)
             }));
         })
         .map_err(|stop| Denial::Execution(stop.into()))?;

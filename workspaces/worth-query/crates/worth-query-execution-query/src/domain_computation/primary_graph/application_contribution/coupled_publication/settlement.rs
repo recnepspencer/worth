@@ -165,3 +165,39 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         }
     }
 }
+
+impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
+    pub(in crate::domain_computation::primary_graph::application_contribution) fn settlement_admits_route(
+        &self,
+        route: impl FnOnce() -> Result<SettlementRoute, synchronous_outputs::SynchronousOutputFailure>,
+    ) -> Result<bool, synchronous_outputs::SynchronousOutputFailure> {
+        if self.settlement_demands.is_none() {
+            return Ok(true);
+        }
+        Ok(self.settlement_roster.binary_search(&route()?).is_ok())
+    }
+
+    pub(in crate::domain_computation::primary_graph::application_contribution) fn settlement_consumes_fresh(
+        &self,
+        fresh: bool,
+    ) {
+        self.settlement_consumed_fresh.set(fresh);
+    }
+
+    pub(super) fn prepare_settlement_outputs(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        before: &worth_relational::facade::runtime::RelationalPinnedRead,
+        candidate: &mut RelationalAuthoredCoupledCandidate<'_>,
+    ) -> Result<bool, CoupledSourceReadStop> {
+        let Some(plan) = self.settlement_demands else {
+            return Ok(false);
+        };
+        let roots = plan(execution, candidate)?;
+        let roots = roots.iter().collect::<Vec<_>>();
+        synchronous_outputs::CapturedSynchronousOutputs::assemble(
+            &roots, self, execution, before, candidate,
+        )?;
+        Ok(true)
+    }
+}

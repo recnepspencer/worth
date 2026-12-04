@@ -1,8 +1,9 @@
--- proof-mirror: crates/worth-relational-contracts/src/indexes/data/incoming_relation_aggregate.rs:58-68 sha256:f8f3469c68673bb9990671384f149dfbe7e021ad21921ef8b6db8af35a8062a5
--- proof-mirror: crates/worth-relational-indexes/src/indexes/access/incoming_relation_aggregate.rs:39-47 sha256:d51671ba2f2c15b5405a767a9c93c0df672c62d5b4d3ce9f64bd94999dc4c1d4
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/footprint.rs:68-78 sha256:a851352e58b15770006d7cd14e444f918e7fa86c0b7ffc2a98c7f3c700c25762
--- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate.rs:138-156 sha256:8e23c4b31903c55c6abbc7c6c0f37f34b4495761b5f14a6566f8f10561aea018
--- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/deltas.rs:202-237 sha256:943247629f119213068dfaa94375cda1e2d693c296f7bf795e42805438a06d69
+/-
+proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/deltas.rs:120-187 sha256:77f15aa8b8675af6e9341239bff6430577852adcdb9ce85e6d25b7536857a44f
+proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:51-90 sha256:500678a03aed27bfb30f7e9bac68813a89128b07acc2dac158eaf0984ed95c63
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/footprint.rs:65-71 sha256:d69c5c3471e9d760625f87fe6022d7c3d0d25cefa5a60c0a2a62bc2c28e018a3
+-/
+
 /-
 The target state is the componentwise total of its live contributions. A
 contribution carries either one signed value (or one count), one ambiguity
@@ -95,31 +96,54 @@ theorem exclusive_pays_only_one_edge (edge only : Nat) (contribution : Summary)
     (SourcePosture.exclusive only contribution).row edge qualifies = ⟨0, 0, 0, 0⟩ := by
   simp [SourcePosture.row, unrelated]
 
-/- An indexed read retains the immutable row it consulted. Row identities
-   model allocation identity while retained. An absent row has identity none.
-   Both the selected index and the target participate in the address. -/
+/-- Native values identify one target contribution, including refusal state. -/
+abbrev Row := Nat × Summary
 abbrev Address := Nat × Nat
 
-structure EntryObservation where
-  address : Address
-  row : Option Nat
-  answer : Int × Int
+def changedTargets (before after : Option Row) : List Nat :=
+  if before = after then []
+  else match before, after with
+  | none, none => []
+  | some prior, none => [prior.1]
+  | none, some next => [next.1]
+  | some prior, some next =>
+      if prior.1 = next.1 then [prior.1] else [prior.1, next.1]
 
-def EntryObservation.matches (kept selected : EntryObservation) : Prop :=
-  kept.address = selected.address ∧ kept.answer = selected.answer ∧ kept.row = selected.row
+def postings (index : Nat) (before after : Option Row) : List Address :=
+  (changedTargets before after).map (fun target => (index, target))
 
-theorem reuse_preserves_selected_answer (kept selected : EntryObservation)
-    (reusable : kept.matches selected) : kept.answer = selected.answer :=
-  reusable.2.1
+/-- The footprint intersects a target address for every changed old or new
+    contribution. A field edit keeps the address while changing its row. -/
+theorem mutation_posts_affected_target (index target : Nat) (before after : Option Row)
+    (changed : before ≠ after)
+    (affected : before.map Prod.fst = some target ∨ after.map Prod.fst = some target) :
+    (index, target) ∈ postings index before after := by
+  cases before <;> cases after <;> simp_all [postings, changedTargets]
+  rename_i prior next
+  by_cases same : prior.1 = next.1 <;> simp_all [eq_comm]
 
-theorem changed_entry_refuses_reuse (kept selected : EntryObservation)
-    (replaced : kept.row ≠ selected.row) : ¬ kept.matches selected :=
-  fun reusable => replaced reusable.2.2
+def cacheHit (observed : Address) (span : List (List Address)) : Prop :=
+  observed ∉ span.flatten
 
-theorem other_scope_preserves_entry (entries : Address → EntryObservation)
-    (written selected : Address) (replacement : EntryObservation) (different : selected ≠ written) :
-    (entries selected).matches ((fun coordinate =>
-      if coordinate = written then replacement else entries coordinate) selected) := by
-  simp [different, EntryObservation.matches]
+theorem affected_target_invalidates_span
+    (index target : Nat) (before after : Option Row) (earlier later : List (List Address))
+    (changed : before ≠ after)
+    (affected : before.map Prod.fst = some target ∨ after.map Prod.fst = some target) :
+    ¬ cacheHit (index, target) (earlier ++ [postings index before after] ++ later) := by
+  intro reusable
+  apply reusable
+  simp only [List.flatten_append, List.flatten_cons, List.flatten_nil,
+    List.append_nil, List.mem_append]
+  exact Or.inl (Or.inr (mutation_posts_affected_target index target before after changed affected))
+
+/-- A write and its inverse are two invalidations even when the answer returns
+    to its original value before the next reader. -/
+theorem aba_refuses_reuse (index target : Nat) (first second : Summary) (changed : first ≠ second) :
+    ¬ cacheHit (index, target)
+      [postings index (some (target, first)) (some (target, second)),
+       postings index (some (target, second)) (some (target, first))] := by
+  apply affected_target_invalidates_span index target _ _ [] [_]
+  · simpa
+  · exact Or.inl rfl
 
 end IncomingRelationAggregate

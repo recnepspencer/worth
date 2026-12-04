@@ -198,7 +198,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         let basis = product.relational_basis().observation().commit_id();
         if kept.basis != basis {
             let holds = self.graph.with_runtime(execution, |runtime| {
-                kept.holds_at(execution, runtime, basis, Some(product.relational_basis()))
+                kept.holds_at(execution, runtime, basis)
             });
             if !holds {
                 return None;

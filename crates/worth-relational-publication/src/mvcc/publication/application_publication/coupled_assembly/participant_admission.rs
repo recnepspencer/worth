@@ -61,9 +61,7 @@ pub fn admit_posture(
         return Err(foreign());
     }
     // A settlement admits writers only for the sources its coupling named.
-    if let Some(sources) = binding.owners.source.settlement_sources()
-        && sources.binary_search(&subject).is_err()
-    {
+    if !binding.owners.source.admits_settlement_source(subject) {
         return Err(reject_extra_owner(
             &binding.owners,
             subject,

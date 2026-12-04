@@ -1,3 +1,8 @@
+/-
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/application_attempt_state/successor_independence.rs:28-75 sha256:f5817731f0e24d828e1e92d8f7fac34dc273df6c7ebbd084772bf02b058385f1
+proof-mirror: crates/worth-relational-publication/src/mvcc/publication/application_publication/coupled_assembly/touch_projection.rs:114-178 sha256:e2dd925c57d2b9cb1a25d2b5b6f42388bf6c1d4afbbc92b431ec5487782bba97
+-/
+
 import CoupledSuccession.Model
 
 /-!
@@ -37,5 +42,17 @@ theorem view_eq_retracted :
     ∀ (b : Store) (w : Dom) (e f : Eff), Sub e.dom w → Disj f.dom w →
       overlay b w (apply f (apply e b)) = apply f b :=
   retract_cancels_chain_beside_foreign
+
+/-- The retired relations must be in the certified write set just like
+    directly-written entities or relation fields. Foreign writes survive in
+    the image from which the successor takes its actual observation. -/
+theorem successor_observation_is_independent {Answer : Type}
+    (observe : Store → Answer) (base : Store) (written cascades : Dom)
+    (own intervening : Eff)
+    (coverage : Sub own.dom (unionDom written cascades))
+    (separate : Disj intervening.dom (unionDom written cascades)) :
+    observe (retract base (unionDom written cascades) (apply intervening (apply own base))) =
+      observe (apply intervening base) := by
+  rw [retract_cancels_chain_beside_foreign base _ own intervening coverage separate]
 
 end CoupledSuccession.Retraction

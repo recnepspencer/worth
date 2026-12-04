@@ -124,7 +124,8 @@ impl TouchedRecord {
             Touch::AspectRevision { .. }
             | Touch::AdjacencyRevision { .. }
             | Touch::IndexMembership { .. }
-            | Touch::IndexDefinition { .. } => None,
+            | Touch::IndexDefinition { .. }
+            | Touch::AggregateTarget { .. } => None,
         }
     }
 

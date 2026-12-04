@@ -88,6 +88,7 @@ impl RecordedOutputPublication {
         let CanonicalCoupledAuthoredSources::Settlement {
             sources,
             body_commands,
+            ..
         } = &event.sources
         else {
             return Ok(());
@@ -233,8 +234,15 @@ fn validate_authored_births(
 /// The first settlement source or the authored prefix for a coupled group.
 fn coupled_subject(sources: &CanonicalCoupledAuthoredSources) -> Option<EntityId> {
     match sources {
+        CanonicalCoupledAuthoredSources::Settlement {
+            sources,
+            dependent_sources,
+            ..
+        } => sources
+            .first()
+            .or_else(|| dependent_sources.first())
+            .copied(),
         CanonicalCoupledAuthoredSources::Edit { sources }
-        | CanonicalCoupledAuthoredSources::Settlement { sources, .. }
         | CanonicalCoupledAuthoredSources::MemberEditRetirement { sources, .. }
         | CanonicalCoupledAuthoredSources::MemberEditRestoration { sources, .. } => {
             sources.first().copied()

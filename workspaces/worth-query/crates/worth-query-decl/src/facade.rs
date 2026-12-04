@@ -124,6 +124,8 @@ pub use worth_query_declaration::{
 /// [Build an Application](https://github.com/recnepspencer/worth/blob/master/docs/build-an-application.md).
 /// Expansions name `::worth_query_decl`; `WorthQueryProjection` also names
 /// `::worth_query_host`, so a crate deriving it depends on both.
+#[doc(hidden)]
+pub use worth_query_macros::__worth_query_access_write_markers;
 pub use worth_query_macros::{
     WorthBinaryValue, WorthManagedIndex, WorthQuery, WorthQueryAbilities, WorthQueryAction,
     WorthQueryComponentSet, WorthQueryContext, WorthQueryDerived, WorthQueryDerivedRelation,

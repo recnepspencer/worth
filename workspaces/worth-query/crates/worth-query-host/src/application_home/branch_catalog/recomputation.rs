@@ -1,11 +1,4 @@
-//! Deriving again what a settled merge, approval, promotion, pick or revert left
-//! out of date.
-//!
-//! None of them carries derived output. The commit that settles one marks each
-//! retained output whose reads it moved, so no demand takes it for current, and
-//! the outputs a program declares here are then demanded on the target as the
-//! session's principal, under its own authority. An ordinary query reads the
-//! derived records as stored until then, as after any authored edit.
+//! Declared output families and the results of branch settlement recomputation.
 
 use worth_execution::report::Reportable as _;
 use worth_query_declaration::facade::{
@@ -28,10 +21,11 @@ use worth_query_execution::facade::{
         affected_outputs, settled_outputs, WorthQueryRecomputedFamily, WorthQuerySettledOutput,
         WorthQuerySettlementCoupledFamily,
     },
-    branch_merge::{
-        AspectValue, WorthQueryBranchMergeDenial, WorthQueryDerivedOutput, WorthQueryImpactReads,
+    branch_merge::{AspectValue, WorthQueryBranchMergeDenial, WorthQueryImpactReads},
+    primary_graph::{
+        SynchronousOutputEdges, WorthQueryApplicationProjection,
+        WorthQueryPrimaryGraphApplicationRuntime,
     },
-    primary_graph::{WorthQueryApplicationProjection, WorthQueryPrimaryGraphApplicationRuntime},
     product::WorthQueryProductBranch,
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationOutputDemandProgress as Progress;
@@ -66,8 +60,8 @@ struct RecomputedFamily<P: InstallableProgram> {
     derive: DeriveAgain<P>,
 }
 
-/// The outputs a program derives again once a merge, approval, promotion, pick or
-/// revert settles. An output it does not declare is marked out of date by the
+/// The outputs a program derives in a merge, approval, promotion, pick or
+/// revert. An output it does not declare is marked out of date by the
 /// settling commit, as by any other, and derived when it is next demanded.
 pub struct MergeRecomputation<P: InstallableProgram> {
     families: Vec<RecomputedFamily<P>>,
@@ -99,7 +93,8 @@ impl<P: InstallableProgram> MergeRecomputation<P> {
         Root: ApplicationOutputGraphShape<P::Schema> + ApplicationFixedOutputRoot,
         RootConnection<P::Schema, Root>:
             WorthQueryApplicationRequiredOutputConnection<P::Schema, Demand = Demand>,
-        Demand: WorthQueryApplicationOutputDemand<P::Schema> + Send,
+        Demand: WorthQueryApplicationOutputDemand<P::Schema> + Clone + Send,
+        Root::Dependents: SynchronousOutputEdges<P::Schema, Demand> + 'static,
         SourceValue<P::Schema, Demand>: WorthQueryApplicationProjection<P::Schema, SourceQuery<P::Schema, Demand>>
             + Clone
             + 'static,
@@ -217,18 +212,7 @@ impl UnsettledOutput {
     }
 }
 
-/// What a settlement leaves its target to derive again, besides each retained
-/// output whose reads it moved.
-pub(super) enum Owed {
-    /// The outputs the draft that settled set aside.
-    Drafted(Vec<WorthQueryDerivedOutput>),
-    /// The outputs the branch's latest settlement set aside, drafted again from
-    /// its history: what an interrupted or repeated settlement still owes.
-    Settled,
-}
-
-/// What a settlement derived again on its target. The target moved once more for
-/// each output recomputed, so its revision is past the one that settled.
+/// The outputs recomputed at the target revision.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RecomputedOutputs {
     recomputed: Vec<RecomputedOutput>,
@@ -288,63 +272,11 @@ impl RecomputedOutputs {
     }
 }
 
-/// Filter out derived outputs already recomputed inside the atomic settlement commit.
-pub(super) fn remaining_derived(
-    derived: &[WorthQueryDerivedOutput],
-    settled: &[WorthQuerySettledOutput],
-) -> Vec<WorthQueryDerivedOutput> {
-    if settled.is_empty() {
-        return derived.to_vec();
-    }
-    derived
-        .iter()
-        .filter(|item| {
-            !settled
-                .iter()
-                .any(|done| done.family == item.family() && done.source == item.source())
-        })
-        .cloned()
-        .collect()
-}
-
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
-    /// Derive again each declared output of `branch` that its latest merge,
-    /// approval, promotion, pick or revert left to derive, and each it retains
-    /// whose reads moved. Those settlements do this of themselves; this finishes
-    /// one a crash interrupted after it settled. What the settlement set aside
-    /// is read again from the branch's history, so nothing of it need have
-    /// survived the crash; an output already current is not derived twice.
-    ///
-    /// It needs the ability to read branches, and refuses a fork's branch
-    /// (`ForkConfined`): which outputs are owed names records of the whole
-    /// product. It answers rather than refuses: where that question is denied,
-    /// or the settlement cannot be read again, nothing is derived and
-    /// [`RecomputedOutputs::undecided`] carries the refusal's code.
+    /// Explicitly demand outdated declared outputs after inspecting the latest
+    /// settlement. This uses the branch-read ability and refuses a fork branch.
     pub fn recompute_outputs(&self, branch: WorthQueryProductBranch) -> RecomputedOutputs {
-        self.derive_again(branch, Owed::Settled)
-    }
-
-    /// Derive again what `owed` names and each retained output whose reads
-    /// moved. It runs once the settlement has released the branch-movement
-    /// turn: publishing a derived output wakes its consumers, and one may move
-    /// a branch itself.
-    pub(super) fn derive_again(
-        &self,
-        branch: WorthQueryProductBranch,
-        owed: Owed,
-    ) -> RecomputedOutputs {
-        self.derive_remaining(branch, owed, RecomputedOutputs::default())
-    }
-
-    /// Finish any uncoupled outputs still owed after an atomic settlement.
-    /// When every affected output already settled inside the composite commit,
-    /// no follow-up demand runs and the branch head does not move again.
-    pub(super) fn derive_remaining(
-        &self,
-        branch: WorthQueryProductBranch,
-        owed: Owed,
-        mut outputs: RecomputedOutputs,
-    ) -> RecomputedOutputs {
+        let mut outputs = RecomputedOutputs::default();
         let declared = P::merge_recomputation().families;
         if declared.is_empty() {
             return outputs;
@@ -355,13 +287,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             operation.require(BranchAbility::ReadBranches)?;
             operation.refuse_fork_branch(branch)?;
             let (graph, execution) = (operation.graph, operation.execution);
-            let derived = match owed {
-                Owed::Drafted(derived) => derived,
-                Owed::Settled => {
-                    settled_outputs(graph, operation.phase, &P::merge_policies(), branch)
-                        .map_err(BranchDenial::Merge)?
-                }
-            };
+            let derived = settled_outputs(graph, operation.phase, &P::merge_policies(), branch)
+                .map_err(BranchDenial::Merge)?;
             let target = operation.observe(branch)?;
             affected_outputs(graph, execution, &target, &families, &derived)
                 .map_err(BranchDenial::Merge)

@@ -13,7 +13,7 @@ use worth_store_application::{HomePromotionEntry, HomePromotionFate, HomePromoti
 
 use super::super::decision::BranchOperation;
 use super::super::reach::MergeAuthority;
-use super::super::recomputation::{remaining_derived, Owed, RecomputedOutputs};
+use super::super::recomputation::RecomputedOutputs;
 use super::super::{BranchDenial, ProductRevision};
 use super::LandedDraft;
 use crate::program::InstallableProgram;
@@ -37,12 +37,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             HomePromotionFate::Allocated => {}
             HomePromotionFate::Settled { revision, .. } => {
                 let revision = ProductRevision(revision);
-                return Ok(self.landed(
-                    into,
-                    revision,
-                    Owed::Settled,
-                    RecomputedOutputs::default(),
-                ));
+                return Ok(self.landed(into, revision, RecomputedOutputs::default()));
             }
             HomePromotionFate::Settling | HomePromotionFate::NotCommitted => {
                 return Err(BranchDenial::PromotionSettled);
@@ -129,15 +124,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         match merged {
             Ok(WorthQueryMergeOutcome::Merged {
                 revision,
-                merged,
+                merged: _,
                 recomputed,
             }) => {
                 let revision = ProductRevision(revision);
                 self.land_promotion(entry, revision)?;
-                let derived =
-                    Owed::Drafted(remaining_derived(merged.derived_outputs(), &recomputed));
                 let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
-                Ok(self.landed(target_branch(target), revision, derived, recomputed))
+                Ok(self.landed(target_branch(target), revision, recomputed))
             }
             // The target holds the fork already: the promotion settles where it is.
             Ok(WorthQueryMergeOutcome::AlreadyCurrent) => {
@@ -146,7 +139,6 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 Ok(self.landed(
                     target_branch(target),
                     revision,
-                    Owed::Drafted(Vec::new()),
                     RecomputedOutputs::default(),
                 ))
             }

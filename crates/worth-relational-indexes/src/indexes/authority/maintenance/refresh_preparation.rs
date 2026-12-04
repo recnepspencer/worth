@@ -33,11 +33,13 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                     after.version_id(),
                     schema_version,
                 ),
+                aggregate_touches: Some(Vec::new()),
                 entries: Vec::new(),
                 reused: Vec::new(),
                 basis: None,
             });
         }
+        let mut aggregate_touches = Some(Vec::new());
         let mut prepared = Vec::new();
         let mut pending_fields = Vec::new();
         let mut reused = Vec::new();
@@ -92,6 +94,12 @@ impl super::owner::IndexMaintenanceOwner<'_> {
             if let Some(generation) = current
                 && generation.applicability.schema_version == schema_version
             {
+                if matches!(
+                    definition.kind,
+                    DerivedIndexKind::IncomingRelationFieldAggregate { .. }
+                ) {
+                    aggregate_touches = None;
+                }
                 work.grow_vec(&mut reused)?;
                 let initialized = generation
                     .source_branch_id
@@ -123,6 +131,12 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                 schema_version,
                 work,
             )? {
+                if matches!(
+                    definition.kind,
+                    DerivedIndexKind::IncomingRelationFieldAggregate { .. }
+                ) {
+                    aggregate_touches = None;
+                }
                 work.grow_vec(&mut reused)?;
                 work.prepare(
                     1,
@@ -231,6 +245,7 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                         routing.as_ref().unwrap(/* Proof: The preceding branch tests this Option as Some and does not mutate it before this borrow. */ ),
                         old,
                         after,
+                        aggregate_touches.as_mut(),
                         work,
                     )?;
                     if !changed && let Some(previous) = previous {
@@ -279,6 +294,7 @@ impl super::owner::IndexMaintenanceOwner<'_> {
         );
         Ok(PreparedRefresh {
             publication,
+            aggregate_touches,
             entries: prepared,
             reused,
             basis,
