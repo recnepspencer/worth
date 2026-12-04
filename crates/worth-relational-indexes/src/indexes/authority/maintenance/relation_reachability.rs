@@ -184,7 +184,8 @@ fn charge_closure(work: &mut MaintenanceWork, charge: ClosureWork) -> Result<(),
     work.note_adjacency_work_units(steps);
     if charge.pair_edits != 0 {
         let edits = usize::try_from(charge.pair_edits).map_err(|_| Denial::WorkBudgetExceeded)?;
-        let entry = std::mem::size_of::<(EntityId, u32)>() + 2 * std::mem::size_of::<usize>();
+        let entry = worth_foundational::allocation_layout::arc_bytes::<(EntityId, u32)>()
+            .ok_or(Denial::WorkBudgetExceeded)?;
         let bytes = (entry as u64)
             .checked_mul(charge.pair_edits)
             .and_then(|bytes| bytes.checked_mul(2))
