@@ -1,14 +1,45 @@
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use worth_foundational::facade::AspectValue;
+
+use crate::aspect_wire::aspect_value_canonical_codec::writing::with_encoded_aspect_value;
+use crate::storage::data::authoritative_field_comparison_key::AuthoritativeFieldComparisonKey;
 
 /// Immutable-generation entries. Cloning shares tree paths and row payloads;
 /// changing a bucket copies only its search paths, never unrelated payloads.
 /// Serialization remains the ordered map of ordered sequences used by indexes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct DerivedIndexEntryMap<K: Ord + Clone, R: Clone>(im::OrdMap<Arc<K>, DerivedIndexRows<R>>);
+pub struct DerivedIndexEntryMap<K: Ord + Clone, R: Clone>(
+    im::OrdMap<SharedIndexKey<K>, DerivedIndexRows<R>>,
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[repr(transparent)]
+#[serde(transparent)]
+struct SharedIndexKey<K>(Arc<K>);
+
+impl<K> Borrow<K> for SharedIndexKey<K> {
+    fn borrow(&self) -> &K {
+        &self.0
+    }
+}
+
+impl Borrow<[u8]> for SharedIndexKey<AuthoritativeFieldComparisonKey> {
+    fn borrow(&self) -> &[u8] {
+        self.0.canonical_value_bytes()
+    }
+}
+
+impl<R: Clone> DerivedIndexEntryMap<AuthoritativeFieldComparisonKey, R> {
+    /// Seek by the same full canonical bytes and order as the retained key.
+    pub fn seek_field_value(&self, value: &AspectValue) -> Option<&DerivedIndexRows<R>> {
+        with_encoded_aspect_value(value, |key| self.0.get(key))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -44,11 +75,11 @@ impl<K: Ord + Clone, R: Clone> DerivedIndexEntryMap<K, R> {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&K, &DerivedIndexRows<R>)> {
-        self.0.iter().map(|(key, rows)| (key.as_ref(), rows))
+        self.0.iter().map(|(key, rows)| (key.0.as_ref(), rows))
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &K> {
-        self.0.keys().map(Arc::as_ref)
+        self.0.keys().map(|key| key.0.as_ref())
     }
 
     pub fn values(&self) -> impl Iterator<Item = &DerivedIndexRows<R>> {
@@ -90,7 +121,7 @@ impl<K: Ord + Clone, R: Clone> From<BTreeMap<K, Vec<R>>> for DerivedIndexEntryMa
         Self(
             entries
                 .into_iter()
-                .map(|(key, rows)| (Arc::new(key), DerivedIndexRows::from(rows)))
+                .map(|(key, rows)| (SharedIndexKey(Arc::new(key)), DerivedIndexRows::from(rows)))
                 .collect(),
         )
     }
@@ -139,7 +170,7 @@ impl<K: Ord + Clone, R: Clone> DerivedIndexEntryMapOwnerPort<K, R> for DerivedIn
         if rows.is_empty() {
             self.0.remove(&key);
         } else {
-            self.0.insert(Arc::new(key), rows);
+            self.0.insert(SharedIndexKey(Arc::new(key)), rows);
         }
     }
 
@@ -190,6 +221,37 @@ impl<R> DerivedIndexRowsOwnerPort<R> for DerivedIndexRows<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_seek_matches_owned_key_across_shared_prefixes_and_storage_sizes() {
+        use worth_foundational::facade::InternedString;
+
+        let long = "x".repeat(80);
+        let values = ["short".to_owned(), format!("{long}a"), format!("{long}b")]
+            .map(|text| AspectValue::String(InternedString::Raw(text)));
+        let entries = DerivedIndexEntryMap::from(
+            values
+                .iter()
+                .enumerate()
+                .map(|(index, value)| {
+                    (
+                        AuthoritativeFieldComparisonKey::from_aspect_value(value),
+                        vec![index],
+                    )
+                })
+                .collect::<BTreeMap<_, _>>(),
+        );
+        for (index, value) in values.iter().enumerate() {
+            let expected_key = AuthoritativeFieldComparisonKey::from_aspect_value(value);
+            assert_eq!(entries.seek_field_value(value), entries.get(&expected_key));
+            assert_eq!(
+                entries.seek_field_value(value).unwrap().get(0),
+                Some(&index)
+            );
+        }
+        let missing = AspectValue::String(InternedString::Raw(format!("{long}c")));
+        assert!(entries.seek_field_value(&missing).is_none());
+    }
 
     #[test]
     fn persistent_entries_preserve_canonical_map_sequence_wire_shape() {

@@ -16,7 +16,6 @@ use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::indexes::data::definition::{
     DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind,
 };
-use crate::contracts::storage::data::authoritative_field_comparison_key::AuthoritativeFieldComparisonKey;
 
 use super::entity_field_collection::{collect, EntityFieldCollectionRead};
 
@@ -124,7 +123,6 @@ impl PreparedEntityFieldLookup {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         mut admission: impl FnMut() -> Result<(), E>,
     ) -> Result<BoundedEntityFieldLookupOutcome, Stop<E>> {
-        let key = AuthoritativeFieldComparisonKey::from_aspect_value(value);
         super::prepared_lookup_admission::admit(execution, self.index_id(), &mut admission)?;
         let DerivedIndexEntries::EntityField(entries) = &self.generation.entries else {
             unreachable!(
@@ -140,7 +138,7 @@ impl PreparedEntityFieldLookup {
         };
         let (candidates, examined, overflowed) = collect(
             execution,
-            entries.get(&key),
+            entries.seek_field_value(value),
             self.index_id(),
             self.kind,
             limit,
@@ -236,7 +234,10 @@ impl PreparedEntityFieldLookup {
     ) -> Result<Self, BoundedEntityFieldLookupDenial> {
         let index = definition.index_id;
         Self::validate_definition(&definition, locator)?;
-        if definition.unique_entity_kind.is_some_and(|scope| scope != kind) {
+        if definition
+            .unique_entity_kind
+            .is_some_and(|scope| scope != kind)
+        {
             return Err(denied(Denial::WrongIndexKind, index));
         }
         let generation: SharedDerivedIndexGeneration = generation(&definition)

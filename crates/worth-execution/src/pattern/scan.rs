@@ -5,7 +5,7 @@ use worth_proof::CanonicalUniqueVec;
 
 use crate::{
     authority::ExecutionResourceLease,
-    backend::{run_ordered, KernelContext, KernelFailure, OrderedOutcome},
+    backend::{run_ordered, KernelContext, KernelFailure, OrderedIdentities, OrderedOutcome},
     report::ChargedBytes,
 };
 
@@ -20,9 +20,33 @@ pub enum ScanDenial {
 
 /// Ordered items and identities admitted before the first carry is evaluated.
 pub struct ExecutionScan<T> {
-    identities: CanonicalUniqueVec<PartitionIdentity>,
-    items: Vec<T>,
+    input: ScanInput<T>,
     input_bytes: u64,
+}
+
+enum ScanInput<T> {
+    Single {
+        identity: PartitionIdentity,
+        item: T,
+    },
+    Ordered {
+        identities: CanonicalUniqueVec<PartitionIdentity>,
+        items: Vec<T>,
+    },
+}
+
+impl<T> ScanInput<T> {
+    fn parts(&self) -> (OrderedIdentities<'_>, &[T]) {
+        match self {
+            Self::Single { identity, item } => (
+                OrderedIdentities::Single(identity),
+                std::slice::from_ref(item),
+            ),
+            Self::Ordered { identities, items } => {
+                (OrderedIdentities::Canonical(identities), items)
+            }
+        }
+    }
 }
 
 pub enum ScanOutcome<S, O, E> {
@@ -41,6 +65,15 @@ pub enum ScanOutcome<S, O, E> {
 }
 
 impl<T: ChargedBytes> ExecutionScan<T> {
+    /// One covered item, whose singleton identity is canonical by construction.
+    pub fn single(identity: PartitionIdentity, item: T) -> Self {
+        let input_bytes = item.additional_charged_bytes();
+        Self {
+            input: ScanInput::Single { identity, item },
+            input_bytes,
+        }
+    }
+
     pub fn try_from_ordered(
         expected_identities: Vec<PartitionIdentity>,
         entries: Vec<(PartitionIdentity, T)>,
@@ -73,8 +106,7 @@ impl<T: ChargedBytes> ExecutionScan<T> {
             .and_then(|bytes| bytes.checked_add(identity_bytes))
             .ok_or(ScanDenial::MemoryOverflow)?;
         Ok(Self {
-            identities,
-            items,
+            input: ScanInput::Ordered { identities, items },
             input_bytes,
         })
     }
@@ -89,12 +121,13 @@ impl<T: ChargedBytes> ExecutionScan<T> {
         max_error_bytes: u64,
         scratch_bytes: u64,
     ) -> Option<u64> {
-        if self.identities.as_slice().is_empty() {
+        let (identities, _) = self.input.parts();
+        if identities.as_slice().is_empty() {
             return Some(0);
         }
         crate::backend::ordered_memory_requirement::<S, O, E>(
             &crate::backend::RunLimits::for_run(Some(lease), false),
-            self.identities.as_slice().len(),
+            identities.as_slice().len(),
             max_state_bytes,
             max_prefix_bytes,
             max_error_bytes,
@@ -119,16 +152,17 @@ impl<T: ChargedBytes> ExecutionScan<T> {
         E: ChargedBytes,
         F: FnMut(&S, &T, &mut KernelContext<'_, '_>) -> Result<(S, O), KernelFailure<E>>,
     {
+        let (identities, items) = self.input.parts();
         let result = run_ordered(
             lease,
-            &self.identities,
+            identities,
             initial,
             max_state_bytes,
             max_prefix_bytes,
             max_error_bytes,
             scratch_bytes,
             self.input_bytes,
-            |state, index, context| step(state, &self.items[index], context),
+            |state, index, context| step(state, &items[index], context),
         );
         result.into()
     }

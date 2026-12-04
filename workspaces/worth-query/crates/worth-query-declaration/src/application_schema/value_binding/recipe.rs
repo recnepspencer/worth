@@ -17,7 +17,7 @@ pub type ErasedApplicationValueValidation =
 pub type ErasedApplicationValueEncode =
     fn(&dyn Any) -> Result<AspectValue, ApplicationValueEncodeDenial>;
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApplicationFieldBindingLocus {
     entity: String,
@@ -55,6 +55,18 @@ impl ApplicationFieldBindingOwnerKind {
     }
 }
 
+impl Ord for ApplicationFieldBindingLocus {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.coordinate().cmp(&other.coordinate())
+    }
+}
+
+impl PartialOrd for ApplicationFieldBindingLocus {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 impl ApplicationFieldBindingLocus {
     pub fn new(entity: &str, aspect: &str, field: &str) -> Self {
         Self {
@@ -72,6 +84,17 @@ impl ApplicationFieldBindingLocus {
             aspect: aspect.to_owned(),
             field: field.to_owned(),
         }
+    }
+
+    /// Ordered coordinates used by both owned and borrowed catalogue lookup.
+    pub fn coordinate(&self) -> (&str, &str, &str, ApplicationFieldBindingOwnerKind) {
+        let Self {
+            entity,
+            aspect,
+            field,
+            owner_kind,
+        } = self;
+        (entity, aspect, field, *owner_kind)
     }
 
     pub const fn owner_kind(&self) -> ApplicationFieldBindingOwnerKind {

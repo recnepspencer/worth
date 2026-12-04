@@ -30,7 +30,7 @@ pub fn issue_admitted_relational_branch_basis_with_retention(
     Ok(AdmittedRelationalBranchBasis::from_inner(
         super::basis::SharedAdmittedRelationalBranchBasisInner::new(
             AdmittedRelationalBranchBasisInner {
-                descriptor,
+                descriptor: Arc::new(descriptor),
                 identity,
                 admission_identity: RelationalBranchBasisAdmissionIdentity::issue(),
                 root,

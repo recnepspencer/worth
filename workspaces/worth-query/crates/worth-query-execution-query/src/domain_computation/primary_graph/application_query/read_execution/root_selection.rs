@@ -23,7 +23,7 @@ mod orbit;
 mod path_union;
 mod step_reads;
 
-use evidence::RootPathSourceBuilder;
+use evidence::{direct_root_source, RootPathSourceBuilder};
 
 pub struct BoundedRootSelection {
     pub candidates: Vec<EntityId>,
@@ -137,7 +137,7 @@ fn select_index_bounded_roots(
                 spent.root(1);
             }
             let result_set_source = capture_result_set
-                .then(|| direct_root_source(execution, plan))
+                .then(|| direct_root_source(execution, plan.root, plan.material_source))
                 .transpose()?;
             Ok(BoundedRootSelection {
                 candidates: vec![plan.root],
@@ -361,7 +361,11 @@ fn select_applied_roots(
             candidates: vec![permission.root],
             selected_predicate_sources: Vec::new(),
             root_path_source: None,
-            result_set_source: Some(direct_root_source(execution, permission)?),
+            result_set_source: Some(direct_root_source(
+                execution,
+                permission.root,
+                permission.material_source,
+            )?),
             ordering_comparisons: 0,
             examined_candidates: 1,
             predicate_work_units: 0,
@@ -382,16 +386,4 @@ fn select_applied_roots(
             interruption,
         ),
     }
-}
-
-fn direct_root_source(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    plan: &ReadPlan<'_>,
-) -> Result<
-    std::sync::Arc<super::super::observed_source::WorthQueryObservedRootSelection>,
-    WorthQueryApplicationReadExecutionDenial,
-> {
-    let mut source = RootPathSourceBuilder::for_material_source(execution, plan.material_source)?;
-    source.observe_entity(execution, plan.root)?;
-    source.finish(execution)
 }

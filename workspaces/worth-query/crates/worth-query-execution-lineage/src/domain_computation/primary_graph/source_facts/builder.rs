@@ -271,7 +271,7 @@ impl SourceFactsBuilder {
         })
     }
 }
-fn collect_facts<T>(values: impl ExactSizeIterator<Item = T>) -> Result<Vec<T>, Cause> {
+pub(super) fn collect_facts<T>(values: impl ExactSizeIterator<Item = T>) -> Result<Vec<T>, Cause> {
     let mut result = Vec::new();
     result
         .try_reserve_exact(values.len())

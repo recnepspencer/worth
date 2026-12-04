@@ -7,8 +7,8 @@ use crate::contracts::indexes::data::maintenance::{
     DerivedIndexMaintenanceDenialKind as Denial, DerivedIndexMaintenanceWork,
 };
 use worth_execution::{
-    ExecutionMemoryReservation, ExecutionRequest, MapKernelFailure, MapStop, ScanOutcome,
-    WorkCeilingDenial,
+    ExecutionMemoryReservation, ExecutionRequest, ExecutionScan, MapKernelFailure, MapStop,
+    ScanOutcome, WorkCeilingDenial,
 };
 use worth_foundational::PartitionIdentity;
 
@@ -54,12 +54,7 @@ pub(super) fn run_with_charge_rendezvous<T>(
             let mut memory = ExecutionMemoryReservation::reserve_in_scope(lease, 0)
                 .map_err(|denial| Denial::Execution(crate::contracts::execution::denial::lease_denial(denial)))?;
             let mut prepared = None;
-            let scan = crate::contracts::execution::ordered_scan::admit_ordered_scan(vec![(PartitionIdentity::new(0), ())])
-                .map_err(|stop| {
-                    let crate::contracts::indexes::data::execution_denial::DerivedIndexExecutionDenialKind::Cause(cause) =
-                        crate::contracts::indexes::data::execution_denial::DerivedIndexExecutionDenial::from(stop).kind;
-                    Denial::Execution(cause)
-                })?;
+            let scan = ExecutionScan::single(PartitionIdentity::new(0), ());
             // The scan owns only its unit receipt. The pass's additions are
             // reserved incrementally on the same request before allocation.
             let outcome = scan.run(lease, (), 0, 0, 0, 0, |_, _, context| {

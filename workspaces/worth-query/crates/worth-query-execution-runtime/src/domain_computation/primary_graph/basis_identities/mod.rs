@@ -81,13 +81,13 @@ impl WorthQueryApplicationBasisIdentity {
     pub fn new(
         runtime_instance_id: u64,
         snapshot_id: SnapshotId,
-        descriptor: RelationalBranchBasisDescriptor,
+        descriptor: Arc<RelationalBranchBasisDescriptor>,
         selection: WorthQueryApplicationBasisSelectionIdentity,
     ) -> Self {
         Self {
             runtime_instance_id,
             snapshot_id,
-            descriptor: Arc::new(descriptor),
+            descriptor,
             selection,
         }
     }

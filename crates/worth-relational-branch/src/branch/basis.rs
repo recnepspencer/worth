@@ -95,7 +95,7 @@ impl Eq for AdmittedRelationalBranchBasis {}
 
 #[derive(Debug)]
 pub struct AdmittedRelationalBranchBasisInner<Root = Arc<RelationalBranchRoot>> {
-    pub descriptor: RelationalBranchBasisDescriptor,
+    pub descriptor: Arc<RelationalBranchBasisDescriptor>,
     pub identity: RelationalBranchIdentity,
     pub admission_identity:
         crate::branch::basis_admission_identity::RelationalBranchBasisAdmissionIdentity,
@@ -153,6 +153,11 @@ impl AdmittedRelationalBranchBasis {
     }
 
     pub fn descriptor(&self) -> &RelationalBranchBasisDescriptor {
+        &self.inner.descriptor
+    }
+
+    /// Retain the exact descriptive axes without retaining this read basis.
+    pub fn shared_descriptor(&self) -> &Arc<RelationalBranchBasisDescriptor> {
         &self.inner.descriptor
     }
 

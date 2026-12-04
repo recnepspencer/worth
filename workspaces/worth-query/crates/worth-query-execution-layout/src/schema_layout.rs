@@ -17,9 +17,9 @@ mod current_publication_ownership;
 mod incoming_sum_indexes;
 mod path_materializations;
 mod reachability_indexes;
-pub use reachability_indexes::WorthQueryCompiledStepPlan;
 pub use aggregate_identity::{ComponentSetBinding, ComponentSetDescription};
 pub use current_publication_ownership::install_current_publication_ownership;
+pub use reachability_indexes::WorthQueryCompiledStepPlan;
 mod application_layout_lowering;
 mod authorization_selectors;
 mod bootstrap_publication;
@@ -189,16 +189,6 @@ impl WorthQueryPrimaryFieldLayout {
 impl WorthQueryPrimaryGraphLayout {
     pub fn relation(&self, relation: &str) -> Option<&WorthQueryPrimaryRelationLayout> {
         self.relation_kinds.get(relation)
-    }
-
-    pub fn field(
-        &self,
-        entity: &str,
-        aspect: &str,
-        field: &str,
-    ) -> Option<&WorthQueryPrimaryFieldLayout> {
-        self.fields
-            .get(&(entity.to_owned(), aspect.to_owned(), field.to_owned()))
     }
 
     pub fn application_entity_kind_without_create_scope(

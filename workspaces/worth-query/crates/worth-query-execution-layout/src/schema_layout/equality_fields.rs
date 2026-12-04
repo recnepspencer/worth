@@ -48,15 +48,23 @@ impl<'a> Borrow<dyn FieldTripleKey + 'a> for (String, String, String) {
 }
 
 impl WorthQueryPrimaryGraphLayout {
-    pub fn equality_field(
+    pub fn field(
         &self,
         entity: &str,
         aspect: &str,
         field: &str,
     ) -> Option<&WorthQueryPrimaryFieldLayout> {
         let key: &dyn FieldTripleKey = &(entity, aspect, field);
-        self.fields
-            .get(key)
+        self.fields.get(key)
+    }
+
+    pub fn equality_field(
+        &self,
+        entity: &str,
+        aspect: &str,
+        field: &str,
+    ) -> Option<&WorthQueryPrimaryFieldLayout> {
+        self.field(entity, aspect, field)
             .filter(|layout| layout.equality_queryable)
     }
 

@@ -119,8 +119,8 @@ enum BranchCoordinate {
 }
 
 impl TruthBranchIdentity {
-    pub fn relational(branch: BranchId) -> Self {
-        Self(BranchCoordinate::Relational(Arc::new(branch)))
+    pub fn relational(branch: impl Into<Arc<BranchId>>) -> Self {
+        Self(BranchCoordinate::Relational(branch.into()))
     }
 
     pub fn branch_id(&self) -> Option<&BranchId> {

@@ -5,7 +5,7 @@ use worth_proof::CanonicalUniqueVec;
 
 use crate::{
     authority::ExecutionResourceLease,
-    backend::{run_ordered_until, KernelContext, KernelFailure, OrderedStep},
+    backend::{run_ordered_until, KernelContext, KernelFailure, OrderedIdentities, OrderedStep},
     report::ChargedBytes,
 };
 
@@ -91,7 +91,7 @@ impl ExecutionRounds {
     {
         let result = run_ordered_until(
             lease,
-            &self.identities,
+            OrderedIdentities::Canonical(&self.identities),
             initial,
             max_state_bytes,
             0,

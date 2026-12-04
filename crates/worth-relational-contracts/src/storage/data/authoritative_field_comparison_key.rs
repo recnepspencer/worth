@@ -61,7 +61,10 @@ impl AuthoritativeFieldComparisonKey {
     }
 
     pub fn canonical_value_bytes(&self) -> &[u8] {
-        &self.canonical_value_bytes
+        let Self {
+            canonical_value_bytes,
+        } = self;
+        canonical_value_bytes
     }
 
     pub fn value_from_canonical_bytes(

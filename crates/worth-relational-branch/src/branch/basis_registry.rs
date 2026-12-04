@@ -230,7 +230,7 @@ impl RelationalBranchBasisRegistry {
         self.metrics.record_lookup();
         let retained = retained_bases.entries.get(&key)?.basis.upgrade();
         match retained {
-            Some(inner) if inner.descriptor == *descriptor => {
+            Some(inner) if inner.descriptor.as_ref() == descriptor => {
                 Some(AdmittedRelationalBranchBasis::from_inner(inner))
             }
             Some(_) => None,
