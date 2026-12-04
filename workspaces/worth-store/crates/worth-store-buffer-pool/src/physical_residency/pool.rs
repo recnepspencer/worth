@@ -197,8 +197,7 @@ pub(crate) struct PoolInner {
 struct PoolState {
     frames: frame_table::FrameTable,
     accounting: PhysicalResidencyAccounting,
-    evictable_head: Option<frame_table::FrameSlotId>,
-    evictable_tail: Option<frame_table::FrameSlotId>,
+    eviction: eviction::EvictionOrder,
     loading_frames: u32,
     next_loading_ordinal: u64,
     next_resident_generation: PhysicalResidentFrameGeneration,

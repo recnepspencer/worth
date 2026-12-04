@@ -22,7 +22,7 @@ impl PoolState {
     pub(in crate::physical_residency::pool) fn select_oldest_legal_victim(
         &mut self,
     ) -> Option<LegalEvictionVictim> {
-        let oldest = self.evictable_head?;
+        let oldest = self.eviction.head?;
         let (coordinate, oldest_entry) = self
             .frames
             .frame_at_slot(oldest)

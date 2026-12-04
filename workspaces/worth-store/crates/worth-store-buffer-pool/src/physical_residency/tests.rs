@@ -44,6 +44,8 @@ mod pin_lease_pressure;
 mod pressure_limits;
 #[path = "tests/recovery_admission.rs"]
 mod recovery_admission;
+#[path = "tests/replacement_window.rs"]
+mod replacement_window;
 #[path = "tests/shutdown.rs"]
 mod shutdown;
 #[path = "tests/speculation.rs"]

@@ -118,13 +118,13 @@ impl PoolInner {
         scope: PhysicalOperationAllocationScope,
         max_frame: u64,
     ) -> Result<(), PhysicalResidencyDenial> {
-        let (evictable_bytes, evictable_frames) = state
-            .frames
-            .values()
-            .filter(|entry| entry.is_evictable())
-            .fold((0_u64, 0_usize), |(bytes, frames), entry| {
-                (bytes.saturating_add(entry.bytes), frames.saturating_add(1))
-            });
+        let (evictable_bytes, evictable_frames) = state.eviction.evictable();
+        #[cfg(debug_assertions)]
+        debug_assert_eq!(
+            (evictable_bytes, evictable_frames),
+            state.evictable_by_scan(),
+            "the eviction order holds exactly the evictable frames"
+        );
         let fixed_bytes = state
             .accounting
             .resident_bytes()

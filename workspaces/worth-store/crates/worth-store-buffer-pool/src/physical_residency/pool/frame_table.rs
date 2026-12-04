@@ -145,6 +145,7 @@ impl FrameTable {
         self.bounded_index.contains_key(&artifact)
     }
 
+    #[cfg(any(test, debug_assertions))]
     pub(super) fn values(&self) -> impl Iterator<Item = &FrameEntry> {
         self.slots.iter().filter_map(|slot| match slot.as_ref()? {
             FrameSlot::Exact { frame, .. } => Some(frame),
