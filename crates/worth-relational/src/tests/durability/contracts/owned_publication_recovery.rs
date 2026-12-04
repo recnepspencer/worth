@@ -1,7 +1,10 @@
 //! Exact replay evidence for source-owned output publications.
 use super::record_allocation_recovery::replay_owned_output;
 use crate::durability::data::RecoveryFailureClass;
-use crate::tests::support::{expect_durability_failure, replay_resealed_owned_output_retirement};
+use crate::tests::support::{
+    expect_durability_failure, replay_resealed_owned_output_birth,
+    replay_resealed_owned_output_retirement,
+};
 use std::sync::Arc;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
@@ -127,7 +130,7 @@ fn replay_rejects_a_birth_with_a_different_predecessor_digest() {
     for seed in 0..256 {
         DstRunner::run(&Spec::new(Seed::new(seed), 1_700_000_000, 1), |_, run| {
             let locus = run.rng().pick(&[0, 7, 15, 23, 31]);
-            let refusal = replay_owned_output(false, |body| {
+            let refusal = replay_resealed_owned_output_birth(|body| {
                 use worth_relational_branch::internal_port::branch::{
                     basis_descriptor::{
                         RelationalBranchBasisDescriptor, RelationalLiveBranchBasisDescriptorAxes,
@@ -152,11 +155,12 @@ fn replay_rejects_a_birth_with_a_different_predecessor_digest() {
                     },
                     basis.posture(),
                 );
-            })
-            .expect_err("replay must bind a birth to the independently recovered predecessor");
+            });
+            let refusal = expect_durability_failure(refusal);
+            assert_eq!(refusal.class, RecoveryFailureClass::ReplayFailure);
             assert!(
-                refusal.contains("output publication basis differs"),
-                "{refusal}"
+                refusal.detail.contains("output publication basis differs"),
+                "seed {seed}: {refusal:?}"
             );
             Ok::<_, std::convert::Infallible>(())
         })

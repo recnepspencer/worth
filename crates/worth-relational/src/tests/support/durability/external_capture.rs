@@ -166,6 +166,21 @@ impl OwnedOutputFixture {
     }
 }
 
+/// Recover a sealed birth from the medium after changing its recorded predecessor.
+pub(crate) fn replay_resealed_owned_output_birth(
+    tamper: impl FnOnce(&mut crate::history::data::CanonicalCommitEnvelopeBody),
+) -> crate::durability::data::RelationalRecoveryStop {
+    let host = crate::test_execution_policy::serial_request();
+    let execution = &worth_execution::ExecutionRequest::serial(&host);
+    let medium = OwnedTestDurableMedium::new();
+    let fixture = OwnedOutputFixture::publish(execution, Some(&medium));
+    medium.rewrite_artifact_envelope(execution, fixture.born.patch_position(), tamper);
+    readmitted_output(execution, &medium);
+    let (result, commits) = recover_output(execution, &medium);
+    assert_eq!(commits, 0);
+    result.expect_err("replay must bind a birth to the independently recovered predecessor")
+}
+
 /// Publish an owned output, retire it, reseal its WAL frame after `tamper`, and
 /// run normal WAL recovery into a fresh runtime.
 pub(crate) fn replay_resealed_owned_output_retirement(
@@ -206,13 +221,33 @@ pub(crate) fn replay_resealed_owned_output_retirement(
     medium.rewrite_artifact_envelope(execution, retirement.patch_position(), |body| {
         tamper(&fixture, body);
     });
+    let readmitted = readmitted_output(execution, &medium);
+    inspect_readmitted(&fixture, &retirement, &readmitted);
+    recover_output(execution, &medium)
+}
+
+fn readmitted_output(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    medium: &OwnedTestDurableMedium,
+) -> crate::durability::migration::ReadmittedCanonicalCommit {
     let artifact = medium.latest_committed_artifact().unwrap();
-    let readmitted = crate::facade::durability::RelationalCanonicalCommitArtifact::readmit(
+    crate::facade::durability::RelationalCanonicalCommitArtifact::readmit(
         artifact.as_bytes(),
         execution,
     )
-    .expect("the rewritten retirement must pass frame and canonical readmission");
-    inspect_readmitted(&fixture, &retirement, &readmitted);
+    .expect("the rewritten publication must pass frame and canonical readmission")
+}
+
+fn recover_output(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    medium: &Arc<OwnedTestDurableMedium>,
+) -> (
+    Result<
+        crate::durability::data::RecoveryOutcome,
+        crate::durability::data::RelationalRecoveryStop,
+    >,
+    usize,
+) {
     let (mut recovered, _) = owned_output_runtime(None);
     let plan = medium
         .recovery_plan(

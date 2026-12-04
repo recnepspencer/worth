@@ -52,8 +52,8 @@ pub(crate) use captured_members::{
     captured_members_source, captured_members_source_with_fallback, empty_cold_source,
 };
 pub(crate) use external_capture::{
-    capture_checkpoint_with_source, owned_output_runtime, replay_resealed_owned_output_retirement,
-    OwnedOutputFixture,
+    capture_checkpoint_with_source, owned_output_runtime, replay_resealed_owned_output_birth,
+    replay_resealed_owned_output_retirement, OwnedOutputFixture,
 };
 use owned_medium::{bounded_bytes, downcast_snapshot, map_owned_denial, OwnedMediumAttachment};
 pub(crate) use owned_medium::{
