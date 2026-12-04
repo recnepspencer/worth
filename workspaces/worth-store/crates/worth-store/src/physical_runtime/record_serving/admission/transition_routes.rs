@@ -7,7 +7,9 @@ use worth_store_physical_format::{
     PhysicalRootRoutingBlockView, RootRoutingCoordinateKey,
 };
 
-use super::super::access::manifest_routing::{ManifestLookupFailure, ManifestReader};
+use super::super::access::manifest_routing::{
+    ManifestDiscoveryCounterSnapshot, ManifestLookupFailure, ManifestReader,
+};
 
 /// Bootstrap-only cache of exact, authenticated routing blocks. Adjacent
 /// root transitions can share immutable children and see the same newly
@@ -153,6 +155,7 @@ impl TransitionRoutes {
         let (value, bytes) = read.reader.project_borrowed(
             read.allocation,
             reference,
+            &mut ManifestDiscoveryCounterSnapshot::default(),
             &mut self.coordinate_scratch,
             TransitionRouteBlock::from_view,
         )?;

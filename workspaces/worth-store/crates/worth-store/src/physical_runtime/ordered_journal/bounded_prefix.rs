@@ -2,12 +2,14 @@
 use std::ops::RangeInclusive;
 
 use sha2::{Digest, Sha256};
-use worth_store_physical_format::PersistedRecordIdentity;
+use worth_store_physical_format::{PersistedRecordIdentity, RootRoutingCoordinateKey};
 
 use super::frame::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
-use super::lookup::{entry, open, persisted};
+use super::lookup::{entry, persisted};
 use super::{OrderedJournal, OrderedJournalReadFailure as Failure};
-use crate::physical_runtime::{PhysicalRecordReader, RecordReadSession};
+use crate::physical_runtime::{
+    PhysicalRecordId, PhysicalRecordReader, RecordByteLimit, RecordReadLimits, RecordReadSession,
+};
 
 impl OrderedJournal<'_> {
     /// Read one consecutive window newest first. Each predecessor comes from
@@ -17,13 +19,22 @@ impl OrderedJournal<'_> {
         &self,
         positions: RangeInclusive<u64>,
         scratch: &mut [u8],
+        routing_scratch: &mut Vec<RootRoutingCoordinateKey>,
         mut visit: impl FnMut(&[u8]) -> Result<(), Failure>,
     ) -> Result<(), Failure> {
         let reader = self.reader()?;
         let newest = self.locate_header(&reader, *positions.end(), None)?;
         let mut record = persisted(newest.record());
         for position in positions.rev() {
-            let mut session = open(&reader, record)?;
+            let limit =
+                RecordReadLimits::new(RecordByteLimit::new(u32::MAX).expect("nonzero limit"));
+            let mut session = reader
+                .open_journal_window_record(
+                    PhysicalRecordId::from_persisted(record),
+                    limit,
+                    routing_scratch,
+                )
+                .map_err(Failure::Open)?;
             let mut prefix = [0; MAXIMUM_HEADER_BYTES];
             let mut filled = 0;
             while filled < prefix.len() {

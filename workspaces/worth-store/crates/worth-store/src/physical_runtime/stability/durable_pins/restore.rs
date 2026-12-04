@@ -32,11 +32,12 @@ pub(in crate::physical_runtime) fn replay(
     const WINDOW: usize = 32;
     let mut scratch = [0; MAXIMUM_PIN_ENTRY_BYTES as usize];
     let mut events = [const { None }; WINDOW];
+    let mut routing_scratch = Vec::new();
     for first in (1..=head).step_by(WINDOW) {
         let last = first.saturating_add(WINDOW as u64 - 1).min(head);
         let mut count = 0;
         journal
-            .visit_payload_window(first..=last, &mut scratch, |bytes| {
+            .visit_payload_window(first..=last, &mut scratch, &mut routing_scratch, |bytes| {
                 use crate::physical_runtime::OrderedJournalReadFailure;
                 let event =
                     RootPinEvent::decode(bytes).ok_or(OrderedJournalReadFailure::Damaged)?;

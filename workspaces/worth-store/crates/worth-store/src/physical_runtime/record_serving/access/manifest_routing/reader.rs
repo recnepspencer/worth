@@ -18,6 +18,7 @@ use crate::physical_runtime::record_serving::{
 
 use super::ManifestDiscoveryCounterSnapshot;
 mod selected_inline_route;
+mod window_lookup;
 use crate::physical_runtime::integrity::resident_admission::root_tree::{
     admit_resident_root_routing_block, project_borrowed_root_route, BorrowedRouteDenial,
 };
@@ -170,14 +171,11 @@ impl<'media> ManifestReader<'media> {
         &self,
         allocation: &worth_store_buffer_pool::OperationAllocationGrant,
         reference: ManifestBlockReference,
+        counters: &mut ManifestDiscoveryCounterSnapshot,
         scratch: &mut Vec<RootRoutingCoordinateKey>,
         project: impl for<'view> FnOnce(PhysicalRootRoutingBlockView<'view>) -> T,
     ) -> Result<(T, u64), ManifestLookupFailure> {
-        let (bytes, scope) = self.load_root_route(
-            allocation,
-            reference,
-            &mut ManifestDiscoveryCounterSnapshot::default(),
-        )?;
+        let (bytes, scope) = self.load_root_route(allocation, reference, counters)?;
         let decoded = project_borrowed_root_route(
             bytes.lease(),
             scope,
