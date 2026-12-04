@@ -170,9 +170,21 @@ where
         refresh_governed_authorization(execution, self, &mut plan)
             .map_err(|read| map_authorized_read_denial(read, plan.query.name()))?;
 
+        let scope_pin = plan.scope_read.take().and_then(Option::take);
         let (raw, authorization_work, read_proof) =
-            execute_authorized_read(execution, self, &plan, |runtime, graph, plan| {
-                let mut raw = read_bounded_root_rows(runtime, execution, graph, plan, spent)?;
+            execute_authorized_read(execution, self, &plan, move |runtime, graph, plan| {
+                use super::read_execution::{
+                    read_bounded_plan_rows, read_plan::ReadPlan, ReadInterruption,
+                };
+                let mut raw = read_bounded_plan_rows(
+                    runtime,
+                    execution,
+                    graph,
+                    &ReadPlan::of(plan),
+                    spent,
+                    ReadInterruption::Query(plan.controls.request_scope()),
+                    scope_pin,
+                )?;
                 if QueryResult::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,

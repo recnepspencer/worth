@@ -282,6 +282,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                     &read,
                     None,
                     ReadInterruption::Query(plan.controls.request_scope()),
+                    None,
                 )?;
                 if ResultValue::<S, B>::NAME_REQUIREMENT.reads_names() {
                     read_execution::persistent_names::observe_persistent_names(

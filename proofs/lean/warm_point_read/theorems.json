@@ -43,6 +43,18 @@
     {
       "name": "WarmPointRead.CanonicalSelection.principal_reuse_refuses_revoked_revision",
       "type": "∀ (retained current : WarmPointRead.CanonicalSelection.PrincipalReadKey), retained.principalRevision ≠ current.principalRevision → WarmPointRead.CanonicalSelection.reusePrincipal retained current false = false"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.scope_custody_preserves_native_selection",
+      "type": "∀ (selected : WarmPointRead.CanonicalSelection.NativeReadKey) (scopePin : Option WarmPointRead.CanonicalSelection.NativeReadKey), WarmPointRead.CanonicalSelection.chooseNativeRead selected scopePin = selected"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.scope_custody_preserves_lookup_and_live_refusal",
+      "type": "∀ (selected : WarmPointRead.CanonicalSelection.NativeReadKey) (scopePin : Option WarmPointRead.CanonicalSelection.NativeReadKey) (readable : WarmPointRead.CanonicalSelection.NativeReadKey → Bool) (valueAt : WarmPointRead.CanonicalSelection.NativeReadKey → Nat), WarmPointRead.CanonicalSelection.executeNativeRead selected scopePin readable valueAt = WarmPointRead.CanonicalSelection.executeNativeRead selected none readable valueAt"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.substituting_scope_custody_changes_history_selection",
+      "type": "∀ (current pinned : WarmPointRead.CanonicalSelection.NativeReadKey), current.version ≠ pinned.version → current.version ≠ (WarmPointRead.CanonicalSelection.chooseNativeRead pinned (some current)).version"
     }
   ]
 }

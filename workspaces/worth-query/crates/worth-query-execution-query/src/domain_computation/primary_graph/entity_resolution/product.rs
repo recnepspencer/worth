@@ -66,24 +66,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             Value = Value,
         >,
     {
-        admit_request(request, field.field())?;
-        let column = self.record_selection(field)?;
-        Field::Binding::validate(&value).map_err(|_| {
-            entity_denial(
-                WorthQueryEntityResolutionDenialKind::Refused(
-                    ResolutionRefusal::ValueEncodingRejected,
-                ),
-                column.path(),
-            )
-        })?;
-        let encoded = Field::Binding::encode(&value).map_err(|_| {
-            entity_denial(
-                WorthQueryEntityResolutionDenialKind::Refused(
-                    ResolutionRefusal::ValueEncodingRejected,
-                ),
-                column.path(),
-            )
-        })?;
+        let encoded = self.encode_entity_selector(field, &value, request)?;
         self.resolve_encoded_entity(
             execution,
             field.entity(),
@@ -93,6 +76,34 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             request,
             mode,
         )
+    }
+
+    fn encode_entity_selector<
+        Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection,
+    >(
+        &self,
+        field: Field,
+        value: &Field::Value,
+        request: &WorthQueryRequestScope,
+    ) -> Result<worth_foundational::facade::AspectValue, WorthQueryEntityResolutionDenial> {
+        admit_request(request, field.field())?;
+        let column = self.record_selection(field)?;
+        Field::Binding::validate(value).map_err(|_| {
+            entity_denial(
+                WorthQueryEntityResolutionDenialKind::Refused(
+                    ResolutionRefusal::ValueEncodingRejected,
+                ),
+                column.path(),
+            )
+        })?;
+        Field::Binding::encode(value).map_err(|_| {
+            entity_denial(
+                WorthQueryEntityResolutionDenialKind::Refused(
+                    ResolutionRefusal::ValueEncodingRejected,
+                ),
+                column.path(),
+            )
+        })
     }
 
     /// Resolve the original descriptive selector against the current installed
@@ -108,6 +119,26 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         mode: WorthQueryPrincipalResolutionMode,
     ) -> Result<WorthQueryApplicationEntityIdentity<Schema, Entity>, WorthQueryEntityResolutionDenial>
     {
+        let resolved =
+            self.with_entity_resolution_truth(execution, entity, field, mode, |truth| {
+                truth
+                    .resolve_with_work(execution, entity, aspect, field, encoded)
+                    .0
+            })?;
+        admit_request(request, field)?;
+        Ok(resolved.into_application_identity())
+    }
+
+    fn with_entity_resolution_truth<T>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        entity: &str,
+        field: &str,
+        mode: WorthQueryPrincipalResolutionMode,
+        read: impl FnOnce(
+            super::WorthQueryEntityResolutionTruth<'_>,
+        ) -> Result<T, WorthQueryEntityResolutionDenial>,
+    ) -> Result<T, WorthQueryEntityResolutionDenial> {
         let application = self.application();
         let graph = application.runtime.primary_graph().ok_or_else(|| {
             entity_denial(
@@ -119,7 +150,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         })?;
         let installed = graph.retain_entity_resolution_context();
         let handle = graph.integration_handle();
-        let (result, _) = handle.with_runtime(execution, |relational| {
+        handle.with_runtime(execution, |relational| {
 
                 handle
                     .carry_primary_index_basis_for_basis(
@@ -138,11 +169,53 @@ use worth_query_execution_contracts::facade::WorthQueryPrimaryIndexCurrencyDenia
                     })?;
             installed
                 .at_snapshot(relational, self.request_basis().application_basis().snapshot_handle(), mode)
-                .map(|truth| truth.resolve_with_work(execution, entity, aspect, field, encoded))
-        })?;
+                .and_then(read)
+        })
+    }
+}
 
-        let result = result?;
-        admit_request(request, field)?;
-        Ok(result.into_application_identity())
+impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
+    /// Resolve live scope through the canonical Native equality lookup and
+    /// retain that same operation's physical read custody for execution.
+    pub fn resolve_query_read_scope<
+        Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection,
+    >(
+        &self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        field: Field,
+        value: Field::Value,
+        request: &WorthQueryRequestScope,
+    ) -> Result<
+        (
+            WorthQueryApplicationEntityIdentity<Schema, Field::Entity>,
+            worth_relational::facade::runtime::RelationalPinnedRead,
+        ),
+        WorthQueryEntityResolutionDenial,
+    > {
+        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
+            .map_err(|_| {
+            entity_denial(
+                WorthQueryEntityResolutionDenialKind::Refused(ResolutionRefusal::ForeignPhase),
+                field.field(),
+            )
+        })?;
+        let encoded = self.encode_entity_selector(field, &value, request)?;
+        let (resolved, pin) = self.with_entity_resolution_truth(
+            &execution,
+            field.entity(),
+            field.field(),
+            WorthQueryPrincipalResolutionMode::Ordinary,
+            |truth| {
+                truth.resolve_retaining_read_pin(
+                    &execution,
+                    field.entity(),
+                    field.aspect(),
+                    field.field(),
+                    encoded,
+                )
+            },
+        )?;
+        admit_request(request, field.field())?;
+        Ok((resolved.into_application_identity(), pin))
     }
 }

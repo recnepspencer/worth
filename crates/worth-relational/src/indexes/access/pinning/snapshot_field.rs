@@ -13,6 +13,24 @@ impl IndexAccess<'_> {
         parity_mode: BoundedIndexParityMode,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<BoundedEntityFieldLookupOutcome, BoundedEntityFieldLookupDenial> {
+        self.execute_snapshot_field_lookup_retaining_pin(request, parity_mode, execution)
+            .map(|(outcome, _pin)| outcome)
+    }
+
+    /// Execute the canonical lookup and lend its selected Native custody to a
+    /// later stage of this read operation.
+    pub fn execute_snapshot_field_lookup_retaining_pin(
+        &self,
+        request: BoundedEntityFieldLookupRequest,
+        parity_mode: BoundedIndexParityMode,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        (
+            BoundedEntityFieldLookupOutcome,
+            crate::runtime::RelationalPinnedRead,
+        ),
+        BoundedEntityFieldLookupDenial,
+    > {
         crate::execution::check_request(execution).map_err(|cause| {
             BoundedEntityFieldLookupDenial::new(
                 BoundedEntityFieldLookupDenialKind::Execution(cause),
@@ -39,6 +57,7 @@ impl IndexAccess<'_> {
                 };
                 BoundedEntityFieldLookupDenial::new(kind, request.index_id())
             })?;
-        pinned.lookup_pinned_entity_field(request, parity_mode, execution)
+        let outcome = pinned.lookup_pinned_entity_field(request, parity_mode, execution)?;
+        Ok((outcome, pinned))
     }
 }

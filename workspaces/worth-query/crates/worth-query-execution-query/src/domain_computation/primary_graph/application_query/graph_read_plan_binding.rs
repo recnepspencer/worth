@@ -45,6 +45,8 @@ pub struct WorthQueryAdmittedApplicationQueryPlan<
         &'a WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
     pub principal: &'a WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
     pub(crate) scope: &'a WorthQueryApplicationEntityIdentity<Schema, Scope>,
+    pub(crate) scope_read:
+        Option<&'a mut Option<worth_relational::facade::runtime::RelationalPinnedRead>>,
     pub(crate) parameters: WorthQueryAdmittedApplicationQueryParameters,
     pub(crate) controls: WorthQueryAdmittedApplicationQueryControls<'a>,
     pub(crate) canonical_work: WorthQueryCanonicalWorkPhases,
@@ -83,6 +85,15 @@ impl<'a, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, S
         Scope,
     >
 {
+    /// Carry the completed Native scope lookup into this one-shot read.
+    pub fn with_scope_read_custody(
+        mut self,
+        scope: &'a mut Option<worth_relational::facade::runtime::RelationalPinnedRead>,
+    ) -> Self {
+        self.scope_read = Some(scope);
+        self
+    }
+
     /// Retains the native, fully disclosed exactly-one result as an immutable
     /// expression context beside its observed source. This grants no authority
     /// and does not replace query admission or mutation source validation.

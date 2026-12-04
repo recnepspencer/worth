@@ -8,17 +8,19 @@ use crate::authority::{CancellationToken, ExecutionLeaseStatus, ExecutionResourc
 
 #[derive(Clone, Default)]
 pub(crate) struct CancellationLineage {
-    head: Option<Arc<CancellationLink>>,
+    head: Option<CancellationLink>,
     /// Sources inherited by position, repeats included: the count a cloned
     /// per-run token list held, which framework memory admission charges.
     inherited_len: usize,
 }
 
+#[derive(Clone)]
 struct CancellationLink {
     origin: CancellationOrigin,
     parent: Option<Arc<CancellationLink>>,
 }
 
+#[derive(Clone)]
 enum CancellationOrigin {
     /// One lease node and all of its ancestors.
     Lease(ExecutionLeaseStatus),
@@ -30,8 +32,11 @@ impl CancellationLineage {
         self.inherited_len += lease.lineage_depth();
         let status = lease.status();
         let observed = matches!(
-            self.head.as_deref(),
-            Some(CancellationLink { origin: CancellationOrigin::Lease(head), .. })
+            self.head.as_ref(),
+            Some(CancellationLink {
+                origin: CancellationOrigin::Lease(head),
+                parent: _,
+            })
                 if head.covers(&status)
         );
         if !observed {
@@ -47,8 +52,10 @@ impl CancellationLineage {
     }
 
     fn push(&mut self, origin: CancellationOrigin) {
-        let parent = self.head.take();
-        self.head = Some(Arc::new(CancellationLink { origin, parent }));
+        // A run with one source needs no shared allocation. Only the
+        // inherited tail has to survive a child or move to a worker.
+        let parent = self.head.take().map(Arc::new);
+        self.head = Some(CancellationLink { origin, parent });
     }
 
     pub(super) fn inherited_len(&self) -> usize {
@@ -74,6 +81,6 @@ impl CancellationLineage {
     }
 
     fn links(&self) -> impl Iterator<Item = &CancellationLink> {
-        std::iter::successors(self.head.as_deref(), |link| link.parent.as_deref())
+        std::iter::successors(self.head.as_ref(), |link| link.parent.as_deref())
     }
 }

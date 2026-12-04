@@ -1,5 +1,5 @@
 module CanonicalPointReadTrace {
-  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true, CHECK_SCOPE_SNAPSHOT = true).* from "./CanonicalPointRead"
 
   type State = {
     took: str, argument: int, lifecycleIncarnation: int, head: int,
@@ -10,6 +10,8 @@ module CanonicalPointReadTrace {
 
   action replay(state: State): bool = any {
     all { state.took == "LiveRead", read(false) },
+    // Replay the captured Native selection as well as the value. A scope
+    // pin cannot answer a different historical selection.
     all { state.took == "PinnedRead", read(true) },
     change(state.took, state.argument),
   }
