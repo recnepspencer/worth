@@ -343,7 +343,8 @@ fn warm_allocation_observation() {
 
 /// Sizes the execution authority's lease ledger to the measured build's peak.
 ///
-/// The ledger keeps its node table at the most lease nodes ever live at once.
+/// Until the authority is next fully idle, the ledger keeps its node table at
+/// the most lease nodes charged at once.
 /// That table is authority bookkeeping, not backing the build owns. A cancelled
 /// build briefly holds one lease node beyond the request's retained handle and
 /// primed Source read. Before #821, the primer's planned principal read already
