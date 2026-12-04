@@ -11,14 +11,14 @@ pub(super) fn apply(
 ) -> Result<(), DigestIndexError> {
     let Some(node) = root else {
         if let Some(value) = value {
-            *root = Some(leaf(key, value, request)?);
+            *root = Some(Node::leaf(key, &value, request)?);
         }
         return Ok(());
     };
     let bit = (node.key ^ key).leading_zeros();
     if bit < node.bit {
         if let Some(value) = value {
-            let mut children = [node.clone(), leaf(key, value, request)?];
+            let mut children = [node.clone(), Node::leaf(key, &value, request)?];
             if direction(key, bit) == 0 {
                 children.swap(0, 1);
             }
@@ -27,7 +27,9 @@ pub(super) fn apply(
         return Ok(());
     }
     if node.bit == 128 {
-        *root = value.map(|value| leaf(key, value, request)).transpose()?;
+        *root = value
+            .map(|value| Node::leaf(key, &value, request))
+            .transpose()?;
         return Ok(());
     }
     let children = node
@@ -52,16 +54,4 @@ pub(super) fn apply(
         *root = Some(children[1 - side].clone());
     }
     Ok(())
-}
-
-fn leaf(key: u128, digest: [u8; 32], request: Request<'_>) -> Result<Arc<Node>, DigestIndexError> {
-    Node {
-        key,
-        bit: 128,
-        digest: OnceLock::from(hash(1, &[&key.to_be_bytes(), &digest])),
-        children: None,
-        nodes: 1,
-        _memory: None,
-    }
-    .allocate(request)
 }

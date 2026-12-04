@@ -1,6 +1,5 @@
 //! Actual private Patricia allocations, including partial failure and leaf escape.
 use super::*;
-use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 
 fn controller_memory() -> u64 {
@@ -34,11 +33,19 @@ fn controlled_patricia_refuses_exact_leaf_and_late_parent_and_refunds_children()
                 Some(&ExecutionRequest::serial(&host)),
             )
             .unwrap_err();
-            assert!(
-                matches!(error, DigestIndexError::Request(Cause::PolicyMemoryExhausted {
-                    requested, admitted, ancestor: 0 }) if (requested, admitted) == (bill, bill - 1)),
-                "the actual entered leaf/parent must refuse: {error:?}"
-            );
+            match error {
+            DigestIndexError::Request(
+                crate::execution::denial_cause::RelationalExecutionDenialCause::PolicyMemoryExhausted {
+                    requested,
+                    admitted,
+                    ancestor: 0,
+                },
+            ) => {
+                assert_eq!(requested, bill);
+                assert_eq!(admitted, bill - 1);
+            }
+            other => panic!("the actual entered leaf/parent must refuse: {other:?}"),
+        }
             assert_eq!(budget.charged_memory_bytes(), 0);
         }
     })
@@ -84,7 +91,8 @@ fn refused_path_copy_retains_the_original_commitment_and_refunds_the_new_leaf() 
     index.set(1, Some([2; 32])).unwrap();
     let expected = index.digest();
 
-    let budget = SerialMemoryBudget::new(Some(Arc::<Node>::layout_bytes()));
+    let bill = Arc::<Node>::layout_bytes();
+    let budget = SerialMemoryBudget::new(Some(bill));
     let host = SerialRequest::from_memory(budget.clone(), CancellationSource::new().token(), None);
     let result = index.set_for_request(0, Some([3; 32]), &ExecutionRequest::serial(&host));
     assert!(matches!(result, Err(DigestIndexError::Request(_))));
