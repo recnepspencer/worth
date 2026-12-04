@@ -89,11 +89,10 @@ fn control_bytes() -> Result<u64, super::super::fixed_backing::ExecutionAllocati
     use super::super::fixed_backing::{
         ExecutionAllocationDenial as Denial, ExecutionAllocationDenialKind as Kind,
     };
-    let layout = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(std::alloc::Layout::new::<ImmutableByteBacking>())
-        .map_err(|_| Denial::new(Kind::Layout, None))?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        ImmutableByteBacking,
+    >())
+    .map_err(|_| Denial::new(Kind::Layout, None))?;
     u64::try_from(layout.size()).map_err(|_| Denial::new(Kind::Layout, None))
 }
 

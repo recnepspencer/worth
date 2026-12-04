@@ -162,9 +162,8 @@ impl<Query> WorthQueryObservedSource<Query> {
                     retained_payload_bytes.checked_add(member.owned_bytes())?;
             }
             for field in part.relation_fields {
-                retained_payload_bytes = retained_payload_bytes.checked_add(
-                    u64::try_from(field.locator.owned_allocation_capacity_bytes()).ok()?,
-                )?;
+                retained_payload_bytes = retained_payload_bytes
+                    .checked_add(u64::try_from(field.locator.owned_retained_bytes()).ok()?)?;
             }
             for aspect in part.aspects {
                 let per_field = (std::mem::size_of::<FieldKey>() as u64)

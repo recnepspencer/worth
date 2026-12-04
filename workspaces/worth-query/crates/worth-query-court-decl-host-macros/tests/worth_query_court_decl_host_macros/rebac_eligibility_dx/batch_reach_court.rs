@@ -11,31 +11,57 @@ use worth_query_host::facade::eligibility::{
 use super::program::{open, DOCUMENTS};
 use super::*;
 
-fn approve_scopes() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, Approve, DocumentId> {
-    WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentFacts::document_id())
+fn approve_scopes() -> WorthQueryScopeEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    Approve,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("document_id") },
+    >>::Selector,
+> {
+    WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentRow::COL.document_id)
 }
 
-fn review_scopes() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, ReviewDocuments, DocumentId>
-{
+fn review_scopes() -> WorthQueryScopeEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    ReviewDocuments,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("document_id") },
+    >>::Selector,
+> {
     WorthQueryScopeEligibilityQuestion::new(
         Qms,
         ReviewDocuments::reference(),
-        DocumentFacts::document_id(),
+        DocumentRow::COL.document_id,
     )
 }
 
 /// `Approve` asked by each document's non-unique `approved` flag.
-fn approve_by_flag() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, Approve, Approved> {
-    WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentFacts::approved())
+fn approve_by_flag() -> WorthQueryScopeEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    Approve,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("approved") },
+    >>::Selector,
+> {
+    WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentRow::COL.approved)
 }
 
 /// `ReviewDocuments` listed by each document's non-unique `approved` flag.
-fn review_by_flag() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, ReviewDocuments, Approved>
-{
+fn review_by_flag() -> WorthQueryScopeEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    ReviewDocuments,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("approved") },
+    >>::Selector,
+> {
     WorthQueryScopeEligibilityQuestion::new(
         Qms,
         ReviewDocuments::reference(),
-        DocumentFacts::approved(),
+        DocumentRow::COL.approved,
     )
 }
 
@@ -248,13 +274,17 @@ fn accessible_scopes_pages_each_shared_key_once() {
     let home = open(&path, &clock);
     let carol = session(&home, &clock, "carol");
     let pinned = carol.pin_snapshot().unwrap();
-    let only_key = carol.accessible_scopes(&review_by_flag(), NonZeroUsize::MIN, None).unwrap();
+    let only_key = carol
+        .accessible_scopes(&review_by_flag(), NonZeroUsize::MIN, None)
+        .unwrap();
     assert_eq!(only_key.scopes(), &[false]);
     assert_eq!(only_key.total_reachable(), 1);
     approve_as_admin(&session(&home, &clock, "admin"), &["D2", "D4"]);
     // Changing only the reachable field invalidates its key index, while the
     // retained basis continues to disclose the original key.
-    let old = pinned.accessible_scopes(&review_by_flag(), NonZeroUsize::MIN, None).unwrap();
+    let old = pinned
+        .accessible_scopes(&review_by_flag(), NonZeroUsize::MIN, None)
+        .unwrap();
     assert_eq!(old.scopes(), &[false]);
     assert_eq!(old.total_reachable(), 1);
     let width = NonZeroUsize::new(1).unwrap();

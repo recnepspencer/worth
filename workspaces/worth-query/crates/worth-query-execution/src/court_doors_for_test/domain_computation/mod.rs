@@ -66,7 +66,7 @@ pub mod domain_evidence_binding {
     }
 }
 pub mod execution_observation {
-    pub use crate::domain_computation::execution_observation::is_installed;
+    pub use worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed;
 }
 #[path = "execution_runtime/mod.rs"]
 pub mod execution_runtime;

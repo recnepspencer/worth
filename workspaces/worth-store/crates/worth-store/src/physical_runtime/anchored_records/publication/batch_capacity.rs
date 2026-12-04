@@ -1,22 +1,13 @@
-//! How much one batch of this door may carry, fixed before any effect.
-//!
-//! A batch is admitted by the record access policy (records and bytes per
-//! append), by the extent arena, which holds every extent-backed record of a
-//! batch as an in-flight reservation beside its free ranges within the
-//! placement policy's arena range budget, and by the WAL, which places a
-//! batch's whole group (data frames and root projection) in one WAL segment.
-//! The plan splits at the configured batch share and WAL budget. Occupancy
-//! guides that split. The arena owner checks and claims the live capacity,
-//! including fresh tails, before any member write.
+//! Anchored member admission accounts for append bytes, WAL wire bytes and
+//! the allocator's separately charged range index.
 
 use crate::physical_runtime::record_serving::{arena_range_budget, batch_range_share};
 use crate::physical_runtime::{AdmittedRecordPlacementPolicy, ServingPhysicalRuntime};
 
-/// The share of one WAL segment a batch's record bytes may fill.
+use super::wal_bytes::MemberWalBudget;
+
+/// The current ordered-journal bundle payload share.
 pub(in crate::physical_runtime) const WAL_SEGMENT_SHARE_DIVISOR: u64 = 2;
-// A sizing allowance for a batch that opens one arena. The allocation
-// owner counts the actual new tails before accepting the claim.
-const PLANNED_FRESH_TAILS: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct BatchCapacity {
@@ -25,6 +16,7 @@ pub(super) struct BatchCapacity {
     pub(super) extents: usize,
     /// A record of at least this many bytes is extent-backed.
     pub(super) extent_threshold: u64,
+    pub(super) wal: MemberWalBudget,
 }
 
 impl BatchCapacity {
@@ -40,28 +32,27 @@ impl BatchCapacity {
             .get()
             .get();
         let ranges = arena_range_budget(u64::from(placement.arena_index_bytes().get()));
-        let extents =
-            runtime
-                .arena_range_occupancy()
-                .map_or(batch_range_share(ranges), |(used, maximum)| {
-                    batch_range_share(ranges).min(
-                        maximum
-                            .saturating_sub(used)
-                            .saturating_sub(PLANNED_FRESH_TAILS),
-                    )
-                });
+        let share = batch_range_share(ranges);
+        // Each extent can reserve a range and leave a new arena tail.
+        // The allocator claims the actual ranges and tails before writing.
+        let extents = runtime
+            .arena_range_occupancy()
+            .map_or(share, |(used, maximum)| {
+                share.min(maximum.saturating_sub(used) / 2)
+            });
         Self {
             records: access.append_record_limit().get() as usize,
-            bytes: u64::from(access.append_byte_limit().get())
-                .min(u64::from(u32::MAX))
-                .min(segment / WAL_SEGMENT_SHARE_DIVISOR),
+            bytes: u64::from(access.append_byte_limit().get()).min(u64::from(u32::MAX)),
             extents,
             extent_threshold: u64::from(placement.extent_threshold().get()),
+            // Ordinary append planning can reuse one selected inline tail across
+            // all sources. Additional working segments are charged per new row.
+            wal: MemberWalBudget::new(segment, placement.page_bytes(), 1),
         }
     }
 
     /// Whether a record of `length` bytes reserves an arena range.
-    pub(super) const fn is_extent(&self, length: u64) -> bool {
-        length >= self.extent_threshold
+    pub(super) const fn is_extent(&self, length: u64, isolated: bool) -> bool {
+        length >= self.extent_threshold || (isolated && length != 0)
     }
 }

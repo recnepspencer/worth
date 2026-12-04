@@ -168,7 +168,7 @@ where
                 .encode(row, "")
                 .map_or(usize::MAX, |values| {
                     values.values().fold(0, |bytes, value| {
-                        bytes.saturating_add(value.owned_allocation_capacity_bytes())
+                        bytes.saturating_add(value.owned_retained_bytes())
                     })
                 })
         }

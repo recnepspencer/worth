@@ -32,8 +32,8 @@ pub fn decode<T: DeserializeOwned + Serialize>(
         // Publication is the only payload with an Arc-owned origin. Counting
         // it for the smaller catalog/edge payloads is a conservative fixed quote.
         bytes: (std::mem::size_of::<T>()
-            + std::mem::size_of::<CanonicalRequiredOutputOrigin>()
-            + 2 * std::mem::size_of::<usize>()) as u64,
+            + worth_foundational::allocation_layout::arc_bytes::<CanonicalRequiredOutputOrigin>()
+                .expect("sized Arc layout")) as u64,
         context,
         stop: None,
     };

@@ -223,18 +223,22 @@ impl RelationalRegionResidency {
             .accountant
             .reserve_fill(fill)
             .map_err(|_| exhausted())?;
-        let base = base.map(|lease| lease.image());
-        let read = cold.read_sparse(&source, base, rows, execution, limit);
+        let previous = base.map(|lease| lease.image());
+        let read = cold.read_sparse(&source, previous, rows, execution, limit);
         let image = read.map_err(|failure| self.latch_damage(failure))?;
         drop(fill);
-        let held_bytes = image
+        // The new generation carries the predecessor custody for shared page
+        // and summary bytes. Its decoded partition is a separate allocation.
+        let page_bytes = image
             .pages
-            .values()
-            .map(|page| page.len() as u64)
+            .iter()
+            .filter(|(key, _)| !held(key))
+            .map(|(_, page)| page.len() as u64)
             .sum::<u64>();
+        let summary_bytes = previous.map_or(image.summary.len() as u64, |_| 0);
         let bytes = partition_resident_bytes(&image.partition, image.required_symbols.capacity())
-            .and_then(|bytes| bytes.checked_add(image.summary.len() as u64))
-            .and_then(|bytes| bytes.checked_add(held_bytes))
+            .and_then(|bytes| bytes.checked_add(summary_bytes))
+            .and_then(|bytes| bytes.checked_add(page_bytes))
             .ok_or_else(exhausted)?;
         let charge = binding
             .accountant
@@ -246,7 +250,9 @@ impl RelationalRegionResidency {
                 image,
                 cold.head_pages.clone(),
                 (cold.entity_slots, cold.relation_slots),
+                (cold.chunks.entity_domain, cold.chunks.relation_domain),
                 Some(charge),
+                base.cloned(),
             ),
         ))
     }

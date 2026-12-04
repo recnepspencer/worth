@@ -77,7 +77,11 @@ pub(crate) fn media_with_synchronization_fault(
             )])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     match runtime

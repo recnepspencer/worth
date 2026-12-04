@@ -184,7 +184,7 @@ fn live_original_publication_reads_exact_native_source_after_a_later_publication
             .unwrap();
         assert_eq!(row.entity_id(), created.assigned);
         assert_eq!(row.kind_id(), created.key.kind);
-        assert!(row.owned_allocation_capacity_bytes() > 0);
+        assert!(row.owned_retained_bytes() > 0);
     }
     assert_eq!(
         observation

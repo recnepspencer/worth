@@ -12,7 +12,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_rebu
     {
         pub fn repair_completed_inbound_index(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             handle: &WorthQueryInboundVerifierHandle,
             maximum_world_slots: NonZeroUsize,
             maximum_changed_records_per_commit: NonZeroUsize,
@@ -90,7 +90,8 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_rece
             handle: &WorthQueryInboundVerifierHandle,
             envelope: &'a [u8],
         ) -> Result<WorthQueryAuthenticatedInboundOccurrence<'a, Schema>, Denial> {
-            self.inner.authenticate_inbound_occurrence(handle, envelope, Some(self))
+            self.inner
+                .authenticate_inbound_occurrence(handle, envelope, Some(self))
         }
     }
 }

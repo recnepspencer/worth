@@ -6,20 +6,16 @@
 //! the pinned scope resolves. A refused asker therefore gets the same answer
 //! whether or not a scope exists, at the head or at a pin.
 
-use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use super::prepared::{authorization, requirement_for, PreparedEligibility};
 use super::{
     WorthQueryAbilityEligibility as Verdict, WorthQueryAbilityEligibilityDenial as Denial,
     WorthQueryAbilityKey, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
 };
 use crate::domain_computation::authorization::admission::admit_request;
+use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQuerySelectedProductOperation,
-};
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -31,6 +27,12 @@ use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipal
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Whether `asker` itself may exercise the question's ability at `basis`.
@@ -152,9 +154,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let ability = question.ability();
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| Denial::Authorization(
-                WorthQueryOperationAuthorizationDenial::foreign_phase(ability.ability(), cause),
-            ))?;
+            .map_err(|cause| {
+                Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                    ability.ability(),
+                    cause,
+                ))
+            })?;
         admit_request(request, ability.ability()).map_err(Denial::Authorization)?;
         let (head, pinned) = self.select_eligibility_bases(&execution, basis)?;
         let binding = self

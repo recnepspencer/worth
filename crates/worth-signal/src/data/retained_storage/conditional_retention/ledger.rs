@@ -1,7 +1,9 @@
 mod initial_empty_stop;
 use std::sync::{Arc, Mutex};
 
-use crate::data::retained_storage::RetainedStorageCharge;
+use crate::data::retained_storage::{
+    arc_allocation_charge, RetainedStorageCharge, RetainedStoragePreparationDenial,
+};
 use crate::runtime_policy::{SignalConditionalEvaluationBudget, SignalConditionalTemporalBudget};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +185,13 @@ impl SignalConditionalRetentionLedger {
 }
 
 impl SignalConditionalRetentionReservation {
+    /// Extra backing when the ledger's already charged handle moves into an Arc.
+    pub(crate) fn shared_handle_overhead(
+    ) -> Result<RetainedStorageCharge, RetainedStoragePreparationDenial> {
+        arc_allocation_charge::<Self>()?
+            .checked_sub(RetainedStorageCharge::from_bytes(Self::handle_bytes()))
+    }
+
     /// Descendants reserve against the same owner; this reference grants no
     /// capacity and remains subject to the owner's close fence.
     pub(crate) fn ledger(&self) -> Arc<SignalConditionalRetentionLedger> {

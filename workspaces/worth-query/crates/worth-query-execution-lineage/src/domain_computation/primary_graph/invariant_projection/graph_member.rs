@@ -12,19 +12,21 @@ pub fn materialize_cohort<Key, Member, Denial>(
     }
     Ok(members)
 }
-use super::{
-    WorthQueryApplicationInvariantProjectionReader as Reader,
-    WorthQueryInvariantEntityIdentity as Entity,
-    WorthQueryInvariantProjectionTraversalDenial as Denial,
-    WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use crate::domain_computation::primary_graph::{
     schema_layout::MemberDomainBinding as Domain, source_facts::SourceFactsAllocation,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 use std::{marker::PhantomData, sync::Arc};
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     runtime::PinnedDerivedRelationRead, schema::NativeMemberKey as Key,
+};
+use {
+    super::{
+        WorthQueryApplicationInvariantProjectionReader as Reader,
+        WorthQueryInvariantEntityIdentity as Entity,
+    },
+    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
 
 /// A local read-only graph member; a projected case cannot become an Entity target.
@@ -217,9 +219,7 @@ impl<S: ApplicationSchema, M> WorthQueryInvariantGraphMember<S, M> {
             .entity_name(kind)
             .ok_or_else(|| Denial::new(Kind::EndpointUnavailable, "derived carrier"))?;
         if let Some(allocation) = allocation {
-            let bytes = name
-                .len()
-                .checked_add(2 * size_of::<usize>())
+            let bytes = worth_foundational::allocation_layout::arc_str_bytes(name.len())
                 .and_then(|bytes| u64::try_from(bytes).ok())
                 .ok_or_else(|| reader.walk_stop(worth_relational::facade::transactions::RelationalExecutionDenialCause::ChargedBytesOverflow, "derived carrier"))?;
             allocation

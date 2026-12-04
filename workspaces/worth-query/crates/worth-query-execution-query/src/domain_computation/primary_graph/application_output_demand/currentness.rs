@@ -28,7 +28,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     /// The phase witnesses request custody; lower Relational accounting follows in part two.
     pub fn require_current_output_settlements<'settlement>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         settlements: impl IntoIterator<Item = &'settlement WorthQueryOutputDemandSettlement>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let runtime = self.application();
@@ -54,7 +54,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     /// The phase witnesses request custody; lower Relational accounting follows in part two.
     pub fn require_current_output_receipts<'receipt>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         receipts: impl IntoIterator<Item = &'receipt WorthQueryApplicationCommitReceipt>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let runtime = self.application();
@@ -187,12 +187,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 .filter(|_| read.consumed_nothing)
             {
                 // A restored output gets its row from this comparison.
-                let _ = owner.establish_verified_root(
-                    &selected,
-                    &read.identity,
-                    facts,
-                    witness,
-                );
+                let _ = owner.establish_verified_root(&selected, &read.identity, facts, witness);
             }
             // A row that cannot be re-established keeps requiring verification.
             let _ =

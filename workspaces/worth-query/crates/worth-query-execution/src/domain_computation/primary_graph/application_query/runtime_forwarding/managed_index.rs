@@ -6,7 +6,7 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver_ev
     use worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::managed_index::denial::WorthQueryManagedIndexDenial as Denial;
     use crate::domain_computation::primary_graph::application_query::WorthQueryAdmittedApplicationQueryPlan;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
     use worth_query_declaration::facade::application_query::ApplicationQueryScopeBinding;
     use worth_query_declaration::facade::application_schema::ApplicationSchema;
@@ -46,7 +46,7 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver_li
     use worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::managed_index::denial::WorthQueryManagedIndexDenial as Denial;
     use crate::domain_computation::primary_graph::application_query::WorthQueryAdmittedApplicationQueryPlan;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
     use worth_query_declaration::facade::application_query::ApplicationQueryScopeBinding;
@@ -113,7 +113,7 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver_wa
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::managed_index::denial::WorthQueryManagedIndexDenial as Denial;
     use crate::domain_computation::primary_graph::application_query::WorthQueryAdmittedApplicationQueryPlan;
     use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationProjection;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
     use worth_query_declaration::facade::application_query::ApplicationQueryScopeBinding;
@@ -160,7 +160,7 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver_wa
     use crate::domain_computation::primary_graph::application_query::WorthQueryAdmittedApplicationQueryPlan;
     use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationOneShotResult;
     use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationProjection;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
     use worth_query_declaration::facade::application_query::ApplicationQueryScopeBinding;

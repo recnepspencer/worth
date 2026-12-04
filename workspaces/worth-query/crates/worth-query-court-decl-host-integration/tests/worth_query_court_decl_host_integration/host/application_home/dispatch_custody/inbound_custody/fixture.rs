@@ -358,12 +358,11 @@ pub(super) fn end_live_home_for_required_reopen(
     drop(serving);
 }
 
-/// After a recovered original continues, its killed first Home's managed run
-/// is cold-released, so the Home closes gracefully.
+/// After a recovered original continues, its ended Home's custody is released.
 pub(super) fn close_recovered_home(
     home: Arc<Home>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) {
-    pending_support::assert_recovered_runs_cold_released(home.primary_graph());
+    pending_support::assert_recovered_custody_released(home.primary_graph());
     close(home, execution);
 }

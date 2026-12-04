@@ -11,7 +11,12 @@ pub fn admit_tree(
     // A complete new root view has its own grant, including shared nodes.
     // This is conservative per-view accounting, not global deduplication.
     let bytes = Tree::checked_serial_build_memory_bound(count, VALUE_BOUND)
-        .and_then(|bytes| bytes.checked_add((size_of::<Content>() + 2 * size_of::<usize>()) as u64))
+        .and_then(|bytes| {
+            bytes.checked_add(
+                (worth_foundational::allocation_layout::arc_bytes::<Content>()
+                    .expect("sized Arc layout")) as u64,
+            )
+        })
         .ok_or(StoreDenial::Representability)?;
     let memory = control.policy().reserve_memory(bytes);
     control.check_live()?;
@@ -106,11 +111,13 @@ pub fn leaf(
                 definition
                     .name
                     .len()
-                    .checked_add(field_locator.owned_allocation_capacity_bytes())
+                    .checked_add(field_locator.owned_retained_bytes())
                     .ok_or(StoreDenial::Representability)?,
             )
         }
-        Fact::WorkflowHistoryBasis { snapshot, .. } => (0, snapshot.branch_id().0.len()),
+        Fact::WorkflowHistoryBasis { snapshot, .. } => {
+            (0, snapshot.branch_id().owned_retained_bytes())
+        }
         _ => (0, 0),
     };
     let entries = elements
@@ -162,7 +169,10 @@ pub fn settle(
         .ok_or(StoreDenial::Representability)?;
     let bytes = tree
         .additional_charged_bytes()
-        .checked_add((size_of::<Content>() + 2 * size_of::<usize>()) as u64)
+        .checked_add(
+            (worth_foundational::allocation_layout::arc_bytes::<Content>()
+                .expect("sized Arc layout")) as u64,
+        )
         .ok_or(StoreDenial::Representability)?;
     if let Some(memory) = memory {
         assert!(

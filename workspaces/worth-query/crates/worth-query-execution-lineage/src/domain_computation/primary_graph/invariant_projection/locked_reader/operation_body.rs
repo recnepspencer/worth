@@ -3,13 +3,17 @@ use super::{
     ApplicationSchema, WorthQueryApplicationInvariantProjectionReader,
     WorthQueryInvariantEntityIdentity,
 };
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::operation_body::BodyFieldExpectation;
 use crate::domain_computation::primary_graph::operation_body::PreparedBodySource;
-use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, WorthQueryAdvancementDenial, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryManagedComputationResourceDenial,
-};
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
+        WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'_, Schema> {
     /// Same canonical equivalence owner as native signing consequences. Both present

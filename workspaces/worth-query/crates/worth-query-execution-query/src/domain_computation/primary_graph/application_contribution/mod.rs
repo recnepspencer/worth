@@ -87,15 +87,14 @@ pub use producer::{
     WorthQueryWorkflowAssessmentPosture,
 };
 pub use request_execution::query_test_execution_authority_for_test;
+pub use request_execution::WorthQueryForeignAdvancementPhase;
 pub use request_execution::{
     bound_advancement_requests_on_this_thread_for_test,
     place_managed_computations_on_this_thread_for_test, test_execution_workers_for_test,
     WorthQueryReductionCourtSchedule,
 };
 pub use request_execution::{QueryMemoryReservation, QueryRequestExecution};
-pub use request_execution::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
-};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 pub use partitioned_computation::observe_discarded;
 pub use partitioned_computation::observe_published;

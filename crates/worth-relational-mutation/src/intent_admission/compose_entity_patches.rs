@@ -107,8 +107,8 @@ fn composition_storage_bound(
         if records[&entity].count > 1 || needs_lowering(intent) {
             // The source custody remains live. Quote copied keys and values,
             // vector growth and the aspect/field membership tables together.
-            let extent = usize::try_from(intent.owned_allocation_capacity_bytes())
-                .map_err(|_| copy_overflow())?;
+            let extent =
+                usize::try_from(intent.owned_retained_bytes()).map_err(|_| copy_overflow())?;
             bytes = extent
                 .checked_mul(12)
                 .and_then(|extent| extent.checked_add(512))

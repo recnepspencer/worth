@@ -1,9 +1,6 @@
 //! One advancement lifecycle, independent of the caller's body and result types.
-use super::{
-    advancement_denial, observation,
-    phase_custody::{ActiveAdvancement, AdvancementSource},
-    Form, QueryRequestExecution, WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
-};
+use super::{advancement_denial, observation, phase_custody::{ActiveAdvancement, AdvancementSource}, Form, QueryRequestExecution};
+use {worth_query_execution_contracts::facade::WorthQueryAdvancementDenial, crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase};
 use crate::domain_computation::execution_runtime::product_world::published_effect::PublishedEffect;
 use worth_execution::ExecutionWorkCeiling;
 

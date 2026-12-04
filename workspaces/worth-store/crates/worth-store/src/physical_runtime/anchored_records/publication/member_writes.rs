@@ -79,6 +79,7 @@ struct BatchGrouping {
     open: MemberContents,
     open_bytes: u64,
     open_extents: usize,
+    open_wal_bytes: u64,
 }
 
 impl MemberWritePlan {
@@ -177,7 +178,8 @@ impl BatchGrouping {
         isolated: bool,
     ) -> Result<(), Failure> {
         let length = bytes.len() as u64;
-        let extent = usize::from(capacity.is_extent(length) || (isolated && length != 0));
+        let is_extent = capacity.is_extent(length, isolated);
+        let extent = usize::from(is_extent);
         if extent > capacity.extents {
             return Err(Failure::Batch(
                 crate::physical_runtime::RecordAppendDenial::ArenaAllocationUnavailable(
@@ -193,15 +195,18 @@ impl BatchGrouping {
             self.closed.push((vec![(key, bytes)], true));
             return Ok(());
         }
+        let wal_bytes = capacity.wal.record_bytes(length, is_extent);
         let full = self.open.len() == capacity.records
             || self.open_bytes + length > capacity.bytes
-            || self.open_extents + extent > capacity.extents;
+            || self.open_extents + extent > capacity.extents
+            || !capacity.wal.fits(self.open_wal_bytes, wal_bytes);
         if full {
             self.close_open();
         }
         self.open.push((key, bytes));
         self.open_bytes += length;
         self.open_extents += extent;
+        self.open_wal_bytes += wal_bytes;
         Ok(())
     }
 
@@ -210,6 +215,7 @@ impl BatchGrouping {
             self.closed.push((std::mem::take(&mut self.open), false));
             self.open_bytes = 0;
             self.open_extents = 0;
+            self.open_wal_bytes = 0;
         }
     }
 
@@ -273,4 +279,73 @@ fn material(
     sha.update(content);
     sha.update((batch as u64).to_le_bytes());
     sha.finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physical_runtime::anchored_records::publication::wal_bytes::MemberWalBudget;
+
+    #[test]
+    fn batch_grouping_splits_on_framed_bytes_with_a_reusable_tail() {
+        // The model admits one inline row and one two-chunk extent exactly.
+        let capacity = BatchCapacity {
+            records: 10,
+            bytes: u64::MAX,
+            extents: 10,
+            extent_threshold: 4096,
+            wal: MemberWalBudget::new(39373 + 16853 + 17221, 16384, 1),
+        };
+        let mut grouped = BatchGrouping::default();
+        for (key, length) in [(1, 97), (2, 16273), (3, 97)] {
+            grouped
+                .push([key; 32], vec![key; length], capacity, false)
+                .unwrap();
+        }
+        let batches = grouped.into_batches();
+        assert_eq!(
+            batches
+                .iter()
+                .map(|(rows, _)| rows.len())
+                .collect::<Vec<_>>(),
+            [2, 1],
+        );
+    }
+
+    #[test]
+    fn batch_grouping_prices_isolation_and_resets_the_open_wal_budget() {
+        let capacity = BatchCapacity {
+            records: 10,
+            bytes: u64::MAX,
+            extents: 10,
+            extent_threshold: 4096,
+            wal: MemberWalBudget::new(39373 + 16853 + 17221, 16384, 1),
+        };
+        let isolated_capacity = BatchCapacity {
+            wal: MemberWalBudget::new(39373 + 715, 16384, 1),
+            ..capacity
+        };
+        let bytes = vec![2; 97];
+        let key = Sha256::digest(&bytes).into();
+        assert!(AdmittedMembers::admit(
+            vec![AnchoredRecordMember::NewIsolated { key, bytes }],
+            isolated_capacity,
+        )
+        .is_ok());
+
+        let mut grouped = BatchGrouping::default();
+        for (key, isolated) in [(1, false), (2, true), (3, false), (4, false)] {
+            grouped
+                .push([key; 32], vec![key; 97], capacity, isolated)
+                .unwrap();
+        }
+        assert_eq!(
+            grouped
+                .into_batches()
+                .into_iter()
+                .map(|(rows, isolated)| (rows.len(), isolated))
+                .collect::<Vec<_>>(),
+            [(1, false), (1, true), (2, false)],
+        );
+    }
 }

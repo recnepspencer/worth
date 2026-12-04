@@ -85,7 +85,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             Err(PublicationDenial::ClockMismatch) => {
                 drop(unpublished);
                 return Err(failure(
-                    WorthQueryBranchAdoptionRecoveryDenial::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
+                    WorthQueryBranchAdoptionRecoveryDenial::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
                     recovery,
                 ));
             }
@@ -139,7 +139,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 Ok(WorthQueryBranchAdoptionRecoveryOutcome::Performed { adoption, cleanup })
             }
             Err(PublicationDenial::ClockMismatch) => Err(failure(
-                WorthQueryBranchAdoptionRecoveryDenial::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
+                WorthQueryBranchAdoptionRecoveryDenial::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
                 WorthQueryBranchAdoptionRecovery {
                     source,
                     target,
@@ -209,29 +209,13 @@ Err(PublicationDenial::Stopped(stop)) => Err(failure(
 }
 
 pub fn recovery_execution<'scope>(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'scope>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        'scope,
+    >,
     runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
 ) -> Result<worth_execution::ExecutionRequest<'scope, 'scope>, WorthQueryBranchAdoptionRecoveryDenial>
 {
     phase
         .checked_execution_request_for(runtime)
         .map_err(WorthQueryBranchAdoptionRecoveryDenial::ExecutionDenied)
-}
-
-impl crate::domain_computation::execution_observation::WorthQueryExecutionObservation {
-    /// Drives the private continuation with an already selected product and
-    /// real retained recovery custody; the listener owns this test door.
-    #[doc(hidden)]
-    pub fn recover_branch_adoption_in_advancement_for_test<Schema: ApplicationSchema>(
-        &self,
-        selected: &WorthQuerySelectedProductOperation<'_, Schema>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-        recovery: WorthQueryBranchAdoptionRecovery,
-        principal: &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        request: &WorthQueryRequestScope,
-    ) -> Result<WorthQueryBranchAdoptionRecoveryOutcome, WorthQueryBranchAdoptionRecoveryFailure>
-    {
-        selected
-            .recover_branch_adoption_authorized_in_advancement(phase, recovery, principal, request)
-    }
 }

@@ -94,7 +94,7 @@ mod domain_computation_primary_graph_application_query_live_lease_open {
             Binding,
         >(
             self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             query: WorthQueryInstalledApplicationQuery<
                 Schema,
                 Query,
@@ -147,7 +147,7 @@ mod domain_computation_primary_graph_application_query_live_lease_open {
             Input,
         >(
             self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             query: WorthQueryInstalledApplicationQuery<
                 Schema,
                 Query,
@@ -202,7 +202,7 @@ mod domain_computation_primary_graph_application_query_live_lease_open {
             Scope,
         >(
             self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             query: WorthQueryInstalledApplicationQuery<
                 Schema,
                 Query,
@@ -250,7 +250,7 @@ mod domain_computation_primary_graph_application_query_live_lease_open {
             Input,
         >(
             self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             query: WorthQueryInstalledApplicationQuery<
                 Schema,
                 Query,
@@ -302,7 +302,7 @@ mod domain_computation_primary_graph_application_query_history_capture_plan {
     use worth_query_installation::facade::WorthQueryInstalledApplicationHistoryQuery;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::SubjectPlan;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::SubjectScope;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::WorthQueryApplicationHistoryCaptureLimits;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryCaptureLimits;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::WorthQueryApplicationHistoryDenial as Denial;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::history::capture_plan::WorthQueryAdmittedApplicationHistoryCapture;

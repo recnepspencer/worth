@@ -50,10 +50,9 @@ impl super::RelationalCommitArtifact {
         mut self,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<Arc<Self>, crate::execution::denial_cause::RelationalExecutionDenialCause> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .ok()
-            .map(|(layout, _)| layout.pad_to_align());
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .ok();
         let bytes = layout
             .and_then(|layout| u64::try_from(layout.size()).ok())
             .ok_or(crate::execution::denial_cause::RelationalExecutionDenialCause::ChargedBytesOverflow)?;

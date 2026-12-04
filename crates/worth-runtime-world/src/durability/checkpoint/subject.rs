@@ -29,9 +29,9 @@ impl WorldCheckpointSubject {
         binding: WorldDurableHomeBinding,
         coverage: WorldCheckpointCoverage,
     ) -> Result<Self, Denial> {
-        let quote = std::mem::size_of::<WorldCheckpointSubjectMeaning>()
-            .checked_add(2 * std::mem::size_of::<usize>())
-            .ok_or(Denial::Unavailable)?;
+        let quote =
+            worth_foundational::allocation_layout::arc_bytes::<WorldCheckpointSubjectMeaning>()
+                .ok_or(Denial::Unavailable)?;
         let funding = request
             .reserve_retained_memory(quote as u64)
             .map_err(Denial::Request)?;

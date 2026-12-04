@@ -24,7 +24,10 @@ use crate::progression::PhysicalRecoveryDiscoveryCounters;
 fn resealed_checkpoint_zero_root_is_denied_before_addressed_source_read() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("zero-source-root");
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(&root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), &root).unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

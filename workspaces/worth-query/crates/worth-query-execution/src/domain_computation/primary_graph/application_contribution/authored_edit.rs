@@ -9,18 +9,22 @@ use worth_query_declaration::facade::application_operation::{
 use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::authored_edit as inner;
 use worth_query_installation::facade::ApplicationSchema;
 
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
-    WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
+        WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 pub use inner::{
     order_authored_stages, stage_admission_refusal, with_resolved_edit_envelope,
-    AuthoredEditStageAdmission, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, AuthoredEnvelopeResolutionPurpose,
-    AuthoredStageRun, AuthoredStageRunSlot, AuthoredStageExecutionCause, AuthoredStageExecutionDenial,
-    CapturedAuthoredEditStage, DeclaredEditDependency, DeclaredEditOrderRefusal,
-    DeclaredEditParticipant, DeclaredEditReadScope, DeclaredEditScopeCycle, DeclaredEditStage,
-    DeclaredQueryRead, RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
+    AuthoredEditStageAdmission, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial,
+    AuthoredStageExecutionCause, AuthoredStageExecutionDenial, AuthoredStageRun,
+    AuthoredStageRunSlot, CapturedAuthoredEditStage, DeclaredEditDependency,
+    DeclaredEditOrderRefusal, DeclaredEditParticipant, DeclaredEditReadScope,
+    DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead, RetainedAuthoredStageResult,
+    UnseenAuthoredEnvelope,
 };
 
 pub struct AuthoredEditStageContext<'a, 'run, 'phase, S> {

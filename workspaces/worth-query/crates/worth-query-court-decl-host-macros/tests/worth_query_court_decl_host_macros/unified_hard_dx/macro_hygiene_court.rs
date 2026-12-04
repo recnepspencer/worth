@@ -97,7 +97,7 @@ mod hygiene_collision {
     pub struct HygBlockedBy;
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygMapFacts, fragment = HygFragment, entity = HygMapping, legacy_aliases)]
+    #[worth_query(bindings = HygCodecs, aspect = HygMapFacts, fragment = HygFragment, entity = HygMapping)]
     pub struct HygMapValue {
         #[worth_query(column = "HygExtId", equality)]
         pub identity: WorthQueryExternalPrincipalIdentity,
@@ -106,21 +106,21 @@ mod hygiene_collision {
     }
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygPersonFacts, fragment = HygFragment, entity = HygPerson, legacy_aliases)]
+    #[worth_query(bindings = HygCodecs, aspect = HygPersonFacts, fragment = HygFragment, entity = HygPerson)]
     pub struct HygPersonValue {
         #[worth_query(column = "HygPersonId", equality, read_only)]
         pub person_id: u64,
     }
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygProjectFacts, fragment = HygFragment, entity = HygProject, legacy_aliases)]
+    #[worth_query(bindings = HygCodecs, aspect = HygProjectFacts, fragment = HygFragment, entity = HygProject)]
     pub struct HygProjectValue {
         #[worth_query(column = "HygProjectKey", equality, read_only)]
         pub project_key: u64,
     }
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = HygCodecs, aspect = HygTaskFacts, fragment = HygFragment, entity = HygTask, legacy_aliases)]
+    #[worth_query(bindings = HygCodecs, aspect = HygTaskFacts, fragment = HygFragment, entity = HygTask)]
     pub struct HygTaskValue {
         #[worth_query(column = "HygTaskKey", equality, read_only)]
         pub task_key: u64,
@@ -146,16 +146,16 @@ mod hygiene_collision {
                 "HygPrincipal",
                 ApplicationPrincipalBindingRequirements {
                     mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                        HygMapValue::select_identity(),
+                        HygMapValue::COL.identity,
                     ),
                     mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                        HygMapValue::select_status(),
+                        HygMapValue::COL.status,
                     ),
                     target: ApplicationPrincipalTargetRequirement::from_relation(
                         HygMapTarget::reference(),
                     ),
                     principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                        HygPersonValue::select_person_id(),
+                        HygPersonValue::COL.person_id,
                     ),
                 },
             )
@@ -204,14 +204,14 @@ mod hygiene_collision {
     #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
     #[worth_query(schema = HygSchema, root = HygTask, namespace = HYG_CHILD_NS)]
     pub struct HygChildRow {
-        #[worth_query(field = HygTaskKey)]
+        #[worth_query(field = HygTaskValue::COL.task_key)]
         pub task_key: u64,
     }
 
     #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
     #[worth_query(schema = HygSchema, root = HygTask, namespace = HYG_ROW_NS)]
     pub struct HygienicRelatedTaskRow {
-        #[worth_query(field = HygTaskKey)]
+        #[worth_query(field = HygTaskValue::COL.task_key)]
         pub task_key: u64,
         #[worth_query(relation = HygBlockedBy, nested = HygUnitBinding)]
         pub blockers: Vec<HygChildRow>,
@@ -224,13 +224,12 @@ mod hygiene_collision {
         namespace = HYG_NS,
         result = HygienicRelatedTaskRow,
         root = HygTask,
-        scope = HygProjectKey,
-        fields = HygTaskFacts,
+        scope = HygProjectValue::COL.project_key,
         root_path(HygContains),
-        where_equal(state = "OPEN"),
-        where_gt(priority = 0),
-        where_optional(priority = priority),
-        where_no_related(HygBlockedBy, state = "OPEN"),
+        where_equal(HygTaskValue::COL.state = "OPEN"),
+        where_gt(HygTaskValue::COL.priority = 0),
+        where_optional(HygTaskValue::COL.priority = priority),
+        where_no_related(HygBlockedBy, HygTaskValue::COL.state = "OPEN"),
         order_by(HygienicRelatedTaskRow::task_key(), Ascending),
         live = whole_result,
         limits = 32,

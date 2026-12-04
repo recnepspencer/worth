@@ -61,14 +61,14 @@ pub struct Lot;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -79,7 +79,7 @@ pub struct MappingRow {
 /// `stamped_at` is written only by the stamping handler, from its trusted
 /// `admitted_at()`; callers supply only the two dates.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot)]
 pub struct LotRow {
     #[worth_query(equality, unique, read_only)]
     pub lot_id: u64,
@@ -94,10 +94,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in DatedSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(DATED, idempotency),
@@ -108,20 +108,20 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DatedSchema, root = Lot, namespace = DATED, member)]
 pub struct LotView {
-    #[worth_query(field = LotId)]
+    #[worth_query(field = LotRow::COL.lot_id)]
     pub id: u64,
-    #[worth_query(field = EffectiveOn)]
+    #[worth_query(field = LotRow::COL.effective_on)]
     pub effective_on: CanonicalDate,
-    #[worth_query(field = ExpiresOn)]
+    #[worth_query(field = LotRow::COL.expires_on)]
     pub expires_on: CanonicalDate,
-    #[worth_query(field = StampedAt)]
+    #[worth_query(field = LotRow::COL.stamped_at)]
     pub stamped_at: CanonicalTimestamp,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DatedSchema, context = Desktop, namespace = DATED, member,
-    result = LotView, root = Lot, scope = LotId, cardinality = ExactlyOne, limits = 1,
+    result = LotView, root = Lot, scope = LotRow::COL.lot_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadLot {
     #[worth_query(scope)]
@@ -140,14 +140,14 @@ pub struct ReadLot {
     access(
         read_entities: [Lot];
         read_fields: [
-            LotFacts::lot_id(), LotFacts::effective_on(), LotFacts::expires_on(),
-            LotFacts::stamped_at()
+            LotRow::COL.lot_id, LotRow::COL.effective_on, LotRow::COL.expires_on,
+            LotRow::COL.stamped_at
         ];
-        writes: [LotFacts::effective_on(), LotFacts::expires_on(), LotFacts::stamped_at()];
+        writes: [LotRow::COL.effective_on, LotRow::COL.expires_on, LotRow::COL.stamped_at];
     )
 )]
 pub struct StampLot {
-    #[worth_query(scope = LotId)]
+    #[worth_query(scope = LotRow::COL.lot_id)]
     pub lot: u64,
     pub effective_on: CanonicalDate,
     pub expires_on: CanonicalDate,
@@ -159,9 +159,6 @@ pub struct StampDecision {
     pub stamped_at: CanonicalTimestamp,
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<StampLotOp> for EffectiveOn {}
-impl worth_query_decl::facade::application_schema::OperationWrites<StampLotOp> for StampedAt {}
-
 /// Records a caller-supplied stamp on a lot. On an authored commit the
 /// invariant refuses any stamp other than the trusted admission instant.
 #[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
@@ -171,7 +168,7 @@ impl worth_query_decl::facade::application_schema::OperationWrites<StampLotOp> f
     delivery = LotRestamped, body, program, reads(Lot)
 )]
 pub struct RestampLot {
-    #[worth_query(scope = LotId)]
+    #[worth_query(scope = LotRow::COL.lot_id)]
     pub lot: u64,
     pub stamped_at: CanonicalTimestamp,
 }
@@ -180,7 +177,7 @@ pub fn restamp_lot_operation(
 ) -> ApplicationOperationDefinition<DatedSchema, RestampLotOp, RestampLot> {
     RestampLotOp::reference()
         .typed_body()
-        .assign_input(LotFacts::stamped_at(), RestampLot::stamped_at_input())
+        .assign_input(LotRow::COL.stamped_at, RestampLot::stamped_at_input())
         .finish_pure_definition()
         .expect("restamp lot body admits")
 }

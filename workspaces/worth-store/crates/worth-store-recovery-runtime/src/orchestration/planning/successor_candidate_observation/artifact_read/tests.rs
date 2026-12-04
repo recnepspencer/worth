@@ -252,7 +252,11 @@ impl Fixture {
     fn new(label: &str, present: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join(label);
-        let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(&root).unwrap()).unwrap();
+        let runtime = PhysicalStore::admit(
+            PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), &root)
+                .unwrap(),
+        )
+        .unwrap();
         let TransitionOutcome::Success(media) = runtime
             .try_admit_filesystem_media(FilesystemMediaAdmission::production(
                 FilesystemAccessPosture::CoordinatedServiceAccount,

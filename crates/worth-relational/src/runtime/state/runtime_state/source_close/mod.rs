@@ -65,12 +65,11 @@ impl PreparedRelationalSourceClose {
         request.consult()?;
         let memory =
             request.reserve_retained_memory(std::mem::size_of::<SourceCloseFrame>() as u64)?;
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<RelationalRuntime>())
-            .expect("fixed runtime layout")
-            .0
-            .pad_to_align()
-            .size();
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            RelationalRuntime,
+        >())
+        .expect("fixed runtime layout")
+        .size();
         let outer = request.reserve_retained_memory(bytes as u64)?;
         Ok(Self {
             frame: Box::new(SourceCloseFrame { state: None }),

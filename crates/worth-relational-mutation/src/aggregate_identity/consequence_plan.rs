@@ -50,7 +50,7 @@ impl ConsequencePlan {
         intent: MutationIntent,
         work: &mut AggregateWork<'_, '_, '_, '_>,
     ) -> BuildResult<()> {
-        work.retain(intent.owned_allocation_capacity_bytes())?;
+        work.retain(intent.owned_retained_bytes())?;
         self.intents.push(intent);
         Ok(())
     }

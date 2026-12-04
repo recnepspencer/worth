@@ -35,6 +35,7 @@ pub enum HomeBranchCustodyDenial {
     Execution(worth_execution::WorkCeilingDenial),
     Storage(String),
     Frontier(crate::HomeForkDenial),
+    Checkpoint(Box<crate::ApplicationHomeCheckpointDenial>),
 }
 
 impl From<QueryJournalDenial> for HomeBranchCustodyDenial {
@@ -54,6 +55,7 @@ impl From<QueryJournalDenial> for HomeBranchCustodyDenial {
             QueryJournalDenial::Unavailable => {
                 Self::Storage("the request deadline is below physical resolution".to_owned())
             }
+            cause @ QueryJournalDenial::FrameTooLarge { .. } => Self::Storage(format!("{cause:?}")),
             QueryJournalDenial::Storage(detail) => Self::Storage(detail),
         }
     }
@@ -75,6 +77,7 @@ impl Reportable for HomeBranchCustodyDenial {
             Self::PublicationUnresolved => DenialClass::Indeterminate,
             Self::Execution(cause) => cause.denial_class(),
             Self::Frontier(cause) => cause.denial_class(),
+            Self::Checkpoint(cause) => cause.denial_class(),
             Self::OwnerUnavailable | Self::RecordNotWritten | Self::Storage(_) => {
                 DenialClass::Unavailable
             }
@@ -85,6 +88,7 @@ impl Reportable for HomeBranchCustodyDenial {
         match self {
             Self::Execution(cause) => cause.disposition(),
             Self::Frontier(cause) => cause.disposition(),
+            Self::Checkpoint(cause) => cause.disposition(),
             Self::ReviewRevisionMoved { .. } => Disposition::Retry(RetryHint::AfterBasisAdvance),
             Self::RecordNotWritten | Self::Storage(_) => {
                 Disposition::Retry(RetryHint::AfterBackoff)
@@ -122,6 +126,7 @@ impl Error for HomeBranchCustodyDenial {
         match self {
             Self::Execution(cause) => Some(cause),
             Self::Frontier(cause) => Some(cause),
+            Self::Checkpoint(cause) => Some(cause),
             _ => None,
         }
     }

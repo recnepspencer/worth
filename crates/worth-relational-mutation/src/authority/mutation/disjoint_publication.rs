@@ -48,7 +48,7 @@ pub fn compose(
             bytes = add(
                 bytes,
                 fragment
-                    .published_record_owned_allocation_capacity_bytes()
+                    .published_record_owned_retained_bytes()
                     .checked_mul(4)
                     .ok_or_else(overflow)?,
             )?;

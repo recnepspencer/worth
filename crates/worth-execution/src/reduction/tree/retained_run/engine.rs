@@ -84,11 +84,11 @@ impl<R> NodeEngine<Slot<R>, LeaseDenial> for RunEngine<'_, '_> {
         crate::backend::RunLimits::check_native_scope(self.lease)
             .map_err(ReductionRunStop::Hook)?;
         let memory = if accounted {
-            let bytes = std::alloc::Layout::new::<[usize; 2]>()
-                .extend(std::alloc::Layout::new::<Node<Slot<R>>>())
+            let bytes =
+                worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+                    Node<Slot<R>>,
+                >())
                 .map_err(|_| ReductionRunStop::Hook(LeaseDenial::charged_bytes_overflow()))?
-                .0
-                .pad_to_align()
                 .size() as u64;
             // Grants cover only this node; result/child cells already own theirs.
             // No root keeps an obsolete parent or its unrelated allocations alive.

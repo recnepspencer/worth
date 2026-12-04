@@ -112,14 +112,14 @@ pub struct RoleHolder;
 pub struct GrantSite;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member)]
 pub struct MemberRow {
     #[worth_query(equality, read_only)]
     pub member_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -129,7 +129,7 @@ pub struct MappingRow {
 
 /// `status` is `active` or `inactive`; every grant over the site depends on it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = SiteFacts, fragment = Records, entity = Site)]
 pub struct SiteRow {
     #[worth_query(equality, unique, read_only)]
     pub site_id: String,
@@ -147,7 +147,7 @@ pub enum GrantPurpose {
 
 /// UTC bounds serve the review role; local calendar days serve approval.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RoleGrantFacts, fragment = Records, entity = RoleGrant, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = RoleGrantFacts, fragment = Records, entity = RoleGrant)]
 pub struct RoleGrantRow {
     #[worth_query(equality, unique)]
     pub grant_id: String,
@@ -167,7 +167,7 @@ pub struct RoleGrantRow {
 
 /// `assignment_status` is `enabled` or `disabled`.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = AssignmentFacts, fragment = Records, entity = Assignment)]
 pub struct AssignmentRow {
     #[worth_query(equality, unique, read_only)]
     pub assignment_id: String,
@@ -181,10 +181,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub MemberBinding in QmsSchema, mapping Mapping => Member {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingMember,
-        principal: MemberId = MemberFacts::member_id(),
+        principal: MemberRow::COL.member_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(QMS, idempotency),
@@ -200,7 +200,7 @@ worth_query_principal_binding! {
     delivery = SiteStatusSet, body, program, reads(Site)
 )]
 pub struct SetSiteStatus {
-    #[worth_query(scope = SiteId)]
+    #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
     pub status: String,
 }
@@ -214,7 +214,7 @@ pub struct SetSiteStatus {
     reads(Assignment)
 )]
 pub struct SetAssignmentStatus {
-    #[worth_query(scope = AssignmentId)]
+    #[worth_query(scope = AssignmentRow::COL.assignment_id)]
     pub assignment: String,
     pub status: String,
 }
@@ -227,7 +227,7 @@ pub struct SetAssignmentStatus {
     delivery = GrantStatusSet, body, program, reads(RoleGrant)
 )]
 pub struct SetGrantStatus {
-    #[worth_query(scope = GrantId)]
+    #[worth_query(scope = RoleGrantRow::COL.grant_id)]
     pub grant: String,
     pub status: String,
 }
@@ -237,7 +237,7 @@ pub fn set_assignment_status_operation(
     SetAssignmentStatusOp::reference()
         .typed_body()
         .assign_input(
-            AssignmentFacts::assignment_status(),
+            AssignmentRow::COL.assignment_status,
             SetAssignmentStatus::status_input(),
         )
         .finish_pure_definition()
@@ -249,7 +249,7 @@ pub fn set_grant_status_operation(
     SetGrantStatusOp::reference()
         .typed_body()
         .assign_input(
-            RoleGrantFacts::grant_status(),
+            RoleGrantRow::COL.grant_status,
             SetGrantStatus::status_input(),
         )
         .finish_pure_definition()
@@ -260,7 +260,7 @@ pub fn set_site_status_operation(
 ) -> ApplicationOperationDefinition<QmsSchema, SetSiteStatusOp, SetSiteStatus> {
     SetSiteStatusOp::reference()
         .typed_body()
-        .assign_input(SiteFacts::site_status(), SetSiteStatus::status_input())
+        .assign_input(SiteRow::COL.site_status, SetSiteStatus::status_input())
         .finish_pure_definition()
         .expect("the site status body admits")
 }
@@ -274,18 +274,18 @@ pub fn set_site_status_operation(
     program, inspection_disclosure = super::provenance::AssignRoleProvenance,
     access(
         read_entities: [Site, Member];
-        read_fields: [SiteFacts::site_id(), MemberFacts::member_id()];
+        read_fields: [SiteRow::COL.site_id, MemberRow::COL.member_id];
         writes: [
-            RoleGrantFacts::grant_id(), RoleGrantFacts::role(), RoleGrantFacts::purpose(),
-            RoleGrantFacts::grant_status(), RoleGrantFacts::valid_from(), RoleGrantFacts::valid_until(),
-            RoleGrantFacts::first_day(), RoleGrantFacts::last_day(), RoleGrantFacts::amount_limit(),
+            RoleGrantRow::COL.grant_id, RoleGrantRow::COL.role, RoleGrantRow::COL.purpose,
+            RoleGrantRow::COL.grant_status, RoleGrantRow::COL.valid_from, RoleGrantRow::COL.valid_until,
+            RoleGrantRow::COL.first_day, RoleGrantRow::COL.last_day, RoleGrantRow::COL.amount_limit,
         ];
         creates: [RoleGrant];
         links: [RoleHolder, GrantSite];
     )
 )]
 pub struct AssignRole {
-    #[worth_query(scope = SiteId)]
+    #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
     pub member: u64,
     pub grant: String,

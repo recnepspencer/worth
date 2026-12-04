@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::provider::WorthQueryCommittedDispa
 /// Why an authenticated completion could not enter or finish owner custody.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryInboundAdmissionDenial {
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     ForeignVerifier,
     Oversized,
     Verification(WorthQueryInboundVerificationDenial),
@@ -56,7 +56,7 @@ pub enum WorthQueryInboundAdmissionDenial {
 
 impl WorthQueryInboundAdmissionDenial {
     pub(crate) fn advancement(
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ) -> Self {
         let stage = crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::ResourceAdmission;
         match cause.provider_denial_cause() {

@@ -8,7 +8,7 @@ use worth_query_host::facade::storage::MediaCounterObserver;
 use worth_query_host::facade::undo::{UndoWatch, UndoWatchEvent};
 use worth_query_host::facade::{
     WorthQueryApplicationHome, WorthQueryApplicationHomeCheckpointLimits, WorthQueryHomeRetirement,
-    DEFAULT_HOST_EXECUTION_POLICY,
+    WorthQueryMaintenanceExecutionMode, DEFAULT_HOST_EXECUTION_POLICY,
 };
 
 #[derive(Clone, Copy)]
@@ -39,11 +39,12 @@ fn open_directory_at_explicit_checkpoint_cadence(
     clock: WorthQueryAdmissionClock,
 ) -> Desk {
     let nonzero = |limit| NonZeroU64::new(limit).expect("finite checkpoint threshold");
-    // Both samples take an explicit checkpoint below. Keep the background
-    // worker's cadence above the authored fixture and measured movements so
-    // this comparison observes ordinary navigation's positioned reads.
+    // Both samples take an explicit checkpoint below. Run automatic upkeep
+    // on the caller so the Home-wide counter cannot attribute background
+    // inspection reads to another measured step.
     let limits = WorthQueryApplicationHomeCheckpointLimits::new(nonzero(1 << 16), nonzero(1 << 30))
-        .with_wal_bytes(nonzero(4 << 30));
+        .with_wal_bytes(nonzero(4 << 30))
+        .with_maintenance_mode(WorthQueryMaintenanceExecutionMode::SynchronousOnCommit);
     let config = program::config::<StockProgram>(&clock, 0).with_checkpoint_limits(limits);
     let home =
         WorthQueryApplicationHome::open_directory(&path, config).expect("scaling Home opens");

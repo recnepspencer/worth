@@ -8,7 +8,8 @@ use worth_store_physical_backend::FilesystemAccessPosture;
     reason = "Compile-only positive consumer witness; its signature and body are checked without fabricating admitted runtime inputs."
 )]
 fn supported(root: std::path::PathBuf) {
-    let admission = PhysicalRuntimeAdmission::new(root).unwrap();
+    let admission =
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap();
     let runtime = PhysicalStore::admit(admission).unwrap();
     let media =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);

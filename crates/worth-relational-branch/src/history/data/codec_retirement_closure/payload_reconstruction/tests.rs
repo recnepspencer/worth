@@ -75,7 +75,7 @@ fn reconstruction_releases_large_replaced_payload_before_retaining_small_output(
     let current = state(&plan, text(&"discarded".repeat(1024)));
     let source = scalar_patch(&plan, text("ok"));
     // Existing caller input is borrowed, never eight newly allocated copies.
-    assert!(current.owned_allocation_capacity_bytes() > 4096);
+    assert!(current.owned_retained_bytes() > 4096);
     // c65d042399/6df49ed086 add persistent-tree backing. The finite grant
     // comes from that owner's actual geometry, not a newly observed peak.
     let footprint = quote_footprint(Some(&current), &source, &plan, false);
@@ -93,7 +93,7 @@ fn reconstruction_releases_large_replaced_payload_before_retaining_small_output(
         ContractValidatedAspectValueView::Scalar(&text("ok"))
     );
     assert_eq!(budget.charged_memory_bytes(), footprint.retained);
-    assert!(actual.owned_allocation_capacity_bytes() < current.owned_allocation_capacity_bytes());
+    assert!(actual.owned_retained_bytes() < current.owned_retained_bytes());
     drop(output);
     assert_eq!(budget.charged_memory_bytes(), 0);
 }
@@ -346,13 +346,15 @@ fn reconstruction_admission_funds_retained_field_patch_backing() {
         let (_, field_patch) = patch.field_patches().next().unwrap();
         assert_eq!(field_patch.mask().paths().len(), names.len());
         let mut retained = std::mem::size_of::<FieldLevelAspectPatch>()
-            + field_patch.contract().owned_allocation_capacity_bytes()
-            + field_patch.mask().owned_allocation_capacity_bytes();
+            + field_patch.contract().owned_retained_bytes()
+            + field_patch.mask().owned_retained_bytes();
         for (key, value) in field_patch.field_sets() {
             retained += std::mem::size_of::<(FieldKey, AspectValue)>()
-                + key.owned_allocation_capacity_bytes()
-                + value.owned_allocation_capacity_bytes();
+                + key.owned_retained_bytes()
+                + value.owned_retained_bytes();
         }
         assert!(bounds.retained_bytes >= retained);
     }
 }
+
+mod retained_backing;

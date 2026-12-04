@@ -32,7 +32,7 @@ worth_query_structured_value_binding!(pub EnrollDossierInput for EnrollDossier {
 
 worth_query_operation!(
     pub EnrollDossierOp for TransferSchema, input EnrollDossierInput;
-    access { read_fields: [SiteFacts::site_code(), SiteFacts::active()]; };
+    access { read_fields: [SiteRow::COL.site_code, SiteRow::COL.active]; };
     reads [Site];
     creates [Dossier];
     links [DossierSite]
@@ -52,7 +52,7 @@ worth_query_mutation_binding!(
     admission ApplicationCapabilityAdmission<EnrollCapability>,
     program required,
     outputs DossierOutputs,
-    scope SiteCode, field SiteFacts::site_code(), value site_scope,
+    scope SiteRow::COL.site_code, value site_scope,
 );
 
 impl ApplicationCapabilityMutationBinding<TransferSchema> for EnrollDossierBinding {
@@ -99,7 +99,7 @@ pub fn enroll_dossier_operation(
         .typed_body()
         .in_scope(Site::reference())
         .create_in_scope(Dossier::reference(), "dossier")
-        .initialize_input(DossierFacts::dossier_id(), dossier_input())
+        .initialize_input(DossierRow::COL.dossier_id, dossier_input())
         .link_to_scope(DossierSite::reference(), "site")
         .into_inner()
         .expect("dossier creation admits");

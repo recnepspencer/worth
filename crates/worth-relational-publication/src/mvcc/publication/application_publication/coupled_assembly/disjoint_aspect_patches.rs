@@ -2,11 +2,11 @@
 use super::patch_target::patch_entity;
 use crate::mvcc::publication::application_publication::custody;
 use contracts::execution::request_stage::checkpoint;
+use contracts::transactions::data::intents::mutation_intent::MutationIntent;
+use contracts::transactions::data::intents::mutation_intent::MutationIntentOwnerPort as _;
 use contracts::transactions::data::intents::mutation_intent::{
     ApplyEntityAspectPatchIntent, EntityMutationIntent,
 };
-use contracts::transactions::data::intents::mutation_intent::MutationIntent;
-use contracts::transactions::data::intents::mutation_intent::MutationIntentOwnerPort as _;
 use contracts::transactions::data::outcomes::commit_conflict::CommitConflict;
 use contracts::transactions::data::outcomes::commit_conflict::CommitConflictOwnerPort as _;
 use contracts::transactions::data::outcomes::conflict_class::ConflictClass;
@@ -36,11 +36,8 @@ pub(super) fn collect(
         let Some(entity) = patch_entity(intent).filter(|entity| selected(*entity)) else {
             continue;
         };
-        checkpoint(
-            context,
-            intent.owned_allocation_capacity_bytes().saturating_add(1),
-        )
-        .map_err(custody::execution_stop)?;
+        checkpoint(context, intent.owned_retained_bytes().saturating_add(1))
+            .map_err(custody::execution_stop)?;
         let lowered;
         let (operations, mode) = match intent {
             MutationIntent::Entity(EntityMutationIntent::UpdateFields(fields)) => {

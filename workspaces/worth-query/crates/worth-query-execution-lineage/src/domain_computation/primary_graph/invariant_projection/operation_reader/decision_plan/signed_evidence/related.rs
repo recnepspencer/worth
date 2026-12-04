@@ -1,9 +1,10 @@
 //! Related-subject selection shares the ordinary adjacency seal and attestation evaluator.
 use super::{
-    invalid, ApplicationSchema, Direction, HandlerExecutionDenial, Operand,
-    PreparedRequirementOperand, QueryRequestExecution,
-    WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
+    invalid, ApplicationSchema, Direction, Operand, PreparedRequirementOperand,
+    QueryRequestExecution, WorthQueryApplicationOperationInvariantProjectionReader,
+    WorthQueryInvariantEntityIdentity,
 };
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationAttemptDenial as AttemptDenial,
     WorthQueryApplicationAttemptDenialKind as Kind,

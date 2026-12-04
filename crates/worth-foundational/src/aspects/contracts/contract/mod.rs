@@ -72,7 +72,7 @@ impl AspectContract {
     }
 
     /// Reachable allocation, including shared backing; not a clone quote.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.definition.allocation_bytes
     }
 }
@@ -122,11 +122,11 @@ impl AspectContract {
             crate::aspects::AspectShape::Struct(shape) => shape
                 .fields()
                 .iter()
-                .map(|field| field.key().owned_allocation_capacity_bytes())
+                .map(|field| field.key().owned_retained_bytes())
                 .sum(),
             _ => 0,
         };
-        self.key().owned_allocation_capacity_bytes() + fields
+        self.key().owned_retained_bytes() + fields
     }
 }
 

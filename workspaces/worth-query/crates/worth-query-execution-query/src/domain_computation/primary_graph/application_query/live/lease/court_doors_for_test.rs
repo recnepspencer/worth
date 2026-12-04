@@ -171,7 +171,8 @@ where
     pub fn fixture_phase_for_test<'scope>(
         &self,
         host: &crate::domain_computation::primary_graph::TestHostRequest<'scope>,
-    ) -> crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'scope> {
+    ) -> worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'scope>
+    {
         Self::fixture_phase(self, host)
     }
 }

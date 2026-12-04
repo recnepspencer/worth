@@ -1,4 +1,5 @@
-use super::{HandlerResult, MutationHandlerExecutionDenial};
+use super::MutationHandlerExecutionDenial;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerResult;
 use crate::domain_computation::primary_graph::WorthQueryInvariantProjectionWork;
 
 /// Projection evidence from this invocation, separate from historical receipts.
@@ -71,11 +72,14 @@ impl<Value, Denial> WorthQueryMutationHandlerExecutionReport<Value, Denial> {
     }
 
     /// A domain refusal keeps what its decision read (PR C §1.7).
-    pub fn with_refusal_proofs(mut self, proofs: crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::RefusalProofs) -> Self {
+    pub fn with_refusal_proofs(
+        mut self,
+        proofs: crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::RefusalProofs,
+    ) -> Self {
         self.refusal_proofs = Some(proofs);
         self
     }
-    pub fn take_refusal_proofs(&mut self) -> Option<crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::RefusalProofs> {
+    pub fn take_refusal_proofs(&mut self) -> Option<crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::RefusalProofs>{
         self.refusal_proofs.take()
     }
     pub const fn decision_work(&self) -> &WorthQueryMutationHandlerWork {

@@ -54,10 +54,7 @@ pub use certification_cost::{
     WorthQueryCertificationWorldHistory, WorthQueryCertificationWorldRetention,
 };
 pub use execution_memory::WorthQueryExecutionLeaseDenial;
-pub use external_dispatch_attempt::{
-    WorthQueryExternalDispatchAdmissionDenial, WorthQueryExternalDispatchAttemptOrdinal,
-    WorthQueryTerminalEffectRefusal,
-};
+pub use external_dispatch_attempt::WorthQueryTerminalEffectRefusal;
 pub use home_retirement_denial::{WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner};
 pub use inbound_occurrence::{
     WorthQueryAdmittedInboundOccurrence, WorthQueryAuthenticatedInboundOccurrence,
@@ -65,13 +62,12 @@ pub use inbound_occurrence::{
     WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundCostObservation,
     WorthQueryInboundIndexRepairDenial, WorthQueryInboundMaintenanceReport,
     WorthQueryInboundPendingReason, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
-    WorthQueryInboundReceiptPosture, WorthQueryInboundSourceControlDenial,
-    WorthQueryInboundSourcePosture, WorthQueryInboundTerminalObservation,
-    WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial,
-    WorthQueryInstalledTransportCompletionBinding,
+    WorthQueryInboundSourceControlDenial, WorthQueryInboundSourcePosture,
+    WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle,
+    WorthQueryInboundVerifierInstallationDenial, WorthQueryInstalledTransportCompletionBinding,
 };
 pub use inbound_publication::{
-    InstalledTransportCompletion, InstalledTransportPendingReason, InstalledTransportResumeOutcome,
+    InstalledTransportCompletion, InstalledTransportResumeOutcome,
     PerformedInstalledTransportCompletion, WorthQueryInboundPublicationDenial,
     WorthQueryInboundPublicationOutcome, WorthQueryPerformedInboundCompletion,
     WorthQueryRecordedCompletionDenial, WorthQueryUnpublishedInboundCompletion,

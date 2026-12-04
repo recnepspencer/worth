@@ -23,7 +23,7 @@ pub enum WorthQueryResourceEffectRefusal {
 }
 
 /// Sealed upper-layer cause carrier behind `WorthQueryResourceActionDenial`.
-pub trait ResourceCausePort: Send + Sync {
+pub trait ResourceCausePort: worth_execution::report::Reportable + Send + Sync {
     fn bridge_managed_denial(
         &self,
     ) -> Option<&worth_runtime_bridge::facade::BridgeOwnedAsyncManagedDenial>;
@@ -43,7 +43,7 @@ pub trait ResourceCausePort: Send + Sync {
     ) -> Option<worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption>;
     fn advancement_denial(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial>;
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>;
     fn selection_denial(&self) -> Option<&crate::basis::WorthQueryProductBranchAdmissionDenial>;
     fn recovery_denial(
         &self,
@@ -153,8 +153,7 @@ impl WorthQueryResourceActionDenial {
 
     pub fn advancement_denial(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial>
-{
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         self.cause.advancement_denial()
     }
 
@@ -185,6 +184,13 @@ impl std::fmt::Debug for WorthQueryResourceActionDenial {
             .finish_non_exhaustive()
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryResourceActionDenial, denial => worth_query_admission::query_denial_description!(
+        "query.resource.action", from denial.cause.as_ref(), "The resource action was refused."
+    );
+    denial => Some(denial.cause.as_ref())
+);
 
 /// Crate-boundary internal ports for resource stop/denial construction.
 /// Never exported on `worth-query-execution::facade` or Host.

@@ -3,17 +3,21 @@ use super::{
     ApplicationSchema, WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryInvariantEntityIdentity,
 };
-use crate::domain_computation::primary_graph::{
-    application_contribution::QueryRequestExecution, operation_body::PreparedRetirementBatch,
-    HandlerExecutionDenial, WorthQueryAdvancementDenial,
-    WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
-    WorthQueryInvariantMutationTarget, WorthQueryManagedComputationResourceDenial,
-};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationBodyOwnedSelectionRetirement as Rule,
     ApplicationOperationBodyRequirementDirection as Direction,
     ApplicationOperationBodyRequirementSource as Source,
     ApplicationOperationDecisionReadTarget as Read,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        application_contribution::QueryRequestExecution, operation_body::PreparedRetirementBatch,
+        WorthQueryApplicationAttemptDenial as Denial,
+        WorthQueryApplicationAttemptDenialKind as Kind, WorthQueryInvariantMutationTarget,
+        WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 };
 impl<S: ApplicationSchema, O>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>

@@ -135,7 +135,7 @@ impl RelationalRuntime {
             let derived_cache_bytes = self
                 .indexes
                 .derived_artifacts_for_commit(commit_id)
-                .owned_allocation_capacity_bytes();
+                .owned_retained_bytes();
             inventory_root(
                 self.runtime_instance_id(),
                 &root,

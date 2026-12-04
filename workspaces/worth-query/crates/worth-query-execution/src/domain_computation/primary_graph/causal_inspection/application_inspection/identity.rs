@@ -9,11 +9,7 @@ use crate::domain_computation::{
     provider_session::WorthQueryManagedGraphWorkSession,
 };
 pub(super) use evaluation::producer_explanation_identity;
-use std::{
-    alloc::Layout,
-    fmt::Write,
-    sync::{atomic::AtomicUsize, Arc},
-};
+use std::{alloc::Layout, fmt::Write, sync::Arc};
 use worth_foundational::facade::{
     prepare_owned_canonical_basis_sequence_admitted, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisPreparationStop,
@@ -372,12 +368,11 @@ fn compose<Stop>(
         .len()
         .checked_add(1 + "sha256".len() + 1 + 64)
         .ok_or(Failure::Overflow)?;
-    let arc = Layout::new::<[AtomicUsize; 2]>()
-        .extend(Layout::array::<u8>(length).map_err(|_| Failure::Overflow)?)
-        .map_err(|_| Failure::Overflow)?
-        .0
-        .pad_to_align()
-        .size();
+    let arc = worth_foundational::allocation_layout::arc_layout(
+        Layout::array::<u8>(length).map_err(|_| Failure::Overflow)?,
+    )
+    .map_err(|_| Failure::Overflow)?
+    .size();
     admit(length, length.checked_add(arc).ok_or(Failure::Overflow)?).map_err(Failure::Resource)?;
     let mut token = String::with_capacity(length);
     token.push_str(SCHEME);

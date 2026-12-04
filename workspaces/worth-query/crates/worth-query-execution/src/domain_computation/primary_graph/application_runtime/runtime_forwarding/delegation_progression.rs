@@ -26,7 +26,7 @@ mod domain_computation_authorization_delegation_progression_mod {
             TargetInput,
             Operation,
             Input,
-        >(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, access: WorthQueryAdmittedApplicationCapabilityAccess<
+        >(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
                 CommandCapability,
                 Operation,
@@ -87,7 +87,7 @@ mod domain_computation_authorization_delegation_progression_replay {
             Input,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
                 CommandCapability,

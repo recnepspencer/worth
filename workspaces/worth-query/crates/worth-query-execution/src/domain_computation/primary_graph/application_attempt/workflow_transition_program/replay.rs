@@ -1,12 +1,14 @@
 //! Replay-resolution adapters for workflow condition and operation progression.
 
-use super::{
-    ApplicationMutationBinding, ApplicationSchema, advancement, PreparedWorkflowAdvance,
-    RequiredWorkflowCondition, RequiredWorkflowOperation, WorkflowProgressOutcome,
-    WorthQueryAdvancementPhase, WorthQueryApplicationCommitReceipt,
-    WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolutionDenial,
-    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryWorkflowAdvanceAdapter,
-    WorthQueryWorkflowConditionSources,
+use {
+    super::{
+        advancement, ApplicationMutationBinding, ApplicationSchema, PreparedWorkflowAdvance,
+        RequiredWorkflowCondition, RequiredWorkflowOperation, WorkflowProgressOutcome,
+        WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
+        WorthQueryApplicationIdempotencyResolutionDenial, WorthQueryPrimaryGraphApplicationRuntime,
+        WorthQueryWorkflowAdvanceAdapter, WorthQueryWorkflowConditionSources,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 impl WorthQueryWorkflowAdvanceAdapter {

@@ -20,7 +20,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_du
     impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
         pub fn readmit_original_output_demand<F>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
             request: &WorthQueryRequestScope,
             branch: WorthQueryProductBranch,
@@ -43,7 +43,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_du
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_contribution_producer_demand_progression {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_installation::facade::ApplicationSchema;
@@ -128,7 +128,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_se
     {
         pub fn select_output_producer<Family>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             source: &WorthQueryObservedSource<
                 <<Family as WorthQueryProducerOutputFamily<Schema>>::Source as worth_query_declaration::facade::application_query::ApplicationQueryBinding<Schema>>::Query,
             >,

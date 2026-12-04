@@ -143,10 +143,10 @@ impl InternedString {
         }
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         match self {
-            Self::Raw(value) => value.capacity(),
-            Self::Stored(value) => value.owned_allocation_capacity_bytes(),
+            Self::Raw(value) => crate::allocation_layout::live_vec_bytes::<u8>(value.capacity()),
+            Self::Stored(value) => value.owned_retained_bytes(),
             Self::Symbol(_) => 0,
         }
     }
@@ -164,7 +164,9 @@ impl InternedString {
                 owner_birth_seq,
                 visitor,
             ),
-            Self::Stored(value) => value.visit_allocations(ancestor_unique, owner_birth_seq, visitor),
+            Self::Stored(value) => {
+                value.visit_allocations(ancestor_unique, owner_birth_seq, visitor)
+            }
             Self::Symbol(_) => {}
         }
     }
@@ -178,7 +180,12 @@ impl InternedString {
     ) {
         match (self, previous) {
             (Self::Stored(current), Some(Self::Stored(prior))) => {
-                current.visit_new_allocations(Some(prior), ancestor_unique, owner_birth_seq, visitor);
+                current.visit_new_allocations(
+                    Some(prior),
+                    ancestor_unique,
+                    owner_birth_seq,
+                    visitor,
+                );
             }
             _ => self.visit_allocations(ancestor_unique, owner_birth_seq, visitor),
         }

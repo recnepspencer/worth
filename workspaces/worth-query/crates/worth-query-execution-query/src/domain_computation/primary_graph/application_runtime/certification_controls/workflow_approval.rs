@@ -26,7 +26,7 @@ where
     #[doc(hidden)]
     pub fn attempt_workflow_approval_field_update_for_test(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         instance: &crate::domain_computation::primary_graph::PublishedWorkflowInstanceRef,
         approval: EntityId,
     ) -> Result<
@@ -81,7 +81,7 @@ where
     #[doc(hidden)]
     pub fn attempt_workflow_approval_evidence_delete_for_test(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         instance: &crate::domain_computation::primary_graph::PublishedWorkflowInstanceRef,
         approval: EntityId,
     ) -> Result<

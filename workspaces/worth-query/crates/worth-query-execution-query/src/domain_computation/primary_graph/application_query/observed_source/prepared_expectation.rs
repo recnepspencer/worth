@@ -184,7 +184,7 @@ where
 {
     pub fn bind_application_source_expectation<Binding, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &mut WorthQueryAdmittedApplicationOperation<
             Schema,
             Binding::Operation,
@@ -214,7 +214,7 @@ where
 
     pub fn bind_application_result_set_expectation<Binding, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &mut WorthQueryAdmittedApplicationOperation<
             Schema,
             Binding::Operation,
@@ -247,7 +247,7 @@ where
     /// execution and stable output use its checked fact construction.
     pub fn prepare_application_source_expectation<Binding, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &WorthQueryAdmittedApplicationOperation<
             Schema,
             Binding::Operation,
@@ -270,7 +270,7 @@ where
 
     fn bind_checked_source_expectation<Binding, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Binding::Operation, Binding::Input, Scope>,
         source: WorthQueryObservedSource<<Binding::SourceExpectation as worth_query_declaration::facade::application_operation::ApplicationMutationSourceExpectation<Schema>>::Query>,
         identity: [u8; 32],
@@ -295,7 +295,7 @@ mod court_doors_for_test {
         #[doc(hidden)]
         pub fn prepare_application_source_expectation_for_test<Binding, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             admission: &WorthQueryAdmittedApplicationOperation<
                 Schema,
                 Binding::Operation,

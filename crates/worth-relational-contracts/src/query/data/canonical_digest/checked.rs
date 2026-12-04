@@ -81,7 +81,7 @@ pub fn entity_record_bytes(record: &EntityReadRecord) -> u64 {
             record
                 .authoritative_aspect_state
                 .as_ref()
-                .map_or(0, |state| state.owned_allocation_capacity_bytes() as u64),
+                .map_or(0, |state| state.owned_retained_bytes() as u64),
         )
 }
 
@@ -93,7 +93,7 @@ pub fn relation_record_bytes(record: &RelationReadRecord) -> u64 {
             record
                 .authoritative_aspect_state
                 .as_ref()
-                .map_or(0, |state| state.owned_allocation_capacity_bytes() as u64),
+                .map_or(0, |state| state.owned_retained_bytes() as u64),
         )
 }
 

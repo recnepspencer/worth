@@ -12,10 +12,6 @@ pub enum RelationalCanonicalCommitArtifactFrameRefusal {
     },
     /// The leading bytes are not the artifact magic.
     UnrecognizedMagic,
-    SizeLimit {
-        declared_payload: u64,
-        maximum_frame: usize,
-    },
     /// The frame names an artifact format version this build does not read.
     UnsupportedVersion(worth_foundational::facade::BoundaryProtocolUnsupportedVersion),
     InvalidVersion,
@@ -35,7 +31,7 @@ pub enum RelationalCanonicalCommitArtifactFrameRefusal {
         recorded: RelationalCanonicalCommitArtifactDigest,
         computed: RelationalCanonicalCommitArtifactDigest,
     },
-    /// A coded payload's operations do not match the seal binding them to
+    /// A normalized payload's bytes do not match the seal binding them to
     /// the header position, commit and logical digest.
     SealMismatch,
 }
@@ -47,7 +43,6 @@ impl std::fmt::Display for RelationalCanonicalCommitArtifactFrameRefusal {
                 formatter,
                 "canonical commit artifact header truncated at {available} bytes"
             ),
-            Self::SizeLimit { declared_payload, maximum_frame } => write!(formatter, "canonical artifact payload {declared_payload} exceeds complete frame bound {maximum_frame}"),
             Self::UnrecognizedMagic => {
                 formatter.write_str("bytes are not a canonical commit artifact")
             }
@@ -73,7 +68,7 @@ impl std::fmt::Display for RelationalCanonicalCommitArtifactFrameRefusal {
                 "canonical commit artifact payload digest {computed:?} differs from recorded {recorded:?}"
             ),
             Self::SealMismatch => {
-                formatter.write_str("canonical commit artifact coded payload seal differs")
+                formatter.write_str("canonical commit artifact normalized payload seal differs")
             }
         }
     }

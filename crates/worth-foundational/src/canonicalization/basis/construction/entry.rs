@@ -13,10 +13,10 @@ pub struct CanonicalBasisEntry {
 }
 
 impl CanonicalBasisEntry {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.locus
-            .owned_allocation_capacity_bytes()
-            .saturating_add(self.value.owned_allocation_capacity_bytes())
+            .owned_retained_bytes()
+            .saturating_add(self.value.owned_retained_bytes())
     }
 
     pub fn new(

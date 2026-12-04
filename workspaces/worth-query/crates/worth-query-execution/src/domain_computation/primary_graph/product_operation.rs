@@ -2,7 +2,6 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
     security_basis,
     shared_query_basis,
 };
-pub(in crate::domain_computation::primary_graph) use shared_query_basis::SelectedQueryBasisRetentionStop;
 pub(in crate::domain_computation) use shared_query_basis::SharedSelectedProductOperation;
 pub(crate) mod branch_merge;
 mod branches;

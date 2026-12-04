@@ -47,6 +47,7 @@ use QueryHomeProgramActivationDenial as Denial;
 pub(in crate::domain_computation::primary_graph) fn verify<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
+    originals: &WorldProgramActivationHistory,
     metadata_authority: Option<
         &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
     >,
@@ -63,10 +64,6 @@ pub(in crate::domain_computation::primary_graph) fn verify<Schema: ApplicationSc
     let inventory = observation
         .observe_installed_product_branches(execution)
         .map_err(Denial::Inventory)?;
-    let originals = owner
-        .inspection_port()
-        .observe_program_activation_history(execution)
-        .map_err(Denial::Source)?;
     let graph = &application.inner.runtime.primary_provider_ref().graph_ref();
     graph.with_runtime(execution, |native| {
         let source =
@@ -84,7 +81,7 @@ pub(in crate::domain_computation::primary_graph) fn verify<Schema: ApplicationSc
                     branch: branch.branch_identity().clone(),
                 });
             }
-            let history = source.history(execution, &observation, &originals, branch)?;
+            let history = source.history(execution, &observation, originals, branch)?;
             super::super::workflow::readmission::readmit(
                 execution,
                 native,

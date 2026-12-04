@@ -178,7 +178,7 @@ pub(super) fn node_bytes<T: ChargedBytes>(
     left: &Link<T>,
     right: &Link<T>,
 ) -> Option<u64> {
-    let own = size_of::<Node<T>>().checked_add(2 * size_of::<usize>())?;
+    let own = worth_foundational::allocation_layout::arc_bytes::<Node<T>>()?;
     u64::try_from(own)
         .ok()?
         .checked_add(value.additional_charged_bytes())?
@@ -194,7 +194,7 @@ pub(super) fn node_bytes<T: ChargedBytes>(
 }
 
 fn node_ceiling<T>(max_value_bytes: u64) -> Option<u64> {
-    u64::try_from(size_of::<Node<T>>().checked_add(2 * size_of::<usize>())?)
+    u64::try_from(worth_foundational::allocation_layout::arc_bytes::<Node<T>>()?)
         .ok()?
         .checked_add(max_value_bytes.checked_mul(4)?)?
         .checked_add((2 * super::value_storage::CanonicalBytes::object_layout().size()) as u64)

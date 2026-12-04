@@ -28,10 +28,11 @@ pub fn live_bytes(
     descriptor: &RelationalBranchBasisDescriptor,
     parents: usize,
 ) -> Result<usize, Refusal> {
-    std::mem::size_of::<MemoryComponentMeaning>()
-        .checked_add(2 * std::mem::size_of::<usize>())
-        .and_then(|bytes| bytes.checked_add(descriptor.branch_id().0.len()))
-        .and_then(|bytes| bytes.checked_add(descriptor.reference().branch_id().as_str().len()))
+    worth_foundational::allocation_layout::arc_bytes::<MemoryComponentMeaning>()
+        .and_then(|bytes| bytes.checked_add(descriptor.branch_id().owned_retained_bytes()))
+        .and_then(|bytes| {
+            bytes.checked_add(descriptor.reference().branch_id().owned_retained_bytes())
+        })
         .and_then(|bytes| {
             parents
                 .checked_mul(std::mem::size_of::<u64>())

@@ -62,16 +62,14 @@ impl CheckpointPublication {
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Self, contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial>{
         use contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Capture;
-        let size = std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .map_err(|_| {
-                Capture::Request(
-                    contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,
-                )
-            })?
-            .0
-            .pad_to_align()
-            .size();
+        let size =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .map_err(|_| {
+                    Capture::Request(
+                contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,
+            )
+                })?
+                .size();
         let memory = request
             .reserve_retained_memory(size as u64)
             .map_err(|cause| Capture::Request(cause.into()))?;

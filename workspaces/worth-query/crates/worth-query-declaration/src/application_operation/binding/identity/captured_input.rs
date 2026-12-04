@@ -68,9 +68,9 @@ impl<'a> ApplicationCanonicalInputBytes<'a> {
 }
 
 impl ApplicationCanonicalInputScalar<'_> {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         match self {
-            Self::Inline(value) => value.owned_allocation_capacity_bytes(),
+            Self::Inline(value) => value.owned_retained_bytes(),
             Self::Text(value) | Self::DecimalText(value) => value.len(),
             Self::Bytes(bytes) => bytes.len(),
         }

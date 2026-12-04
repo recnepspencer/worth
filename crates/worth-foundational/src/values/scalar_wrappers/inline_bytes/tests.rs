@@ -39,7 +39,7 @@ fn serde_and_construction_preserve_arbitrary_bytes_and_owned_capacity() {
     let value = InlineBytes::try_new(bytes).unwrap();
     assert_eq!(value.as_bytes(), &[0, 128, 255]);
     assert_eq!(value.wire_length(), 3);
-    assert_eq!(value.owned_allocation_capacity_bytes(), capacity);
+    assert_eq!(value.owned_retained_bytes(), capacity);
     assert_eq!(serde_json::to_string(&value).unwrap(), "[0,128,255]");
     assert_eq!(
         serde_json::from_str::<InlineBytes>("[0,128,255]").unwrap(),

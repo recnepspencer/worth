@@ -56,7 +56,7 @@ def flatten(stream, matching, start, end, prefix):
     return [(tuple(segments), False, None)] if len(segments) > len(prefix) or segments else leaves
 
 
-def qualified_paths(text):
+def qualified_paths(text, external_roots=()):
     """Expression and type paths rooted at `crate`, `super` or `self`, outside `use` and `pub(in ..)`."""
     stream = tokens(text)
     matching = pairs(stream)
@@ -73,7 +73,7 @@ def qualified_paths(text):
     i = 0
     while i < len(stream):
         token = stream[i]
-        rooted = token.value in ('crate', 'super', 'self') and token.kind == 'ident'
+        rooted = (token.value in ('crate', 'super', 'self') or token.value in external_roots) and token.kind == 'ident'
         continued = i > 1 and stream[i - 1].value == ':' and stream[i - 2].value == ':'
         if i in skipped or not rooted or continued or not following_colons(stream, i):
             i += 1
@@ -125,11 +125,11 @@ def resolve(segments, current, index):
     return module, tuple(rest)
 
 
-def references(node, index, *, resolver=resolve):
+def references(node, index, *, resolver=resolve, external_roots=()):
     """Resolved crate references made by one module node's own text."""
     text = node.own_text()
     result = []
-    for segments, glob, alias in use_trees(text) + qualified_paths(text):
+    for segments, glob, alias in use_trees(text) + qualified_paths(text, external_roots):
         resolved = resolver(segments, node.names, index)
         if resolved is None:
             continue

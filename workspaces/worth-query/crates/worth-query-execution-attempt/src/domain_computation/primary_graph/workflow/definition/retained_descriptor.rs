@@ -3,17 +3,8 @@ use super::{
     compile_node, observe_connection, CompiledWorkflowConnectionKind, CompiledWorkflowNode,
     CompiledWorkflowNodeKind,
 };
-use crate::domain_computation::primary_graph::{
-    application_attempt::{
-        observe_adjacency, workflow_instance_observation::read_fields::ReadFields,
-        WorthQueryApplicationAdjacencyDirection,
-    },
-    application_discovery::WorthQueryWorkflowReadDenial as Denial,
-    workflow::{
-        instance::{SelectedWorkflowApproval, SelectedWorkflowProposal},
-        schema::WorthQueryWorkflowLayout,
-    },
-};
+use crate::domain_computation::primary_graph::{application_attempt::{observe_adjacency, workflow_instance_observation::read_fields::ReadFields, WorthQueryApplicationAdjacencyDirection}, workflow::{instance::{SelectedWorkflowApproval, SelectedWorkflowProposal}, schema::WorthQueryWorkflowLayout}};
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowDataFlow;
 use worth_relational::facade::identity::{EntityId, KindId};
 /// A decoded node whose native membership belongs to this exact definition.

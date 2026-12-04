@@ -1,7 +1,7 @@
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_instance_program::publication::*;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::{WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationUncommitted};
@@ -24,7 +24,7 @@ where
     {
         if let Err(cause) = phase.execution_request_for(&self.runtime.product_runtime) {
             return WorkflowInstanceStartOutcome::Application(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                     .into_commit_outcome()
                     .landed()
                     .expect_err("a foreign phase cannot commit"),

@@ -134,9 +134,9 @@ fn recover_split(
         medium.file_checkpoint(checkpoint.clone());
     }
     let checkpoint = checkpoint.map(checkpoint_source);
-    let (covered, transitions) = checkpoint
-        .as_ref()
-        .map_or((0, 0), |source| (source.covered().0, source.covered_transitions().0));
+    let (covered, transitions) = checkpoint.as_ref().map_or((0, 0), |source| {
+        (source.covered().0, source.covered_transitions().0)
+    });
     let source = RelationalDurableRecoverySource::new(
         checkpoint,
         medium
@@ -263,7 +263,7 @@ fn every_checkpoint_and_wal_split_certifies_the_same_index_history() {
 /// Rewrite one artifact's index-write packet into the legacy `Complete` form
 /// that predates the persisted coverage bound, keeping its entries.
 fn legacy(artifact: Artifact) -> Artifact {
-    let bytes = artifact.as_bytes();
+    let bytes = crate::canonical_commit_frame::logical_frame(artifact.as_bytes());
     let body = &bytes[66..];
     let packet = field(field(body, "canonical"), "authored_index_writes");
     let entries = match field_name(packet) {
@@ -299,7 +299,9 @@ fn a_wal_tail_legacy_packet_refuses_like_the_same_packet_from_a_checkpoint() {
     let history = history(execution);
     let last = *history.covered.last().unwrap();
     let artifacts = history.medium.committed_artifacts().unwrap();
-    let artifact = artifacts.into_iter().find(|artifact| artifact.commit_id() == last);
+    let artifact = artifacts
+        .into_iter()
+        .find(|artifact| artifact.commit_id() == last);
     history.medium.replace_artifact(legacy(artifact.unwrap()));
     let replayed = recover_split(execution, &history.medium, Some(&history.mid));
     rebuild(execution, &replayed);

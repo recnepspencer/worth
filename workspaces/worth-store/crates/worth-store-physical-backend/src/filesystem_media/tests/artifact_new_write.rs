@@ -125,6 +125,50 @@ fn existing_new_artifact_target_is_denied_before_effect() {
 }
 
 #[test]
+fn truncation_reopens_warm_read_handles_and_exposes_the_shorter_artifact() {
+    let parent = tempfile::tempdir().unwrap();
+    let media = qualified(
+        &parent.path().join("truncate"),
+        MediaFaultSchedule::default(),
+    );
+    let (logical, artifact) = root_manifest_artifact(&media, 20);
+    let tree = media.artifact_tree();
+    tree.write_new(&artifact, b"prefix-and-tail").unwrap();
+    let opens = || {
+        media
+            .counters()
+            .attempts_for(MediaOperationRole::OpenExisting)
+    };
+    let prefix = RecordFrameCoordinate::new(logical, 0, 6).unwrap();
+    let read_prefix = || {
+        let mut bytes = [0; 6];
+        assert!(matches!(
+            tree.read_exact_range(&artifact, prefix, &mut bytes),
+            ArtifactRangeReadOutcome::Completed(_)
+        ));
+        assert_eq!(&bytes, b"prefix");
+    };
+    read_prefix();
+    let warm_opens = opens();
+    read_prefix();
+    assert_eq!(opens(), warm_opens, "the read cache was not warm");
+
+    tree.truncate_file_durably(&artifact, 6).unwrap();
+    let after_truncate = opens();
+    read_prefix();
+    assert!(
+        opens() > after_truncate,
+        "the pre-truncate read handle survived"
+    );
+    let tail = RecordFrameCoordinate::new(logical, 6, 1).unwrap();
+    assert!(matches!(
+        tree.read_exact_range(&artifact, tail, &mut [0]),
+        ArtifactRangeReadOutcome::DeniedBeforeEffect(failure)
+            if failure.kind() == ArtifactTreeFailureKind::Damaged
+    ));
+}
+
+#[test]
 fn durable_artifact_truncation_shortens_only_an_existing_file() {
     let parent = tempfile::tempdir().unwrap();
     let media = qualified(

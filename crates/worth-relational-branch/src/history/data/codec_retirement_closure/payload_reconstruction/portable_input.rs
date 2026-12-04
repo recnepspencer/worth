@@ -46,7 +46,7 @@ pub(super) fn quote(
         }
         add(
             &mut quote.retained_bytes,
-            op.aspect_key().owned_allocation_capacity_bytes(),
+            op.aspect_key().owned_retained_bytes(),
         )?;
         match op {
             Op::WholeAspectSet { value, .. } => add(
@@ -55,7 +55,7 @@ pub(super) fn quote(
                     Value::Scalar(value) => value
                         .clone_retained_storage_bytes()
                         .ok_or_else(super::super::memory_overflow)?,
-                    Value::Struct(value) => value.owned_allocation_capacity_bytes(),
+                    Value::Struct(value) => value.owned_retained_bytes(),
                 },
             )?,
             Op::WholeAspectClear { .. } => {}
@@ -91,23 +91,14 @@ pub(super) fn quote(
                         backing::<FieldKey>(field_clears.len())?,
                     )?;
                     for key in field_sets.iter().map(|set| &set.field).chain(field_clears) {
-                        add(
-                            &mut quote.retained_bytes,
-                            key.owned_allocation_capacity_bytes(),
-                        )?;
+                        add(&mut quote.retained_bytes, key.owned_retained_bytes())?;
                     }
                     for key in field_clears {
-                        add(
-                            &mut quote.retained_bytes,
-                            key.owned_allocation_capacity_bytes(),
-                        )?;
+                        add(&mut quote.retained_bytes, key.owned_retained_bytes())?;
                     }
                 }
                 for set in field_sets {
-                    add(
-                        &mut quote.retained_bytes,
-                        set.field.owned_allocation_capacity_bytes(),
-                    )?;
+                    add(&mut quote.retained_bytes, set.field.owned_retained_bytes())?;
                     add(
                         &mut quote.retained_bytes,
                         set.value

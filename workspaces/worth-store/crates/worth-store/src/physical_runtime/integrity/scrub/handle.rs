@@ -32,6 +32,7 @@ pub struct ManagedPhysicalIntegrityScrubHandle {
     identity: u64,
     next_target: usize,
     paused: bool,
+    clock: worth_execution::MonotonicClock,
     started: Instant,
     counters: PhysicalIntegrityScrubCounters,
     terminal: Option<ManagedPhysicalIntegrityScrubProgress>,
@@ -54,7 +55,9 @@ impl ManagedPhysicalIntegrityScrubHandle {
             .map_or(0, |target| u64::from(target.declared_bytes()));
         let (memory, _) = request.run_native_with_checkpoint(|context| {
             if context.has_accounting() {
-                context.checkpoint(bytes.max(1)).map_err(WorkCeilingDenial::Stopped)?;
+                context
+                    .checkpoint(bytes.max(1))
+                    .map_err(WorkCeilingDenial::Stopped)?;
             } else {
                 context.poll().map_err(WorkCeilingDenial::Stopped)?;
             }
@@ -66,6 +69,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
     }
 
     pub(in crate::physical_runtime) fn start(
+        clock: worth_execution::MonotonicClock,
         request: ManagedPhysicalIntegrityScrubRequest,
         owner: &PhysicalIntegrityScrubOwner,
         read: CanonicalRecordReadPort,
@@ -96,7 +100,8 @@ impl ManagedPhysicalIntegrityScrubHandle {
             identity,
             next_target: 0,
             paused: false,
-            started: worth_execution::MonotonicClock::system().now(),
+            started: clock.now(),
+            clock,
             counters,
             terminal: None,
             validator: worth_store_physical_integrity::PhysicalIntegrityScrubValidator::new(),
@@ -226,7 +231,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
                     reader,
                     target,
                     &mut destination,
-                    self.started.elapsed() >= self.request.deadline,
+                    self.clock.now().duration_since(self.started) >= self.request.deadline,
                 ) {
                     Ok(window) => window,
                     Err(cause) => {
@@ -267,7 +272,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
             self.next_target as u64,
             target.scope(),
             evidence,
-            self.started.elapsed() >= self.request.deadline,
+            self.clock.now().duration_since(self.started) >= self.request.deadline,
             &mut self.counters,
             &mut self.validator,
             &mut self.checkpoint_source,
@@ -297,7 +302,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
         if self.registration.cancelled.load(Ordering::Acquire) {
             return Some(Progress::Cancelled(self.counters));
         }
-        if self.started.elapsed() >= self.request.deadline {
+        if self.clock.now().duration_since(self.started) >= self.request.deadline {
             return Some(Progress::DeadlineExceeded(self.counters));
         }
         None

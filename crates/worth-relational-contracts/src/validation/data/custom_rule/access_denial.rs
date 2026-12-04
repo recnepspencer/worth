@@ -72,7 +72,7 @@ impl CustomInvariantAccessDenial {
         self.kind
     }
 
-    pub(super) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(super) fn owned_retained_bytes(&self) -> u64 {
         self.subject.capacity() as u64
     }
 

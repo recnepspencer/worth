@@ -237,8 +237,7 @@ impl<'a, 'request, 'scope, 'kernel, 'authority> Writer<'a, 'request, 'scope, 'ke
         self.checkpoint(intents.len())?;
         for intent in &intents {
             self.retain(
-                std::mem::size_of::<MutationIntent>() as u64
-                    + intent.owned_allocation_capacity_bytes(),
+                std::mem::size_of::<MutationIntent>() as u64 + intent.owned_retained_bytes(),
             )?;
         }
         let mut entities = BTreeSet::new();

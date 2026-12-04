@@ -3,14 +3,22 @@
 //! its own range, and a point read extracts exactly one slot.
 use std::collections::BTreeMap;
 
-use worth_relational_storage::internal_port::storage::data::region_head_pages::rows::{bitset_words, empty_image, sparse_bitset};
-use worth_relational_storage::internal_port::storage::data::region_head_pages::split::{merge_head_pages, slot_image, split_head_image};
-use worth_relational_storage::internal_port::storage::data::region_head_pages::{RegionHeadPageRef, RegionHeadPageRoster};
-use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator;
-use worth_relational_contracts::internal_port::identity::data::{EntityId, KindId, PartitionId, RelationId, VersionId};
-use worth_relational_storage::internal_port::storage::data::partition_checkpoint_image::*;
-use worth_relational_storage::internal_port::storage::data::RecordLifecycleState;
+use worth_relational_contracts::internal_port::identity::data::{
+    EntityId, KindId, PartitionId, RelationId, VersionId,
+};
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
+use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator;
+use worth_relational_storage::internal_port::storage::data::partition_checkpoint_image::*;
+use worth_relational_storage::internal_port::storage::data::region_head_pages::rows::{
+    bitset_words, empty_image, sparse_bitset,
+};
+use worth_relational_storage::internal_port::storage::data::region_head_pages::split::{
+    merge_head_pages, slot_image, split_head_image,
+};
+use worth_relational_storage::internal_port::storage::data::region_head_pages::{
+    RegionHeadPageRef, RegionHeadPageRoster,
+};
+use worth_relational_storage::internal_port::storage::data::RecordLifecycleState;
 use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::SlotDomain;
 
 /// Entity rows stored in a physical order unrelated to their logical slots,
@@ -165,6 +173,7 @@ fn a_page_admits_only_rows_and_bits_inside_its_range() {
             sha256: [0; 32],
             length: 1,
         },
+        kinds: Default::default(),
         content: Default::default(),
     };
     for page in &pages {
@@ -222,6 +231,7 @@ fn the_roster_locates_aligned_ascending_pages_only() {
             sha256: [first_slot as u8; 32],
             length: 1,
         },
+        kinds: Default::default(),
         content: Default::default(),
     };
     let roster = RegionHeadPageRoster {
@@ -250,18 +260,32 @@ fn the_roster_locates_aligned_ascending_pages_only() {
     assert!(descending.validate().is_err());
     // A page summary must name a subtree inside its own page, and only an
     // entity page carries adjacency subtrees.
-    let subtree = |key| worth_relational_storage::internal_port::storage::substrate::digest_index::aligned::AlignedSubtree {
+    let subtree = |key| {
+        worth_relational_storage::internal_port::storage::substrate::digest_index::aligned::AlignedSubtree {
         key,
         bit: 128,
         digest: [7; 32],
+    }
     };
     let mut escaped = page(SlotDomain::Entity, 64);
     escaped.content.records = Some(subtree(3));
-    assert!(RegionHeadPageRoster { pages: vec![escaped] }.validate().is_err());
+    assert!(RegionHeadPageRoster {
+        pages: vec![escaped]
+    }
+    .validate()
+    .is_err());
     let mut inside = page(SlotDomain::Entity, 64);
     inside.content.records = Some(subtree(70));
-    assert!(RegionHeadPageRoster { pages: vec![inside] }.validate().is_ok());
+    assert!(RegionHeadPageRoster {
+        pages: vec![inside]
+    }
+    .validate()
+    .is_ok());
     let mut adjacent = page(SlotDomain::Relation, 0);
     adjacent.content.adjacency = Some(subtree(1));
-    assert!(RegionHeadPageRoster { pages: vec![adjacent] }.validate().is_err());
+    assert!(RegionHeadPageRoster {
+        pages: vec![adjacent]
+    }
+    .validate()
+    .is_err());
 }

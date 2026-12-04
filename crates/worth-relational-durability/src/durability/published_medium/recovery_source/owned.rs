@@ -31,7 +31,7 @@ impl RelationalDurableRecoverySource {
                 &source,
                 execution,
                 PatchStreamPosition(position + 1),
-                256 << 20,
+                u64::MAX,
             )?;
             tail.push(
                 RelationalCanonicalCommitArtifact::from_owned_bytes(bytes)

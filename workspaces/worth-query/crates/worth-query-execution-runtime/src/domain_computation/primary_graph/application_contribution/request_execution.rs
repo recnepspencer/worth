@@ -44,9 +44,8 @@ pub mod advancement;
 mod retained_dispatch;
 pub use advancement::advancement_denial;
 
-pub use advancement::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
-};
+pub use advancement::WorthQueryForeignAdvancementPhase;
+pub use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 
 /// One request's execution, borrowed from the World owner the request entry
 /// holds for the request's duration.

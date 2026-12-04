@@ -5,11 +5,12 @@ use super::{
     registry::WorthQueryProductBranchOwnerCleanupRegistry,
 };
 use crate::domain_computation::primary_graph::{
-    application_contribution::execution_denial, WorthQueryAdvancementDenial as Advancement,
+    application_contribution::execution_denial,
     WorthQueryManagedComputationResourceDenial as Resource,
 };
 use std::sync::{Arc, Weak};
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advancement;
 use worth_relational::facade::branch::{DeletedRelationalBranch, RelationalBranchIdentity};
 
 struct Retirement {
@@ -69,7 +70,7 @@ impl OwnerCleanupRetirements {
             .reserve_retained_memory(bytes)
             .map_err(request_stop)?;
         let receipt_memory = execution
-            .reserve_retained_memory(identity.branch_id().0.len() as u64)
+            .reserve_retained_memory(identity.branch_id().clone_allocation_bytes() as u64)
             .map_err(request_stop)?;
         let mut entries = Vec::new();
         entries.try_reserve_exact(count).map_err(|_| {

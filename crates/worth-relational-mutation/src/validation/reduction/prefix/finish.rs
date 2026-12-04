@@ -123,8 +123,7 @@ impl ReducedInvariantPrefix {
                 self.completed().map(|stage| &stage.output),
                 &mut check,
             )?;
-            new_owned_bytes =
-                new_owned_bytes.saturating_add(proof.owned_allocation_capacity_bytes());
+            new_owned_bytes = new_owned_bytes.saturating_add(proof.owned_retained_bytes());
             proof
         };
         let proposal_bytes = request.proposal_identity().map_or(0, |identity| {

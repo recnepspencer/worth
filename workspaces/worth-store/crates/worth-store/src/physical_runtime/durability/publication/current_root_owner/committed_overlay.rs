@@ -17,7 +17,7 @@ use crate::physical_runtime::durability::{
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
     PhysicalRootPublicationTransitionDenial, RetainedPhysicalRoot,
 };
-use crate::physical_runtime::record_serving::StagedCandidateFrame;
+use crate::physical_runtime::record_serving::{RootSelectionTail, StagedCandidateFrame};
 use crate::physical_runtime::{
     PhysicalDurabilityGroupBasis, RootPublicationPhysicalMutationMember,
 };
@@ -30,9 +30,9 @@ use crate::physical_runtime::{
 pub(in crate::physical_runtime) struct CommittedPublicationGates {
     fenced: std::sync::Mutex<bool>,
     unfenced: std::sync::Condvar,
-    publication: std::sync::Mutex<()>,
-    /// Chain publications holding or waiting for `publication`.
-    publishing: std::sync::Mutex<u32>,
+    /// The sole publication slot. Admission and the wait predicate use this
+    /// same mutex; the publisher carries only its lease during I/O.
+    publishing: std::sync::Mutex<bool>,
     settled: std::sync::Condvar,
     /// One background drainer publishes the backlog off the commit path.
     drain_delegated: std::sync::atomic::AtomicBool,
@@ -59,20 +59,14 @@ pub(in crate::physical_runtime) struct CommittedInstallFence(
     std::sync::Arc<CommittedPublicationGates>,
 );
 
-/// Serializes one chain publication; while it lives (or waits to) a hard-bound
-/// commit can observe the publication in flight and wait with its own stops.
+/// Holds the sole chain publication slot until all effects have settled.
 pub(in crate::physical_runtime) struct CommittedPublicationSerial<'a> {
     gates: &'a CommittedPublicationGates,
-    serial: Option<std::sync::MutexGuard<'a, ()>>,
 }
 
 impl Drop for CommittedPublicationSerial<'_> {
     fn drop(&mut self) {
-        // Unlocked before `settled` wakes a waiter, so its retry finds it free.
-        drop(self.serial.take());
-        let mut publishing = lock_count(&self.gates.publishing);
-        *publishing = publishing.saturating_sub(1);
-        drop(publishing);
+        *lock(&self.gates.publishing) = false;
         self.gates.settled.notify_all();
     }
 }
@@ -105,6 +99,8 @@ impl Drop for CommittedInstallFence {
 }
 
 /// One WAL-durable commit applied in memory and not yet published on media.
+/// `frames` are what readers of `root` reach; `tail` encodes the root's
+/// selection tail, which checkpoint writes only for the root it publishes.
 pub(in crate::physical_runtime) struct CommittedRootDelta {
     pub(in crate::physical_runtime) identity: PhysicalRootPublicationIdentity,
     pub(in crate::physical_runtime) group: PhysicalDurabilityGroupBasis,
@@ -115,6 +111,7 @@ pub(in crate::physical_runtime) struct CommittedRootDelta {
     pub(in crate::physical_runtime) allocations:
         Vec<crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation>,
     pub(in crate::physical_runtime) frames: Vec<StagedCandidateFrame>,
+    pub(in crate::physical_runtime) tail: RootSelectionTail,
 }
 
 /// The committed state one WAL-first commit installs.
@@ -299,46 +296,30 @@ impl PhysicalCurrentRootOwner {
         &self,
     ) -> CommittedPublicationSerial<'_> {
         let gates = &*self.committed_gates;
-        *lock_count(&gates.publishing) += 1;
-        CommittedPublicationSerial {
-            gates,
-            serial: Some(lock(&gates.publication)),
-        }
+        let mut publishing = gates
+            .settled
+            .wait_while(lock(&gates.publishing), |publishing| *publishing)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *publishing = true;
+        CommittedPublicationSerial { gates }
     }
 
-    /// The publication serial, only while no chain publication holds it.
-    pub(in crate::physical_runtime) fn try_lock_committed_publication(
-        &self,
-    ) -> Option<CommittedPublicationSerial<'_>> {
-        let gates = &*self.committed_gates;
-        let serial = match gates.publication.try_lock() {
-            Ok(serial) => serial,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        *lock_count(&gates.publishing) += 1;
-        Some(CommittedPublicationSerial {
-            gates,
-            serial: Some(serial),
-        })
-    }
-
-    /// Waits up to `poll` for chain publications in flight to settle; returns
-    /// whether one still is.
-    pub(in crate::physical_runtime) fn await_committed_publication(
+    /// Waits up to one caller-stop polling interval to claim the same slot
+    /// used by a checkpoint. A busy slot and its wake share one predicate.
+    pub(in crate::physical_runtime) fn claim_committed_publication_within(
         &self,
         poll: std::time::Duration,
-    ) -> bool {
+    ) -> Option<CommittedPublicationSerial<'_>> {
         let gates = &*self.committed_gates;
-        let publishing = lock_count(&gates.publishing);
-        if *publishing == 0 {
-            return false;
-        }
-        let (publishing, _) = gates
+        let (mut publishing, _) = gates
             .settled
-            .wait_timeout_while(publishing, poll, |publishing| *publishing > 0)
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *publishing > 0
+            .wait_timeout_while(lock(&gates.publishing), poll, |publishing| *publishing)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *publishing {
+            return None;
+        }
+        *publishing = true;
+        Some(CommittedPublicationSerial { gates })
     }
 
     /// Settles a published delta's WAL reservation, candidate growth and
@@ -377,14 +358,8 @@ impl PhysicalCurrentRootOwner {
     }
 }
 
-fn lock_count(mutex: &std::sync::Mutex<u32>) -> std::sync::MutexGuard<'_, u32> {
+fn lock(mutex: &std::sync::Mutex<bool>) -> std::sync::MutexGuard<'_, bool> {
     mutex
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn lock(mutex: &std::sync::Mutex<()>) -> std::sync::MutexGuard<'_, ()> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

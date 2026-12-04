@@ -83,7 +83,7 @@ impl HistoryReconstructionCharge {
                     let value = record.struct_aspect_value(aspect)?;
                     Some(value.fields().try_for_each(|(_, value)| {
                         let bytes = value
-                            .owned_allocation_capacity_bytes()
+                            .owned_retained_bytes()
                             .checked_mul(OWNED_COPY_MULTIPLICITY)
                             .ok_or_else(exhausted)?;
                         self.reserve(bytes)

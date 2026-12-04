@@ -2,7 +2,7 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use worth_execution::ExecutionRequest;
+use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 
 use super::event_origins::EventOrigins;
 use super::graph_walk;
@@ -64,6 +64,7 @@ pub struct RetainedCommitRange {
     visited: usize,
     _protections: Vec<CompositeHistoryProtectionObligation>,
     _catalog: CompositeHistoryCatalog,
+    _backing: Option<ExecutionMemoryReservation>,
 }
 
 impl RetainedCommitRange {
@@ -91,11 +92,23 @@ impl RetainedCommitRange {
         (head, below): (u64, u64),
         budget: NonZeroUsize,
     ) -> Result<Self, CompositeMergeBaseDenial> {
-        let range = graph_walk::read(execution, state, |view| {
+        let (range, _walk_backing) = graph_walk::read_backed(execution, state, |view| {
             dag::exclusive_commits(view, head, below, budget.get())
         })?;
-        let origins = EventOrigins::new(state, *execution, budget)
-            .among(range.commits.clone(), (head, below))?;
+        let origins =
+            EventOrigins::new(state, *execution, budget).among(&range.commits, (head, below))?;
+        let size_per_commit = std::mem::size_of::<RetainedRangeCommit>()
+            + 2 * std::mem::size_of::<CompositeHistoryProtectionObligation>();
+        let bytes = range
+            .commits
+            .len()
+            .checked_add(origins.rows.len())
+            .and_then(|rows| rows.checked_mul(2 * size_per_commit))
+            .ok_or(super::CompositeHistoryCatalogDenial::ArithmeticOverflow)?
+            as u64;
+        let backing = execution
+            .reserve_retained_memory(bytes)
+            .map_err(super::CompositeHistoryCatalogDenial::InspectionRequest)?;
         let mut retaining = Retaining {
             state,
             home,
@@ -104,10 +117,11 @@ impl RetainedCommitRange {
         let commits = retaining.continued(range.commits)?;
         Ok(Self {
             commits,
-            origins: retaining.continued(origins)?,
+            origins: retaining.continued(origins.rows.iter().copied())?,
             visited: range.visited,
             _protections: retaining.protections,
             _catalog: catalog.clone(),
+            _backing: backing,
         })
     }
 }

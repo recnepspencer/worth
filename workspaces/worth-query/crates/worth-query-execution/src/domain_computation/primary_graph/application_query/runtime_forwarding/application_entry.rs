@@ -2,12 +2,12 @@
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_entry_mutation_execution {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
     use worth_query_declaration::facade::application_operation::ApplicationMutationIdentities;
     use worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding;
     use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_entry::mutation::HandlerResult;
+    use worth_query_execution_lineage::facade::handler_outcome::HandlerResult;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_entry::mutation::WorthQueryCompletedMutationCandidate;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_entry::mutation::WorthQueryMutationHandlerExecutionReport;
     use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
@@ -19,7 +19,9 @@ mod domain_computation_primary_graph_application_entry_mutation_execution {
         Schema: ApplicationSchema,
     {
         /// Whether the installed handler for this binding supports candidate planning.
-        pub fn supports_candidate_planning<Binding: ApplicationMutationBinding<Schema>>(&self) -> bool {
+        pub fn supports_candidate_planning<Binding: ApplicationMutationBinding<Schema>>(
+            &self,
+        ) -> bool {
             self.inner.supports_candidate_planning::<Binding>()
         }
 
@@ -113,7 +115,7 @@ mod domain_computation_primary_graph_application_entry_mutation_execution {
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_entry_mutation_execution_decision_query_runtime {
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
     use worth_query_declaration::facade::application_operation::ApplicationMutationIdentities;
     use worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding;

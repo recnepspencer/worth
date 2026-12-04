@@ -62,7 +62,10 @@ pub(super) fn run_deep_chain(
     let plan = graph
         .build_evaluation_plan(&chain, RunMode::Default)
         .unwrap();
-    let planning_nanos = plan_start.elapsed().as_nanos();
+    let planning_nanos = worth_execution::MonotonicClock::system()
+        .now()
+        .duration_since(plan_start)
+        .as_nanos();
     let execute_start = worth_execution::MonotonicClock::system().now();
     let lease = leased_signal_support::lease(host, workers);
     let report = graph
@@ -89,7 +92,10 @@ pub(super) fn run_deep_chain(
         executor_profile,
         runtime_policy_name,
         planning_nanos,
-        execute_start.elapsed().as_nanos(),
+        worth_execution::MonotonicClock::system()
+            .now()
+            .duration_since(execute_start)
+            .as_nanos(),
         &report,
     )
 }
@@ -132,7 +138,10 @@ pub(super) fn run_wide_stage(
     let plan = graph
         .build_evaluation_plan(&requested, RunMode::Default)
         .unwrap();
-    let planning_nanos = plan_start.elapsed().as_nanos();
+    let planning_nanos = worth_execution::MonotonicClock::system()
+        .now()
+        .duration_since(plan_start)
+        .as_nanos();
     let execute_start = worth_execution::MonotonicClock::system().now();
     let lease = leased_signal_support::lease(host, workers);
     let report = graph
@@ -148,7 +157,10 @@ pub(super) fn run_wide_stage(
         executor_profile,
         runtime_policy_name,
         planning_nanos,
-        execute_start.elapsed().as_nanos(),
+        worth_execution::MonotonicClock::system()
+            .now()
+            .duration_since(execute_start)
+            .as_nanos(),
         &report,
     )
 }
@@ -245,7 +257,10 @@ pub(super) fn run_partition_tolerance(
     let plan = graph
         .build_evaluation_plan(&[target], RunMode::Default)
         .unwrap();
-    let planning_nanos = plan_start.elapsed().as_nanos();
+    let planning_nanos = worth_execution::MonotonicClock::system()
+        .now()
+        .duration_since(plan_start)
+        .as_nanos();
     let execute_start = worth_execution::MonotonicClock::system().now();
     let execute_branches = branches.clone();
     let lease = leased_signal_support::lease(host, workers);
@@ -286,7 +301,10 @@ pub(super) fn run_partition_tolerance(
         executor_profile,
         runtime_policy_name,
         planning_nanos,
-        execute_start.elapsed().as_nanos(),
+        worth_execution::MonotonicClock::system()
+            .now()
+            .duration_since(execute_start)
+            .as_nanos(),
         &report,
     )
 }

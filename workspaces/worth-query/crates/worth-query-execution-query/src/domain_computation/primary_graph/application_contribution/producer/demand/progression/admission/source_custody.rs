@@ -156,7 +156,7 @@ where
 
     pub fn bind_prepared_output_source<Query, Value>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         prepared: &crate::domain_computation::primary_graph::WorthQueryPreparedRequiredOutputSource,
         source: &crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource<
             Query,
@@ -195,7 +195,7 @@ where
 
     pub fn bind_prepared_output_sources<Query, Value>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         prepared: &crate::domain_computation::primary_graph::WorthQueryPreparedRequiredOutputSource,
         sources: &[crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource<
             Query,

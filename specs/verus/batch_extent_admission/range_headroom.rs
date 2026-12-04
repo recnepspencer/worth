@@ -1,5 +1,5 @@
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation/batch_reservation.rs:52-63 sha256:a8187e93fa73aa38f28009adcc92b849c677af564cf8ffbe818be22ac70bc533
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:324-333 sha256:cfc16f20911f70d3462e2a04443abc9d120b2770cc14577293d3bc3c272794c7
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:338-347 sha256:cfc16f20911f70d3462e2a04443abc9d120b2770cc14577293d3bc3c272794c7
 use vstd::prelude::*;
 
 verus! {

@@ -81,7 +81,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         admit(1)?;
         let generation = self.confirmed_relation_generation(&scope)?;
         let projection = self.project_read();
-        let locator_bytes = u64::try_from(scope.locator.owned_allocation_capacity_bytes())
+        let locator_bytes = u64::try_from(scope.locator.owned_retained_bytes())
             .map_err(|_| Cause::ChargedBytesOverflow)?;
         let _locator_memory = execution
             .reserve_retained_memory_in_stage(context, locator_bytes)

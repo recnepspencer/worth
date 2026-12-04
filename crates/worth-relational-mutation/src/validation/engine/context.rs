@@ -135,7 +135,7 @@ impl<'runtime, 'budget> InvariantExecutionContext<'runtime, 'budget> {
                 crate::contracts::transactions::data::primitives::EntityReference::Existing(_) => 0,
                 crate::contracts::transactions::data::primitives::EntityReference::Created(
                     created,
-                ) => created.client_key.owned_allocation_capacity_bytes(),
+                ) => created.client_key.owned_retained_bytes(),
             })
             .sum::<u64>();
         self.claim_result(

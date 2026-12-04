@@ -7,7 +7,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
     #[doc(hidden)]
     pub fn run_actor_retention_pass_for_test(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         (usize, usize),
         crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial,

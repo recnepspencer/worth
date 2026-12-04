@@ -22,7 +22,7 @@ pub(super) enum ResourceCause {
     Request(WorkCeilingDenial),
     Control(worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption),
     Advancement(
-        crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ),
     Selection(crate::basis::WorthQueryProductBranchAdmissionDenial),
     Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
@@ -212,8 +212,7 @@ impl ResourceCausePort for ResourceCause {
 
     fn advancement_denial(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial>
-{
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         match self {
             ResourceCause::Advancement(cause) => Some(cause),
             _ => None,
@@ -250,6 +249,8 @@ impl ResourceCausePort for ResourceCause {
         }
     }
 }
+
+mod report;
 
 impl From<ResourceCause> for WorthQueryResourceActionDenial {
     fn from(cause: ResourceCause) -> Self {

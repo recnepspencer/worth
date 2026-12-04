@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ROOTS = ("crates", "workspaces/worth-query/crates", "workspaces/worth-query-bank-world/crates")
 PRODUCTION_SOURCE = [f":(glob){directory}/*/src/**/*.rs" for directory in PACKAGE_ROOTS]
 STANDARD_CLOCK_METHODS = {
-    "std::time::SystemTime::now", "std::time::Instant::now",
+    "std::time::SystemTime::now", "std::time::Instant::now", "std::time::Instant::elapsed",
 }
 CLOCK_METHODS = STANDARD_CLOCK_METHODS | {"jiff::Zoned::now", "chrono::Utc::now"}
 ESCAPES = {

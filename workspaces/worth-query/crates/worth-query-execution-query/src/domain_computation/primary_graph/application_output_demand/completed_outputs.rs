@@ -1,8 +1,4 @@
 //! One genuine retained basis qualified against the completed original output set.
-use super::{
-    WorthQueryFulfilledRequiredRoot, WorthQueryOutputDemandSettlement,
-    WorthQueryOutputSettlementPosture,
-};
 use crate::discovery_boundary::discovery_currentness::{
     WorthQueryRequiredSetCurrentnessDenial, WorthQueryRetainedQueryDependencies,
 };
@@ -17,6 +13,10 @@ use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::CompositeCommitIdentity;
+use {
+    super::{WorthQueryFulfilledRequiredRoot, WorthQueryOutputDemandSettlement},
+    worth_query_execution_lineage::facade::output_settlement_posture::WorthQueryOutputSettlementPosture,
+};
 
 /// Retrospective complete-output qualification at one immutable source. This
 /// retains no current permission and has no query or mutation conversion.
@@ -68,7 +68,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
     /// Native validates every member at this exact basis before sealing it.
     pub fn qualify_completed_required_outputs<'s>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         access: &WorthQueryProgramPublicationAccess,
         scope: &WorthQueryRequestScope,
         source: &WorthQueryApplicationCommitReceipt,

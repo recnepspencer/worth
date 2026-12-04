@@ -231,10 +231,10 @@ impl WorthQueryHostProviderHeapRetention {
     }
 
     pub fn arc_allocation_bytes<T: ?Sized>(value: &T) -> u64 {
-        let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::for_value(value))
-            .expect("one live value has a representable Arc allocation layout");
-        layout.pad_to_align().size() as u64
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::for_value(value))
+                .expect("one live value has a representable Arc allocation layout");
+        layout.size() as u64
     }
 }
 

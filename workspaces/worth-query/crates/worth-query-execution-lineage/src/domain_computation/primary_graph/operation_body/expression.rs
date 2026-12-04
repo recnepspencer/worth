@@ -1,15 +1,18 @@
 //! One native driver for admitted Boolean requirements and typed body values.
-use crate::domain_computation::primary_graph::{
-    application_contribution::{advancement_denial, QueryRequestExecution},
-    operation_body::PreparedRequirementOperand,
-    HandlerExecutionDenial, WorthQueryAdvancementDenial,
-    WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
-    WorthQueryManagedComputationResourceDenial,
-};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_foundational::expression_api::{
     ExpressionDenialDetail, ExpressionInputs, ExpressionResource, ExpressionStep, MAX_SLICE_QUANTUM,
 };
 use worth_query_declaration::facade::application_schema::ApplicationOperationBodyExpression as Expression;
+use {
+    crate::domain_computation::primary_graph::{
+        application_contribution::{advancement_denial, QueryRequestExecution},
+        operation_body::PreparedRequirementOperand,
+        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
+        WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 #[derive(Clone, Copy)]
 pub enum Purpose<'a> {
     Requirement,

@@ -1,8 +1,8 @@
-//! Shared canonical frame bounds and controlled-copy refusal.
+//! Bounded reads for providers without length evidence and controlled-copy refusal.
 use super::frame_refusal::RelationalCanonicalCommitArtifactFrameRefusal;
 use crate::execution::denial_cause::RelationalExecutionDenialCause;
 
-pub const MAXIMUM_ARTIFACT_BYTES: usize = 256 * 1024 * 1024;
+pub const MAXIMUM_UNDECLARED_FRAME_READ_BYTES: u64 = 256 << 20;
 
 pub enum ControlledFrameCopyDenial {
     Frame(RelationalCanonicalCommitArtifactFrameRefusal),

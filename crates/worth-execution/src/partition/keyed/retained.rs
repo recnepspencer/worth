@@ -13,7 +13,10 @@ impl Members {
         policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<Arc<Self>, ExecutionOrderedMapDenial> {
         let memory = if policy.uses_accounting() {
-            policy.reserve_memory((size_of::<Self>() + 2 * size_of::<usize>()) as u64)?
+            policy.reserve_memory(
+                (worth_foundational::allocation_layout::arc_bytes::<Self>()
+                    .expect("sized Arc layout")) as u64,
+            )?
         } else {
             None
         };

@@ -60,8 +60,7 @@ impl RelationIntegrityScopeAccumulator<'_, '_, '_, '_> {
             for created in &scope.created_candidate_entities {
                 (self.admit)(
                     1,
-                    reference_layout()
-                        .saturating_add(created.client_key.owned_allocation_capacity_bytes()),
+                    reference_layout().saturating_add(created.client_key.owned_retained_bytes()),
                 )?;
                 sources.insert(EntityReference::Created(created.clone()));
             }
@@ -213,9 +212,7 @@ pub(super) fn reference_quote(reference: &EntityReference) -> u64 {
     reference_layout()
         + match reference {
             EntityReference::Existing(_) => 0,
-            EntityReference::Created(created) => {
-                created.client_key.owned_allocation_capacity_bytes()
-            }
+            EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
         }
 }
 

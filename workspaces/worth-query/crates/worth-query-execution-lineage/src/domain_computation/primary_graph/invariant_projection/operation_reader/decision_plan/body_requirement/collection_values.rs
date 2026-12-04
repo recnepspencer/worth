@@ -1,5 +1,6 @@
 //! Native collection membership and scalar observations share one retained decision.
 use super::*;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>

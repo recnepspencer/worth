@@ -1,8 +1,8 @@
 //! Owned children through the original native `(owner, key)` reads.
-use super::super::invariant_projection::operation_reader::decision_plan::owned_children::{
+use super::{FragmentDenial, ObservedEntity, ReadPort, Reading, View};
+use crate::domain_computation::primary_graph::fragment_view::owned_relation_request::{
     OwnedChildKey, OwnedRelationNames,
 };
-use super::{FragmentDenial, ObservedEntity, ReadPort, Reading, View};
 use worth_query_declaration::facade::application_schema::fragment::{
     Entity, Fragment, FragmentDefinition, In, RelationFrom, Scalar,
 };

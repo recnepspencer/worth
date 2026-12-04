@@ -36,13 +36,13 @@ fn plan_aspect_keys(
     for binding in &plan.executable_bindings {
         charge(super::super::read_prices::ASPECT_BINDING)
             .map_err(crate::execution::denial::kernel_stop)?;
-        let quoted = binding.aspect_key().owned_allocation_capacity_bytes() as u64;
+        let quoted = binding.aspect_key().owned_retained_bytes() as u64;
         super::super::read_work::record_memory::prepare_push(memory, &mut aspects, quoted)?;
         let key = binding.aspect_key().clone();
         super::super::read_work::record_memory::settle_clone(
             memory,
             quoted,
-            key.owned_allocation_capacity_bytes() as u64,
+            key.owned_retained_bytes() as u64,
         )?;
         aspects.push(key);
     }

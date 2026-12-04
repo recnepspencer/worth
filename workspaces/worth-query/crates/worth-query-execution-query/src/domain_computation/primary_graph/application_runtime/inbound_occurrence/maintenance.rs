@@ -8,11 +8,15 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::super::{InstalledTransportPendingReason, InstalledTransportResumeOutcome};
-use super::receive::{
-    WorthQueryInboundAdmissionDenial as Denial, WorthQueryInboundReceiptPosture as Posture,
-};
 use super::{WorthQueryInboundVerifierHandle, WorthQueryPrimaryGraphApplicationRuntime};
+use {
+    super::super::InstalledTransportResumeOutcome,
+    worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason,
+};
+use {
+    super::receive::WorthQueryInboundAdmissionDenial as Denial,
+    worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture as Posture,
+};
 
 /// Counts from one finite owner-maintenance batch.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

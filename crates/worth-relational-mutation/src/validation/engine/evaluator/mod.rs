@@ -12,6 +12,7 @@ use crate::contracts::validation::data::results::InvariantViolation;
 use crate::contracts::validation::data::rules::InvariantRule;
 
 use super::context::InvariantExecutionContext;
+use crate::validation::unique_field_probes::UniqueFieldScope;
 use partition_isolation::evaluate_partition_isolation_contract;
 use record_surface_rules::evaluate_record_surface_rule;
 use relation_cardinality::{
@@ -23,7 +24,6 @@ use relation_edge_rules::{
 };
 use relation_endpoint_kind::evaluate_endpoint_kind_contract;
 use relation_traversal::{evaluate_acyclicity_contract, evaluate_connectivity_minimum_contract};
-use crate::validation::unique_field_probes::UniqueFieldScope;
 
 pub(crate) fn evaluate_rule(
     context: &InvariantExecutionContext<'_, '_>,
@@ -60,17 +60,24 @@ pub(crate) fn evaluate_rule(
             }
         }
         InvariantRule::UniqueEntityAspectField {
-            entity_kind_id, backing_index_id, field_locator,
-        } => single_violation(context.unique_field_duplicate(*backing_index_id).and_then(|value| {
-            let bytes = 4096u64
-                .saturating_add(field_locator.owned_allocation_capacity_bytes() as u64)
-                .saturating_add(value.owned_allocation_capacity_bytes() as u64);
-            context.claim_result(bytes).then(|| UniqueFieldScope {
-                entity_kind_id: *entity_kind_id,
-                backing_index_id: *backing_index_id,
-                field_locator,
-            }.violation(class, value.clone()))
-        })),
+            entity_kind_id,
+            backing_index_id,
+            field_locator,
+        } => single_violation(context.unique_field_duplicate(*backing_index_id).and_then(
+            |value| {
+                let bytes = 4096u64
+                    .saturating_add(field_locator.owned_retained_bytes() as u64)
+                    .saturating_add(value.owned_retained_bytes() as u64);
+                context.claim_result(bytes).then(|| {
+                    UniqueFieldScope {
+                        entity_kind_id: *entity_kind_id,
+                        backing_index_id: *backing_index_id,
+                        field_locator,
+                    }
+                    .violation(class, value.clone())
+                })
+            },
+        )),
         InvariantRule::EndpointKindContract(contract) => {
             evaluate_endpoint_kind_contract(context, class, contract)
         }

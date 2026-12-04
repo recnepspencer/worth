@@ -127,6 +127,4 @@ pub use predicate_admission::{
 pub use signal_decision_reentry::{
     WorthQueryConditionalTruthBasis, WorthQuerySelectedSignalProjections,
 };
-pub use worth_query_execution_lineage::facade::primary_graph::conditional_operation::{
-    classify_bridge_signal, WorthQueryConditionalSignalDecision,
-};
+pub use worth_query_execution_lineage::facade::primary_graph::conditional_operation::classify_bridge_signal;

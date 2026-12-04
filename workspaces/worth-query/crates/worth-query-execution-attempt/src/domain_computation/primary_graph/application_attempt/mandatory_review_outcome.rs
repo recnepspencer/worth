@@ -5,9 +5,10 @@ use worth_relational::facade::identity::EntityId;
 use super::{
     WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationStaleAttempt,
-    WorthQueryElevationClosureKind, WorthQueryMandatoryReview,
+    WorthQueryMandatoryReview,
 };
 use crate::domain_computation::authorization::WorthQueryMandatoryReviewBinding;
+use crate::domain_computation::primary_graph::application_attempt::elevation_closure::WorthQueryElevationClosureKind;
 
 /// Terminal move-only lifecycle receipt produced by exact mandatory review.
 #[derive(Debug)]

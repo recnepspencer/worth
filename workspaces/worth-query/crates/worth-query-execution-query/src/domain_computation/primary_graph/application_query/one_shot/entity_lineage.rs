@@ -17,11 +17,12 @@ use crate::domain_computation::primary_graph::application_query::{
     disclosure::WorthQueryApplicationQueryGovernance,
     history::{
         SubjectQuery, SubjectResult, WorthQueryAdmittedApplicationHistoryCapture,
-        WorthQueryApplicationHistoryCaptureLimits, WorthQueryApplicationHistoryDenial as Denial,
+        WorthQueryApplicationHistoryDenial as Denial,
     },
     projection::WorthQueryApplicationDisclosedProjectionTree,
     read_execution::relational_read_denial,
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryCaptureLimits;
 
 /// Resolution over the disclosed entity cohort at one exact product observation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +47,7 @@ pub enum WorthQueryEntityLineagePurpose {
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn execute_application_entity_lineage<History>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         capture: WorthQueryAdmittedApplicationHistoryCapture<'_, Schema, History>,
         purpose: WorthQueryEntityLineagePurpose,
     ) -> Result<WorthQueryEntityLineageRead<SubjectResult<Schema, History>>, Denial>
@@ -101,13 +102,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     name,
                     limits,
                 )?;
-                if SubjectResult::<Schema, History>::PROJECTS_PERSISTENT_NAMES {
+                if SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,
                         &execution,
                         plan,
                         &mut raw,
-                        SubjectResult::<Schema, History>::PROJECTS_GROUP_NAMES,
+                        SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok((raw, lineages))

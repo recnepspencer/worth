@@ -5,14 +5,18 @@
 //! pick's are the ones its patch names. A commit therefore holds the events of
 //! every ancestor that authors, and of every pick among its ancestors, each once.
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
-use worth_execution::ExecutionRequest;
+use worth_execution::{ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionRequest};
 
 use super::graph_walk;
 use super::{CompositeHistoryCatalogState, CompositeMergeBaseDenial, CompositeRuntimeWorldCommit};
 use crate::history::{dag, DirectedPatch, PatchDirection};
+
+mod backing;
+use backing::map_denial;
+pub(super) use backing::OriginSet;
 
 type Denial = CompositeMergeBaseDenial;
 
@@ -33,8 +37,8 @@ pub(super) struct EventOrigins<'state, 'request, 'authority> {
     state: &'state CompositeHistoryCatalogState,
     budget: NonZeroUsize,
     execution: ExecutionRequest<'request, 'authority>,
-    found: RefCell<BTreeMap<(u64, u64), BTreeSet<u64>>>,
-    applications: RefCell<BTreeMap<(u64, u64), i64>>,
+    found: RefCell<ExecutionOrderedMap<(u64, u64), Arc<OriginSet>>>,
+    applications: RefCell<ExecutionOrderedMap<(u64, u64), i64>>,
 }
 
 impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
@@ -56,51 +60,55 @@ impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
     ///
     /// Complexity: O(commits of `head` newer than `below`), and for each pick
     /// newer than the oldest of those origins, one ancestry walk.
-    pub(super) fn between(&self, head: u64, below: u64) -> Result<BTreeSet<u64>, Denial> {
+    pub(super) fn between(&self, head: u64, below: u64) -> Result<Arc<OriginSet>, Denial> {
         if let Some(found) = self.found.borrow().get(&(head, below)) {
             return Ok(found.clone());
         }
-        let range = self.exclusive(head, below)?;
-        self.among(range, (head, below))
+        let (range, _backing) = self.exclusive(head, below)?;
+        self.among(&range, (head, below))
     }
 
     /// The same, of a range already walked.
     pub(super) fn among(
         &self,
-        range: Vec<u64>,
+        range: &[u64],
         (head, below): (u64, u64),
-    ) -> Result<BTreeSet<u64>, Denial> {
-        let range: BTreeSet<u64> = range.into_iter().collect();
-        let mut origins = BTreeSet::new();
-        for ordinal in &range {
+    ) -> Result<Arc<OriginSet>, Denial> {
+        let mut known = OriginSet::default();
+        known.extend(self.execution, range.iter().copied())?;
+        let mut origins = OriginSet::default();
+        for ordinal in &known.rows {
             let commit = self.commit(*ordinal)?;
             if commit.authors_events() {
-                origins.insert(*ordinal);
+                origins.insert(self.execution, *ordinal)?;
             } else if let Some(patch) = commit.patch() {
-                origins.extend(self.of_patch(patch)?);
+                origins.extend(self.execution, self.of_patch(patch)?.rows.iter().copied())?;
             }
         }
-        let mut held = BTreeSet::new();
-        for origin in origins.difference(&range) {
+        let mut held = OriginSet::default();
+        for origin in origins.rows.difference(&known.rows) {
             if self.is_ancestor(*origin, below)? {
-                held.insert(*origin);
+                held.insert(self.execution, *origin)?;
             }
         }
-        if let Some(oldest) = origins.first() {
+        if let Some(oldest) = origins.rows.first() {
             for (ordinal, patch) in self.patching(*oldest, below, PatchDirection::Forward) {
-                if !range.contains(&ordinal) && self.is_ancestor(ordinal, below)? {
-                    held.extend(self.of_patch(patch)?);
+                if !known.rows.contains(&ordinal) && self.is_ancestor(ordinal, below)? {
+                    held.extend(self.execution, self.of_patch(patch)?.rows.iter().copied())?;
                 }
             }
         }
-        origins.retain(|origin| !held.contains(origin));
-        let mut found = self.found.borrow_mut();
-        found.insert((head, below), origins.clone());
+        origins.rows.retain(|origin| !held.rows.contains(origin));
+        let origins = Arc::new(origins);
+        self.found
+            .borrow_mut()
+            .insert_cloned_native_for_request(&(head, below), &origins, self.execution)
+            .map_err(map_denial)?;
         Ok(origins)
     }
 
     /// The origins a patch brings a target that has none of them.
-    pub(super) fn of_patch(&self, patch: &DirectedPatch) -> Result<BTreeSet<u64>, Denial> {
+    pub(super) fn of_patch(&self, patch: &DirectedPatch) -> Result<Arc<OriginSet>, Denial> {
         self.between(patch.commit.ordinal(), patch.parent.ordinal())
     }
 
@@ -110,7 +118,7 @@ impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
             return Ok(true);
         }
         for (ordinal, patch) in self.patching(origin, head, PatchDirection::Forward) {
-            if self.is_ancestor(ordinal, head)? && self.of_patch(patch)?.contains(&origin) {
+            if self.is_ancestor(ordinal, head)? && self.of_patch(patch)?.rows.contains(&origin) {
                 return Ok(true);
             }
         }
@@ -129,7 +137,7 @@ impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
         let mut standing = None;
         match self.commit(origin)?.patch() {
             Some(patch) if patch.direction == PatchDirection::Reapply => {
-                for reapplied in self.of_patch(patch)? {
+                for &reapplied in &self.of_patch(patch)?.rows {
                     let next = self.standing(head, reapplied)?;
                     let beside = standing.unwrap_or(next);
                     standing = Some(if beside == next {
@@ -160,14 +168,16 @@ impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
             (PatchDirection::Compensate, -1),
         ] {
             for (user, patch) in self.patching(origin, head, direction) {
-                if self.of_patch(patch)?.contains(&origin) {
+                if self.of_patch(patch)?.rows.contains(&origin) {
                     let again = self.applied(head, user)?.saturating_mul(sign);
                     applied = applied.saturating_add(again);
                 }
             }
         }
-        let mut known = self.applications.borrow_mut();
-        known.insert((head, origin), applied);
+        self.applications
+            .borrow_mut()
+            .insert_cloned_native_for_request(&(head, origin), &applied, self.execution)
+            .map_err(map_denial)?;
         Ok(applied)
     }
 
@@ -206,14 +216,18 @@ impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
         )? {
             return Ok(contains);
         }
-        Ok(self.exclusive(commit, head)?.is_empty())
+        Ok(self.exclusive(commit, head)?.0.is_empty())
     }
 
-    fn exclusive(&self, head: u64, below: u64) -> Result<Vec<u64>, Denial> {
-        let walked = graph_walk::read(&self.execution, self.state, |view| {
+    fn exclusive(
+        &self,
+        head: u64,
+        below: u64,
+    ) -> Result<(Vec<u64>, Option<ExecutionMemoryReservation>), Denial> {
+        let (walked, backing) = graph_walk::read_backed(&self.execution, self.state, |view| {
             dag::exclusive_commits(view, head, below, self.budget.get())
         })?;
-        Ok(walked.commits)
+        Ok((walked.commits, backing))
     }
 
     fn commit(&self, ordinal: u64) -> Result<&CompositeRuntimeWorldCommit, Denial> {

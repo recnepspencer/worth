@@ -8,7 +8,7 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.delete-member.v1" });
 worth_query_operation!(pub DeleteMember for Schema, input Input; access {
-    read_entities: [Model, Member]; read_fields: [ModelFactsRow::select_modelkey(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")]; deletes: [Member];
+    read_entities: [Model, Member]; read_fields: [ModelFactsRow::COL.modelkey, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")]; deletes: [Member];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -18,7 +18,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.delete-member.v1", decision WorthQueryInvariantMutationTarget<Schema, Member>, denial edit::DenialBinding,
     handler identity "persistent-naming.delete-member.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
+    scope ModelFactsRow::COL.modelkey, value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {

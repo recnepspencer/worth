@@ -73,7 +73,7 @@ impl StructuralRelationView<'_> {
             return Err(Denial::RecordUnavailable.into());
         }
         let bytes = names
-            .checked_add(size_of::<ProjectedMemberCoordinate>() + 2 * size_of::<usize>())
+            .checked_add(worth_foundational::allocation_layout::arc_bytes::<ProjectedMemberCoordinate>().expect("sized Arc layout"))
             .and_then(|bytes| {
                 bytes.checked_add(
                     usize::try_from(crate::contracts::graph_member::key::projected_storage::ProjectedMemberStorage::control_bytes()?)

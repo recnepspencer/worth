@@ -36,7 +36,7 @@ fn decimal_selection_preserves_required_and_optional_text_without_admitting_vali
             ApplicationCanonicalInputScalar::DecimalText("9007199254740993.125")
         ));
         assert_eq!(
-            selected.owned_allocation_capacity_bytes(),
+            selected.owned_retained_bytes(),
             "9007199254740993.125".len()
         );
         assert_eq!(

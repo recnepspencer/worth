@@ -73,8 +73,10 @@ impl CallShape {
         let memory = execution
             .has_accounting()
             .then(|| {
-                execution
-                    .reserve((size_of::<CallShapeTransition>() + 2 * size_of::<usize>()) as u64)
+                execution.reserve(
+                    (worth_foundational::allocation_layout::arc_bytes::<CallShapeTransition>()
+                        .expect("sized Arc layout")) as u64,
+                )
             })
             .transpose()?;
         Ok(Arc::new(CallShapeTransition {
@@ -92,7 +94,12 @@ impl CallShape {
     ) -> Result<Arc<Self>, Resource> {
         let memory = execution
             .has_accounting()
-            .then(|| execution.reserve((size_of::<Self>() + 2 * size_of::<usize>()) as u64))
+            .then(|| {
+                execution.reserve(
+                    (worth_foundational::allocation_layout::arc_bytes::<Self>()
+                        .expect("sized Arc layout")) as u64,
+                )
+            })
             .transpose()?;
         Ok(Arc::new(Self {
             order: ordinals,

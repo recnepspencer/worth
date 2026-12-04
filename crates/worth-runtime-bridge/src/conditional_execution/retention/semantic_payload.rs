@@ -1,7 +1,7 @@
-use super::{array_charge, sum, BridgeRetentionDenial as D};
+use super::BridgeRetentionDenial as D;
 use worth_foundational::facade::{
     AspectBinding, AspectContract, AspectMask, CanonicalFieldPath, ContractValidatedAspectArtifact,
-    FieldKey, ProjectionMask,
+    ProjectionMask,
 };
 
 pub(in crate::conditional_execution) fn visit(work: &mut Option<usize>) -> Result<(), D> {
@@ -25,31 +25,30 @@ pub(in crate::conditional_execution) fn contract(
     visit(work)?;
     // Definitions are immutable shared backing. Retention owns that backing's
     // cached payload extent, including its actual spare capacity, not a copy.
-    bytes(contract.owned_allocation_capacity_bytes())
+    bytes(contract.owned_retained_bytes())
 }
 
 pub(in crate::conditional_execution) fn path(
     path: &CanonicalFieldPath,
     work: &mut Option<usize>,
 ) -> Result<u64, D> {
-    let mut size = array_charge::<FieldKey>(path.fields().len())?;
-    for field in path.fields() {
+    for _ in path.fields() {
         visit(work)?;
-        size = sum(&[size, bytes(field.as_str().len())?])?;
     }
-    Ok(size)
+    bytes(path.owned_retained_bytes())
 }
 
 pub(in crate::conditional_execution) fn mask(
     mask: &AspectMask<ProjectionMask>,
     work: &mut Option<usize>,
 ) -> Result<u64, D> {
-    let mut size = array_charge::<CanonicalFieldPath>(mask.paths().len())?;
-    for item in mask.paths() {
+    for path in mask.paths() {
         visit(work)?;
-        size = sum(&[size, path(item, work)?])?;
+        for _ in path.fields() {
+            visit(work)?;
+        }
     }
-    Ok(size)
+    bytes(mask.owned_retained_bytes())
 }
 
 pub(in crate::conditional_execution) fn artifact(
@@ -59,14 +58,9 @@ pub(in crate::conditional_execution) fn artifact(
     visit(work)?;
     // Artifact cloning shares the admitted backing. The cached reachable extent
     // bounds the payload kept alive; this is not a transient clone quote.
-    bytes(artifact.payload().owned_allocation_capacity_bytes())
+    bytes(artifact.payload().owned_retained_bytes())
 }
 
 pub(in crate::conditional_execution) fn binding(value: &AspectBinding) -> Result<u64, D> {
-    match value {
-        AspectBinding::EntityField { field } | AspectBinding::RelationField { field } => {
-            bytes(field.as_str().len())
-        }
-        _ => Ok(0),
-    }
+    bytes(value.owned_retained_bytes())
 }

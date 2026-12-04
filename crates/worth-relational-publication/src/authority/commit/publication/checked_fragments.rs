@@ -18,7 +18,7 @@ pub(super) fn diff_fragment_slice_stream(
 > {
     let mut stream = Vec::new();
     for (offset, fragment) in fragments.iter().enumerate() {
-        let retained_bytes = fragment.published_record_owned_allocation_capacity_bytes();
+        let retained_bytes = fragment.published_record_owned_retained_bytes();
         let operation_count = fragment.authoritative_patch.full_grammar_operation_count() as u64;
         let semantic_count = fragment.semantic_changes.len() as u64;
         context.checkpoint(
@@ -60,7 +60,7 @@ pub(super) fn memory_bound(fragments: &[FoundationalPatchFragment]) -> (u64, u64
     fragments
         .iter()
         .fold((0, 0), |(scratch, result), fragment| {
-            let bytes = fragment.published_record_owned_allocation_capacity_bytes();
+            let bytes = fragment.published_record_owned_retained_bytes();
             (
                 scratch.max(bytes.saturating_mul(2).saturating_add(1024)),
                 result

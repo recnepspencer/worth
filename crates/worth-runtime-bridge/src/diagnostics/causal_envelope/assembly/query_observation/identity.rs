@@ -1,6 +1,6 @@
 //! An additive reporting grammar, funded through the canonical authority owner.
 use crate::identity::BridgeIdentityEvidence;
-use std::{alloc::Layout, fmt::Write, sync::atomic::AtomicUsize};
+use std::{alloc::Layout, fmt::Write};
 use worth_foundational::facade::{
     prepare_owned_canonical_basis_sequence_admitted, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisPreparationStop,
@@ -126,12 +126,11 @@ pub(super) fn compose<Stop>(
                 + 64,
         )
         .ok_or(Failure::AccountingOverflow)?;
-    let arc = Layout::new::<[AtomicUsize; 2]>()
-        .extend(Layout::array::<u8>(length).map_err(|_| Failure::AccountingOverflow)?)
-        .map_err(|_| Failure::AccountingOverflow)?
-        .0
-        .pad_to_align()
-        .size();
+    let arc = worth_foundational::allocation_layout::arc_layout(
+        Layout::array::<u8>(length).map_err(|_| Failure::AccountingOverflow)?,
+    )
+    .map_err(|_| Failure::AccountingOverflow)?
+    .size();
     let output = length.checked_add(arc).ok_or(Failure::AccountingOverflow)?;
     admit(length, output).map_err(Failure::Resource)?;
     let mut token = String::with_capacity(length);

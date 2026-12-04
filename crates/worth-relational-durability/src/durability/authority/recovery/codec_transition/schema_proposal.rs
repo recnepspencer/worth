@@ -22,9 +22,10 @@ pub fn derive_codec_transition(
         .in_scope(|lease| {
             worth_execution::ExecutionWorkCeiling::new(execution.work_ceiling())
                 .run_with_checkpoint(lease, None, |context| {
-                    let mut bytes = std::mem::size_of::<
+                    let mut bytes = worth_foundational::allocation_layout::arc_bytes::<
                         super::publication_custody::RecoveredCodecPublicationCustody,
-                    >() + 2 * std::mem::size_of::<usize>();
+                    >()
+                    .expect("sized Arc layout");
                     for registry in [source, target] {
                         // Includes the two top-level basis copies and the source-owned
                         // target schema identifier copied into each diff atom.
@@ -69,11 +70,11 @@ pub fn derive_codec_transition(
                         bytes = bytes
                             .checked_add(std::mem::size_of::<SchemaDiffAtom>())
                             .and_then(|n| n.checked_add(2 * std::mem::size_of::<SchemaStratum>()))
-                            .and_then(|n| n.checked_add(2 * std::mem::size_of::<usize>()))
+                            .and_then(|n| n.checked_add(projection))
                             .and_then(|n| {
-                                projection
-                                    .checked_mul(2)
-                                    .and_then(|text| n.checked_add(text))
+                                n.checked_add(worth_foundational::allocation_layout::arc_str_bytes(
+                                    projection,
+                                )?)
                             })
                             .ok_or_else(overflow)?;
                     }

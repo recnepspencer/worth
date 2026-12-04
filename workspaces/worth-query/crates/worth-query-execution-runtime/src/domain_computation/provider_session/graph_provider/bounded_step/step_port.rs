@@ -340,10 +340,9 @@ impl<'scope> WorthQueryGraphProviderStep<'scope> {
     }
 
     fn projection_retained_bytes(&self) -> usize {
-        self.projection.as_ref().map_or(
-            0,
-            WorthQueryGraphReadMaterial::owned_allocation_capacity_bytes,
-        )
+        self.projection
+            .as_ref()
+            .map_or(0, WorthQueryGraphReadMaterial::owned_retained_bytes)
     }
 
     fn into_report_parts(

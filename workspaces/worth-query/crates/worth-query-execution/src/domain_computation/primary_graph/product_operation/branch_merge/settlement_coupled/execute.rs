@@ -35,8 +35,9 @@ use super::{
 use crate::domain_computation::primary_graph::home_branch_catalog::admit_reference_move;
 use crate::domain_computation::primary_graph::home_environments::home_product_branch;
 use crate::domain_computation::primary_graph::query_obligations::history::journal_publication::QueryObligationPublication;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// Outcome of attempting to settle a staged transaction with coupled producers.

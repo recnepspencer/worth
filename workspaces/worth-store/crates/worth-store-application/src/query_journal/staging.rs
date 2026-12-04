@@ -120,10 +120,7 @@ impl ApplicationQueryJournal {
             OrderedJournalStagedFate::ProvenNoEffect | OrderedJournalStagedFate::Withdrawn => {
                 Outcome::ProvenNoEffect { position, digest }
             }
-            _ => {
-                retire(&mut self.staged());
-                Outcome::Unresolved
-            }
+            _ => Outcome::Unresolved,
         })
     }
 

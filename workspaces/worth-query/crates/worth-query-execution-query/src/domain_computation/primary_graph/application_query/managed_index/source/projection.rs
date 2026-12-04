@@ -260,7 +260,7 @@ impl Projector<'_, '_, '_> {
                     .map(|value| {
                         self.allocation.claim(
                             self.execution,
-                            value.owned_allocation_capacity_bytes() as u64,
+                            value.owned_retained_bytes() as u64,
                         )?;
                         Ok((value.clone(), content))
                     })

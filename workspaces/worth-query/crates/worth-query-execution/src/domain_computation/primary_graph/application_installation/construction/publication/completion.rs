@@ -1,5 +1,7 @@
 //! Finalize lineage and recovery only after service publication has returned.
 use super::*;
+use crate::domain_computation::primary_graph::query_obligations::history::journal_readmission::QueryObligationHistoryJournalReadmissionExt;
+
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
@@ -55,6 +57,11 @@ pub(super) fn complete<S: ApplicationSchemaComposition>(
                     .recovered_outputs_ref()
                     .basis_pins_handle(),
             );
+        let runtime = &application.inner.runtime;
+        installed_support
+            .obligation_history()
+            .bind_live_receivers(runtime.primary_provider_ref(), runtime.execution())
+            .map_err(|_| Denial::ProgramAdmissionIncomplete)?;
         application.inner.program_support = Some(installed_support);
     }
     crate::domain_computation::primary_graph::application_installation::checkpoint_lineage::restore(&application, &execution).map_err(Denial::Graph)?;

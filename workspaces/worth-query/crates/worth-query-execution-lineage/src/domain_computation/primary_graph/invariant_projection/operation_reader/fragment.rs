@@ -6,9 +6,11 @@ use super::super::super::fragment_view::{
     AdmittedReadPort, ErasedObserved, FragmentDenial, FragmentInspectionInternalPort, Inspecting,
     ReadPort, Reading, RefusalRetention, View,
 };
-use super::super::super::HandlerExecutionDenial;
-use super::decision_plan::owned_children::{OwnedChildKey, OwnedRelationNames};
 use super::WorthQueryApplicationOperationInvariantProjectionReader as Reader;
+use crate::domain_computation::primary_graph::fragment_view::owned_relation_request::{
+    OwnedChildKey, OwnedRelationNames,
+};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use std::collections::BTreeMap;
 use worth_query_declaration::facade::application_schema::fragment::{AspectDefinition, Fragment};
 use worth_query_installation::facade::ApplicationSchema;
@@ -102,8 +104,8 @@ impl<S: ApplicationSchema, O, const MUTABLE: bool> ReadPort for Reader<'_, '_, S
         from: &ErasedObserved,
         relation: &worth_query_declaration::facade::application_schema::fragment::RelationDefinition,
     ) -> Result<Vec<ErasedObserved>, FragmentDenial> {
-        use super::super::WorthQueryInvariantProjectionTraversalDenial;
         use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection;
+        use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
         use worth_query_declaration::facade::application_schema::{
             ApplicationOperationDecisionReadTarget, RelationDirection,
         };

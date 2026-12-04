@@ -1,6 +1,7 @@
 //! Marked currentness with full comparison when its retained basis expires.
 
 use super::*;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 
 impl ConsumedOutputEvidence {
     pub fn verify_marked_views<'a>(

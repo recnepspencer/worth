@@ -147,7 +147,7 @@ pub fn recover_recorded_query_indexes<Schema, Query, Parameters, QueryResult, Sc
                 .ok_or_else(|| execution_denial(query.name(), Cause::WorkCounterOverflow))?;
             SourceFactsAllocation::work(execution, branch_work)
                 .map_err(|cause| execution_denial(query.name(), cause))?;
-            let branch_bytes = u64::try_from(branch.0.capacity())
+            let branch_bytes = u64::try_from(branch.owned_retained_bytes())
                 .map_err(|_| execution_denial(query.name(), Cause::ChargedBytesOverflow))?;
             if branch_bytes > 0 {
                 allocation

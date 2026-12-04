@@ -15,7 +15,7 @@ pub enum CustomInvariantRefusal {
 }
 
 impl CustomInvariantRefusal {
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::Empty => 0,
             Self::DeclaredValue {

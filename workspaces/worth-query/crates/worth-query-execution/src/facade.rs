@@ -333,7 +333,7 @@ pub mod integration {
     #[doc(hidden)]
     pub fn classify_conditional_signal_for_certification(
         evidence: &worth_runtime_bridge::facade::BridgeConditionalDecisionEvidence,
-    ) -> crate::domain_computation::primary_graph::WorthQueryConditionalSignalDecision {
+    ) -> worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision {
         crate::domain_computation::primary_graph::classify_bridge_signal(evidence)
     }
 }

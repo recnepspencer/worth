@@ -96,6 +96,23 @@ pub(super) fn local_peak_bound(
     Some((block_slots, required))
 }
 
+/// Bound the reconstructive successor if new ranges cross a packing boundary.
+pub(in crate::physical_runtime::record_serving) fn free_space_repack_bytes(
+    current: &DurableFreeSpaceManifestHeader,
+    node_capacity: u16,
+    page_bytes: u64,
+    additional_ranges: u64,
+) -> Option<u64> {
+    let (_, bytes) = local_peak_bound(
+        current.entry_count().checked_add(additional_ranges)?,
+        node_capacity,
+        current.root().map_or(0, |root| root.level()),
+        current.node_capacity(),
+        page_bytes,
+    )?;
+    Some(bytes)
+}
+
 pub(super) fn repack<S: FreeSpaceBlockSource>(
     source: &S,
     format: AdmittedPhysicalRecordFormat,

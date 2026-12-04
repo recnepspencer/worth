@@ -123,13 +123,13 @@ impl AspectFieldPatch {
         }
     }
 
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         self.locators.iter().fold(
             std::mem::size_of_val(self.locators.as_ref()) as u64,
             |bytes, (locator, value)| {
                 bytes
-                    .saturating_add(locator.owned_allocation_capacity_bytes() as u64)
-                    .saturating_add(value.owned_allocation_capacity_bytes() as u64)
+                    .saturating_add(locator.owned_retained_bytes() as u64)
+                    .saturating_add(value.owned_retained_bytes() as u64)
             },
         )
     }

@@ -24,7 +24,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -45,11 +45,11 @@
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 //! pub struct TaskRow {
-//!     #[worth_query(field = TaskKey)]
+//!     #[worth_query(field = TaskFactsRow::COL.task_key)]
 //!     pub key: u64,
-//!     #[worth_query(field = Title, slot = "doc.legacy.title")]
+//!     #[worth_query(field = TaskFactsRow::COL.title, slot = "doc.legacy.title")]
 //!     pub title: String,
-//!     #[worth_query(field = Due)]
+//!     #[worth_query(field = TaskFactsRow::COL.due)]
 //!     pub due: Option<CanonicalDate>,
 //! }
 //! projects::<Tasks>();
@@ -86,7 +86,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -107,11 +107,11 @@
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 //! pub struct TaskRow {
-//!     #[worth_query(field = TaskKey)]
+//!     #[worth_query(field = TaskFactsRow::COL.task_key)]
 //!     pub key: u64,
-//!     #[worth_query(field = Title, slot = "doc.legacy.title")]
+//!     #[worth_query(field = TaskFactsRow::COL.title, slot = "doc.legacy.title")]
 //!     pub title: u64,
-//!     #[worth_query(field = Due)]
+//!     #[worth_query(field = TaskFactsRow::COL.due)]
 //!     pub due: Option<CanonicalDate>,
 //! }
 //! ```
@@ -136,7 +136,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -157,11 +157,11 @@
 //! # #[derive(Clone, Debug, WorthQueryProjection)]
 //! # #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 //! # pub struct TaskRow {
-//! #     #[worth_query(field = TaskKey)]
+//! #     #[worth_query(field = TaskFactsRow::COL.task_key)]
 //! #     pub key: u64,
-//! #     #[worth_query(field = Title, slot = "doc.legacy.title")]
+//! #     #[worth_query(field = TaskFactsRow::COL.title, slot = "doc.legacy.title")]
 //! #     pub title: String,
-//! #     #[worth_query(field = Due)]
+//! #     #[worth_query(field = TaskFactsRow::COL.due)]
 //! #     pub due: Option<CanonicalDate>,
 //! # }
 //! projects::<Others>();
@@ -187,7 +187,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -208,11 +208,11 @@
 //! # #[derive(Clone, Debug, WorthQueryProjection)]
 //! # #[worth_query(schema = Schema, root = Task, namespace = ROWS)]
 //! # pub struct TaskRow {
-//! #     #[worth_query(field = TaskKey)]
+//! #     #[worth_query(field = TaskFactsRow::COL.task_key)]
 //! #     pub key: u64,
-//! #     #[worth_query(field = Title, slot = "doc.legacy.title")]
+//! #     #[worth_query(field = TaskFactsRow::COL.title, slot = "doc.legacy.title")]
 //! #     pub title: String,
-//! #     #[worth_query(field = Due)]
+//! #     #[worth_query(field = TaskFactsRow::COL.due)]
 //! #     pub due: Option<CanonicalDate>,
 //! # }
 //! fn read_key(
@@ -242,7 +242,7 @@
 //! # #[worth_query(entity, aspects(TaskFacts))]
 //! # pub struct Task;
 //! # #[derive(WorthQueryRecord)]
-//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! # #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! # pub struct TaskFactsRow {
 //! #     #[worth_query(equality, read_only)]
 //! #     pub task_key: u64,
@@ -263,11 +263,11 @@
 //! #[derive(Clone, Debug, WorthQueryProjection)]
 //! #[worth_query(schema = Schema, root = Task)]
 //! pub struct TaskRow {
-//!     #[worth_query(field = TaskKey)]
+//!     #[worth_query(field = TaskFactsRow::COL.task_key)]
 //!     pub key: u64,
-//!     #[worth_query(field = Title, slot = "doc.legacy.title")]
+//!     #[worth_query(field = TaskFactsRow::COL.title, slot = "doc.legacy.title")]
 //!     pub title: String,
-//!     #[worth_query(field = Due)]
+//!     #[worth_query(field = TaskFactsRow::COL.due)]
 //!     pub due: Option<CanonicalDate>,
 //! }
 //! ```

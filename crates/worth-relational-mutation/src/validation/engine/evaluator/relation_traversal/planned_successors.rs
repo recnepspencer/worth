@@ -19,9 +19,7 @@ pub(super) fn planned_successor_map(
             .into_iter()
             .map(|reference| match reference {
                 EntityReference::Existing(_) => 0,
-                EntityReference::Created(created) => {
-                    created.client_key.owned_allocation_capacity_bytes()
-                }
+                EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
             })
             .sum::<u64>();
         if !context.claim_scratch(

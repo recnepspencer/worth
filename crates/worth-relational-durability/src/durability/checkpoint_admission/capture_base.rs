@@ -155,11 +155,8 @@ impl PreparedCheckpointCaptureBase {
 fn reserve<T>(
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<Option<ExecutionMemoryReservation>, Refusal> {
-    let size = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
+    let size = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
         .map_err(|_| Refusal::CapacityOverflow)?
-        .0
-        .pad_to_align()
         .size();
     request
         .reserve_retained_memory(size as u64)

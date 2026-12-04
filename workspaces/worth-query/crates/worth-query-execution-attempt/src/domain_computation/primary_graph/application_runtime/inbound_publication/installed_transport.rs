@@ -174,7 +174,7 @@ impl UnpublishedInstalledTransportCompletion {
 
 #[derive(Debug)]
 pub enum InstalledTransportPublicationDenial {
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     ForeignRelationalRuntime,
     ForeignProductWorld,
     OriginalPublicationCommitMismatch,

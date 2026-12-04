@@ -9,7 +9,7 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.create-member.v1" });
 worth_query_operation!(pub CreateMember for Schema, input Input; access {
-    read_entities: [Model]; read_fields: [ModelFactsRow::select_modelkey()];
+    read_entities: [Model]; read_fields: [ModelFactsRow::COL.modelkey];
     writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")]; creates: [Member];
 });
 fn scope(_: &Intent) -> String {
@@ -20,7 +20,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.create-member-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.create-member-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
+    scope ModelFactsRow::COL.modelkey, value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -31,7 +31,7 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
     {
         let result = reader
-            .resolve_entity(ModelFactsRow::select_modelkey(), "a".to_owned())
+            .resolve_entity(ModelFactsRow::COL.modelkey, "a".to_owned())
             .and_then(|model| reader.mutation_target(&model));
         match result {
             Ok(model) => Ok(model),

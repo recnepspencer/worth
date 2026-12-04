@@ -98,7 +98,7 @@ impl<'a> ValueDecodeSession<'a> {
             return None;
         }
         let decoded = if let Some(profile) = Binding::NATIVE_INPUT_ADMISSION {
-            let Some(resources) = u64::try_from(raw.owned_allocation_capacity_bytes())
+            let Some(resources) = u64::try_from(raw.owned_retained_bytes())
                 .ok()
                 .and_then(|bytes| profile.requirements(bytes))
             else {

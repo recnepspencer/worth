@@ -24,3 +24,5 @@ pub mod facade;
 
 #[cfg(test)]
 mod inline_type_sizes;
+
+pub(crate) mod projection_traversal_denial;

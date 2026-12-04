@@ -39,7 +39,7 @@ impl WorthQueryObservedSourceFootprint {
             relation_fields.capacity().saturating_mul(std::mem::size_of::<
                 crate::domain_computation::primary_graph::application_attempt::fact::relation_field::RelationFieldRevision,
             >()),
-            |bytes, field| bytes.saturating_add(field.locator.owned_allocation_capacity_bytes()),
+            |bytes, field| bytes.saturating_add(field.locator.owned_retained_bytes()),
         );
         adjacencies.iter().fold(
             entity_bytes

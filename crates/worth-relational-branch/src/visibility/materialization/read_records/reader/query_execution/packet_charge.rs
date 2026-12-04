@@ -21,8 +21,8 @@ impl ChargedBytes for PacketizedQueryWork {
                 field_locator,
                 value,
                 ..
-            } => owned_bytes(field_locator.owned_allocation_capacity_bytes())
-                .saturating_add(value.owned_allocation_capacity_bytes()),
+            } => owned_bytes(field_locator.owned_retained_bytes())
+                .saturating_add(value.owned_retained_bytes()),
             Self::EntityFieldAnyOf {
                 field_locator,
                 values,
@@ -32,11 +32,11 @@ impl ChargedBytes for PacketizedQueryWork {
                 field_locator,
                 values,
                 ..
-            } => owned_bytes(field_locator.owned_allocation_capacity_bytes())
+            } => owned_bytes(field_locator.owned_retained_bytes())
                 .saturating_add(comparison_values_bytes(values)),
             Self::AspectFilteredEntities { aspect_filter, .. }
             | Self::AspectFilteredRelations { aspect_filter, .. } => {
-                owned_bytes(aspect_filter.owned_allocation_capacity_bytes())
+                owned_bytes(aspect_filter.owned_retained_bytes())
             }
             Self::OutgoingNeighborhood {
                 seeds,
@@ -62,7 +62,7 @@ impl ChargedBytes for PacketizedQueryWork {
 fn comparison_values_bytes(values: &Vec<AuthoritativeFieldComparisonKey>) -> u64 {
     values.iter().fold(
         vector_inline_bytes::<AuthoritativeFieldComparisonKey>(values.capacity()),
-        |total, value| total.saturating_add(value.owned_allocation_capacity_bytes()),
+        |total, value| total.saturating_add(value.owned_retained_bytes()),
     )
 }
 

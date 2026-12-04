@@ -15,60 +15,75 @@ use contracts::schema::data::continuity::diff_atoms::SchemaDiffAtom;
 use contracts::schema::data::continuity::transition_classification::SchemaStratum;
 use contracts::schema::data::{SchemaId, SchemaVersionId};
 
+/// The positional snapshot wire (`authority_snapshot::encoding`). A kind
+/// whose schema slot is `nil` decodes its own clone of the primary schema id.
 pub(super) fn authority(
     value: BorrowedPayload<'_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<OwnerAllocation, Refusal> {
     let mut bytes = OwnerAllocation::default();
-    value.fields(request, |field, value| {
-        add(
-            &mut bytes,
-            match field {
-                "primary_schema_id" => optional(value, |value| text(value, request))?,
-                "entity_kinds" => vector::<SchemaAuthorityKindSnapshot>(value, request, |value| {
-                    kind(value, request)
-                })?,
-                "relation_kinds" => {
-                    vector::<SchemaAuthorityRelationSnapshot>(value, request, |value| {
-                        kind(value, request)
-                    })?
-                }
-                "derived_relations" => vector::<
-                    contracts::derived_relation::definition::DerivedRelationDefinitionParts,
-                >(value, request, |value| {
-                    derived(value, request)
-                })?,
-                "content_formats" => super::content_schema::quote(value, request)?,
-                "projected_member_domains" => vector::<
-                    contracts::projected_member_domain::definition::ProjectedMemberDomainParts,
-                >(value, request, |value| {
-                    projected(value, request)
-                })?,
-                "persistent_name_schemes" => vector::<
-                    contracts::schema::data::naming_schemes::SchemaAuthorityNamingSchemeSnapshot,
-                >(value, request, |value| {
-                    naming_scheme(value, request)
-                })?,
-                "kind_name_schemes" => vector::<
-                    contracts::schema::data::naming_schemes::SchemaAuthorityKindNamingBindingSnapshot,
-                >(value, request, |value| {
-                    kind_naming_binding(value, request)
-                })?,
-                _ => OwnerAllocation::default(),
-            },
-        )
+    let mut primary = 0_u64;
+    let mut slot = 0_usize;
+    value.elements(request, |value| {
+        let quote = match slot {
+            0 if !value.is_none() => {
+                let quote = text(value, request)?;
+                primary = quote.retained;
+                quote
+            }
+            2 => vector::<SchemaAuthorityKindSnapshot>(value, request, |value| {
+                kind(value, primary, request)
+            })?,
+            3 => vector::<SchemaAuthorityRelationSnapshot>(value, request, |value| {
+                kind(value, primary, request)
+            })?,
+            4 => vector::<contracts::derived_relation::definition::DerivedRelationDefinitionParts>(
+                value,
+                request,
+                |value| derived(value, request),
+            )?,
+            5 => vector::<
+                contracts::projected_member_domain::definition::ProjectedMemberDomainParts,
+            >(value, request, |value| projected(value, request))?,
+            6 => super::content_schema::quote(value, request)?,
+            7 => vector::<
+                contracts::schema::data::naming_schemes::SchemaAuthorityNamingSchemeSnapshot,
+            >(value, request, |value| naming_scheme(value, request))?,
+            8 => vector::<
+                contracts::schema::data::naming_schemes::SchemaAuthorityKindNamingBindingSnapshot,
+            >(value, request, |value| kind_naming_binding(value, request))?,
+            _ => OwnerAllocation::default(),
+        };
+        slot += 1;
+        add(&mut bytes, quote)
     })?;
     Ok(bytes)
 }
+/// `[kind_id, kind_name, schema, ...]`: the name and the schema id it owns.
 fn kind(
     value: BorrowedPayload<'_>,
+    primary: u64,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<OwnerAllocation, Refusal> {
     let mut bytes = OwnerAllocation::default();
-    value.fields(request, |field, value| {
-        if matches!(field, "schema_id" | "kind_name") {
-            add(&mut bytes, text(value, request)?)?;
+    let mut slot = 0_usize;
+    value.elements(request, |value| {
+        match slot {
+            1 => add(&mut bytes, text(value, request)?)?,
+            2 if value.is_none() => add(&mut bytes, primary)?,
+            2 => {
+                let mut pair = 0_usize;
+                value.elements(request, |value| {
+                    if pair == 0 {
+                        add(&mut bytes, text(value, request)?)?;
+                    }
+                    pair += 1;
+                    Ok(())
+                })?;
+            }
+            _ => {}
         }
+        slot += 1;
         Ok(())
     })?;
     Ok(bytes)

@@ -12,6 +12,7 @@ pub use maintenance::ApplicationHomeCheckpointMaintenanceDenial;
 pub(crate) use maintenance::HomeUpkeepDropGuard;
 pub(crate) mod journey;
 mod manifest;
+mod manifest_transport;
 mod operation;
 pub use operation::{
     ApplicationHomeCheckpointOperation, RetiredApplicationHomeCheckpointOperation,

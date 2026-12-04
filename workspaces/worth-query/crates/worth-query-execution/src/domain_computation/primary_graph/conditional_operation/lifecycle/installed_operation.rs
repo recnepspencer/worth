@@ -1,5 +1,5 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::{collections::BTreeMap, sync::Arc};
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
 
 use worth_runtime_bridge::facade::{
@@ -58,8 +58,10 @@ pub trait WorthQueryInstalledConditionalOperation<Schema>: Send {
         fresh: &worth_runtime_bridge::facade::BridgeFreshAuthoredBindings,
     ) -> Result<(), worth_runtime_bridge::facade::BridgeAuthoredReadmissionDenial>;
 
-    fn selected_clock(&self, basis: &crate::basis::WorthQueryProductBranchReadIdentity)
-        -> Option<&BridgeManagedClockBinding>;
+    fn selected_clock(
+        &self,
+        basis: &crate::basis::WorthQueryProductBranchReadIdentity,
+    ) -> Option<&BridgeManagedClockBinding>;
 
     fn selected_lowering(&self) -> Option<Arc<BridgeInstalledConditionalLowering>>;
 

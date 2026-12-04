@@ -157,18 +157,19 @@ impl ServingPhysicalRuntime {
     pub fn publish_led(
         &self,
         journal: OrderedJournalName,
-        publication: OrderedJournalPublication,
+        mut publication: OrderedJournalPublication,
         owner: (u64, [u8; 32]),
         interruption: Interruption,
     ) -> Result<OrderedJournalPublished, Failure> {
         let deadline = publication.deadline;
         let writer = admit_home_writer(self, &[journal], deadline, interruption.as_deref())?;
+        let (payload_bytes, digest) = publication.payload_identity();
         let (staged, _taken) = self.take_staged(&writer);
         let follower = self.take_follower(journal);
         let lead = OrderedJournalLead {
             journal,
             position: publication.position,
-            payload_sha256: Sha256::digest(&publication.payload).into(),
+            payload_sha256: digest,
             owner_identity: owner.0,
             owner_digest: owner.1,
         };
@@ -203,6 +204,20 @@ impl ServingPhysicalRuntime {
                 follower.settle(fate);
             }
         };
+        if payload_bytes.saturating_add(MAXIMUM_HEADER_BYTES as u64)
+            > self.ordered_journal_batch_bytes()
+            && let Err(failure) = crate::physical_runtime::ordered_journal::chunks::stage(
+                self,
+                journal,
+                &mut publication,
+                digest,
+                interruption.clone(),
+            )
+        {
+            self.restore_staged(staged);
+            settle_follower(OrderedJournalFollowerFate::ProvenNoEffect);
+            return Err(failure);
+        }
         let combined = shape(
             staged
                 .iter()

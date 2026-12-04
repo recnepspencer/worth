@@ -299,11 +299,11 @@ impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
                     selected.relational_basis(),
                 ) {
                     Ok(inspection) => inspection,
-                    Err(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ReadExecution(stop)) => {
+                    Err(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ReadExecution(stop)) => {
                         let policy = retirement.inventory_unavailable(retained_program_bytes);
                         return Err(WorthQueryProgramSupportRetirementFailure::ReadExecution { stop, inventory: policy.partial_inventory().expect("partial inventory was recorded").clone() });
                     }
-                    Err(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramSupportUnavailable | crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnavailable | crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable | crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnrostered) => return Err(retirement.inventory_unavailable(retained_program_bytes).into()),
+                    Err(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramSupportUnavailable | worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnavailable | worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable | worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnrostered) => return Err(retirement.inventory_unavailable(retained_program_bytes).into()),
                 };
                 if inspection.revision() == revision {
                     current_branches = match current_branches.checked_add(1) {

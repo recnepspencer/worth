@@ -15,7 +15,7 @@ impl<Lane: GraphExecutionLane> PausedGraphExecution<Lane> {
 
     pub fn advance(
         self,
-        execution: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        execution: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
     ) -> GraphStep<Lane> {
         self.active.advance(execution)
     }

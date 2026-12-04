@@ -3,7 +3,7 @@ use worth_store_physical_format::store_namespace::StableStoreIdentity;
 use crate::physical_runtime::{
     instance::{PhysicalStoreInstanceFoundation, PhysicalStoreInstanceParts},
     media_ownership::PhysicalMediaObserver,
-    AbortedRuntime, ClosedRuntime, RuntimeIdentity,
+    RuntimeIdentity,
 };
 
 use super::super::lifecycle::record_observation::PhysicalRecordObserver;
@@ -28,6 +28,7 @@ mod request_lease;
 mod retirement;
 mod root_pins;
 mod scrub;
+mod shutdown;
 mod terminal_head_retirement;
 
 pub struct ServingPhysicalRuntime {
@@ -87,6 +88,10 @@ impl ServingPhysicalRuntime {
         &self,
     ) -> std::sync::Arc<crate::physical_runtime::stability::RootProtectionRegistry> {
         self.parts.read_protection.registry()
+    }
+
+    pub(in crate::physical_runtime) fn monotonic_clock(&self) -> &worth_execution::MonotonicClock {
+        self.parts.core.clock()
     }
 
     pub const fn runtime_identity(&self) -> RuntimeIdentity {
@@ -376,23 +381,5 @@ impl ServingPhysicalRuntime {
             self.parts.publication.current_root().generation(),
             self.parts.publication.residue(),
         )
-    }
-
-    pub fn close(self) -> super::super::ServingShutdownOutcome<ClosedRuntime> {
-        self.close_plan().execute().into_shutdown()
-    }
-
-    pub fn close_plan(self) -> crate::physical_runtime::PhysicalStoreClosePlan {
-        drop(self.scrub);
-        crate::physical_runtime::PhysicalStoreClosePlan::new(self.parts)
-    }
-
-    pub fn abort(self) -> super::super::ServingShutdownOutcome<AbortedRuntime> {
-        self.abort_with_evidence().into_shutdown()
-    }
-
-    pub fn abort_with_evidence(self) -> crate::physical_runtime::PhysicalStoreAbortOutcome {
-        drop(self.scrub);
-        crate::physical_runtime::PhysicalStoreAbortOutcome::execute(self.parts)
     }
 }

@@ -22,7 +22,10 @@ impl RootSelectionWork<'_> {
             let bytes = count
                 .checked_mul(size_of::<Step>())
                 .and_then(|n| {
-                    n.checked_add(size_of::<RootPathReadEvidence>() + 2 * size_of::<usize>())
+                    n.checked_add(
+                        worth_foundational::allocation_layout::arc_bytes::<RootPathReadEvidence>()
+                            .expect("sized Arc layout"),
+                    )
                 })
                 .and_then(|n| u64::try_from(n).ok())
                 .ok_or(Cause::ChargedBytesOverflow)?;

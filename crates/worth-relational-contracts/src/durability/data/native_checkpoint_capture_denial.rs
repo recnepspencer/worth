@@ -146,7 +146,6 @@ impl From<RelationalNativeCheckpointCaptureDenial> for RelationalRecoveryStop {
                     Frame::UnsupportedVersion(_) => {
                         RecoveryFailureClass::UnsupportedLegacySemantics
                     }
-                    Frame::SizeLimit { .. } => RecoveryFailureClass::CheckpointSizeOverflow,
                     Frame::InvalidVersion
                     | Frame::InvalidPayloadShape
                     | Frame::UnrecognizedMagic

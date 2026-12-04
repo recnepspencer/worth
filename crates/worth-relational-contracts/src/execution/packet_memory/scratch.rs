@@ -17,8 +17,8 @@ impl SharedPacketScratch {
         lease: &ExecutionResourceLease<'_>,
         declared: u64,
     ) -> Result<Self, MemoryLimitDenial> {
-        let base =
-            (std::mem::size_of::<Mutex<PacketScratch>>() + 2 * std::mem::size_of::<usize>()) as u64;
+        let base = (worth_foundational::allocation_layout::arc_bytes::<Mutex<PacketScratch>>()
+            .expect("sized Arc layout")) as u64;
         let total = add(base, declared)?;
         let ticket = lease.reserve_memory(total)?;
         Ok(Self(Arc::new(Mutex::new(PacketScratch {

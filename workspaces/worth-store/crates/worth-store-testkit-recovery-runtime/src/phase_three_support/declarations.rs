@@ -117,7 +117,11 @@ pub fn initialize_store(
     root: &Path,
 ) -> worth_store_physical_format::store_namespace::StableStoreIdentity {
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root.to_path_buf()).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.to_path_buf(),
+        )
+        .unwrap(),
     )
     .unwrap();
     let admission = worth_store::physical_runtime::FilesystemMediaAdmission::production(

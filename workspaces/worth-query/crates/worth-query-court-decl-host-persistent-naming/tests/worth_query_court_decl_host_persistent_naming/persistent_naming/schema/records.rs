@@ -157,7 +157,7 @@ impl Record<PrincipalFactsRow> for Bindings {
 /// The model's facts, derived: a model may hold a member by persistent name
 /// as an ordinary column, a `NamedTarget` and a bare `WorthQueryName`.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Bindings, aspect = ModelFacts, fragment = Storage, entity = Model, legacy_aliases)]
+#[worth_query(bindings = Bindings, aspect = ModelFacts, fragment = Storage, entity = Model)]
 pub struct ModelFactsRow {
     #[worth_query(column = "ModelKey", equality, unique)]
     pub modelkey: String,

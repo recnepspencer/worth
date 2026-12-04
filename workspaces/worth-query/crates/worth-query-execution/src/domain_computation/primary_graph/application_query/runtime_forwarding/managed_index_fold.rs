@@ -1,8 +1,4 @@
 //! Thin forwarding shims for managed-index folds onto `worth-query-execution-query`.
-use crate::domain_computation::primary_graph::{
-    application_query::WorthQueryAdmittedApplicationQueryPlan,
-    application_runtime::WorthQueryPrimaryGraphApplicationRuntime, WorthQueryAdvancementPhase,
-};
 use std::ops::RangeBounds;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::{
@@ -16,6 +12,13 @@ use worth_query_execution_query::facade::{
     },
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::WorthQueryAdmittedApplicationQueryPlan,
+        application_runtime::WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 type BoundPlan<'a, S, B> = WorthQueryAdmittedApplicationQueryPlan<
     'a,

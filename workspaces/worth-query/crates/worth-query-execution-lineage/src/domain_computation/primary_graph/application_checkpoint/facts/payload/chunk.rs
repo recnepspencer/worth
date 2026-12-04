@@ -43,8 +43,7 @@ impl FactPayload {
         }
         let storage_bytes = (|| {
             u64::try_from(
-                std::mem::size_of::<NativeFactChunk>()
-                    .checked_add(2 * std::mem::size_of::<usize>())?
+                worth_foundational::allocation_layout::arc_bytes::<NativeFactChunk>()?
                     .checked_add(std::mem::align_of::<NativeFactChunk>())?,
             )
             .ok()
@@ -87,18 +86,17 @@ fn bytes<T>(values: &Vec<T>) -> Option<u64> {
 pub fn deep_clone_bytes(fact: &Fact) -> Option<u64> {
     let size = |bytes| u64::try_from(bytes).ok();
     match fact {
-        Fact::RelationFieldRevision(observed) => size(observed.locator.owned_allocation_capacity_bytes()),
+        Fact::RelationFieldRevision(observed) => size(observed.locator.owned_retained_bytes()),
         Fact::RetiredOutputEntity { read_locator, .. } => size(read_locator.capacity()),
         Fact::SourceAspectRevision { aspect, .. } | Fact::AspectPresence { aspect, .. } => {
-            size(aspect.owned_allocation_capacity_bytes())
+            size(aspect.owned_retained_bytes())
         }
         Fact::SourceFieldRevision { locator, .. }
         | Fact::AbsentField { locator, .. }
-        | Fact::OptionalAspectAbsent { locator, .. } => {
-            size(locator.owned_allocation_capacity_bytes())
+        | Fact::OptionalAspectAbsent { locator, .. } => size(locator.owned_retained_bytes()),
+        Fact::Field { locator, value, .. } => {
+            size(locator.owned_retained_bytes())?.checked_add(size(value.owned_retained_bytes())?)
         }
-        Fact::Field { locator, value, .. } => size(locator.owned_allocation_capacity_bytes())?
-            .checked_add(size(value.owned_allocation_capacity_bytes())?),
         Fact::Relation {
             matching_relations, ..
         } => bytes(matching_relations),
@@ -114,8 +112,8 @@ pub fn deep_clone_bytes(fact: &Fact) -> Option<u64> {
             value,
             candidates,
             ..
-        } => size(locator.owned_allocation_capacity_bytes())?
-            .checked_add(size(value.owned_allocation_capacity_bytes())?)?
+        } => size(locator.owned_retained_bytes())?
+            .checked_add(size(value.owned_retained_bytes())?)?
             .checked_add(bytes(candidates)?),
         Fact::WorkflowInstanceCapacity { instances, .. } => bytes(instances),
         Fact::ComponentSelection { .. }

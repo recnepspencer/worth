@@ -18,10 +18,9 @@ pub(super) struct Node<K, V> {
     _memory: Option<ExecutionMemoryReservation>,
 }
 pub(super) fn arc_bytes<T>() -> Result<u64, Denial> {
-    Layout::new::<[usize; 2]>()
-        .extend(Layout::new::<T>())
+    worth_foundational::allocation_layout::arc_layout(Layout::new::<T>())
         .ok()
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+        .and_then(|layout| u64::try_from(layout.size()).ok())
         .ok_or(Denial::CapacityOverflow)
 }
 pub(crate) fn cell_bytes<K, V>() -> Result<u64, Denial> {

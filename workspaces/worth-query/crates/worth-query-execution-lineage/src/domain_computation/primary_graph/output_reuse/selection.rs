@@ -71,7 +71,7 @@ pub enum RetainedFactStop<'fact> {
     ManagedIndex(crate::domain_computation::primary_graph::application_query::managed_index::WorthQueryManagedIndexWorkDenial),
     /// The request's meter, or the fact's own recorded bound, stopped it.
     Work,
-    OutputObservation(crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop),
+    OutputObservation(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop),
     Execution(worth_relational::facade::transactions::RelationalExecutionDenialCause),
     Interrupted(worth_relational::facade::mvcc::RelationalInterruptionEvent),
     Refused(CompanionPreflightStop),

@@ -52,8 +52,8 @@ impl WorkflowCapturedInputSupport {
         // Count the complete shared backing at every retained entry, as existing
         // progress accounting does: sharing never discounts admitted capacity.
         self.targets.iter().fold(
-            std::mem::size_of::<Self>()
-                .saturating_add(2 * std::mem::size_of::<usize>())
+            worth_foundational::allocation_layout::arc_bytes::<Self>()
+                .expect("sized Arc layout")
                 .saturating_add(self.proposal_identity.capacity())
                 .saturating_add(std::mem::size_of_val(self.targets.as_ref())),
             |bytes, target| {

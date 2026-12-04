@@ -4,7 +4,7 @@
 //! Nothing archived is ever installed: each commit's values are staged,
 //! validated and published as a change the importing principal makes.
 
-use worth_execution::{ExecutionArray, ExecutionRequestArrayBuilder};
+use worth_execution::{ExecutionArray, ExecutionOrderedMap, ExecutionRequestArrayBuilder};
 use worth_foundational::facade::{ContentRefId, HomeIncarnationDomain};
 use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -24,7 +24,7 @@ use worth_runtime_world::facade::{CompositeRuntimeWorldCommit, ProductBranchObse
 pub use super::archive_authoring::WorthQueryImportedRecords;
 use super::archive_authoring::{author, WorthQueryImportedRecords as Records};
 use super::archive_change::portable_change;
-use super::archive_source::array_denial;
+use super::archive_source::{array_denial, map_denial};
 use super::decision::judge_change;
 use super::disclosure::Projection;
 use super::emergency_elevation::ElevationKinds;
@@ -32,8 +32,9 @@ use super::records::CommitRecords;
 use super::settlement::ChangeContent;
 use super::{merging_head, publish_decided, Denial};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// A commit as the Home that authored it named it.
@@ -94,7 +95,9 @@ pub fn admit_review_archive_source<'a, Schema: ApplicationSchema>(
     let mut changes =
         ExecutionRequestArrayBuilder::allocate(*execution, commits.len()).map_err(array_denial)?;
     let mut root = None;
+    let mut carried = ExecutionOrderedMap::default();
     for commit in commits {
+        let mut previous = None;
         let mut authored = ExecutionRequestArrayBuilder::allocate(*execution, commit.bodies.len())
             .map_err(array_denial)?;
         for body in commit.bodies {
@@ -113,6 +116,14 @@ pub fn admit_review_archive_source<'a, Schema: ApplicationSchema>(
             let sealed = readmitted
                 .verified_payload_digest()
                 .ok_or(Denial::ReviewArchiveForged)?;
+            let id = readmitted.commit_id();
+            if previous.is_some_and(|earlier| earlier >= id) || carried.contains_key(&sealed) {
+                return Err(Denial::ReviewArchiveForged);
+            }
+            previous = Some(id);
+            carried
+                .insert_cloned_native_for_request(&sealed, &(), *execution)
+                .map_err(map_denial)?;
             root.get_or_insert(sealed);
             if holds(application, execution, commit.origin, &sealed)? {
                 return Err(Denial::ReviewArchiveHeld);
@@ -181,6 +192,14 @@ pub fn author_archived_commit<Schema: ApplicationSchema>(
     let change = source.changes[index][body].records();
     let execution = &phase.checked_execution_request_for(application.product_runtime())?;
     let provider = application.inner.runtime.primary_provider_ref();
+    let lane = provider.application_branch_commit_lane(head);
+    let _coordination = lane.enter();
+    let _custody = super::obligation_custody::lock_admitted(
+        application,
+        execution,
+        head,
+        merged.unwrap_or(head),
+    )?;
     let batch = provider.graph_ref().with_runtime(execution, |runtime| {
         let none = ElevationKinds::default();
         let open = |observed: &ProductBranchObservation| {

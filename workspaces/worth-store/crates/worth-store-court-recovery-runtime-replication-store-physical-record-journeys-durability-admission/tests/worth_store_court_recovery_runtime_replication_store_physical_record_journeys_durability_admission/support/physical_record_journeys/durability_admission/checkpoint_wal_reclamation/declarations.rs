@@ -160,7 +160,11 @@ pub(crate) fn admit_fault_rotation_world(
     admission: FilesystemMediaAdmission,
 ) -> (ServingPhysicalRuntime, AdmittedRecordPlacementPolicy) {
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(store_root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            store_root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let media_owner = match runtime.try_admit_filesystem_media(admission).into_raw() {

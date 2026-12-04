@@ -33,11 +33,6 @@ pub mod reader_execution;
 pub use borrowed_snapshot::CompletedProjectionRead;
 pub mod requirement_collection;
 pub use requirement_collection::ObservedRequirementItems;
-#[path = "locked_reader/traversal_denial.rs"]
-pub mod traversal_denial;
-pub use traversal_denial::{
-    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
-};
 
 /// The reader a projection closure uses to read the main branch at one
 /// snapshot.
@@ -112,7 +107,7 @@ where
 {
     pub fn project<Output>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         projection: impl FnOnce(
             &mut WorthQueryApplicationInvariantProjectionReader<'_, Schema>,
         ) -> Output,
@@ -125,7 +120,7 @@ where
             .request_for_source(self.graph.relational_runtime_instance_id())
             .map_err(|_| {
                 WorthQueryInvariantProjectionDenial::from_kind(
-                    super::WorthQueryInvariantProjectionDenialKind::ForeignPhase,
+                    crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::ForeignPhase,
                 )
             })?;
         let execution = &phase_request;

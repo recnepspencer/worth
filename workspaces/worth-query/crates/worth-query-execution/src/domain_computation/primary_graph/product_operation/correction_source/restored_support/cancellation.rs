@@ -3,12 +3,12 @@ use super::super::{
     WorthQueryCorrectionDerivationDenial as Denial, WorthQuerySelectedProductOperation,
 };
 use super::WorthQueryCorrectionRestoredSupportDenial as Stop;
-use crate::domain_computation::application_aftermath::WorthQueryAftermathCausalRole as Role;
 use crate::domain_computation::primary_graph::provider::{
     CorrectionPerformedWitness, CorrectionWitnessDenial,
 };
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
+use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole as Role;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -37,11 +37,15 @@ pub(super) fn require<Schema: ApplicationSchema>(
         .runtime
         .product_runtime_ref()
         .owner_ref();
-    let originals = originals(owner.owner_identity().durable().is_some(), occurrences, || {
-        owner
-            .inspection_port()
-            .observe_program_activation_history(&execution)
-    })
+    let originals = originals(
+        owner.owner_identity().durable().is_some(),
+        occurrences,
+        || {
+            owner
+                .inspection_port()
+                .observe_program_activation_history(&execution)
+        },
+    )
     .map_err(|cause| Denial::RestoredSupport(Stop::OriginalHistory(cause)))?;
     super::admit_work(execution, occurrences.len() as u64).map_err(Denial::RestoredSupport)?;
     for (commit, occurrence) in occurrences {

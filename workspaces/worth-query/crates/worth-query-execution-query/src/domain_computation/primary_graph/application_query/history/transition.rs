@@ -14,9 +14,9 @@ use super::{
     cursor::{HistoryPosition, RetainedWorldCursor, RetainedWorldPage},
     storage, WorthQueryApplicationHistoryCursor as Cursor,
     WorthQueryApplicationHistoryDenial as Denial, WorthQueryApplicationHistoryPage as Page,
-    WorthQueryApplicationHistoryPageLimits as Limits,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryPageLimits as Limits;
 
 pub struct HistoryTransition {
     pub page: Page,

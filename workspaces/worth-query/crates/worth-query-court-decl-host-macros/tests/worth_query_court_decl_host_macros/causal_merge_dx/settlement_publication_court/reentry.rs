@@ -1,5 +1,6 @@
 //! Synchronous same-lane subscriber reentry when recovery wakes fire.
 use super::*;
+use crate::causal_merge_dx::sizing::Widen;
 use std::{
     future::Future,
     sync::{
@@ -8,7 +9,11 @@ use std::{
     },
     task::{Context, Wake, Waker},
 };
-use worth_query_host::facade::primary_graph::BridgeLiveSubscriptionWake;
+use worth_query_decl::facade::application_program::ApplicationNoOutputGraph;
+use worth_query_host::facade::{
+    application_entry::WorthQueryEditEnvelopeOutcome, primary_graph::BridgeLiveSubscriptionWake,
+    WorthQuerySessionRunDenial,
+};
 
 struct Reenter {
     enter: Box<dyn Fn() -> bool + Send + Sync>,
@@ -28,7 +33,7 @@ impl Wake for Reenter {
 /// Commits an initial edit, pauses a coupled settlement so its subscriber wake
 /// stays pending, then invokes `replay` and verifies the subscriber wakes only
 /// after the branch lane has been released.
-pub(super) fn assert_recovery_wakes_after_branch_release(
+fn assert_recovery_wakes_after_branch_release(
     initial: impl FnOnce(&Session<'_>, u64),
     replay: impl FnOnce(&Session<'_>, u64),
 ) {
@@ -84,7 +89,7 @@ pub(super) fn assert_recovery_wakes_after_branch_release(
 /// Commits an ordinary keyed edit whose post-commit snapshot admission fails so
 /// its subscriber wake stays pending, then invokes `replay` and verifies the
 /// subscriber wakes only after the branch lane has been released.
-pub(super) fn assert_ordinary_writer_recovery_wakes_after_branch_release(
+fn assert_ordinary_writer_recovery_wakes_after_branch_release(
     initial: impl FnOnce(&Session<'_>, u64),
     replay: impl FnOnce(&Session<'_>, u64),
 ) {
@@ -239,4 +244,102 @@ fn interrupted_merge_replays_once_and_wakes_after_releasing_the_branch() {
             std::fs::remove_dir_all(path).unwrap();
         }
     }
+}
+
+#[test]
+fn an_authored_edit_resumes_settlement_and_wakes_after_releasing_the_branch() {
+    let edit = |session: &Session<'_>, edited: u64| {
+        session.batch().ordered_runtime_stages(1_u64, |draft| {
+            draft.push_stage::<ApplicationNoOutputGraph, _>(Widen {
+                part: edited,
+                width: 9,
+            });
+        })
+    };
+    assert_recovery_wakes_after_branch_release(
+        |session, edited| {
+            assert!(matches!(
+                edit(session, edited),
+                Ok(WorthQueryEditEnvelopeOutcome::Committed(_))
+            ));
+        },
+        |session, edited| {
+            // Execute-mode replay enters authored-envelope resolution but
+            // generates no second publication. The only wake is the settlement's.
+            let replayed = edit(session, edited);
+            assert!(
+                matches!(
+                    replayed,
+                    Ok(WorthQueryEditEnvelopeOutcome::AlreadyCommitted(_)
+                        | WorthQueryEditEnvelopeOutcome::RecoveredCommitted(_))
+                ),
+                "{replayed:?}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_single_binding_replay_resumes_settlement_and_wakes_after_releasing_the_branch() {
+    let edit = |session: &Session<'_>, edited: u64| {
+        session.run_with_key(
+            Widen {
+                part: edited,
+                width: 9,
+            },
+            &1_u64,
+        )
+    };
+    assert_recovery_wakes_after_branch_release(
+        |session, edited| {
+            assert!(edit(session, edited).is_ok());
+        },
+        |session, edited| {
+            // Execute-mode single-binding replay enters
+            // `resolve_admitted_application_idempotencies` without publishing a
+            // second commit. The only subscriber wake is the settlement's.
+            let replayed = edit(session, edited);
+            assert!(
+                matches!(
+                    replayed,
+                    Err(WorthQuerySessionRunDenial::AlreadyCommitted(_)
+                        | WorthQuerySessionRunDenial::RecoveredCommitted(_))
+                ),
+                "{replayed:?}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_single_binding_replay_resumes_ordinary_writer_and_wakes_after_releasing_the_branch() {
+    let edit = |session: &Session<'_>, edited: u64| {
+        session.run_with_key(
+            Widen {
+                part: edited,
+                width: 9,
+            },
+            &1_u64,
+        )
+    };
+    assert_ordinary_writer_recovery_wakes_after_branch_release(
+        |session, edited| {
+            assert!(edit(session, edited).is_ok());
+        },
+        |session, edited| {
+            // Execute-mode single-binding replay enters
+            // `resolve_admitted_application_idempotencies` without publishing a
+            // second commit. The only subscriber wake is the resumed ordinary
+            // writer's.
+            let replayed = edit(session, edited);
+            assert!(
+                matches!(
+                    replayed,
+                    Err(WorthQuerySessionRunDenial::AlreadyCommitted(_)
+                        | WorthQuerySessionRunDenial::RecoveredCommitted(_))
+                ),
+                "{replayed:?}"
+            );
+        },
+    );
 }

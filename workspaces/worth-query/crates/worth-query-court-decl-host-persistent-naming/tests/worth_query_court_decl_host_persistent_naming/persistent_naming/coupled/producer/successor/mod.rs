@@ -28,8 +28,8 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.stir.v1" });
 worth_query_operation!(pub Stir for Schema, input Input; access {
-    read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue()];
-    writes: [ModelFactsRow::select_modelvalue()];
+    read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue];
+    writes: [ModelFactsRow::COL.modelvalue];
 });
 fn scope(input: &Intent) -> String {
     input.key.clone()
@@ -39,7 +39,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.stir-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.stir-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
+    scope ModelFactsRow::COL.modelkey, value scope,
 );
 
 pub struct Handler;
@@ -51,9 +51,8 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
     {
         let result = (|| {
-            let model =
-                reader.resolve_entity(ModelFactsRow::select_modelkey(), input.key.clone())?;
-            reader.field(&model, ModelFactsRow::select_modelvalue())?;
+            let model = reader.resolve_entity(ModelFactsRow::COL.modelkey, input.key.clone())?;
+            reader.field(&model, ModelFactsRow::COL.modelvalue)?;
             reader.mutation_target(&model)
         })();
         match result {
@@ -69,7 +68,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         writer: &mut CandidateWriter<'_, Schema, Binding>,
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = writer.projected_entity(&model).and_then(|model| {
-            writer.write_field(&model, ModelFactsRow::select_modelvalue(), input.value)
+            writer.write_field(&model, ModelFactsRow::COL.modelvalue, input.value)
         });
         match result {
             Ok(()) => Ok(edit::Edited),
@@ -187,4 +186,4 @@ pub fn install(
     setup.handler::<Binding, _>(Handler)
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<Stir> for ModelValue {}
+impl worth_query_decl::facade::application_schema::OperationWrites<Stir> for <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelvalue") }>>::WriteMarker {}

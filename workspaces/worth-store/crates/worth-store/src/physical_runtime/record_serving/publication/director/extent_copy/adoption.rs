@@ -3,6 +3,7 @@ use super::{
     CompletedExtentCopy,
 };
 use crate::physical_runtime::durability::{PreparedPhysicalDataPlan, RetiredArtifact};
+use crate::physical_runtime::record_serving::planning::free_space_routing::free_space_repack_bytes;
 use crate::physical_runtime::record_serving::publication::append_observation::PublicationObservation;
 use crate::physical_runtime::record_serving::{PreparedPhysicalRootProjection, RecordAppendError};
 use crate::physical_runtime::PreparedPhysicalMutation;
@@ -21,7 +22,7 @@ impl RecordPublicationDirector {
         (PreparedPhysicalDataPlan, PreparedPhysicalRootProjection),
         (CompletedExtentCopy, RecordAppendError),
     > {
-        let (root, _) = self.root_owner.snapshot();
+        let (root, free_space) = self.root_owner.snapshot();
         let intent = copy.intent();
         let current = match self.current_extent_source(&root, intent.source().record()) {
             Ok(current) => current,
@@ -36,8 +37,25 @@ impl RecordPublicationDirector {
             return Err((copy, damaged()));
         }
         let page_bytes = u64::from(self.format.declaration().page_size().bytes());
-        let allocation_bytes =
-            NonZeroU64::new(page_bytes * 3).expect("admitted page geometry is nonzero");
+        // One reservation can split a free range and expose a new arena
+        // tail. Charge the repack bound for the current frontier before WAL.
+        let new_arenas = intent
+            .destination()
+            .arena_range()
+            .arena()
+            .get()
+            .saturating_add(1)
+            .saturating_sub(free_space.next_arena());
+        let Some(allocation_bytes) = free_space_repack_bytes(
+            &free_space,
+            prepared.placement().manifest_capacity().get(),
+            page_bytes,
+            new_arenas.saturating_add(1),
+        )
+        .and_then(|bytes| bytes.checked_add(page_bytes * 3))
+        .and_then(NonZeroU64::new) else {
+            return Err((copy, damaged()));
+        };
         let (proof, reservation) = copy.into_adoption();
         self.root_owner.note_displaced(
             prepared.mutation_identity(),

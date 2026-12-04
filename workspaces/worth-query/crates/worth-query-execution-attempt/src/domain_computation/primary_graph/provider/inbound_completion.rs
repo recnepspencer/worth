@@ -22,8 +22,8 @@ pub mod read;
 pub mod recovered;
 pub mod source_read;
 pub mod transport;
+pub use read::WorthQueryCanonicalCompletionRow;
 pub use read::WorthQueryInboundCompletionReadDenial;
-pub use read::{WorthQueryCanonicalCompletionRow, WorthQueryCompletionProvenance};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryInboundCompletionPreparationDenial {
@@ -158,7 +158,10 @@ impl WorthQueryPrimaryGraphProvider {
             ),
             (layout.transport_attempt.clone(), string("")),
             (layout.transport_observation.clone(), string("")),
-            (layout.completion_operation.clone(), string(accepted.completion_operation().unwrap_or_default())),
+            (
+                layout.completion_operation.clone(),
+                string(accepted.completion_operation().unwrap_or_default()),
+            ),
         ]);
         Ok(self.completion_intent(*original_entity, &correlation, fields))
     }
@@ -212,10 +215,13 @@ impl WorthQueryPrimaryGraphProvider {
         publication: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationReceipt,
         accepted: &WorthQueryAcceptedInboundOccurrence,
     ) -> bool {
-        publication.publication().component_results().relational_commit_result()
-            .and_then(|native| self.atomic_completion_entity(
-                native.semantic_result().created_entities(), accepted,
-            ))
+        publication
+            .publication()
+            .component_results()
+            .relational_commit_result()
+            .and_then(|native| {
+                self.atomic_completion_entity(native.semantic_result().created_entities(), accepted)
+            })
             .is_some()
     }
 
@@ -226,7 +232,9 @@ impl WorthQueryPrimaryGraphProvider {
     ) -> Option<worth_relational::facade::identity::EntityId> {
         let kind = self.graph.layout_ref().provider_inbound_completion().kind;
         let key = completion_key(&hex(accepted.owner().record().correlation().bytes()));
-        let mut matching = created.iter().filter(|entity| entity.key.kind == kind && entity.key.client_key == key);
+        let mut matching = created
+            .iter()
+            .filter(|entity| entity.key.kind == kind && entity.key.client_key == key);
         let marker = matching.next()?.assigned;
         matching.next().is_none().then_some(marker)
     }
@@ -241,7 +249,9 @@ impl WorthQueryPrimaryGraphProvider {
         MutationIntent::Create(CreateIntent::Entity(EntitySpec {
             partition_id: original_entity.partition_id,
             kind_id: layout.kind,
-            client_key: worth_relational::facade::symbols::ClientKey::raw(completion_key(correlation)),
+            client_key: worth_relational::facade::symbols::ClientKey::raw(completion_key(
+                correlation,
+            )),
             fields: worth_relational::facade::transactions::AspectFieldPatch::from(fields),
         }))
     }

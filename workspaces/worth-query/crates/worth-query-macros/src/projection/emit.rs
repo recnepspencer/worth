@@ -2,8 +2,8 @@
 //! the public items a hand-written projection declares with full identifier hygiene.
 use super::grammar::{Cardinality, ProjectionDeclaration, Slot, SlotIdentity, SlotKind, Traversal};
 use super::hygiene::ProjectionHygiene;
-use super::one_of;
 use super::project_impl::project;
+use super::{naming::projects_names, one_of};
 use crate::case::snake_case;
 use crate::facade_paths::{declaration, fragment, host};
 use crate::grammar::Header;
@@ -78,8 +78,8 @@ pub(super) fn projection(input: &DeriveInput, projection: &ProjectionDeclaration
                 #builder
                 #shape
                 #project_row
-                #projects_names
             }
+            #projects_names
             #project
         };
     }
@@ -372,21 +372,5 @@ fn name_read(optional: bool, group: bool) -> syn::Ident {
         format_ident!("optional_{read}")
     } else {
         format_ident!("{read}")
-    }
-}
-
-fn projects_names(input: &DeriveInput, projection: &ProjectionDeclaration) -> TokenStream {
-    let (vis, own) = (&input.vis, !projection.names.is_empty());
-    let own_groups = projection.names.iter().any(|name| name.group);
-    let nested = projection.slots.iter().filter_map(|slot| match &slot.kind {
-        SlotKind::Relation(Traversal { child, .. }) => Some(child),
-        SlotKind::Field { .. } | SlotKind::OneOf(_) => None,
-    });
-    let nested_groups = nested.clone();
-    quote! {
-        /// Whether this projection, or a related row it nests, projects a persistent name.
-        #vis const PROJECTS_PERSISTENT_NAMES: bool = #own #(|| <#nested>::PROJECTS_PERSISTENT_NAMES)*;
-        /// Whether this projection, or a related row it nests, projects a group name.
-        #vis const PROJECTS_GROUP_NAMES: bool = #own_groups #(|| <#nested_groups>::PROJECTS_GROUP_NAMES)*;
     }
 }

@@ -3,6 +3,7 @@ use crate::execution::denial_cause::RelationalExecutionDenialCause as Denial;
 use crate::identity::data::KindId;
 use crate::schema::compilation_control::SchemaCompilationControl;
 use crate::schema::data::*;
+use worth_foundational::allocation_layout::{copied_str_bytes, vec_bytes};
 
 pub struct RelationIntegrityLoweringBacking {
     pub plan: usize,
@@ -24,7 +25,7 @@ impl RelationIntegrityDeclarations {
             control.checkpoint()?;
             add(&mut source_count, contract.allowed_source_kinds.len())?;
             add(&mut target_count, contract.allowed_target_kinds.len())?;
-            let mut owned = contract.contract_id.as_str().len();
+            let mut owned = copied_str_bytes(contract.contract_id.as_str());
             add(
                 &mut owned,
                 array::<KindId>(contract.allowed_source_kinds.len())?,
@@ -44,15 +45,17 @@ impl RelationIntegrityDeclarations {
                 || contract.target_max.is_some()
                 || contract.pair_max.is_some()
             {
-                add(&mut leaves, contract.contract_id.as_str().len())?;
-                add(&mut rules, contract.contract_id.as_str().len())?;
+                add(&mut leaves, copied_str_bytes(contract.contract_id.as_str()))?;
+                add(&mut rules, copied_str_bytes(contract.contract_id.as_str()))?;
                 add(&mut registrations, 1)?;
             }
             if contract.source_min.is_some()
                 || contract.target_min.is_some()
                 || contract.pair_min.is_some()
             {
-                let owned = checked(contract.contract_id.as_str().len().checked_add(candidates))?;
+                let owned = checked(
+                    copied_str_bytes(contract.contract_id.as_str()).checked_add(candidates),
+                )?;
                 add(&mut leaves, owned)?;
                 add(&mut rules, owned)?;
                 add(&mut registrations, 1)?;
@@ -60,42 +63,42 @@ impl RelationIntegrityDeclarations {
         }
         for contract in &self.uniqueness_contracts {
             control.checkpoint()?;
-            let owned = contract.contract_id.as_str().len();
+            let owned = copied_str_bytes(contract.contract_id.as_str());
             add(&mut leaves, owned)?;
             add(&mut rules, owned)?;
             add(&mut registrations, 1)?;
         }
         for contract in &self.symmetry_contracts {
             control.checkpoint()?;
-            let owned = contract.contract_id.as_str().len();
+            let owned = copied_str_bytes(contract.contract_id.as_str());
             add(&mut leaves, owned)?;
             add(&mut rules, owned)?;
             add(&mut registrations, 1)?;
         }
         for contract in &self.endpoint_deletion_integrity_contracts {
             control.checkpoint()?;
-            let owned = contract.contract_id.as_str().len();
+            let owned = copied_str_bytes(contract.contract_id.as_str());
             add(&mut leaves, owned)?;
             add(&mut rules, owned)?;
             add(&mut registrations, 1)?;
         }
         for contract in &self.acyclicity_contracts {
             control.checkpoint()?;
-            let owned = contract.contract_id.as_str().len();
+            let owned = copied_str_bytes(contract.contract_id.as_str());
             add(&mut leaves, owned)?;
             add(&mut rules, owned)?;
             add(&mut registrations, 1)?;
         }
         for contract in &self.partition_isolation_contracts {
             control.checkpoint()?;
-            let owned = contract.contract_id.as_str().len();
+            let owned = copied_str_bytes(contract.contract_id.as_str());
             add(&mut leaves, owned)?;
             add(&mut rules, owned)?;
             add(&mut registrations, 1)?;
         }
         for contract in &self.connectivity_minimum_contracts {
             control.checkpoint()?;
-            let mut owned = contract.contract_id.as_str().len();
+            let mut owned = copied_str_bytes(contract.contract_id.as_str());
             add(&mut owned, array::<KindId>(contract.source_kind_ids.len())?)?;
             add(&mut owned, array::<KindId>(contract.target_kind_ids.len())?)?;
             add(&mut leaves, owned)?;
@@ -183,5 +186,5 @@ fn add(total: &mut usize, value: usize) -> Result<(), Denial> {
     Ok(())
 }
 fn array<T>(count: usize) -> Result<usize, Denial> {
-    checked(count.checked_mul(size_of::<T>()))
+    checked(vec_bytes::<T>(count))
 }

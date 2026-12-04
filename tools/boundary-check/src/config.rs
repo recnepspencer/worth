@@ -17,6 +17,8 @@ pub fn workspace_manifest(directory: &str) -> String {
 pub enum Code {
     Dependency,
     Clippy,
+    Clock,
+    AllocationQuote,
     Control,
     Construction,
     Reconstruction,
@@ -27,12 +29,15 @@ pub enum Code {
     InputFailure,
     DomainValue,
     TestNaming,
+    ExecutionBoundary,
 }
 impl Code {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Dependency => "BC2001_BAND_DEPENDENCY_VIOLATION",
             Self::Clippy => "BC7009_CANONICAL_ORDER",
+            Self::Clock => "BC7015_MONOTONIC_CLOCK",
+            Self::AllocationQuote => "BC7016_RETAINED_ALLOCATION_QUOTE",
             Self::Control => "BC7012_CONTROL_SEAL",
             Self::Construction => "BC7013_CERTIFICATION_CONSTRUCTION_SEAL",
             Self::Reconstruction => "BC7014_RECONSTRUCTION_LANE_SEAL",
@@ -43,12 +48,15 @@ impl Code {
             Self::InputFailure => "BOUNDARY_INPUT_FAILURE",
             Self::DomainValue => "BC9019_DOMAIN_VALUE_REFERENCE",
             Self::TestNaming => "BC9020_SEMANTIC_TEST_NAMING",
+            Self::ExecutionBoundary => "BC9021_EXECUTION_BOUNDARY",
         }
     }
     fn legal_home(self) -> &'static str {
         match self {
             Self::Dependency => "tools/boundary-check/config/road1.toml [rule_contracts]",
             Self::Clippy => "tools/boundary-check/src/text_rules.rs; local Clippy configuration must include every root setting",
+            Self::AllocationQuote => "crates/worth-foundational/src/allocation_layout.rs; use the backing owner for retained byte quotes",
+            Self::Clock => "tools/boundary-check/src/clock_rules.rs; sample the installed clock explicitly",
             Self::Control => "tools/boundary-check/src/seal_rules.rs; Law 1, reach: control references belong only to owners and closed test/certification callers",
             Self::Construction => "tools/boundary-check/config/certification-construction-callers.txt; sealed construction references belong only to owners and the closed caller paths",
             Self::Reconstruction => "tools/boundary-check/config/reconstruction-callers.txt; only exact trust-boundary files may mint reconstruction lanes",
@@ -58,6 +66,7 @@ impl Code {
             Self::Topology => "docs/coding-guidelines/iteration_laws.md; plans/database-foundation/test-convention.md; tools/boundary-check/config/test-workspaces.txt; src-court-baseline.json records existing source courts",
             Self::InputFailure => "tools/boundary-check/src/inputs.rs; restore readable Git inputs and offline Cargo metadata before judging boundaries",
             Self::DomainValue => "tools/boundary-check/config/domain-values.toml; domain bindings require a closed source type without references, keys or names",
+            Self::ExecutionBoundary => "tools/boundary-check/config/execution-source-twins.toml; converge the execution split at the responsibility owner",
             Self::TestNaming => "scripts/ci/check_test_naming.py; name Rust source and test modules after the property or behavior they protect, not review rounds",
         }
     }

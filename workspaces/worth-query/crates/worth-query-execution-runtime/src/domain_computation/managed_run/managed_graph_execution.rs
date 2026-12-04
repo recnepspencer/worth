@@ -289,7 +289,7 @@ impl WorthQueryManagedGraphExecution {
         &mut self,
         material: WorthQueryGraphReadMaterial,
     ) -> Option<(usize, usize)> {
-        let projection_bytes = material.owned_allocation_capacity_bytes();
+        let projection_bytes = material.owned_retained_bytes();
         let retained_bytes = self
             .projection
             .as_mut()

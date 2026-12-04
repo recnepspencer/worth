@@ -16,7 +16,7 @@ pub(super) fn record_candidate_entity(
 ) {
     let nested = match &entity {
         EntityReference::Existing(_) => 0,
-        EntityReference::Created(created) => created.client_key.owned_allocation_capacity_bytes(),
+        EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
     };
     let bytes = ((std::mem::size_of::<EntityReference>() + 3 * std::mem::size_of::<usize>())
         as u64)

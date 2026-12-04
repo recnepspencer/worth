@@ -2,7 +2,8 @@
 use std::sync::Arc;
 use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
-use crate::domain_computation::primary_graph::{WorthQueryCommittedDispatchOutboxObservation, WorthQueryExternalDispatchAttemptOrdinal};
+use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
+use crate::domain_computation::primary_graph::provider::external_dispatch_attempt_ordinal::WorthQueryExternalDispatchAttemptOrdinal;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::external_dispatch::durable_attempt::DurableDispatchContact;
 
 pub enum DispatchAttemptCoordinate<'contact> {

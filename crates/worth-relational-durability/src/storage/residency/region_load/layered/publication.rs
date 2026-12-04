@@ -1,7 +1,8 @@
-//! Layered publication of a local entity edit over a cold region: reseal the
+//! Layered publication of a local record or adjacency edit over a cold region: reseal the
 //! touched head pages, re-roster the summary, extend the history member,
 //! reseal the touched chunk and (when live membership changes) the record
 //! directory, all in memory; every other member of the base carries.
+use super::history_member::{HistoryEdit, SupersededRows};
 use super::page_edit::{edited_roster, touched_pages, PageEditContext};
 use super::source::{LayeredColdSource, OverlayMember};
 use super::sparse_read::{decode_image, decode_payload, merged_rows, read_page};
@@ -15,6 +16,7 @@ use worth_relational_storage::internal_port::storage::residency::layered_region:
     LayeredEdit, LayeredRegion,
 };
 use worth_relational_storage::internal_port::storage::residency::live_counts::LiveRecordCounts;
+use worth_relational_storage::internal_port::storage::residency::region_image::history_incidence::HistoryIncidence;
 use worth_relational_storage::internal_port::storage::residency::working_set::{
     ResidencyPoolKind, WorkingSetAccountant,
 };
@@ -25,9 +27,7 @@ type Locator =
 /// The touched pages, decoded for publication only.
 type Decoded = BTreeMap<(SlotDomain, u64), RegionHeadPage>;
 
-/// The member limit layered reads use; each member is still read under the
-/// request's funding and never beyond its recorded length.
-const MEMBER_LIMIT: u64 = 1 << 30;
+use worth_relational_storage::internal_port::storage::residency::region_image::MAXIMUM_REGION_MEMBER_BYTES;
 
 pub(in super::super) fn publish(
     cold: &RelationalColdRegion,
@@ -38,25 +38,14 @@ pub(in super::super) fn publish(
 ) -> Result<LayeredRegion, RegionContentFailure> {
     let storage = |cause| RegionContentFailure::Storage(unavailable(cold, cause));
     let journal = edit.journal;
-    // A graph or relation edit changes kind projections a sparse base cannot
-    // recompute: it needs the whole region, which this budget cannot admit.
-    let entity_only = |touched: &worth_relational_storage::internal_port::storage::overlay::partition::touched_slots::TouchedSlots| {
-        touched.iter().all(|slot| journal.entity_slots.contains(slot))
-    };
-    if !journal.relation_slots.is_empty()
-        || !entity_only(&journal.adjacency_slots)
-        || !entity_only(&journal.reverse_adjacency_slots)
-    {
-        return Err(storage(Cause::MemoryExhausted));
-    }
     ReconstructionLane::enter_reconstruction(|lane| {
         let (_contract_memory, contract_bound) =
             funding::contracts(cold.schema.as_ref(), execution)?;
-        let touched = touched_pages(journal.entity_slots.iter().copied());
+        let touched = touched_pages(journal);
         let mut pages = Decoded::new();
-        for &first in touched.keys() {
-            if let Some(reference) = cold.head_pages.page_for(SlotDomain::Entity, first) {
-                let page = match edit.sparse.pages.get(&(SlotDomain::Entity, first)) {
+        for &(domain, first) in touched.keys() {
+            if let Some(reference) = cold.head_pages.page_for(domain, first) {
+                let page = match edit.sparse.pages.get(&(domain, first)) {
                     Some(payload) => decode_payload(cold, payload, reference)?,
                     None => {
                         read_page(
@@ -66,12 +55,12 @@ pub(in super::super) fn publish(
                             reference,
                             contract_bound,
                             execution,
-                            MEMBER_LIMIT,
+                            MAXIMUM_REGION_MEMBER_BYTES,
                         )?
                         .0
                     }
                 };
-                pages.insert((SlotDomain::Entity, first), page);
+                pages.insert((domain, first), page);
             }
         }
         let created = created_rows(cold, &pages, journal);
@@ -96,9 +85,8 @@ pub(in super::super) fn publish(
         };
         let mut overlay = edit.overlay.clone();
         let mut edited = Vec::new();
-        for (first, slots) in &touched {
-            let base = pages.get(&(SlotDomain::Entity, *first));
-            edited.push(context.edit(base, *first, slots, &mut overlay, journal)?);
+        for (&key, slots) in &touched {
+            edited.push(context.edit(pages.get(&key), key, slots, &mut overlay, journal)?);
         }
         let roster = edited_roster(&cold.head_pages, edited.iter().map(|page| page.reference));
         roster.validate().map_err(|_| storage(Cause::Damaged))?;
@@ -116,26 +104,46 @@ pub(in super::super) fn publish(
             &summary,
         )
         .map_err(storage)?;
-        let superseded = edited
-            .iter_mut()
-            .flat_map(|page| std::mem::take(&mut page.superseded))
-            .collect();
+        let created_entities = created
+            .keys()
+            .filter(|(domain, _)| *domain == SlotDomain::Entity)
+            .count();
+        let created_relations = created.len() - created_entities;
+        let mut superseded = SupersededRows::default();
+        for page in &mut edited {
+            superseded.append(&mut page.superseded);
+        }
         let history = super::history_member::edit(
             lane,
             cold,
             source,
-            superseded,
-            created.len(),
+            HistoryEdit {
+                superseded,
+                created: (created_entities, created_relations),
+                incidence: HistoryIncidence::capture(
+                    lane,
+                    cold.partition_id,
+                    edited.iter().map(|page| &page.partition),
+                    journal,
+                    execution,
+                )?,
+            },
             previous
                 .and_then(|previous| previous.entry(cold.history))
                 .as_ref(),
             execution,
-            MEMBER_LIMIT,
+            MAXIMUM_REGION_MEMBER_BYTES,
         )?;
-        let heads = super::chunk_reseal::edited_heads(&edited).map_err(storage)?;
-        let (chunks, chunk_members) =
-            super::chunk_reseal::reseal(&cold.chunks, source, pool, heads, previous, MEMBER_LIMIT)
-                .map_err(storage)?;
+        let edits = super::chunk_reseal::edited_slots(&edited, journal).map_err(storage)?;
+        let (chunks, chunk_members) = super::chunk_reseal::reseal(
+            &cold.chunks,
+            source,
+            pool,
+            edits,
+            previous,
+            MAXIMUM_REGION_MEMBER_BYTES,
+        )
+        .map_err(storage)?;
         let storage_cause = |cause| RegionContentFailure::Storage(unavailable(cold, cause));
         let before = decode_image(
             lane,
@@ -152,27 +160,39 @@ pub(in super::super) fn publish(
         )?;
         let (directory, root_directory, directory_members) =
             membership(lane, cold, &edit, &before, &after, execution)?;
-        let counted = |index: usize| {
+        let count = |index: usize| {
             edited
                 .iter()
-                .fold((0_usize, 0_usize), |(live, unavailable), page| {
+                .fold((0, 0, 0), |(entities, relations, unavailable), page| {
+                    let (live, absent) = page.counts[index];
                     (
-                        live + page.counts[index].0,
-                        unavailable + page.counts[index].1,
+                        entities + live.entities,
+                        relations + live.relations,
+                        unavailable + absent,
                     )
                 })
         };
-        let ((live_before, unavailable_before), (live_after, unavailable_after)) =
-            (counted(0), counted(1));
-        let live_counts = LiveRecordCounts {
-            entities: (cold.live_counts.entities + live_after)
-                .checked_sub(live_before)
-                .ok_or_else(|| storage(Cause::IntegrityMismatch))?,
-            relations: cold.live_counts.relations,
+        let (entities_before, relations_before, unavailable_before) = count(0);
+        let (entities_after, relations_after, unavailable_after) = count(1);
+        let adjust = |base: usize, before, after| {
+            base.checked_sub(before)
+                .and_then(|base| base.checked_add(after))
+                .ok_or_else(|| storage(Cause::IntegrityMismatch))
         };
-        let unavailable_records = (cold.unavailable_records + unavailable_after)
-            .checked_sub(unavailable_before)
-            .ok_or_else(|| storage(Cause::IntegrityMismatch))?;
+        let live_counts = LiveRecordCounts {
+            entities: adjust(cold.live_counts.entities, entities_before, entities_after)?,
+            relations: adjust(
+                cold.live_counts.relations,
+                relations_before,
+                relations_after,
+            )?,
+        };
+        let unavailable_records = adjust(
+            cold.unavailable_records,
+            unavailable_before,
+            unavailable_after,
+        )?;
+        let kind_authority = worth_relational_storage::internal_port::storage::residency::kind_commitment::roster_kind_commitment(&roster);
         let history_locator = history.member.0;
         let mut encoded = vec![summary.clone()];
         encoded.extend(edited.iter().map(|page| page.member.clone()));
@@ -186,7 +206,9 @@ pub(in super::super) fn publish(
             content_digest,
             directory,
             live_counts,
-            entity_slots: cold.entity_slots + created.len(),
+            entity_slots: cold.entity_slots + created_entities,
+            relation_slots: cold.relation_slots + created_relations,
+            kind_authority,
             unavailable_records,
             chunks: Arc::new(chunks),
             ..cold.clone()
@@ -211,24 +233,36 @@ fn created_rows(
     cold: &RelationalColdRegion,
     pages: &Decoded,
     journal: &PartitionMutationJournal,
-) -> BTreeMap<usize, u64> {
-    let stored = |slot: usize| {
-        let first =
-            worth_relational_storage::internal_port::storage::data::region_head_pages::page_start(
-                slot as u64,
-            );
-        pages
-            .get(&(SlotDomain::Entity, first))
-            .is_some_and(|page| page.partition.entity_arena.slots.contains(&(slot as u64)))
-    };
-    journal
-        .entity_slots
-        .iter()
-        .copied()
-        .filter(|slot| !stored(*slot))
-        .enumerate()
-        .map(|(rank, slot)| (slot, (cold.entity_slots + rank) as u64))
-        .collect()
+) -> BTreeMap<(SlotDomain, usize), u64> {
+    use worth_relational_storage::internal_port::storage::data::region_head_pages::page_start;
+    [
+        (SlotDomain::Entity, &journal.entity_slots, cold.entity_slots),
+        (
+            SlotDomain::Relation,
+            &journal.relation_slots,
+            cold.relation_slots,
+        ),
+    ]
+    .into_iter()
+    .flat_map(|(domain, slots, count)| {
+        slots
+            .iter()
+            .copied()
+            .filter(move |&slot| {
+                !pages
+                    .get(&(domain, page_start(slot as u64)))
+                    .is_some_and(|page| {
+                        let rows = match domain {
+                            SlotDomain::Entity => &page.partition.entity_arena.slots,
+                            SlotDomain::Relation => &page.partition.relation_arena.slots,
+                        };
+                        rows.binary_search(&(slot as u64)).is_ok()
+                    })
+            })
+            .enumerate()
+            .map(move |(rank, slot)| ((domain, slot), (count + rank) as u64))
+    })
+    .collect()
 }
 
 type Membership = (
@@ -248,19 +282,12 @@ fn membership(
     after: &PartitionState,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<Membership, RegionContentFailure> {
-    let key = |partition: &PartitionState, slot: usize| {
-        let arena = &partition.entity_arena;
-        (arena.live_bitset.count_ones_in_range(slot, slot + 1) == 1).then(|| {
-            arena
-                .get_slot(slot)
-                .map(|row| (row.kind_id(), row.generation()))
-        })
-    };
-    let changed = edit
-        .journal
-        .entity_slots
-        .iter()
-        .any(|&slot| key(before, slot) != key(after, slot));
+    let changed =
+        edit.journal.entity_slots.iter().any(|&slot| {
+            live_key(&before.entity_arena, slot) != live_key(&after.entity_arena, slot)
+        }) || edit.journal.relation_slots.iter().any(|&slot| {
+            live_key(&before.relation_arena, slot) != live_key(&after.relation_arena, slot)
+        });
     if !changed {
         return Ok((cold.directory.clone(), None, Vec::new()));
     }
@@ -288,6 +315,21 @@ fn membership(
         .filter(|(locator, _)| !durable.contains(locator))
         .collect();
     Ok((sealed.descriptor, Some(directory), members))
+}
+
+fn live_key<K: worth_relational_storage::internal_port::storage::substrate::RecordKind>(
+    arena: &worth_relational_storage::internal_port::storage::substrate::RecordArena<K>,
+    slot: usize,
+) -> Option<(
+    Option<worth_relational_contracts::internal_port::identity::data::primitives::KindId>,
+    u32,
+)> {
+    if arena.live_bitset.count_ones_in_range(slot, slot + 1) == 0 {
+        return None;
+    }
+    arena
+        .get_slot(slot)
+        .map(|row| (row.kind_id(), row.generation()))
 }
 
 /// The layered source of `layered`: its newly encoded members and chunk

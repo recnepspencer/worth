@@ -4,7 +4,7 @@ impl WorthQueryYieldedWorkflowRun {
     pub fn fixture_phase<'scope>(
         &self,
         host: &crate::domain_computation::primary_graph::TestHostRequest<'scope>,
-    ) -> crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'scope> {
+    ) -> crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'scope>{
         host.phase_for_managed(&self.relational_basis)
     }
 }

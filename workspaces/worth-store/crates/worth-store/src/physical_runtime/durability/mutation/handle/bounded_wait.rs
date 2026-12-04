@@ -5,9 +5,9 @@ impl PhysicalMutationAttempt {
     /// False when the terminal is still not visible at `deadline`.
     pub(in crate::physical_runtime) fn terminal_visible_by(
         &self,
+        clock: &worth_execution::MonotonicClock,
         deadline: std::time::Instant,
     ) -> bool {
-        let clock = worth_execution::MonotonicClock::system();
         let mut state = self.state();
         loop {
             if state.terminal_visible {

@@ -56,11 +56,9 @@ impl WorldDurableOpenCustody {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Arc<Self>, super::WorldDurableMediumDenial> {
         use super::{WorldDurableFrameDenial as Frame, WorldDurableMediumDenial as Denial};
-        let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .map_err(|_| Frame::SizeLimit)?
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .map_err(|_| Frame::SizeLimit)?;
         let bytes = u64::try_from(layout.size()).map_err(|_| Frame::SizeLimit)?;
         let funding = execution
             .reserve_retained_memory(bytes)

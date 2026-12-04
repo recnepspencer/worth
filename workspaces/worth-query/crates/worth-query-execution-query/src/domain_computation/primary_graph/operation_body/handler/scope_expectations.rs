@@ -1,13 +1,14 @@
 //! Literal scope expectations retain their native facts before candidate preparation.
 use super::super::BodyFieldExpectation;
-use crate::domain_computation::primary_graph::{
-    DecisionReader, HandlerResult, WorthQueryOperationBodyDenial,
-};
 use worth_query_declaration::facade::{
     application_operation::ApplicationMutationBinding,
     application_schema::{
         ApplicationOperationBodyProgram, ApplicationOperationBodyScopeField, ApplicationSchema,
     },
+};
+use {
+    crate::domain_computation::primary_graph::{DecisionReader, WorthQueryOperationBodyDenial},
+    worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
 };
 pub fn evaluate<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>(
     body: &ApplicationOperationBodyProgram,

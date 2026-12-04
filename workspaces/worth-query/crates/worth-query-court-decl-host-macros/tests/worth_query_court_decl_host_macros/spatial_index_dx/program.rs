@@ -75,7 +75,7 @@ impl InstallableProgram for SpatialProgram {
             ApplicationAbilityRef::<SpatialSchema, FixtureOwnerAuthorization, Owner>::from_schema_identifiers(
                 "RunFixtureOperations", "Owner",
             ),
-            OwnerFacts::owner_id(),
+            OwnerRow::COL.owner_id,
             1_u64,
         )
         };
@@ -120,7 +120,7 @@ fn seed(
     let model = || WorthQueryApplicationEntityKey::new(MODEL.to_owned()).unwrap();
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Model::reference(), model())
-            .field(ModelFacts::model_id(), MODEL.to_owned()),
+            .field(ModelRow::COL.model_id, MODEL.to_owned()),
     )?;
     for (id, min, max) in edges {
         let key = || WorthQueryApplicationEntityKey::new(format!("edge-{id}")).unwrap();
@@ -128,13 +128,13 @@ fn seed(
         let [max_x, max_y, max_z] = max.map(CanonicalF64::from_f64);
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Edge::reference(), key())
-                .field(EdgeFacts::edge_id(), *id)
-                .field(EdgeFacts::min_x(), min_x)
-                .field(EdgeFacts::min_y(), min_y)
-                .field(EdgeFacts::min_z(), min_z)
-                .field(EdgeFacts::max_x(), max_x)
-                .field(EdgeFacts::max_y(), max_y)
-                .field(EdgeFacts::max_z(), max_z),
+                .field(EdgeRow::COL.edge_id, *id)
+                .field(EdgeRow::COL.min_x, min_x)
+                .field(EdgeRow::COL.min_y, min_y)
+                .field(EdgeRow::COL.min_z, min_z)
+                .field(EdgeRow::COL.max_x, max_x)
+                .field(EdgeRow::COL.max_y, max_y)
+                .field(EdgeRow::COL.max_z, max_z),
         )?;
         // Edge 0 belongs to no model, so neither index holds it.
         if *id == 0 {

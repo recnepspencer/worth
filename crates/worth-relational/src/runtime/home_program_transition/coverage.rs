@@ -56,8 +56,12 @@ impl BranchBoundRelationalTransaction {
             .checked_mul(size_of::<MutationIntent>())
             .and_then(|bytes| bytes.checked_add("home-target-rejudgment".len()))
             .and_then(|bytes| {
-                bytes
-                    .checked_add(size_of::<RelationalHomeTargetCoverage>() + 2 * size_of::<usize>())
+                bytes.checked_add(
+                        worth_foundational::allocation_layout::arc_bytes::<
+                            RelationalHomeTargetCoverage,
+                        >()
+                        .expect("sized Arc layout"),
+                    )
             })
             .ok_or_else(overflow)?;
         let memory = execution.reserve_retained_memory(bytes as u64)?;

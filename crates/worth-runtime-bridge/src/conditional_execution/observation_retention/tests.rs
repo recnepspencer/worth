@@ -23,7 +23,7 @@ fn baseline_and_escaped_observations_retain_exact_custody_after_owner_close() {
     )
     .unwrap();
     let retained = observation_bytes(
-        current.payload().owned_allocation_capacity_bytes(),
+        current.payload().owned_retained_bytes(),
         available_mask_bytes(),
     );
     assert_eq!(ledger.usage(), (0, 0, retained));
@@ -47,8 +47,7 @@ fn baseline_and_escaped_observations_retain_exact_custody_after_owner_close() {
     assert_eq!(successor[0].previous(), Some(&current));
     baseline.publish(successor);
     let successor_bytes = observation_bytes(
-        current.payload().owned_allocation_capacity_bytes()
-            + next.payload().owned_allocation_capacity_bytes(),
+        current.payload().owned_retained_bytes() + next.payload().owned_retained_bytes(),
         available_mask_bytes(),
     );
     assert_eq!(
@@ -99,7 +98,10 @@ fn observation_retention_charges_the_shared_source_backing_and_spare_capacity() 
         artifact.payload().contract().clone(),
         AspectMask::whole_aspect(),
     );
-    let expected = observation_bytes(artifact.payload().owned_allocation_capacity_bytes(), 0);
+    let expected = observation_bytes(
+        artifact.payload().owned_retained_bytes(),
+        payload_oracle::whole_aspect_mask_bytes(),
+    );
     assert_exact_boundary(&plan, &artifact, expected);
     let ledger = BridgeRetentionLedger::new(BridgeConditionalRetentionBudget {
         maximum_retained_bytes: Some(expected),
@@ -138,7 +140,10 @@ fn immutable_stored_text_keeps_shared_proof_backing_and_exact_retained_custody()
         artifact.payload().contract().clone(),
         AspectMask::whole_aspect(),
     );
-    let expected = observation_bytes(artifact.payload().owned_allocation_capacity_bytes(), 0);
+    let expected = observation_bytes(
+        artifact.payload().owned_retained_bytes(),
+        payload_oracle::whole_aspect_mask_bytes(),
+    );
     assert!(
         expected >= capacity as u64,
         "retention includes the original backing"
@@ -229,7 +234,10 @@ fn shared_backing_retention_preparation_is_flat_in_unchanged_fields() {
         )
         .unwrap();
         assert_eq!(retained.current(0), Some(&artifact));
-        assert_eq!(ledger.usage().2, observation_bytes(quoted as usize, 0));
+        assert_eq!(
+            ledger.usage().2,
+            observation_bytes(quoted as usize, payload_oracle::whole_aspect_mask_bytes())
+        );
         drop(artifact);
         let worth_foundational::facade::ContractValidatedAspectValueView::Struct(value) =
             retained.current(0).unwrap().payload().view()

@@ -10,8 +10,8 @@ pub fn append(
 ) {
     kind(entries, prefix, "source-publication");
     push(entries, format!("{prefix}.posture"), CanonicalBasisEntryKind::Identity, text(match observed.posture() {
-        crate::domain_computation::primary_graph::invariant_projection::ObservedOutputPosture::Current => "current",
-        crate::domain_computation::primary_graph::invariant_projection::ObservedOutputPosture::Pending => "pending",
+        crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture::Current => "current",
+        crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture::Pending => "pending",
     }));
     let address = observed.address();
     let schema = address.schema();

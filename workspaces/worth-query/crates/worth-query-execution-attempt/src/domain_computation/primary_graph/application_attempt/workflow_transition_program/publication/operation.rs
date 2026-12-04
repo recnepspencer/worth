@@ -296,7 +296,7 @@ impl WorkflowOperationAuthority {
     #[doc(hidden)]
     pub fn validate_before_handler<Schema>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &dyn crate::ports::WorkflowOperationAuthorityRuntimePort<Schema>,
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>

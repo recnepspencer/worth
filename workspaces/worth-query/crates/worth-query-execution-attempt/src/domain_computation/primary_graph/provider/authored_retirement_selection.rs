@@ -1,7 +1,7 @@
 //! Source selection for forward retirement and recorded correction.
 use super::WorthQueryPrimaryGraphApplicationAttempt;
-use crate::domain_computation::application_aftermath::WorthQueryAftermathCausalRole;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputPosture as Posture;
+use worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole;
 use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
 };

@@ -47,13 +47,13 @@ impl ChargedBytes for ResourceValueDenial {
 struct ProjectedScalar(AspectValue);
 impl ChargedBytes for ProjectedScalar {
     fn additional_charged_bytes(&self) -> u64 {
-        u64::try_from(self.0.owned_allocation_capacity_bytes()).unwrap_or(u64::MAX)
+        u64::try_from(self.0.owned_retained_bytes()).unwrap_or(u64::MAX)
     }
 }
 
 impl ChargedBytes for WorthQueryResourceVerifiedFrame {
     fn additional_charged_bytes(&self) -> u64 {
-        u64::try_from(self.value.owned_allocation_capacity_bytes()).unwrap_or(u64::MAX)
+        u64::try_from(self.value.owned_retained_bytes()).unwrap_or(u64::MAX)
     }
 }
 
@@ -109,7 +109,7 @@ fn require_value_limit(value: &AspectValue, maximum_bytes: u64) -> Result<(), Re
     // an arbitrarily large projected scalar into a retained result slot.
     let width = value
         .semantic_byte_width()
-        .max(value.owned_allocation_capacity_bytes());
+        .max(value.owned_retained_bytes());
     if u64::try_from(width).is_ok_and(|width| width <= maximum_bytes) {
         Ok(())
     } else {
@@ -171,7 +171,7 @@ pub(super) fn with_scalar<Binding: ApplicationReadableScalarValueBinding, R>(
             let profile = Binding::NATIVE_INPUT_ADMISSION.ok_or(MapKernelFailure::Domain(
                 ResourceValueDenial::UnsupportedProfile,
             ))?;
-            let bytes = u64::try_from(value.owned_allocation_capacity_bytes())
+            let bytes = u64::try_from(value.owned_retained_bytes())
                 .map_err(|_| MapKernelFailure::Domain(ResourceValueDenial::ValueLimit))?;
             let resources = profile
                 .requirements(bytes)

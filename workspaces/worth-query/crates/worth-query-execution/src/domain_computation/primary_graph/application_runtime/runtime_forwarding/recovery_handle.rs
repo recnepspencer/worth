@@ -15,14 +15,14 @@ mod domain_computation_application_aftermath_recovery_handle_mint {
     {
         pub fn mint_recovery_handle(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             receipt: &WorthQueryApplicationCommitReceipt,
         ) -> Result<WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial> {
             self.inner.mint_recovery_handle(phase, receipt)
         }
         pub fn mint_cleanup_recovery_handle(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             cleanup: &crate::domain_computation::primary_graph::WorthQueryApplicationManagedCleanupReceipt,
         ) -> Result<WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial> {
             self.inner.mint_cleanup_recovery_handle(phase, cleanup)
@@ -40,7 +40,7 @@ mod domain_computation_application_aftermath_recovery_handle_mint {
 mod domain_computation_application_aftermath_recovery_handle_recorded_status {
     use worth_query_execution_query::facade::domain_computation::application_aftermath::recovery_handle::WorthQueryRecoveryClaimStatus;
     use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyBinding;
     use worth_query_installation::facade::ApplicationSchema;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;

@@ -34,11 +34,9 @@ impl Artifact {
             contracts::durability::canonical_commit_artifact::frame::CanonicalCommitArtifactHeader::inspect(bytes)
                 .map_err(|cause| corrupt(format!("verified canonical frame: {cause:?}")))?;
         let logical = in_context(request, |context| {
-            super::coded_frame::expand_stored(&header, stored, request, context).map_err(refusal)
+            super::normalized_frame::expand(&header, stored, request, context).map_err(refusal)
         })?;
-        let payload = logical
-            .as_ref()
-            .map_or(stored, worth_execution::ExecutionImmutableBytes::bytes);
+        let payload = logical.bytes();
         let canonical =
             contracts::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(
                 payload,

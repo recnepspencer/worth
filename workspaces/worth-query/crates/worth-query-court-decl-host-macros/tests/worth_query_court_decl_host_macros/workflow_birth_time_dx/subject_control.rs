@@ -17,7 +17,11 @@ type ContextPrincipal = <Desktop as ApplicationBindingContext<BirthSchema>>::Pri
 type ContextIdentity = <Desktop as ApplicationBindingContext<BirthSchema>>::PrincipalIdentity;
 type ContextIdentityBinding =
     <Desktop as ApplicationBindingContext<BirthSchema>>::PrincipalIdentityBinding;
-type Scope = ApplicationMutationFieldScope<RequestId>;
+type Scope = ApplicationMutationFieldScope<
+    <RequestRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { ::worth_query_decl::facade::application_schema::fragment::column_member("request_id") },
+    >>::Selector,
+>;
 
 macro_rules! subject_control {
     ($Operation:ident, $Binding:ident, $Capability:ident, $Intent:ident, $action:expr, $name:literal) => {
@@ -58,8 +62,8 @@ macro_rules! subject_control {
                 worth_query_decl::facade::application_operation::WorkflowPosture::Control;
 
 
-            fn scope_field() -> RequestId {
-                RequestFacts::request_id()
+            fn scope_field() -> <RequestRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("request_id") }>>::Selector {
+                RequestRow::COL.request_id
             }
 
             fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -92,7 +96,7 @@ macro_rules! subject_control {
                 &self.0
             }
             fn scope_binding(&self) -> Scope {
-                Scope::new(RequestFacts::request_id(), self.0.request)
+                Scope::new(RequestRow::COL.request_id, self.0.request)
             }
         }
     };
@@ -142,9 +146,9 @@ where
                 .finish(),
         )
         .operation_projection_work_budget(operation, 128)
-        .operation_read_field(operation, CompanyFacts::company_id())
-        .operation_read_field(operation, RequestFacts::request_id())
-        .operation_read_field(operation, RequestFacts::company_code())
+        .operation_read_field(operation, CompanyRow::COL.company_id)
+        .operation_read_field(operation, RequestRow::COL.request_id)
+        .operation_read_field(operation, RequestRow::COL.company_code)
         .application_mutation_binding::<Binding>()
 }
 

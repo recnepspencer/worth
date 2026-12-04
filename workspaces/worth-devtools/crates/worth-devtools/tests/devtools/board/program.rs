@@ -61,24 +61,35 @@ impl worth_query_host::InstallableProgram for BoardProgram {
                 .merging(governs())
                 .administering(governs())
                 .disclosing(board(), browses())
-                .reaching(TaskFacts::task_id(), |task| {
-                    WorthQueryEligibilityQuestion::new(Desk, WorkOnTask::reference(), TaskFacts::task_id(), task)
+                .reaching(TaskRow::COL.task_id, |task| {
+                    WorthQueryEligibilityQuestion::new(
+                        Desk,
+                        WorkOnTask::reference(),
+                        TaskRow::COL.task_id,
+                        task,
+                    )
                 })
-                .reaching(SprintFacts::sprint_id(), |sprint| {
-                    WorthQueryEligibilityQuestion::new(Desk, StaffSprint::reference(), SprintFacts::sprint_id(), sprint)
+                .reaching(SprintRow::COL.sprint_id, |sprint| {
+                    WorthQueryEligibilityQuestion::new(
+                        Desk,
+                        StaffSprint::reference(),
+                        SprintRow::COL.sprint_id,
+                        sprint,
+                    )
                 }),
         )
     }
 
     fn merge_policies() -> MergePolicies<BoardSchema> {
         MergePolicies::new()
-            .monotonic_counter(TaskFacts::hours())
+            .monotonic_counter(TaskRow::COL.hours)
             .additive_set(Cites::reference(), SetDiscipline::UnionOnly)
     }
 }
 
 fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
-    WorthQueryExternalPrincipalIdentity::new(BoardIssuer, subject).expect("a subject names an identity")
+    WorthQueryExternalPrincipalIdentity::new(BoardIssuer, subject)
+        .expect("a subject names an identity")
 }
 
 fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<BoardSchema, Entity> {
@@ -88,8 +99,13 @@ fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<BoardSchema, Entit
 type Bootstrap = WorthQueryPrimaryGraphBootstrap<BoardSchema>;
 type Seeded = Result<(), WorthQueryPrimaryGraphInstallationDenial>;
 
-fn seed(graph: &mut Bootstrap, installed: &WorthQueryInstalledApplicationSchema<BoardSchema>) -> Seeded {
-    let binding = installed.principal_binding(MemberBinding::reference()).expect("members bind");
+fn seed(
+    graph: &mut Bootstrap,
+    installed: &WorthQueryInstalledApplicationSchema<BoardSchema>,
+) -> Seeded {
+    let binding = installed
+        .principal_binding(MemberBinding::reference())
+        .expect("members bind");
     for (subject, id) in [("owner", OWNER), ("contractor", CONTRACTOR)] {
         let principal = WorthQueryApplicationPrincipalKey::new(subject).expect("a principal key");
         let enabled = WorthQueryPrincipalMappingStatus::Enabled;
@@ -98,7 +114,7 @@ fn seed(graph: &mut Bootstrap, installed: &WorthQueryInstalledApplicationSchema<
     for sprint in [PUBLIC_SPRINT, SECRET_SPRINT] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Sprint::reference(), key(sprint))
-                .field(SprintFacts::sprint_id(), sprint.to_owned()),
+                .field(SprintRow::COL.sprint_id, sprint.to_owned()),
         )?;
     }
     link(graph, Staffs::reference(), "contractor", PUBLIC_SPRINT)?;
@@ -108,7 +124,7 @@ fn seed(graph: &mut Bootstrap, installed: &WorthQueryInstalledApplicationSchema<
     seed_task(graph, SECRET_SPRINT, SECRET_TASK)?;
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Memo::reference(), key(MEMO))
-            .field(MemoFacts::text(), MEMO.to_owned()),
+            .field(MemoRow::COL.text, MEMO.to_owned()),
     )?;
     link(graph, Cites::reference(), "OPS-1", MEMO)?;
     link(graph, Blocks::reference(), "UX-1", "OPS-1")
@@ -117,9 +133,9 @@ fn seed(graph: &mut Bootstrap, installed: &WorthQueryInstalledApplicationSchema<
 fn seed_task(graph: &mut Bootstrap, sprint: &str, task: &str) -> Seeded {
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Task::reference(), key(task))
-            .field(TaskFacts::task_id(), task.to_owned())
-            .field(TaskFacts::label(), format!("label-{task}"))
-            .field(TaskFacts::hours(), 3),
+            .field(TaskRow::COL.task_id, task.to_owned())
+            .field(TaskRow::COL.label, format!("label-{task}"))
+            .field(TaskRow::COL.hours, 3),
     )?;
     link(graph, Plans::reference(), sprint, task)
 }
@@ -131,20 +147,32 @@ fn link<Relation, From, To>(
     to: &str,
 ) -> Seeded {
     let name = format!("{from}-{to}");
-    graph.bind_relation(WorthQueryApplicationRelationSeed::new(relation, name, key(from), key(to)))
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        relation,
+        name,
+        key(from),
+        key(to),
+    ))
 }
 
 /// Opens the board as a Directory Home at `path`, whose commits are recorded.
 pub fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> Home<BoardProgram> {
-    let build = ApplicationBuildIdentity::parse("7d7d7d7d-7d7d-4d7d-8d7d-7d7d7d7d7d7d").expect("a build id");
+    let build = ApplicationBuildIdentity::parse("7d7d7d7d-7d7d-4d7d-8d7d-7d7d7d7d7d7d")
+        .expect("a build id");
     let runtime = BoardRuntime::new(OpenTaskHandler, RelabelHandler, LogHoursHandler);
     let config = WorthQueryHomeConfig::new(build, (runtime,))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed));
-    Home::open_directory(path, config).unwrap_or_else(|denial| panic!("the board Home opens: {denial}"))
+    Home::open_directory(path, config)
+        .unwrap_or_else(|denial| panic!("the board Home opens: {denial}"))
 }
 
 pub fn local_principal(subject: &str) -> WorthQueryLocalProcessPrincipal {
-    WorthQueryLocalProcessPrincipal::new(identity(subject), BoardAudience, BoardMethod, Duration::from_secs(600))
-        .expect("a local principal")
+    WorthQueryLocalProcessPrincipal::new(
+        identity(subject),
+        BoardAudience,
+        BoardMethod,
+        Duration::from_secs(600),
+    )
+    .expect("a local principal")
 }

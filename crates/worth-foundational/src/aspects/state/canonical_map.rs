@@ -73,7 +73,7 @@ impl CanonicalAspectStateMap {
 
     /// Cached reachable payload, including shared keys, contracts and values,
     /// plus exact persistent AVL node backing. Not a physical clone quote.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         let nodes = (self.len() as u128) * (AspectEntryTree::node_allocation_bytes() as u128);
         self.allocation_bytes
             .saturating_add(nodes)
@@ -98,9 +98,10 @@ impl CanonicalAspectStateMap {
         visitor: &mut dyn FoundationalAllocationVisitor,
     ) {
         match previous {
-            Some(previous) => self
-                .entries
-                .visit_new_allocations(&previous.entries, ancestor_unique, visitor),
+            Some(previous) => {
+                self.entries
+                    .visit_new_allocations(&previous.entries, ancestor_unique, visitor)
+            }
             None => self.entries.visit_allocations(ancestor_unique, visitor),
         }
     }
@@ -123,7 +124,7 @@ impl CanonicalAspectStateMap {
 }
 
 fn entry_bytes(value: &ContractValidatedAspectValue) -> u128 {
-    value.owned_allocation_capacity_bytes() as u128
+    value.owned_retained_bytes() as u128
 }
 
 impl PartialEq for CanonicalAspectStateMap {
@@ -161,7 +162,7 @@ impl CanonicalAspectStateMap {
     /// Peak incremental construction scratch above independently retained input
     /// and the final persistent nodes when inserting an arbitrary unsorted
     /// stream one entry at a time.
-    pub fn construction_scratch_bytes(entries: usize, _maximum_key_width: usize) -> Option<usize> {
+    pub fn construction_scratch_bytes(entries: usize) -> Option<usize> {
         if entries == 0 {
             return Some(0);
         }

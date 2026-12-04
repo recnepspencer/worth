@@ -54,7 +54,7 @@ pub(super) struct FailOnceIndex;
     schema = ShopFloorSchema,
     context = ShopContext,
     namespace = FAIL_ONCE_NS,
-    scope = FloorId,
+    scope = FloorFactsRow::COL.floor_id,
     managed_index = FailOnceIndex,
     limits = 64
 )]

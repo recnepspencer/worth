@@ -5,9 +5,12 @@ use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInterna
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
 use crate::domain_computation::primary_graph::application_query::observed_source::fact_conversion::SourceFactExpansionControl;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQuerySourceExpectationDenial, WorthQuerySourceExpectationDenialKind,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySourceExpectationDenial,
+        WorthQuerySourceExpectationDenialKind,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 pub trait SourceFactExpansionControlExt<'request, 'authority>: Sized {

@@ -1,9 +1,8 @@
 //! Retire Query's ordinary Bridge and its local alias to Store's assembly.
 use super::conditional_owner::ConditionalOwner;
 use super::{InstalledBridgeCustody, WorthQueryInstalledApplicationBridge};
-use crate::domain_computation::primary_graph::{
-    WorthQueryHomeRetirementDenial as Denial, WorthQueryOperationHomeRetirementProgress as Progress,
-};
+use crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as Denial;
+use crate::domain_computation::primary_graph::WorthQueryOperationHomeRetirementProgress as Progress;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_bridge::facade::{

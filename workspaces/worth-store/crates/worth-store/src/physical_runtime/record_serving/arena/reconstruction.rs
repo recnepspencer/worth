@@ -80,19 +80,8 @@ pub(in crate::physical_runtime) const fn arena_range_budget(index_bytes: u64) ->
     index_bytes.saturating_sub(1024) as usize / 4096
 }
 
-/// The most extent ranges one anchored batch reserves: half the default
-/// 64 KiB index. A batch bounds its record bytes by half a WAL segment, but
-/// many small extents frame far past their bytes (127 small checkpoint extents
-/// framed 67.7 MB for a 64 MiB segment), so a larger index never widens it.
-const MAXIMUM_BATCH_RANGES: usize = 7;
-
-/// The ranges one batch may reserve, which every release leaves free: half the
-/// budget, at most `MAXIMUM_BATCH_RANGES`. Ranges beyond it hold free space.
+/// Retain half the range index for reservations and new arena tails.
+/// Byte admission belongs to the WAL, independently of this memory bound.
 pub(in crate::physical_runtime) const fn batch_range_share(maximum_ranges: usize) -> usize {
-    let half = maximum_ranges / 2;
-    if half < MAXIMUM_BATCH_RANGES {
-        half
-    } else {
-        MAXIMUM_BATCH_RANGES
-    }
+    maximum_ranges / 2
 }

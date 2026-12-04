@@ -201,16 +201,17 @@ impl StructuralWalkObservation {
         let memory = memory::reserve(
             execution,
             context.has_accounting(),
-            u64::try_from(size_of::<Self>() + 2 * size_of::<usize>())
-                .ok()
-                .and_then(|n| {
-                    n.checked_add(
-                        origin
-                            .committed_snapshot()
-                            .map_or(0, |snapshot| snapshot.branch_id().0.len() as u64),
-                    )
-                })
-                .ok_or(Cause::ChargedBytesOverflow)?,
+            u64::try_from(
+                worth_foundational::allocation_layout::arc_bytes::<Self>()
+                    .expect("sized Arc layout"),
+            )
+            .ok()
+            .and_then(|n| {
+                n.checked_add(origin.committed_snapshot().map_or(0, |snapshot| {
+                    snapshot.branch_id().owned_retained_bytes() as u64
+                }))
+            })
+            .ok_or(Cause::ChargedBytesOverflow)?,
         )?;
         Self::checkpoint(context)?;
         if let Some(control) = control {

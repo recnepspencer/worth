@@ -21,9 +21,9 @@ impl OperationHandler<QmsSchema, AssignRoleBinding> for AssignRoleHandler {
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, AssignRoleBinding>,
     ) -> Result<AssignDecision, HandlerFailure<Denial>> {
         let observed = reader
-            .resolve_entity(SiteFacts::site_id(), input.site.clone())
+            .resolve_entity(SiteRow::COL.site_id, input.site.clone())
             .and_then(|site| {
-                let member = reader.resolve_entity(MemberFacts::member_id(), input.member)?;
+                let member = reader.resolve_entity(MemberRow::COL.member_id, input.member)?;
                 Ok(AssignDecision {
                     site: reader.mutation_target(&site)?,
                     member: reader.mutation_target(&member)?,
@@ -45,15 +45,15 @@ impl OperationHandler<QmsSchema, AssignRoleBinding> for AssignRoleHandler {
         let written = writer.projected_entity(&decision.site).and_then(|site| {
             let member = writer.projected_entity(&decision.member)?;
             let grant = writer.create_entity_in_context(&site, RoleGrant::reference(), key)?;
-            writer.initialize_field(&grant, RoleGrantFacts::grant_id(), input.grant.clone())?;
-            writer.initialize_field(&grant, RoleGrantFacts::role(), REVIEW.to_owned())?;
-            writer.initialize_field(&grant, RoleGrantFacts::purpose(), GrantPurpose::Quality)?;
-            writer.initialize_field(&grant, RoleGrantFacts::grant_status(), ACTIVE.to_owned())?;
-            writer.initialize_field(&grant, RoleGrantFacts::valid_from(), always_from())?;
-            writer.initialize_field(&grant, RoleGrantFacts::valid_until(), always_until())?;
-            writer.initialize_field(&grant, RoleGrantFacts::first_day(), first_day())?;
-            writer.initialize_field(&grant, RoleGrantFacts::last_day(), last_day())?;
-            writer.initialize_field(&grant, RoleGrantFacts::amount_limit(), 100_u64)?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.grant_id, input.grant.clone())?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.role, REVIEW.to_owned())?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.purpose, GrantPurpose::Quality)?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.grant_status, ACTIVE.to_owned())?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.valid_from, always_from())?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.valid_until, always_until())?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.first_day, first_day())?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.last_day, last_day())?;
+            writer.initialize_field(&grant, RoleGrantRow::COL.amount_limit, 100_u64)?;
             writer.link(
                 RoleHolder::reference(),
                 format!("{}-holder", input.grant),
@@ -69,7 +69,9 @@ impl OperationHandler<QmsSchema, AssignRoleBinding> for AssignRoleHandler {
         });
         match written {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

@@ -8,11 +8,11 @@ use crate::domain_computation::authorization::{
     WorthQueryOperationScopeBinding, WorthQueryOperationScopeEntityBinding as ScopeEntity,
 };
 use worth_query_execution_lineage::facade::primary_graph::invariant_projection::operation_reader::SharedOwnerRelation;
+use worth_query_execution_lineage::facade::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, WorthQueryCompiledApplicationOperationContracts,
     WorthQuerySharedOwnerManagedIndexRead,
 };
-use crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenial;
 use worth_relational::facade::identity::EntityId;
 
 pub(super) struct DeclaredScopeAuthority {
@@ -28,12 +28,7 @@ impl DeclaredScopeAuthority {
     /// The declared authority for Parent `B`; neither declaration refuses as
     /// the undeclared own-scope target, exactly as before.
     pub(super) fn admit<Schema: ApplicationSchema, Operation, B>(
-        reader: &WorthQueryApplicationOperationInvariantProjectionReader<
-            '_,
-            '_,
-            Schema,
-            Operation,
-        >,
+        reader: &WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
         contracts: &WorthQueryCompiledApplicationOperationContracts,
     ) -> Result<Self, Failure>
     where
@@ -45,9 +40,10 @@ impl DeclaredScopeAuthority {
             .shared_owner_managed_index_reads(&parent)
             .cloned()
             .collect();
-        let own = reader.admit_decision_target(&ApplicationOperationDecisionReadTarget::ManagedIndex {
-            parent,
-        });
+        let own =
+            reader.admit_decision_target(&ApplicationOperationDecisionReadTarget::ManagedIndex {
+                parent,
+            });
         let own = match own {
             Ok(()) => true,
             Err(_) if !peers.is_empty() => false,

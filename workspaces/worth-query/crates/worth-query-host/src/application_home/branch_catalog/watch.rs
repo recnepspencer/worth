@@ -60,13 +60,11 @@ impl BranchCatalogWatch {
         timeout: Duration,
     ) -> Result<Option<BranchCatalogEvent>, BranchDenial> {
         loop {
-            let recorded = self.custody.wait_for_audit(self.seen, timeout)?;
-            if recorded <= self.seen {
+            let Some(audit) = self.custody.wait_for_audit(self.seen, timeout)? else {
                 return Ok(None);
-            }
-            let next = self.custody.audit_after(self.seen, 1)?;
-            self.seen += next.len();
-            if let Some(event) = next.first().and_then(event_of) {
+            };
+            self.seen += 1;
+            if let Some(event) = event_of(&audit) {
                 return Ok(Some(event));
             }
         }
@@ -126,7 +124,9 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             let first = after.map_or(0, |after| after.saturating_add(1));
             let start = usize::try_from(first).unwrap_or(usize::MAX);
             let limit = limit.min(BRANCH_AUDIT_PAGE_MAXIMUM);
-            let page = operation.custody().audit_after(start, limit)?;
+            let page = operation
+                .custody()
+                .audit_after(operation.execution, start, limit)?;
             Ok((page.into_iter().enumerate())
                 .map(|(offset, audit)| WorthQueryBranchAuditEntry {
                     sequence: first + offset as u64,

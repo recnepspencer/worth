@@ -1,4 +1,5 @@
 //! Prepared DATA commitment retains the exact immutable producer envelope.
+use branch::history::commit::original_payload::RelationalOriginalRootCommitEvidence;
 use branch::history::commit::payload_commitment::writer::in_context;
 use branch::history::data::canonical_commit_envelope::authoritative_artifact_encoding::AuthoritativeArtifactEnvelopeRef;
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
@@ -32,9 +33,44 @@ pub struct PreparedOriginalCanonicalPayload {
     canonical_len: usize,
 }
 impl PreparedOriginalCanonicalPayload {
+    /// `original` is the prepared root's evidence for this same `envelope`:
+    /// its tuple already encoded every value the `canonical` field shares, so
+    /// those bytes are spliced rather than serialized a second time.
     pub fn capture(
+        original: &RelationalOriginalRootCommitEvidence,
         envelope: Arc<CanonicalCommitEnvelope>,
         request: &ExecutionRequest<'_, '_>,
+    ) -> Result<Self, RelationalRecoveryStop> {
+        if !Arc::ptr_eq(original.envelope(), &envelope) {
+            return Err(DurabilityError::new(
+                RecoveryFailureClass::CorruptCanonicalArtifact,
+                "prepared root evidence does not own the publication envelope",
+            )
+            .into());
+        }
+        Self::capture_with(envelope, request, |_, staged| {
+            original.write_authoritative_artifact(staged)
+        })
+    }
+
+    /// Checkpoint members carry no prepared root evidence, so their
+    /// `canonical` field is serialized from the envelope.
+    pub fn capture_checkpoint_member(
+        envelope: Arc<CanonicalCommitEnvelope>,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<Self, RelationalRecoveryStop> {
+        Self::capture_with(envelope, request, |envelope, staged| {
+            rmp_serde::encode::write_named(staged, &AuthoritativeArtifactEnvelopeRef::new(envelope))
+        })
+    }
+
+    fn capture_with(
+        envelope: Arc<CanonicalCommitEnvelope>,
+        request: &ExecutionRequest<'_, '_>,
+        write_canonical: impl FnOnce(
+            &CanonicalCommitEnvelope,
+            &mut StagedWrite<'_, FundedWriter<'_, '_, '_>>,
+        ) -> Result<(), rmp_serde::encode::Error>,
     ) -> Result<Self, RelationalRecoveryStop> {
         let (fields, canonical_len, canonical_leaf, inputs_leaf) =
             in_context(request, |context| {
@@ -43,10 +79,13 @@ impl PreparedOriginalCanonicalPayload {
                     .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;
                 envelope.seal_recorded_original_inputs();
                 let mut writer = FundedWriter::new(memory, context);
-                let canonical = write_value(
-                    &mut writer,
-                    &AuthoritativeArtifactEnvelopeRef::new(&envelope),
-                );
+                let canonical = {
+                    let mut staged = StagedWrite::new(&mut writer);
+                    match write_canonical(&envelope, &mut staged) {
+                        Ok(()) => staged.finish().map_err(drop),
+                        Err(_) => Err(()),
+                    }
+                };
                 let canonical_len = writer.len();
                 let encoded = canonical
                     .and_then(|()| write_value(&mut writer, &envelope.recorded_original_inputs()));

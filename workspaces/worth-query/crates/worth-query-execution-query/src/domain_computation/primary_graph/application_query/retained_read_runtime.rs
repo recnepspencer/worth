@@ -46,7 +46,7 @@ where
 {
     pub fn select_application_read_observation(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         observation: &WorthQueryApplicationReadObservation,
     ) -> Result<
         WorthQuerySelectedProductOperation<'_, Schema>,

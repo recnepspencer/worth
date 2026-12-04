@@ -14,7 +14,7 @@ mod domain_computation_primary_graph_provider_committed_dispatch_outbox {
     {
         pub fn observe_committed_dispatch_outbox_by_correlation(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
         ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
             self.inner
@@ -22,7 +22,7 @@ mod domain_computation_primary_graph_provider_committed_dispatch_outbox {
         }
         pub fn observe_committed_dispatch_outbox(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             receipt: &WorthQueryApplicationCommitReceipt,
         ) -> Result<Option<WorthQueryCommittedDispatchOutboxObservation>, Denial> {
             self.inner.observe_committed_dispatch_outbox(phase, receipt)
@@ -64,7 +64,7 @@ mod domain_computation_primary_graph_provider_managed_application_recovery {
         }
         pub fn recover_admitted_unpublished_application_in_advancement<Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             recovery: &WorthQueryProductUnpublishedRecovery,
             admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
             idempotency: WorthQueryApplicationIdempotencyBinding,
@@ -83,7 +83,7 @@ mod domain_computation_primary_graph_provider_managed_application_recovery {
                     idempotency,
                 )
         }
-        pub fn recover_admitted_unpublished_program_source<Operation, Input, Scope>(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, __arg1: &crate::publication_boundary::WorthQueryProgramPublicationAccess, recovery: &WorthQueryProductUnpublishedRecovery, admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>, idempotency: WorthQueryApplicationIdempotencyBinding) -> Result<(WorthQueryManagedApplicationRecoveryOutcome, Option<crate::domain_computation::primary_graph::application_installation::WorthQueryRecoveredProgramOutputSource>), WorthQueryManagedApplicationRecoveryDenial>
+        pub fn recover_admitted_unpublished_program_source<Operation, Input, Scope>(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, __arg1: &crate::publication_boundary::WorthQueryProgramPublicationAccess, recovery: &WorthQueryProductUnpublishedRecovery, admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>, idempotency: WorthQueryApplicationIdempotencyBinding) -> Result<(WorthQueryManagedApplicationRecoveryOutcome, Option<crate::domain_computation::primary_graph::application_installation::WorthQueryRecoveredProgramOutputSource>), WorthQueryManagedApplicationRecoveryDenial>
         where Input: Clone + Send + Sync + 'static,{
             self.inner
                 .recover_admitted_unpublished_program_source::<Operation, Input, Scope>(
@@ -96,7 +96,7 @@ mod domain_computation_primary_graph_provider_managed_application_recovery {
         }
         pub fn recover_admitted_unpublished_source_operation<Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             __arg1: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
             recovery: &WorthQueryProductUnpublishedRecovery,
             admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,

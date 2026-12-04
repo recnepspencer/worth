@@ -4,17 +4,20 @@ use super::{
     ApplicationSchema, WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryInvariantEntityIdentity,
 };
-use crate::domain_computation::primary_graph::{
-    application_contribution::{advancement_denial, QueryRequestExecution},
-    operation_body::PreparedRequirementOperand,
-    HandlerExecutionDenial, WorthQueryAdvancementDenial, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind,
-};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_foundational::expression_api::ExpressionValue;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationBodyRequirementDirection as Direction,
     ApplicationOperationBodyRequirementSource as Operand,
     ApplicationSigningEvidenceSource as Source,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        application_contribution::{advancement_denial, QueryRequestExecution},
+        operation_body::PreparedRequirementOperand,
+        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 };
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
@@ -77,7 +80,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                 .body_scalar_observe(&evidence, &locator, |raw| {
                     let raw = raw.ok_or_else(invalid)?;
                     let bytes = raw
-                        .owned_allocation_capacity_bytes()
+                        .owned_retained_bytes()
                         .checked_mul(8)
                         .and_then(|bytes| u64::try_from(bytes).ok())
                         .ok_or_else(invalid)?;

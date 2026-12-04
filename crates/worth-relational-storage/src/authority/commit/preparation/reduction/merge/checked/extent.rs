@@ -17,7 +17,7 @@ pub fn declaration<K: Ord, T, O>(
             ),
         )?;
         let stream_key_peak = std::cell::Cell::new(0_u64);
-        let stream_bytes = stream.owned_allocation_capacity_bytes(|key, item| {
+        let stream_bytes = stream.owned_retained_bytes(|key, item| {
             stream_key_peak.set(stream_key_peak.get().max(key_clone_bytes(key)));
             let nested = item_bytes(key, item);
             result_payload.set(

@@ -83,9 +83,7 @@ pub(crate) fn record(
             .fold(0_u64, |total, reference| {
                 total.saturating_add(match reference {
                     EntityReference::Existing(_) => 0,
-                    EntityReference::Created(created) => {
-                        created.client_key.owned_allocation_capacity_bytes()
-                    }
+                    EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
                 })
             });
         if key_bytes > recorder.remaining_key_bytes {

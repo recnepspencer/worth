@@ -18,6 +18,10 @@ impl TruthPartitionRole {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub fn owned_retained_bytes(&self) -> usize {
+        crate::allocation_layout::live_vec_bytes::<u8>(self.0.capacity())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -47,23 +51,10 @@ impl AspectBinding {
         }
     }
 
-    /// Heap storage allocated by cloning this binding, excluding its inline value.
-    pub fn clone_allocation_bytes(&self) -> usize {
-        match self {
-            Self::EntityField { field } | Self::RelationField { field } => field.as_str().len(),
-            Self::RelationSourceEndpoint
-            | Self::RelationTargetEndpoint
-            | Self::StructuralRegion
-            | Self::StructuralPartition
-            | Self::StructuralFacet
-            | Self::LifecycleTransition => 0,
-        }
-    }
-
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         match self {
             Self::EntityField { field } | Self::RelationField { field } => {
-                field.owned_allocation_capacity_bytes()
+                field.owned_retained_bytes()
             }
             _ => 0,
         }

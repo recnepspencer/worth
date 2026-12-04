@@ -246,6 +246,17 @@ impl LineageSubsystem {
 }
 
 impl FrozenLineageNaming {
+    /// Stage cleanup on the frozen roots. The ordinary acknowledgement
+    /// installs the result only for unchanged branch mutation stamps.
+    pub fn reclaim_unselected_groups(&mut self, commits: &[CommitId]) -> Result<(), Cause> {
+        for branch in self.branches.values_mut() {
+            if let Some(Ok(groups)) = &mut branch.groups {
+                *groups = groups.reclaim_unselected(commits)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The exact checkpoint store pinned when this capture was frozen, if any.
     pub fn cold_store(&self) -> Option<&PinnedNamingStore> {
         self.cold.as_ref()

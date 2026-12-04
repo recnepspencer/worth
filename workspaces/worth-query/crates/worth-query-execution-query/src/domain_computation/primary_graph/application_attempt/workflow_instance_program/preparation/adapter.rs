@@ -3,7 +3,7 @@ use crate::domain_computation::primary_graph::application_attempt::workflow_phas
 
 impl WorthQueryWorkflowInstanceAdapter {
     pub fn prepare<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &dyn crate::ports::SelectedProductOperationRef<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         published: PublishedWorkflowDefinitionRef,
@@ -41,7 +41,7 @@ impl WorthQueryWorkflowInstanceAdapter {
     /// Prepares a successor on the current target definition.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_migration<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &dyn crate::ports::SelectedProductOperationRef<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         source: PublishedWorkflowInstanceRef,
@@ -84,7 +84,7 @@ impl WorthQueryWorkflowInstanceAdapter {
     /// Prepares a successor for the selected fork copy.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_fork_continuation<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &dyn crate::ports::SelectedProductOperationRef<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         source: PublishedWorkflowInstanceRef,
@@ -126,7 +126,7 @@ impl WorthQueryWorkflowInstanceAdapter {
 
     /// Prepares cancellation on the selected branch.
     pub fn prepare_cancellation<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &dyn crate::ports::SelectedProductOperationRef<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,

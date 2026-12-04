@@ -15,14 +15,10 @@ impl QueryObligationHistory {
             return Ok(());
         };
         let driver = self.lock_publication()?;
-        // Drain any prior interrupted publication first: if an earlier stopped
-        // caller proved no-effect, `finish_pending` has already acknowledged it
-        // and cleared `journal.pending`, so this healthy caller can proceed to
-        // publish `row`.
-        match driver.finish_pending(medium.as_ref(), request) {
-            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
-            Err(cause) => return Err(cause),
-        }
+        driver.settle_branch_prefix(request)?;
+        let row = externalize(medium.as_ref(), request, vec![row])?
+            .pop()
+            .expect("one retained output");
         if self.state().journal.as_ref().is_some_and(|journal| {
             ledger_inspect::output(&journal.ledger)
                 .accepted
@@ -38,9 +34,10 @@ impl QueryObligationHistory {
                             && existing.commit.ordinal() > row.commit.ordinal())
                 })
         }) {
-            return Ok(());
+            return driver.reconcile_accepted_output_blobs(request);
         }
-        driver.publish(medium.as_ref(), row, request)
+        driver.publish(medium.as_ref(), row, request)?;
+        driver.reconcile_accepted_output_blobs(request)
     }
     /// Commit one original World publication's accepted rows in one frame.
     pub fn record_accepted_output_group(
@@ -69,10 +66,8 @@ impl QueryObligationHistory {
         let Some(medium) = self.medium.get() else {
             return Ok(());
         };
-        match driver.finish_pending(medium.as_ref(), request) {
-            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
-            Err(cause) => return Err(cause),
-        }
+        driver.settle_branch_prefix(request)?;
+        let rows = externalize(medium.as_ref(), request, rows)?;
         let already_known = self.state().journal.as_ref().is_some_and(|journal| {
             let output = ledger_inspect::output(&journal.ledger);
             !rows.is_empty()
@@ -94,13 +89,14 @@ impl QueryObligationHistory {
                 })
         });
         if already_known {
-            return Ok(());
+            return driver.reconcile_accepted_output_blobs(request);
         }
         driver.publish(
             medium.as_ref(),
             QueryObligationRecord::AcceptedOutputGroup(rows),
             request,
-        )
+        )?;
+        driver.reconcile_accepted_output_blobs(request)
     }
 
     /// Persist the whole group's recovery material before its World movement.
@@ -136,6 +132,8 @@ impl QueryObligationHistory {
             .medium
             .get()
             .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        driver.settle_branch_prefix(request)?;
+        let rows = externalize(medium.as_ref(), request, rows)?;
         driver.publish(
             medium.as_ref(),
             QueryObligationRecord::PreparedSettlementOutputs(rows),
@@ -159,36 +157,27 @@ impl QueryObligationHistory {
         }) else {
             return Ok(());
         };
-        let is_prepared = || {
-            self.state().journal.as_ref().is_some_and(|journal| {
-                ledger_inspect::output(&journal.ledger)
-                    .prepared_settlements
-                    .contains_key(&commit)
-            })
-        };
-        if !is_prepared() {
+        let Some(medium) = self.medium.get() else {
             return Ok(());
-        }
-        let medium = self
-            .medium
-            .get()
-            .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        };
         let driver = self.lock_publication()?;
-        match driver.finish_pending(medium.as_ref(), request) {
-            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
-            Err(cause) => return Err(cause),
-        }
-        if is_prepared() {
+        driver.settle_branch_prefix(request)?;
+        let is_prepared = self.state().journal.as_ref().is_some_and(|journal| {
+            ledger_inspect::output(&journal.ledger)
+                .prepared_settlements
+                .contains_key(&commit)
+        });
+        if is_prepared {
             driver.publish(
                 medium.as_ref(),
                 QueryObligationRecord::DischargedSettlementOutputs(commit),
                 request,
             )?;
         }
-        Ok(())
+        driver.reconcile_accepted_output_blobs(request)
     }
 
-    pub fn prepared_settlement_outputs(&self) -> Vec<Vec<QueryAcceptedOutputRecord>> {
+    pub fn prepared_settlement_outputs(&self) -> Vec<Vec<QueryAcceptedOutputReference>> {
         self.state()
             .journal
             .as_ref()
@@ -202,7 +191,7 @@ impl QueryObligationHistory {
             .unwrap_or_default()
     }
 
-    pub fn accepted_outputs(&self) -> Vec<QueryAcceptedOutputRecord> {
+    pub fn accepted_outputs(&self) -> Vec<QueryAcceptedOutputReference> {
         self.state()
             .journal
             .as_ref()
@@ -215,4 +204,67 @@ impl QueryObligationHistory {
             })
             .unwrap_or_default()
     }
+
+    /// Read one retained output from the Store's selected blob membership.
+    pub fn open_accepted_output(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        row: QueryAcceptedOutputReference,
+    ) -> Result<QueryAcceptedOutputRecord, QueryObligationDenial> {
+        let medium = self
+            .medium
+            .get()
+            .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        row.try_map_payload(|blob| medium.read_output_blob(request, blob))
+    }
+}
+
+impl QueryObligationPublication<'_> {
+    /// Reconcile only after the previous publication settled or the complete
+    /// durable journal has folded during cold admission.
+    pub fn reconcile_accepted_output_blobs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), QueryObligationDenial> {
+        let Some(medium) = self.history().medium.get() else {
+            return Ok(());
+        };
+        let retained = {
+            let state = self.history().state();
+            let journal = state
+                .journal
+                .as_ref()
+                .ok_or(QueryObligationDenial::SupportUnavailable)?;
+            if journal.pending.is_some() || !journal.staged.is_empty() {
+                return Err(QueryObligationDenial::PublicationPending);
+            }
+            journal.ledger.output_blob_references()
+        };
+        medium.reconcile_output_blobs(request, &retained)
+    }
+}
+
+fn externalize(
+    medium: &dyn QueryObligationsMedium,
+    request: &ExecutionRequest<'_, '_>,
+    rows: Vec<QueryAcceptedOutputRecord>,
+) -> Result<Vec<QueryAcceptedOutputReference>, QueryObligationDenial> {
+    let mut payloads = Vec::with_capacity(rows.len());
+    let rows = rows
+        .into_iter()
+        .map(|row| {
+            row.try_map_payload(|bytes| {
+                payloads.push(bytes);
+                Ok(())
+            })
+        })
+        .collect::<Result<Vec<_>, QueryObligationDenial>>()?;
+    let blobs = medium.retain_output_blobs(request, payloads)?;
+    if rows.len() != blobs.len() {
+        return Err(QueryObligationDenial::ObligationSubjectMismatch);
+    }
+    rows.into_iter()
+        .zip(blobs)
+        .map(|(row, blob)| row.try_map_payload(|()| Ok(blob)))
+        .collect()
 }

@@ -1,5 +1,7 @@
 //! A Home whose parts carry stable names and whose owner governs its branches.
 mod actions;
+mod archive_meter;
+pub(crate) mod cold_readmission;
 mod groups;
 mod history_refusal;
 mod index_loss;
@@ -14,6 +16,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use actions::{EditPartBinding, PartEdited, PartEditor, Piece};
+use archive_meter::{
+    Meter, MeterEditor, MeterSet, ReadMeterBinding, ReadMeterQuery, SetMeterBinding,
+};
 use groups::{
     part_value_filter, Assembly, ReadFilteredPartBinding, ReadFilteredPartQuery,
     ReadPlainPartBinding, ReadPlainPartQuery,
@@ -59,7 +64,7 @@ pub struct PartSchema;
     fragment,
     name = "branch_merge_naming",
     bindings = Codecs,
-    members(Owner, Mapping, Part)
+    members(Owner, Mapping, Part, Meter)
 )]
 pub struct Records;
 
@@ -122,14 +127,14 @@ pub struct PartLink;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, unique, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -138,7 +143,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = PartFacts, fragment = Records, entity = Part, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = PartFacts, fragment = Records, entity = Part)]
 pub struct PartRow {
     #[worth_query(equality, unique, read_only)]
     pub part_number: String,
@@ -151,10 +156,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in PartSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(PARTS, idempotency),
@@ -165,9 +170,9 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, WorthQueryRow)]
 #[worth_query(schema = PartSchema, root = Part, namespace = PARTS, member)]
 pub struct PartView {
-    #[worth_query(field = PartNumber)]
+    #[worth_query(field = PartRow::COL.part_number)]
     pub part_number: String,
-    #[worth_query(field = Value)]
+    #[worth_query(field = PartRow::COL.value)]
     pub value: u64,
     #[worth_query(name)]
     pub name: WorthQueryName<Part>,
@@ -178,7 +183,7 @@ pub struct PartView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = PartView, root = Part, scope = PartNumber, limits = 1,
+    result = PartView, root = Part, scope = PartRow::COL.part_number, limits = 1,
 )]
 pub struct ReadPart {
     #[worth_query(scope)]
@@ -245,6 +250,8 @@ worth_query_application_program! {
             definition: ReadFilteredPartQuery::definition().where_filter(part_value_filter());
         };
         action edit(EditPartBinding, PartEdited, PartEditor) as EditPartAction {};
+        action set_meter(SetMeterBinding, MeterSet, MeterEditor) as SetMeterAction {};
+        query(ReadMeterBinding) { definition: ReadMeterQuery::definition(); };
     }
 }
 
@@ -268,7 +275,7 @@ impl worth_query_host::InstallableProgram for PartProgram {
             WorthQueryEligibilityQuestion::new(
                 Desktop,
                 GovernBranches::reference(),
-                OwnerFacts::owner_id(),
+                OwnerRow::COL.owner_id,
                 1,
             ),
         ))
@@ -279,7 +286,7 @@ impl worth_query_host::InstallableProgram for PartProgram {
             WorthQueryEligibilityQuestion::new(
                 Desktop,
                 GovernBranches::reference(),
-                OwnerFacts::owner_id(),
+                OwnerRow::COL.owner_id,
                 1,
             )
         };
@@ -287,13 +294,14 @@ impl worth_query_host::InstallableProgram for PartProgram {
             BranchAuthorization::reading(WorthQueryEligibilityQuestion::new(
                 Desktop,
                 ReadBranches::reference(),
-                OwnerFacts::owner_id(),
+                OwnerRow::COL.owner_id,
                 1,
             ))
             .creating(governs())
+            .deleting(governs())
             .merging(governs())
             .disclosing(numbered(), governs())
-            .reaching(PartFacts::part_number(), |number: String| {
+            .reaching(PartRow::COL.part_number, |number: String| {
                 let owner = if matches!(number.as_str(), "parent-1" | "chain-0-3") {
                     1
                 } else {
@@ -302,7 +310,7 @@ impl worth_query_host::InstallableProgram for PartProgram {
                 WorthQueryEligibilityQuestion::new(
                     Desktop,
                     GovernBranches::reference(),
-                    OwnerFacts::owner_id(),
+                    OwnerRow::COL.owner_id,
                     owner,
                 )
             }),
@@ -314,19 +322,19 @@ impl worth_query_host::InstallableProgram for PartProgram {
 fn numbered() -> DisclosureScope<PartSchema> {
     DisclosureScope::new()
         .entity(Part::reference())
-        .column(PartFacts::part_number())
+        .column(PartRow::COL.part_number)
 }
 
 fn identity(name: &str) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(PartIssuer, name).unwrap()
 }
 
-fn open(
+pub(crate) fn open(
     path: Option<&Path>,
     clock: &WorthQueryAdmissionClock,
 ) -> WorthQueryApplicationHome<PartSchema, PartProgram> {
     let build = ApplicationBuildIdentity::parse("4a4a4a4a-4a4a-4a4a-8a4a-4a4a4a4a4a4b").unwrap();
-    let config = WorthQueryHomeConfig::new(build, (PartRuntime::new(PartEditor),))
+    let config = WorthQueryHomeConfig::new(build, (PartRuntime::new(PartEditor, MeterEditor),))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| {
             let binding = installed

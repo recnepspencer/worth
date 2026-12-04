@@ -51,7 +51,7 @@ where
     /// runtimes would hold a live handle for the same commit (R8.28).
     pub fn mint_recovery_handle(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Result<WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial> {
         ensure_receipt_belongs_to_runtime(
@@ -76,7 +76,7 @@ where
     /// cleanup. Recovered data and descriptive cleanup copies open no door.
     pub fn mint_cleanup_recovery_handle(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         cleanup: &crate::domain_computation::primary_graph::WorthQueryApplicationManagedCleanupReceipt,
     ) -> Result<WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial> {
         use crate::domain_computation::primary_graph::WorthQueryCleanupDispatchPosture as Posture;

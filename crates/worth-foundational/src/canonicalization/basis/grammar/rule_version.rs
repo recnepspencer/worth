@@ -2,7 +2,7 @@
 pub struct CanonicalizationRuleVersion(String);
 
 impl CanonicalizationRuleVersion {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         self.0.capacity()
     }
 

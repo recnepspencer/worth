@@ -7,7 +7,6 @@ use worth_query_declaration::facade::{
 };
 
 mod admission;
-mod bounds;
 mod capture;
 pub mod capture_plan;
 mod cursor;
@@ -22,16 +21,12 @@ mod transition;
 
 pub use admission::admit_metadata;
 pub use admission::HistoryMetadataAdmission;
-pub use bounds::WorthQueryApplicationHistoryCaptureLimits;
 pub use capture::prepare_capture;
 pub use capture::WorthQueryCapturedApplicationHistorySubjects;
 pub use capture_plan::WorthQueryAdmittedApplicationHistoryCapture;
 pub use cursor::WorthQueryApplicationHistoryCursor;
 pub use denial::WorthQueryApplicationHistoryDenial;
-pub use page::{
-    WorthQueryApplicationHistoryEntry, WorthQueryApplicationHistoryPage,
-    WorthQueryApplicationHistoryPageLimits,
-};
+pub use page::{WorthQueryApplicationHistoryEntry, WorthQueryApplicationHistoryPage};
 pub use reference::occurrence_reference;
 
 pub type SubjectRead<Schema, History> =

@@ -61,7 +61,7 @@ impl IndexRoutingCache {
                     >(entries)
                     .map_err(|_| Denial::WorkBudgetExceeded)?
                     .checked_add(
-                        (std::mem::size_of::<RoutingSnapshot>() + 2 * std::mem::size_of::<usize>())
+                        (worth_foundational::allocation_layout::arc_bytes::<RoutingSnapshot>().expect("sized Arc layout"))
                             as u64,
                     )
                     .ok_or(Denial::WorkBudgetExceeded)?;

@@ -1,8 +1,7 @@
 //! Preserve original whole canonical frames and their exact paired wire inventory.
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use super::source::OriginalCanonicalCommit;
-use crate::durability::checkpoint_history::inventory::CanonicalCheckpointMember;
 use crate::durability::checkpoint_history::inventory::CanonicalCheckpointMembers;
+use crate::durability::checkpoint_history::payload;
 use crate::durability::checkpoint_history::publication::CanonicalCheckpointPublication;
 use crate::durability::data::*;
 use branch::history::commit::envelope_residency::RelationalCommitEnvelopeResidency;
@@ -11,6 +10,7 @@ use contracts::publication::patch::data::patch_position::PatchStreamPosition;
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
 use worth_relational_branch::internal_port as branch;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 use RelationalNativeCheckpointCaptureDenial as Denial;
@@ -63,16 +63,14 @@ impl CanonicalOutput {
         let mut cells = ExecutionOrderedMap::default();
         if let Some(prior) = prior {
             for entry in prior.canonical_members.entries() {
-                rows.push(*entry);
-                members
-                    .insert_cloned_native_for_request(
-                        &entry.member,
-                        &RelationalCheckpointMember::Carried {
-                            locator: entry.member,
-                        },
-                        *request,
-                    )
-                    .map_err(map_stop)?;
+                rows.push(entry.clone());
+                for &locator in entry.physical_members() {
+                    payload::insert(
+                        members,
+                        &RelationalCheckpointMember::Carried { locator },
+                        request,
+                    )?;
+                }
             }
         }
         for artifact in artifacts {
@@ -87,28 +85,12 @@ impl CanonicalOutput {
         for original in commits {
             contracts::execution::request_custody::check_request(request)
                 .map_err(Denial::Request)?;
-            let bytes = &original.original_frame;
-            let member =
-                worth_relational_storage::internal_port::storage::data::member_frame::locator(
-                    bytes.bytes(),
-                );
-            rows.push(CanonicalCheckpointMember {
-                position: original.position,
-                member,
-            });
-            if members.get(&member).is_some() {
-                return Err(Denial::OriginalAuthorityUnavailable);
-            }
-            members
-                .insert_cloned_native_for_request(
-                    &member,
-                    &RelationalCheckpointMember::New {
-                        locator: member,
-                        bytes: bytes.clone(),
-                    },
-                    *request,
-                )
-                .map_err(map_stop)?;
+            rows.push(payload::capture(
+                original.position,
+                original.original_frame.clone(),
+                members,
+                request,
+            )?);
         }
         Ok(Self {
             rows: index,

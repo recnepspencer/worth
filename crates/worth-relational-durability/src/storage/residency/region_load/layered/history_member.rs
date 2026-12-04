@@ -9,7 +9,31 @@ use super::*;
 use worth_relational_storage::internal_port::storage::data::history_member_directory::{
     RelationalCheckpointHistoryDependency, RelationalHistoryMemberDirectory,
 };
-use worth_relational_storage::internal_port::storage::data::partition_checkpoint_image::VersionedEntityMetadataImage;
+use worth_relational_storage::internal_port::storage::data::partition_checkpoint_image::{
+    VersionedEntityMetadataImage, VersionedRelationMetadataImage,
+};
+use worth_relational_storage::internal_port::storage::residency::region_image::history_incidence::HistoryIncidence;
+
+type Superseded<T> = Vec<(u64, Vec<T>)>;
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub(super) struct SupersededRows {
+    pub(super) entities: Superseded<VersionedEntityMetadataImage>,
+    pub(super) relations: Superseded<VersionedRelationMetadataImage>,
+}
+
+impl SupersededRows {
+    pub(super) fn append(&mut self, other: &mut Self) {
+        self.entities.append(&mut other.entities);
+        self.relations.append(&mut other.relations);
+    }
+}
+
+pub(super) struct HistoryEdit {
+    pub(super) superseded: SupersededRows,
+    pub(super) created: (usize, usize),
+    pub(super) incidence: HistoryIncidence,
+}
 
 type Source = Arc<dyn worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableColdSource>;
 type Locator =
@@ -28,8 +52,9 @@ struct HistoryRecipe {
         worth_relational_contracts::internal_port::identity::data::primitives::PartitionId,
     schema_carrier_digest: [u8; 32],
     rows: (usize, usize),
-    superseded: Vec<(u64, Vec<VersionedEntityMetadataImage>)>,
-    created_rows: usize,
+    superseded: SupersededRows,
+    created: (usize, usize),
+    incidence: HistoryIncidence,
     resident: u64,
 }
 
@@ -54,22 +79,17 @@ impl HistoryRecipe {
         if (image.entities.len(), image.relations.len()) != self.rows {
             return Err(Cause::IntegrityMismatch);
         }
-        // Created rows first: a later edit may supersede a row an earlier
-        // edit created, at an index past the base member's rows.
-        image
-            .entities
-            .extend((0..self.created_rows).map(|_| RegionHistoryRow {
-                prefix: None,
-                earlier: Vec::new(),
-            }));
-        for (row, versions) in &self.superseded {
-            usize::try_from(*row)
-                .ok()
-                .and_then(|row| image.entities.get_mut(row))
-                .ok_or(Cause::Damaged)?
-                .earlier
-                .extend(versions.iter().cloned());
-        }
+        extend_rows(
+            &mut image.entities,
+            self.created.0,
+            &self.superseded.entities,
+        )?;
+        extend_rows(
+            &mut image.relations,
+            self.created.1,
+            &self.superseded.relations,
+        )?;
+        self.incidence.apply(&mut image)?;
         Ok(image)
     }
 
@@ -87,6 +107,27 @@ impl HistoryRecipe {
             image,
         )
     }
+}
+
+fn extend_rows<T: Clone>(
+    rows: &mut Vec<RegionHistoryRow<T>>,
+    created: usize,
+    superseded: &Superseded<T>,
+) -> Result<(), Cause> {
+    // The carried edits may supersede a row created after the durable base.
+    rows.extend((0..created).map(|_| RegionHistoryRow {
+        prefix: None,
+        earlier: Vec::new(),
+    }));
+    for (row, versions) in superseded {
+        usize::try_from(*row)
+            .ok()
+            .and_then(|row| rows.get_mut(row))
+            .ok_or(Cause::Damaged)?
+            .earlier
+            .extend(versions.iter().cloned());
+    }
+    Ok(())
 }
 
 impl DerivedMember for HistoryRecipe {
@@ -114,14 +155,13 @@ pub(super) fn edit(
     lane: &ReconstructionLane<'_>,
     cold: &RelationalColdRegion,
     source: &Source,
-    superseded: Vec<(u64, Vec<VersionedEntityMetadataImage>)>,
-    created_rows: usize,
+    edit: HistoryEdit,
     previous: Option<&OverlayMember>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     limit: u64,
 ) -> Result<EditedHistory, Failure> {
     let damaged = |cause| Failure::from(unavailable(cold, cause));
-    let resident = rmp_serde::to_vec(&superseded)
+    let resident = rmp_serde::to_vec(&(&edit.superseded, &edit.incidence))
         .map_err(|_| damaged(Cause::Damaged))?
         .len() as u64;
     // A base member that is itself a recipe composes: the new recipe still
@@ -130,6 +170,16 @@ pub(super) fn edit(
         OverlayMember::Derived(recipe) => recipe.as_any().downcast_ref::<HistoryRecipe>(),
         OverlayMember::Bytes(_) => None,
     });
+    let mut superseded = earlier
+        .map(|earlier| earlier.superseded.clone())
+        .unwrap_or_default();
+    let mut edit = edit;
+    superseded.append(&mut edit.superseded);
+    let mut incidence = earlier
+        .map(|earlier| earlier.incidence.clone())
+        .unwrap_or_default();
+    incidence.extend(edit.incidence);
+    let (earlier_entities, earlier_relations) = earlier.map_or((0, 0), |earlier| earlier.created);
     let recipe = HistoryRecipe {
         base: earlier.map_or(cold.history, |earlier| earlier.base),
         partition_id: cold.partition_id,
@@ -137,13 +187,12 @@ pub(super) fn edit(
         rows: earlier.map_or((cold.entity_slots, cold.relation_slots), |earlier| {
             earlier.rows
         }),
-        superseded: earlier
-            .map(|earlier| earlier.superseded.clone())
-            .unwrap_or_default()
-            .into_iter()
-            .chain(superseded)
-            .collect(),
-        created_rows: earlier.map_or(0, |earlier| earlier.created_rows) + created_rows,
+        superseded,
+        created: (
+            earlier_entities + edit.created.0,
+            earlier_relations + edit.created.1,
+        ),
+        incidence,
         resident: resident
             + earlier.map_or(0, |earlier| earlier.resident)
             + std::mem::size_of::<HistoryRecipe>() as u64,

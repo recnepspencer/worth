@@ -19,10 +19,8 @@ use crate::domain_computation::primary_graph::application_attempt::{
     ManagedSourceRead, SourceReadAuthorization, WorthQueryApplicationObservedFact,
     WorthQueryApplicationOutputCorrespondence,
 };
-use crate::domain_computation::primary_graph::application_output_demand::settlement::{
-    SettlementProducerIdentity, SettlementReceiptCustody, WorthQueryOutputDemandSettlement,
-    WorthQueryOutputSettlementPosture,
-};
+use crate::domain_computation::primary_graph::application_output_demand::settlement::{SettlementProducerIdentity, SettlementReceiptCustody, WorthQueryOutputDemandSettlement};
+use crate::domain_computation::primary_graph::application_attempt::output_settlement_posture::WorthQueryOutputSettlementPosture;
 use crate::domain_computation::primary_graph::application_output_demand::{
     WorthQueryOutputReadinessDeliveryEvidence, WorthQueryRestoredAcceptedOutput,
 };

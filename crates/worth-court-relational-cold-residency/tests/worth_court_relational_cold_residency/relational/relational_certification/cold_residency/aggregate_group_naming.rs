@@ -1,6 +1,7 @@
 //! Automatic graph partition naming through publication and external recovery.
 mod fixture;
 mod read_denials;
+mod replacement_retention;
 mod rule_reads;
 mod schema;
 

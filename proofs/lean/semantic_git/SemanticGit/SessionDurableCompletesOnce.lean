@@ -17,16 +17,16 @@ authors (`HomeReviewEntry.authors`, opened with its proposer). Dual control
 reads that set: an approver must be none of them. No phase, revision or
 settlement depends on it, so this model abstracts it.
 
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:116-140 sha256:88247634c7fb09541dea514f953e604b08dbc7f431224254426fd42d75c24336
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:184-228 sha256:734c652833ee6c33c1b56006fcc929f9491db67401b2ca7d0a33cf5c0885cf41
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:229-244 sha256:1f159a43f15413bcba24ccfb91766b5fb47e9f383b8d17ca5a13d862436317d1
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:245-247 sha256:24ae8d8f6a3d357d72dee981b806d37ae2aad19d5f1d70d1d3284d9d314488e2
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:313-341 sha256:df06822a9390578ddc1297ac87f034acd7eb35af9c3d6cc2772b4ec43c3b98f4
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:129-153 sha256:88247634c7fb09541dea514f953e604b08dbc7f431224254426fd42d75c24336
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:197-241 sha256:41a4860b90efd74483307eff4ede9a4727a5d21fb9476e88db82d4d3fd870d8a
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:242-257 sha256:8d2acb2eac00bd6c36b9730a1918e80bad0be2f28d4bd82aa0f6a7292be31236
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:258-260 sha256:24ae8d8f6a3d357d72dee981b806d37ae2aad19d5f1d70d1d3284d9d314488e2
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:326-354 sha256:df06822a9390578ddc1297ac87f034acd7eb35af9c3d6cc2772b4ec43c3b98f4
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/session_state/mod.rs:66-125 sha256:ba1abc45fcbb905fcf4e089c8f266e5e90ae2fd556520948a69f85b4f3ac3d7d
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:43-94 sha256:40f140ca4bd4da51ec3486e9d0de20c2f44d02e280063e8a579270f604d17b59
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:117-145 sha256:c6a9e80c76d23e1719c138bf4d3a65738e3324e85792d2dbb9f7883455518440
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:195-220 sha256:f6c2c97cd9baa4fec47326e833f1ca0b0299231452f712e8adb0def0a0c68e54
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:222-296 sha256:51ad630e20c4aa9af2b3f599f3541c8b0a5e27ec2dc46901df3d2b0ef12ee266
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:222-294 sha256:dc415e98acd0b331e4fa5cb7317c8919aa14222d866b0c04dbeb11f858e4c8f0
 -/
 
 namespace SemanticGit.SessionDurableCompletesOnce

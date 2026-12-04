@@ -1,19 +1,25 @@
 //! Retrospective complete-tree qualification with genuine read-origin provenance.
-use super::{WorthQueryOutputDemandSettlement, WorthQueryOutputSettlementPosture};
 use crate::discovery_boundary::discovery_currentness::{
     WorthQueryRequiredSetCurrentnessDenial, WorthQueryRetainedQueryDependencies,
 };
 use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationReadObservation, WorthQueryOutputDemandDenial,
-    WorthQueryOutputDemandDenialKind, WorthQuerySelectedProductOperation,
-};
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::CompositeCommitIdentity;
+use {
+    super::WorthQueryOutputDemandSettlement,
+    worth_query_execution_lineage::facade::output_settlement_posture::WorthQueryOutputSettlementPosture,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationReadObservation, WorthQueryOutputDemandDenial,
+        WorthQueryOutputDemandDenialKind, WorthQuerySelectedProductOperation,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 /// The original read tree was qualified at one exact immutable output basis.
 /// Source provenance does not assert that every producer executed or consumed

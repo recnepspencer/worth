@@ -88,8 +88,7 @@ fn extras_sharing_one_aspect_map_contribute_shared_backing_once_matching_allocat
             .retained_storage_bytes()
             .unwrap()
             .checked_sub(
-                struct_contract.owned_allocation_capacity_bytes()
-                    + scalar_contract.owned_allocation_capacity_bytes(),
+                struct_contract.owned_retained_bytes() + scalar_contract.owned_retained_bytes(),
             )
             .unwrap() as u64;
         crate::storage::substrate::visit_foundational_value_backing(

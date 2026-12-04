@@ -6,16 +6,35 @@ use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CanonicalCheckpointMember {
     pub(crate) position: PatchStreamPosition,
     pub(crate) member: RelationalDurableMemberLocator,
+    pub(super) parts: Option<Arc<[RelationalDurableMemberLocator]>>,
+    #[serde(skip)]
+    pub(super) parts_memory: Option<Arc<ExecutionMemoryReservation>>,
 }
+
+impl PartialEq for CanonicalCheckpointMember {
+    fn eq(&self, other: &Self) -> bool {
+        self.position == other.position && self.member == other.member && self.parts == other.parts
+    }
+}
+impl Eq for CanonicalCheckpointMember {}
+
+impl CanonicalCheckpointMember {
+    pub(crate) fn physical_members(&self) -> &[RelationalDurableMemberLocator] {
+        self.parts
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(&self.member))
+    }
+}
+
 #[derive(Debug)]
 struct Backing {
     entries: Box<[CanonicalCheckpointMember]>,
-    _memory: Option<ExecutionMemoryReservation>,
+    _memory: Option<Arc<ExecutionMemoryReservation>>,
 }
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CanonicalCheckpointMembers(Option<Arc<Backing>>);
@@ -26,22 +45,18 @@ impl CanonicalCheckpointMembers {
     pub(crate) fn member(
         &self,
         position: PatchStreamPosition,
-    ) -> Option<RelationalDurableMemberLocator> {
+    ) -> Option<&CanonicalCheckpointMember> {
         let offset = usize::try_from(position.0.checked_sub(1)?).ok()?;
         self.entries()
             .get(offset)
             .filter(|row| row.position == position)
-            .map(|row| row.member)
     }
     pub(crate) fn allocation_bytes(count: usize) -> Option<u64> {
         if count == 0 {
             return Some(0);
         }
-        let control = Layout::new::<(usize, usize)>()
-            .extend(Layout::new::<Backing>())
-            .ok()?
-            .0
-            .pad_to_align();
+        let control =
+            worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>()).ok()?;
         u64::try_from(
             control.size().checked_add(
                 Layout::array::<CanonicalCheckpointMember>(count)
@@ -78,7 +93,7 @@ impl CanonicalCheckpointMembers {
         }
         Self(Some(Arc::new(Backing {
             entries: entries.into_boxed_slice(),
-            _memory: memory,
+            _memory: memory.map(Arc::new),
         })))
     }
     pub(crate) fn attach(
@@ -91,6 +106,12 @@ impl CanonicalCheckpointMembers {
         let Some(owner) = Arc::get_mut(owner).filter(|owner| owner._memory.is_none()) else {
             return Err(memory);
         };
+        let memory = memory.map(Arc::new);
+        for row in &mut owner.entries {
+            if row.parts.is_some() {
+                row.parts_memory = memory.clone();
+            }
+        }
         owner._memory = memory;
         Ok(())
     }
@@ -155,12 +176,21 @@ pub(crate) fn validate(
     if rows.len() as u64 != manifest.commits.count {
         return Err(malformed().into());
     }
-    let scratch = std::alloc::Layout::array::<RelationalDurableMemberLocator>(rows.len())
-        .map_err(|_| malformed())?;
+    let physical_count = rows
+        .iter()
+        .map(|row| row.physical_members().len())
+        .sum::<usize>();
+    let scratch = std::alloc::Layout::array::<RelationalDurableMemberLocator>(
+        physical_count
+            .checked_add(rows.len())
+            .ok_or_else(malformed)?,
+    )
+    .map_err(|_| malformed())?;
     let _memory = request
         .reserve_retained_memory(scratch.size() as u64)
         .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;
-    let mut members = Vec::with_capacity(rows.len());
+    let mut members = Vec::with_capacity(physical_count);
+    let mut originals = Vec::with_capacity(rows.len());
     for (ordinal, row) in rows.iter().enumerate() {
         request
             .consult()
@@ -168,12 +198,26 @@ pub(crate) fn validate(
         if row.position.0 != ordinal as u64 + 1 || row.member.length < 66 {
             return Err(malformed().into());
         }
-        members.push(row.member);
+        if let Some(parts) = &row.parts {
+            let total = parts
+                .iter()
+                .try_fold(0u64, |sum, part| sum.checked_add(part.length));
+            if parts.len() < 2
+                || parts.iter().any(|part| part.length == 0)
+                || total != Some(row.member.length)
+            {
+                return Err(malformed().into());
+            }
+        }
+        originals.push(row.member);
+        members.extend_from_slice(row.physical_members());
     }
-    members.sort_unstable();
-    if members.windows(2).any(|pair| pair[0] == pair[1]) {
+    originals.sort_unstable();
+    if originals.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(malformed().into());
     }
+    members.sort_unstable();
+    members.dedup();
     let canonical = |member| members.binary_search(&member).is_ok();
     if canonical(manifest.derived_indexes)
         || manifest.managed_indexes.is_some_and(canonical)
@@ -219,6 +263,7 @@ pub(crate) fn prepare_decode(
     use contracts::durability::canonical_commit_artifact::readmission_refusal::RelationalCanonicalCommitArtifactRefusal as Refusal;
     let mut roster = None;
     let mut manifest_seen = false;
+    let mut parts = 0_u64;
     let scanned = BorrowedPayload(payload).fields(request, |name, value| {
         if name == "manifest" {
             if manifest_seen {
@@ -234,7 +279,18 @@ pub(crate) fn prepare_decode(
                             detail: "duplicate canonical member inventory".into(),
                         });
                     }
-                    roster = Some(value.elements(request, |_| Ok(()))?);
+                    roster = Some(value.elements(request, |row| {
+                        let chunks = row.field("parts", request)?;
+                        if !chunks.is_none() {
+                            let count = chunks.elements(request, |_| Ok(()))?;
+                            let cost = worth_foundational::allocation_layout::arc_slice_bytes::<RelationalDurableMemberLocator>(count)
+                                .and_then(|bytes| u64::try_from(bytes).ok())
+                                .ok_or(Refusal::Request(contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow))?;
+                            parts = parts.checked_add(cost).ok_or(Refusal::Request(
+                                contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow))?;
+                        }
+                        Ok(())
+                    })?);
                 }
                 Ok(())
             })?;
@@ -255,7 +311,21 @@ pub(crate) fn prepare_decode(
             "canonical member inventory is required",
         )
     })?;
-    CanonicalCheckpointMembers::reserve(count, request).map_err(RelationalRecoveryStop::Request)
+    if count == 0 {
+        return CanonicalCheckpointMembers::reserve(count, request)
+            .map_err(RelationalRecoveryStop::Request);
+    }
+    let overflow = || {
+        RelationalRecoveryStop::Request(
+            contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow,
+        )
+    };
+    let bytes = CanonicalCheckpointMembers::allocation_bytes(count)
+        .and_then(|bytes| bytes.checked_add(parts))
+        .ok_or_else(overflow)?;
+    request
+        .reserve_retained_memory(bytes)
+        .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! Scheduling custody from an output the producer actually consumed.
 use super::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead;
+use crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead;
 use std::sync::Arc;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 

@@ -36,7 +36,7 @@ impl Entry {
                     projection.parent_path() == "root" && projection.result_path() == path
                 })
                 .ok_or(ManagedIndexSourcePreparationDenial::ForeignSource)?;
-            allocation.claim(execution, value.owned_allocation_capacity_bytes() as u64)?;
+            allocation.claim(execution, value.owned_retained_bytes() as u64)?;
             fields.push(
                 Field::source(projection, value.clone(), None)
                     .map_err(ManagedIndexSourcePreparationDenial::Content)?,

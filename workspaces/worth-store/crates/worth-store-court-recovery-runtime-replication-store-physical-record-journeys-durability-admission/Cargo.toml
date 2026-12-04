@@ -8,6 +8,7 @@
 "license" = { "workspace" = true }
 
 [dependencies]
+"worth-execution" = { "path" = "../../../../crates/worth-execution" }
 "serde" = { "version" = "^1", "features" = ["derive"] }
 "serde_json" = { "version" = "^1" }
 "sha2" = { "version" = "^0.10" }

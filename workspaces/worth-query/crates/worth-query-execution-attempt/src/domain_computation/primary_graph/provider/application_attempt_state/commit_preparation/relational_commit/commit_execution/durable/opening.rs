@@ -37,8 +37,8 @@ pub(super) fn prepare(
                 worth_query_execution_runtime::facade::ports::OpaqueProductPublicationOutcome::new(
                     Refused::new(
                         match cause {
-                            crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Execution(cause) => Refusal::QuerySuccessorObservationRequest(cause),
-                            crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Unavailable(detail) => Refusal::QuerySuccessorObservation(detail),
+                            worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Execution(cause) => Refusal::QuerySuccessorObservationRequest(cause),
+                            worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Unavailable(detail) => Refusal::QuerySuccessorObservation(detail),
                         },
                         Box::new(before.refuse()),
                     ),

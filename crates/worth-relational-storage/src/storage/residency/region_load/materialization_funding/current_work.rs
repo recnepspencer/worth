@@ -222,7 +222,7 @@ fn state_work(
             }
         };
         let Some(contract) = selected else { continue };
-        let nested = super::aspect_contract::contract_clone_bytes(contract, request)
+        let nested = super::aspect_contract::retained_contract_bytes(contract, request)
             .map_err(Failure::Request)?;
         work(request, sum(size_of::<AspectContract>() as u64, nested)?)?;
         match value.view() {

@@ -54,10 +54,10 @@ impl BoundaryProtocolIdentity {
     }
 
     /// Heap capacity retained by an owned parsed family; static declarations allocate nothing.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         match &self.0 {
             Cow::Borrowed(_) => 0,
-            Cow::Owned(value) => value.capacity(),
+            Cow::Owned(value) => crate::allocation_layout::live_vec_bytes::<u8>(value.capacity()),
         }
     }
 

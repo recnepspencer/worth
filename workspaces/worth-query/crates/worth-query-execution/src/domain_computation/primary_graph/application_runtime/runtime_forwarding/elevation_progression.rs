@@ -20,7 +20,7 @@ mod domain_computation_authorization_elevation_progression_approval {
     {
         pub fn authorize_elevation_approval<Capability, Operation, Input>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             requested: WorthQueryRequestedElevation,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
@@ -80,7 +80,7 @@ mod domain_computation_authorization_elevation_progression_elevation_close {
     {
         pub fn authorize_elevation_close<Capability, Operation, Input>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             approved: WorthQueryApprovedElevation,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
@@ -124,7 +124,7 @@ mod domain_computation_authorization_elevation_progression_elevation_close {
 mod domain_computation_authorization_elevation_progression_idempotency_observation {
     use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
     use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyBinding;
     use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolution;
     use crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial as Denial;
@@ -185,7 +185,7 @@ mod domain_computation_authorization_elevation_progression_mandatory_review {
     {
         pub fn authorize_mandatory_review<Capability, Operation, Input>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             mandatory: WorthQueryMandatoryReview,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
@@ -245,7 +245,7 @@ mod domain_computation_authorization_elevation_progression_request {
     {
         pub fn authorize_elevation_request<Capability, Operation, Input>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,
                 Capability,
@@ -306,7 +306,7 @@ mod domain_computation_authorization_elevation_progression_approval_replay {
     {
         pub fn replay_elevation_approval_after_fresh_denial<Capability, Operation, Input>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             requested: WorthQueryRequestedElevation,
             access: WorthQueryAdmittedApplicationCapabilityAccess<
                 Schema,

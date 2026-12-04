@@ -178,7 +178,7 @@ pub use maintenance_outcome::DerivedIndexMaintenanceOutcome;
 /// Operations used by the Relational owners.
 pub trait DerivedIndexArtifactsOwnerPort: Sized {
     fn into_generations(self) -> Vec<DerivedIndexGeneration>;
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
 }
 
 impl DerivedIndexArtifactsOwnerPort for DerivedIndexArtifacts {
@@ -186,8 +186,8 @@ impl DerivedIndexArtifactsOwnerPort for DerivedIndexArtifacts {
         self.generations
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
-        self.recursive_owned_allocation_capacity_bytes()
+    fn owned_retained_bytes(&self) -> u64 {
+        self.recursive_owned_retained_bytes()
     }
 }
 

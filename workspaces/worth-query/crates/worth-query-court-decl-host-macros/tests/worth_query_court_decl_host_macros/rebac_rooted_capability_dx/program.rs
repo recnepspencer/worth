@@ -112,14 +112,14 @@ fn seed_grant(
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Grant::reference(), key(grant_id))
-            .field(GrantFacts::grant_id(), grant_id.to_owned())
-            .field(GrantFacts::action(), action)
-            .field(GrantFacts::purpose(), PURPOSE_WORK)
-            .field(GrantFacts::status(), STATUS_ACTIVE)
-            .field(GrantFacts::grant_workflow(), "wf-1".to_owned())
-            .field(GrantFacts::valid_from(), 0_u64)
-            .field(GrantFacts::valid_until(), 1_000_u64)
-            .field(GrantFacts::remaining(), remaining),
+            .field(GrantRow::COL.grant_id, grant_id.to_owned())
+            .field(GrantRow::COL.action, action)
+            .field(GrantRow::COL.purpose, PURPOSE_WORK)
+            .field(GrantRow::COL.status, STATUS_ACTIVE)
+            .field(GrantRow::COL.grant_workflow, "wf-1".to_owned())
+            .field(GrantRow::COL.valid_from, 0_u64)
+            .field(GrantRow::COL.valid_until, 1_000_u64)
+            .field(GrantRow::COL.remaining, remaining),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         GrantHolder::reference(),
@@ -161,7 +161,7 @@ fn seed(
     for folder in ["F1", "F2", "F1-child", "F1-grandchild", "F2-child"] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Folder::reference(), key(folder))
-                .field(FolderFacts::folder_id(), folder.to_owned()),
+                .field(FolderRow::COL.folder_id, folder.to_owned()),
         )?;
     }
     for (from, to) in [
@@ -186,9 +186,9 @@ fn seed(
     ] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Document::reference(), key(doc))
-                .field(DocumentFacts::doc_id(), doc.to_owned())
-                .field(DocumentFacts::workflow_id(), "wf-1".to_owned())
-                .field(DocumentFacts::note(), 0_u64),
+                .field(DocumentRow::COL.doc_id, doc.to_owned())
+                .field(DocumentRow::COL.workflow_id, "wf-1".to_owned())
+                .field(DocumentRow::COL.note, 0_u64),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             FolderDoc::reference(),
@@ -201,7 +201,7 @@ fn seed(
         let folder = format!("sibling-{sibling}");
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Folder::reference(), key(&folder))
-                .field(FolderFacts::folder_id(), folder.clone()),
+                .field(FolderRow::COL.folder_id, folder.clone()),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             FolderChild::reference(),

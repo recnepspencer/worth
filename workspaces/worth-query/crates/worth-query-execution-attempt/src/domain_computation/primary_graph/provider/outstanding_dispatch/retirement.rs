@@ -1,10 +1,10 @@
 //! Durable handoff retains original source guards through every refused close.
 use super::*;
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchCloseCustody;
+use crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as Denial;
 use crate::domain_computation::primary_graph::{
     application_runtime::inbound_publication::InstalledTransportCloseCustody,
-    WorthQueryHomeRetirementDenial as Denial, WorthQueryHomeRetirementOwner as Owner,
-    WorthQueryOperationHomeRetirementProgress as Progress,
+    WorthQueryHomeRetirementOwner as Owner, WorthQueryOperationHomeRetirementProgress as Progress,
 };
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 

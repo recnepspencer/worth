@@ -30,7 +30,7 @@ enum NativeCloseCustody {
 }
 
 pub struct ApplicationHomeRecoveryCustody {
-    backing: Option<Box<storage::CloseCustodySlot>>,
+    backing: Option<Box<dyn storage::CloseCustodyBacking>>,
 }
 
 struct ApplicationHomeRecoveryCustodyBody {
@@ -50,40 +50,7 @@ struct ApplicationHomeRecoveryCustodyBody {
     world_publications: Arc<crate::world_section::WorldPublications>,
 }
 
-impl Drop for ApplicationHomeRecoveryCustody {
-    fn drop(&mut self) {
-        if let Some(slot) = self.backing.take() {
-            storage::release_slot(slot);
-        }
-    }
-}
-
 impl ApplicationHomeRecoveryCustody {
-    fn body(&self) -> &ApplicationHomeRecoveryCustodyBody {
-        self.backing
-            .as_ref()
-            .expect("live close custody backing")
-            .body
-            .as_ref()
-            .expect("populated close custody body")
-    }
-
-    fn body_mut(&mut self) -> &mut ApplicationHomeRecoveryCustodyBody {
-        self.backing
-            .as_mut()
-            .expect("live close custody backing")
-            .body
-            .as_mut()
-            .expect("populated close custody body")
-    }
-
-    fn take_body(mut self) -> ApplicationHomeRecoveryCustodyBody {
-        let mut slot = self.backing.take().expect("live close custody backing");
-        let body = slot.body.take().expect("populated close custody body");
-        storage::release_slot(slot);
-        body
-    }
-
     pub(crate) fn from_pre_service_home(
         context: crate::home_context::HomeContext,
         native: worth_store_relational::ClosingRelationalSection,
@@ -240,7 +207,12 @@ impl ApplicationHomeRecoveryCustody {
         self.body().checkpoint.result()
     }
     pub fn physical_close_observation(&self) -> Option<PhysicalStoreCloseObservation> {
-        match self.body().physical.as_ref().expect("live physical custody") {
+        match self
+            .body()
+            .physical
+            .as_ref()
+            .expect("live physical custody")
+        {
             PhysicalCloseCustody::Retained(_)
             | PhysicalCloseCustody::Closed(_)
             | PhysicalCloseCustody::InspectionRequired(_) => None,
@@ -249,7 +221,12 @@ impl ApplicationHomeRecoveryCustody {
         }
     }
     pub fn inspection(&self) -> Option<&PhysicalStoreCloseOutcome> {
-        match self.body().physical.as_ref().expect("live physical custody") {
+        match self
+            .body()
+            .physical
+            .as_ref()
+            .expect("live physical custody")
+        {
             PhysicalCloseCustody::InspectionRequired(outcome) => Some(outcome),
             PhysicalCloseCustody::Failed(failure) => failure.actual_outcome(),
             PhysicalCloseCustody::Retained(_)
@@ -275,7 +252,12 @@ impl ApplicationHomeRecoveryCustody {
     }
 
     pub fn physical_close_failure(&self) -> Option<&PhysicalStoreCloseFailure> {
-        match self.body().physical.as_ref().expect("live physical custody") {
+        match self
+            .body()
+            .physical
+            .as_ref()
+            .expect("live physical custody")
+        {
             PhysicalCloseCustody::Failed(failure) => Some(failure),
             PhysicalCloseCustody::Retained(_)
             | PhysicalCloseCustody::Running(_)

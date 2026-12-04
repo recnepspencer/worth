@@ -241,7 +241,7 @@ pub(super) fn decode_primitive_admitted<Binding: ApplicationReadableScalarValueB
         return Err(family_mismatch::<Binding>(value));
     }
     admission
-        .admit(1, value.owned_allocation_capacity_bytes())
+        .admit(1, value.owned_retained_bytes())
         .map_err(|cause| ApplicationValueDecodeDenial::Canonical {
             binding_identity: Binding::IDENTITY,
             cause,

@@ -17,14 +17,14 @@ pub enum CanonicalBasisLocus {
 }
 
 impl CanonicalBasisLocus {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         match self {
             Self::Root | Self::EntryOrdinal(_) => 0,
-            Self::Aspect(aspect) => aspect.owned_allocation_capacity_bytes(),
+            Self::Aspect(aspect) => aspect.owned_retained_bytes(),
             Self::AspectField { aspect, path } => aspect
-                .owned_allocation_capacity_bytes()
-                .saturating_add(path.owned_allocation_capacity_bytes()),
-            Self::Named(name) => name.owned_allocation_capacity_bytes(),
+                .owned_retained_bytes()
+                .saturating_add(path.owned_retained_bytes()),
+            Self::Named(name) => name.owned_retained_bytes(),
         }
     }
 }

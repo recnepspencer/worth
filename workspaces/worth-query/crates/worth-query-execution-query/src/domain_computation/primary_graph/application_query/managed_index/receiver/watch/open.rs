@@ -1,8 +1,8 @@
 //! Pin real Live history before the read; join and register only its actual image.
 use super::*;
 use crate::domain_computation::primary_graph::application_query::derived_view::PredicateWorld;
-use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;

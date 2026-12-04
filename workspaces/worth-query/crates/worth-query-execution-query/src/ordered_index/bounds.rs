@@ -13,13 +13,16 @@ use worth_query_declaration::facade::{
     application_schema::{fragment::RecordSelection, ApplicationSchema},
     portable_identity::WorthQueryPortableType,
 };
-use crate::facade::primary_graph::{
-    WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionDenialKind,
-    WorthQueryManagedIndexControl, WorthQueryManagedIndexProviderStop,
-    WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
-    WorthQueryManagedIndexTextReadDenial,
-};
 use worth_query_installation::facade::ApplicationReadableScalarValueBinding;
+use {
+    crate::facade::primary_graph::{
+        WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionDenialKind,
+        WorthQueryManagedIndexControl, WorthQueryManagedIndexProviderStop,
+        WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexSourceSlot,
+        WorthQueryManagedIndexStop,
+    },
+    worth_query_execution_contracts::facade::WorthQueryManagedIndexTextReadDenial,
+};
 
 type SourceQuery<S, I> =
     <<I as ApplicationManagedIndexBinding<S>>::SourceBinding as ApplicationQueryBinding<S>>::Query;
@@ -75,9 +78,7 @@ impl WorthQueryOrderedSlotBounds {
             let a = sources.get(self.lower)?;
             let b = sources.get(other.lower)?;
             let tie = a.entity_id().cmp(&b.entity_id());
-            if compare(a, b, control)?.then(tie)
-                == Ordering::Greater
-            {
+            if compare(a, b, control)?.then(tie) == Ordering::Greater {
                 other.lower
             } else {
                 self.lower
@@ -89,8 +90,7 @@ impl WorthQueryOrderedSlotBounds {
             let a = sources.get(self.upper)?;
             let b = sources.get(other.upper)?;
             let tie = a.entity_id().cmp(&b.entity_id());
-            if compare(a, b, control)?.then(tie) == Ordering::Less
-            {
+            if compare(a, b, control)?.then(tie) == Ordering::Less {
                 other.upper
             } else {
                 self.upper

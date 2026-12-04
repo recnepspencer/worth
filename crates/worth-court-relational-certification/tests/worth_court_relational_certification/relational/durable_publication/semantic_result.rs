@@ -130,7 +130,7 @@ fn semantic_result_is_required_even_after_a_corrupt_frame_is_resealed() {
     let runtime = durable_runtime(&medium);
     let committed = create_entity_outcome(execution, &runtime, "required-semantic-image");
     let artifact = medium.offered().pop().unwrap();
-    let mut unchanged = artifact.as_bytes().to_vec();
+    let mut unchanged = crate::canonical_commit_frame::logical_frame(artifact.as_bytes());
     crate::canonical_commit_frame::reseal(&mut unchanged);
     assert_eq!(
         unchanged,
@@ -139,7 +139,7 @@ fn semantic_result_is_required_even_after_a_corrupt_frame_is_resealed() {
     );
     Artifact::readmit(&unchanged, execution).unwrap();
     let encoded_image = rmp_serde::to_vec_named(committed.semantic_result()).unwrap();
-    let mut bytes = artifact.as_bytes().to_vec();
+    let mut bytes = crate::canonical_commit_frame::logical_frame(artifact.as_bytes());
     let offsets = bytes
         .windows(encoded_image.len())
         .enumerate()

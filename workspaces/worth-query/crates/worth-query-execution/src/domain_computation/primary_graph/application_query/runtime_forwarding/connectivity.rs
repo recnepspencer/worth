@@ -1,13 +1,13 @@
-use crate::facade::{
-    application_contribution::WorthQueryAdvancementPhase,
-    primary_graph::{
-        WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationOneShotDenial,
-        WorthQueryApplicationProjection, WorthQueryPrimaryGraphApplicationRuntime,
-    },
-};
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_relational::facade::inspection::{
     ConnectivityInspectionBudget, SelectedConnectivityRequest,
+};
+use {
+    crate::facade::primary_graph::{
+        WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationOneShotDenial,
+        WorthQueryApplicationProjection, WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 pub use worth_query_execution_query::facade::primary_graph::application_query::one_shot::connectivity::WorthQueryConnectivityRead;

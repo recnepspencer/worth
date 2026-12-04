@@ -98,6 +98,21 @@ impl HistorySubsystem {
         self.retention_owner.has_detached_obligations()
     }
 
+    pub fn capture_checkpoint_root_commits(
+        &self,
+        serving: impl ExactSizeIterator<Item = Option<crate::history::data::CommitId>>,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        (
+            Vec<crate::history::data::CommitId>,
+            Option<worth_execution::ExecutionMemoryReservation>,
+        ),
+        worth_execution::WorkCeilingDenial,
+    > {
+        self.retention_owner
+            .capture_checkpoint_root_commits(serving, request)
+    }
+
     pub fn retained_index_roots(&self) -> crate::history::retention::RetainedIndexRoots {
         let mut roots = self.retention_owner.retained_index_roots();
         for cell in self.branch_cells.values() {

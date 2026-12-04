@@ -84,18 +84,6 @@ impl<'a> From<&'a ConsumedOutputEvidence> for EvidenceView<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ConsumedOutputVerification {
-    Current,
-    ChangedDirectFact(usize),
-    ChangedUpstream,
-    /// Native pending state, prior to ordinary driving-policy translation.
-    PendingUpstream,
-    /// A recorded output witness moved, not merely its input source facts.
-    ChangedOutput,
-    /// Evidence is from a different or later native source position.
-    Unaligned,
-}
 impl ConsumedOutputVerification {
     fn driving(self) -> Result<Self, ConsumedOutputVerificationStop> {
         match self {
@@ -104,23 +92,6 @@ impl ConsumedOutputVerification {
             other => Ok(other),
         }
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ConsumedOutputVerificationStop {
-    ManagedIndex(crate::domain_computation::primary_graph::application_query::managed_index::WorthQueryManagedIndexWorkDenial),
-    Execution(worth_relational::facade::transactions::RelationalExecutionDenialCause),
-    SourceQueryAuthorization(
-        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
-    ),
-    Unavailable,
-    CapacityExhausted(VerificationCapacityStop),
-    PendingUpstream,
-    RetryCurrentness(CompanionCellEditStop),
-    WorkExhausted,
-    /// The request was cancelled or ran out of time while verifying. The
-    /// evidence was neither found current nor found missing.
-    Interrupted(RelationalInterruptionEvent),
 }
 
 impl ConsumedOutputEvidence {
@@ -266,25 +237,8 @@ impl ConsumedOutputEvidence {
     }
 }
 
-impl std::fmt::Display for ConsumedOutputVerificationStop {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "native output verification: {self:?}")
-    }
-}
-impl std::error::Error for ConsumedOutputVerificationStop {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ManagedIndex(cause) => Some(cause),
-            Self::CapacityExhausted(cause) => Some(cause),
-            Self::Execution(_)
-            | Self::SourceQueryAuthorization(_)
-            | Self::Unavailable
-            | Self::PendingUpstream
-            | Self::RetryCurrentness(_)
-            | Self::WorkExhausted
-            | Self::Interrupted(_) => None,
-        }
-    }
-}
-
 mod court_doors_for_test;
+
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
+
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;

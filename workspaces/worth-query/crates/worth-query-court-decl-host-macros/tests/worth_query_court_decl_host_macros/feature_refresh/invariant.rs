@@ -54,7 +54,7 @@ fn resolve(
 ) -> Result<Rule, String> {
     Ok(Rule {
         part: resolver.typed_entity(Part::reference()).ok_or("part")?,
-        shape: resolver.typed_field(PartFacts::shape()).ok_or("shape")?,
+        shape: resolver.typed_field(PartRow::COL.shape).ok_or("shape")?,
     })
 }
 

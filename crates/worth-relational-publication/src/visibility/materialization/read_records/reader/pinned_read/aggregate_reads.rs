@@ -12,7 +12,6 @@ use contracts::aggregate_identity::transition::group::model::{
     AggregateGroupScheme, CanonicalGroupMemberIdentity,
 };
 use contracts::execution::denial_cause::RelationalExecutionDenialCause as Cause;
-use contracts::history::data::coordinates::CommitId;
 use contracts::identity::data::primitives::LineageId;
 use contracts::lineage::data::name_resolution::{PersistentNameKey, PersistentNameOfRecord};
 use contracts::lineage::data::postures::LineageRecordTarget;
@@ -23,7 +22,8 @@ use worth_relational_contracts::internal_port as contracts;
 use worth_relational_lineage::internal_port::lineage::access::name_observation_view::PersistentNameObservationViewOwnerPort as _;
 use worth_relational_lineage::internal_port::lineage::access::name_observation_view::PersistentNameObservationView;
 use worth_relational_lineage::internal_port::lineage::groups::GroupStateDenial;
-use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::BranchNamingBasisGuard;
+use worth_relational_lineage::internal_port::lineage::tiered::NamingReadScope;
+use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::pinned_naming_basis::PinnedBranchNamingBasis;
 use mutation::aggregate_identity::pinned::result::PinnedAggregateRead;
 use mutation::aggregate_identity::pinned::PinnedAggregateReadScope;
 use worth_execution::ExecutionRequest;
@@ -101,7 +101,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         scheme: &AggregateGroupScheme,
         member: &NativeMemberKey,
     ) -> Result<NamedAggregateRead, LookupDenial> {
-        self.with_named_group_basis(|basis, names, commit| {
+        self.with_named_group_basis(|basis, names, scope| {
             let record = LineageRecordTarget::Entity(member.carrier());
             let PersistentNameOfRecord::Live {
                 name: PersistentNameKey::Entity(carrier),
@@ -111,14 +111,12 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
                 return Err(LookupDenial::MemberUnavailable);
             };
             let key = CanonicalGroupMemberIdentity::for_member(carrier, member);
-            let state = basis
-                .group_state_at(self.pinned_basis().branch_id(), commit)
-                .map_err(|denial| match denial {
-                    GroupStateDenial::StorageUnavailable(cause) => storage(cause),
-                    _ => storage(StorageCause::Damaged),
-                })?;
+            let state = basis.group_state().map_err(|denial| match denial {
+                GroupStateDenial::StorageUnavailable(cause) => storage(*cause),
+                _ => storage(StorageCause::Damaged),
+            })?;
             let groups = state
-                .read(basis.scope())
+                .read(scope)
                 .scheme(scheme.id().as_str())
                 .ok_or(LookupDenial::MemberUnavailable)?;
             let identity = groups
@@ -148,9 +146,9 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
     fn with_named_group_basis<T>(
         &self,
         read: impl FnOnce(
-            &BranchNamingBasisGuard<'_>,
+            &PinnedBranchNamingBasis,
             PersistentNameObservationView<'_>,
-            CommitId,
+            &NamingReadScope<'_>,
         ) -> Result<T, LookupDenial>,
     ) -> Result<T, LookupDenial> {
         use worth_relational_lineage::internal_port::lineage::index::PersistentNameIndexDenial;
@@ -165,18 +163,18 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             .aggregate_naming
             .as_ref()
             .ok_or_else(|| storage(StorageCause::SourceUnavailable))?;
-        let basis = binding.read_guard(self.pinned_basis().branch_id().clone());
-        let index = basis.name_index().map_err(|denial| match denial {
+        let scope = NamingReadScope::new();
+        let index = binding.name_index().map_err(|denial| match denial {
             PersistentNameIndexDenial::StorageUnavailable(cause) => storage(*cause),
             _ => storage(StorageCause::SourceUnavailable),
         })?;
         let result = read(
-            &basis,
-            PersistentNameObservationView::new(index, basis.scope(), commit),
-            commit,
+            binding,
+            PersistentNameObservationView::new(index, &scope, commit),
+            &scope,
         );
-        basis.scope().settle().map_err(storage)?;
-        if basis.scope().pruned().is_some() {
+        scope.settle().map_err(storage)?;
+        if scope.pruned().is_some() {
             return Err(Cause::HistoricalVisibility(contracts::visibility::snapshot_states::historical_denial::HistoricalVisibilityDenial::RetentionUnavailable).into());
         }
         result

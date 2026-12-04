@@ -31,7 +31,6 @@ use super::{
 mod advancement_publication;
 mod binding_denial;
 pub(in crate::domain_computation::primary_graph) mod branch_activation_history;
-mod detached_seed_chunks;
 pub(super) mod home_publication;
 mod initial_installation;
 mod managed_source_initialization;
@@ -105,9 +104,6 @@ pub struct WorthQueryPrimaryGraphBootstrap<Schema> {
     invariant_installation_receipt:
         worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt,
     expected_invariant_inventory_digest: [u8; 32],
-    /// Entity kinds referenced by any `BlockCommit` invariant; kept together
-    /// with principals and relations in the leading final-flush batch.
-    pub(super) invariant_anchored_entity_kinds: BTreeSet<KindId>,
     /// The Home's trusted admission instant for its initial-state seed.
     pub(super) seed_admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,
     _schema: PhantomData<fn() -> Schema>,
@@ -288,7 +284,7 @@ fn primary_graph_denial(
 }
 
 pub(super) fn request_denial(
-    cause: super::WorthQueryAdvancementDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 ) -> WorthQueryPrimaryGraphInstallationDenial {
     let kind = match cause.provider_denial_cause() {
         Ok(kind) => WorthQueryPrimaryGraphInstallationDenialKind::ExecutionDenied { kind },

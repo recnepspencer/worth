@@ -38,9 +38,9 @@ fn owned_patch_storage_bounds_cover_actual_backings_and_checked_overflow() {
         let nested_keys: usize = mask
             .paths()
             .iter()
-            .map(CanonicalFieldPath::owned_allocation_capacity_bytes)
+            .map(CanonicalFieldPath::owned_retained_bytes)
             .sum();
-        let mask_backing = mask.owned_allocation_capacity_bytes() - nested_keys;
+        let mask_backing = mask.owned_retained_bytes() - nested_keys;
         assert_eq!(field.retained_bytes, pairs + keys + mask_backing);
         assert!(field.transient_bytes >= pairs + keys + std::mem::size_of_val(mask.paths()));
     }
@@ -86,7 +86,7 @@ fn application_allocation_bounds_follow_selected_output_and_cloned_string_length
     assert!(bounds.retained_bytes >= actual.aspects().retained_storage_bytes().unwrap());
     // c65d042399 shares rather than trims spare capacity. Independent
     // successor custody funds that reachable backing after the source retires.
-    assert!(bounds.retained_bytes >= current.owned_allocation_capacity_bytes());
+    assert!(bounds.retained_bytes >= current.owned_retained_bytes());
     assert!(std::ptr::eq(
         actual.get(&key).unwrap(),
         current.get(&key).unwrap()
@@ -146,7 +146,7 @@ fn application_allocation_bounds_count_struct_winners_once_with_sets_after_clear
     };
     let actual = result.into_parts().into_parts().0;
     assert!(bounds.retained_bytes >= actual.aspects().retained_storage_bytes().unwrap());
-    assert!(actual.owned_allocation_capacity_bytes() < current.owned_allocation_capacity_bytes());
+    assert!(actual.owned_retained_bytes() < current.owned_retained_bytes());
     let ContractValidatedAspectValueView::Struct(value) =
         actual.get(contract.key()).unwrap().view()
     else {

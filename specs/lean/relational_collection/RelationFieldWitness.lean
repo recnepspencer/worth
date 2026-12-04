@@ -1,8 +1,8 @@
 -- proof-mirror: crates/worth-relational-publication/src/authority/commit/pipeline/artifact_execution/descriptive_touches/index.rs:62-75 sha256:d313c8847ea77a9fe6ef624c316693c0587ebb48995bc930155b99890ec46e7b
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/fact_keys.rs:232-274 sha256:a36119fc6e8b65bf2a672d7fc012afda835ee28e93f841aec46bce8106471bed
 -- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/pinned_read/relation_field_lookup.rs:143-170 sha256:b55f362bef010c1422ab2d3e77fca596968c6e624826fc0b798ef949aba88012
--- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/query_plan_execution/collection/edge_fields.rs:94-106 sha256:49f0572bc6baef9244eb2b5fced5b220c6974aa378aabad5ead8afd3546c35c7
--- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/query_plan_execution/collection/edge_fields.rs:128-159 sha256:a773e53270eeeedcf6778a672be825007e0e79dc17ceddd77d55cfad893b3cad
+-- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/query_plan_execution/collection/edge_fields.rs:92-104 sha256:49f0572bc6baef9244eb2b5fced5b220c6974aa378aabad5ead8afd3546c35c7
+-- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/query_plan_execution/collection/edge_fields.rs:126-167 sha256:3320a1306aae81d2e233034e45869328fac4b3a14e7c4466d3b9915f02821192
 import Std
 
 namespace RelationFieldWitness

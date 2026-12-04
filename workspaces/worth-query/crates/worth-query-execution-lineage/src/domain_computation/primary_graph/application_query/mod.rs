@@ -85,3 +85,10 @@ pub use resource_lifecycle::WorthQueryApplicationBasisSelectionIdentity;
 pub use retained_read::WorthQueryApplicationReadObservation;
 pub use scope_freshness::{WorthQueryScopeFreshnessCheck, WorthQueryScopeFreshnessDiagnostic};
 pub use source_observation_stop::{SourceQueryObservationStop, SourceQueryPreparationPhase};
+
+pub use projection::{
+    DerivedEntityNames, DerivedGroupNames, DerivedNoNames, DerivedProjectionNames,
+    ProjectionNameRequirement, ProjectionNames, ProjectsPersistentNames,
+};
+
+pub(crate) mod basis_retention_stop;

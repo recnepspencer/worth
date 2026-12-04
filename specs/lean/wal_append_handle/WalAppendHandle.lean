@@ -72,17 +72,17 @@ is free to take it, so no job waits behind a running one.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:73-197 sha256:68fca0c2b3430b8a3e83787cf846b2b286be9fae5c14f43b094c5d2d1b21d86f
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_append.rs:58-115 sha256:700bfe9dd02341b6a4882aaa8f8ec4ff43d378c7a4d326a38c1c8d6268e63098
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-72 sha256:0beed307c64e6acc3d93b79dc2e86eb21c2333d33fecf4f2d642fa67da331a39
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:97168c41d1f9ccc48bd0ca38f3377f00ac403e872dcf65e5f55afd206a4c0911
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:271-344 sha256:a134572abb40daf3ba720610dd0f31ffe0c9b18146f50c7e5a4fa812bd4abfec
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_append.rs:58-115 sha256:a85cec03030b9be9667578a002189e7ab7abbff0db7ebb0ab4b3398481fcb570
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-72 sha256:3a7227ccc42a571d29df236b6418d2959f8eeb96457dd3f383771f0314b1efe5
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:7e177751a7e6ef04c49b6ff21456e82c27858d74377f3db4f2f60a13a87a91af
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:271-344 sha256:739d91d74b7fea15adfb0230b6bee9a3c9e4c246edbd18c7ae8696b5448f890f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:45-146 sha256:2b57003f3f71d3f62308d336ac08b9215b9e54283031eee5e2de0a45f4167795
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:148-186 sha256:4740ade838cf301f3affc73293217f70955b32359dc593f413ab5777e451cf85
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:189-207 sha256:9899866c6d705c949e1c86d92bf368cad31f6fda2d375c99b2c3771a92fff100
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:6-53 sha256:f3517f3ce396803e4a519b8cb9ce42a80c2a47bc11ddb824ad4dfa3962d8721b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:79-107 sha256:8ab27dda99e50e5f07bbefcd8e016e5bb5c7a1ce31963703aa89f18204339eb0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation/batch_reservation.rs:7-63 sha256:f5c136119a61a26cb6d8d9f0bd9b8e70a2d3a13a60805c7a56a41f66144fccc8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:324-333 sha256:cfc16f20911f70d3462e2a04443abc9d120b2770cc14577293d3bc3c272794c7
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:338-347 sha256:cfc16f20911f70d3462e2a04443abc9d120b2770cc14577293d3bc3c272794c7
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reservation.rs:78-91 sha256:ae8ac3bb535cf400bba100d0482693249ecf310c8f9ab2862a30bc337cf2a82e
 namespace WalAppendHandle
 

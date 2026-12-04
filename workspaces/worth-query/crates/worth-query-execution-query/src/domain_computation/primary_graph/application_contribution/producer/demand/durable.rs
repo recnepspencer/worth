@@ -47,7 +47,7 @@ impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
     pub fn retain_for_reopen(
         &self,
         runtime: &dyn crate::ports::ApplicationRuntimeRef<S>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryOriginalOutputDemand, WorthQueryOutputDemandDenial> {
         let runtime = runtime.runtime_inner();
 
@@ -203,7 +203,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
     /// The descriptor is checked against this Home's actual pending obligation.
     pub fn readmit_original_output_demand<F>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
         request: &WorthQueryRequestScope,
         branch: WorthQueryProductBranch,

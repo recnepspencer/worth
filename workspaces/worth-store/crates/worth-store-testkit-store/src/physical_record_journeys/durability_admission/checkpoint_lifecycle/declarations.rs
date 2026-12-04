@@ -108,7 +108,11 @@ pub fn fault_scheduled_serving(
             )])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let media = match runtime
@@ -151,7 +155,8 @@ pub fn start(
 pub fn await_checkpoint_admission_stop(
     submission: &worth_store::physical_runtime::PhysicalCheckpointSubmission,
 ) {
-    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(5);
+    let deadline =
+        worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(5);
     loop {
         if matches!(
             submission.start(checkpoint_request(32)).into_raw(),

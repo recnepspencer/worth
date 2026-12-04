@@ -78,15 +78,15 @@ fn resolve(
 ) -> Result<Rule, String> {
     Ok(Rule {
         lot: resolver.typed_entity(Lot::reference()).ok_or("lot")?,
-        lot_id: resolver.typed_field(LotFacts::lot_id()).ok_or("lot id")?,
+        lot_id: resolver.typed_field(LotRow::COL.lot_id).ok_or("lot id")?,
         effective_on: resolver
-            .typed_field(LotFacts::effective_on())
+            .typed_field(LotRow::COL.effective_on)
             .ok_or("effective")?,
         expires_on: resolver
-            .typed_field(LotFacts::expires_on())
+            .typed_field(LotRow::COL.expires_on)
             .ok_or("expires")?,
         stamped_at: resolver
-            .typed_field(LotFacts::stamped_at())
+            .typed_field(LotRow::COL.stamped_at)
             .ok_or("stamped")?,
         zone: mountain(),
     })

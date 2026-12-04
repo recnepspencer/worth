@@ -39,7 +39,12 @@ impl StructuralWalkDependencies {
             .ok_or(Cause::ChargedBytesOverflow)?;
         let bytes = count
             .checked_mul(size_of::<Arc<StructuralWalkObservation>>())
-            .and_then(|n| n.checked_add(size_of::<Self>() + 2 * size_of::<usize>()))
+            .and_then(|n| {
+                n.checked_add(
+                    worth_foundational::allocation_layout::arc_bytes::<Self>()
+                        .expect("sized Arc layout"),
+                )
+            })
             .and_then(|n| u64::try_from(n).ok())
             .ok_or(Cause::ChargedBytesOverflow)?;
         let memory = memory::reserve(execution, context.has_accounting(), bytes)?;

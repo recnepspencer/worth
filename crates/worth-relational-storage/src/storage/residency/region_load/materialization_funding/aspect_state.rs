@@ -5,7 +5,9 @@ use crate::storage::data::partition_checkpoint_image::{
     VersionedRelationMetadataImage,
 };
 use crate::storage::substrate::*;
-use worth_foundational::facade::{PortableRecordAspectState, StructAspectValue};
+use worth_foundational::facade::{
+    AspectKey, FieldKey, PortableRecordAspectState, StructAspectValue,
+};
 
 pub mod admission_roots;
 use admission_roots::state_roots;
@@ -19,7 +21,6 @@ pub(in crate::internal_port::storage::residency) fn wire(
     }
     let mut quote = Quote::default();
     record(raw, &["entries"], request, |_, entries| {
-        let mut maximum_key_width = 0usize;
         let count = sequence(entries, request, |entry| {
             record(entry, &["basis", "value"], request, |index, value| {
                 if index == 0 {
@@ -29,12 +30,16 @@ pub(in crate::internal_port::storage::residency) fn wire(
                         request,
                         |index, value| {
                             if index == 0 {
-                                let key = text(value, request)?;
-                                maximum_key_width = maximum_key_width
-                                    .max(usize::try_from(key).map_err(|_| overflow())?);
-                                // Basis and construction key copies are temporary;
-                                // admitted value + map each retain a key spelling.
-                                quote.add(Quote::bytes(times(key, 3)?, times(key, 2)?))?;
+                                let wire = text(value, request)?;
+                                let key = usize::try_from(wire)
+                                    .ok()
+                                    .and_then(AspectKey::decoded_retained_bytes)
+                                    .and_then(|bytes| u64::try_from(bytes).ok())
+                                    .ok_or_else(overflow)?;
+                                quote.add(Quote::bytes(
+                                    sum(wire, times(key, 2)?)?,
+                                    times(key, 2)?,
+                                ))?;
                             }
                             Ok(())
                         },
@@ -44,7 +49,7 @@ pub(in crate::internal_port::storage::residency) fn wire(
                 }
             })
         })?;
-        quote.add(state_roots(count, maximum_key_width, contract)?)
+        quote.add(state_roots(count, contract)?)
     })?;
     Ok(quote)
 }
@@ -115,8 +120,13 @@ fn structure(raw: Raw<'_>, request: &ExecutionRequest<'_, '_>) -> Result<Quote> 
     let mut quote = Quote::default();
     record(raw, &["fields"], request, |_, fields| {
         let count = pairs(fields, request, |key, value| {
-            let key = text(key, request)?;
-            quote.add(Quote::bytes(key, key))?;
+            let wire = text(key, request)?;
+            let key = usize::try_from(wire)
+                .ok()
+                .and_then(FieldKey::decoded_retained_bytes)
+                .and_then(|bytes| u64::try_from(bytes).ok())
+                .ok_or_else(overflow)?;
+            quote.add(Quote::bytes(sum(wire, key)?, key))?;
             quote.add(scalar(value, request)?)
         })?;
         let bounds = StructAspectValue::decode_storage_bounds(count).ok_or_else(overflow)?;
@@ -142,19 +152,10 @@ pub(in crate::internal_port::storage::residency) fn owned(
     let Some(state) = state else {
         return Ok(Quote::default());
     };
-    let maximum_key_width = state
-        .entries()
-        .iter()
-        .map(|entry| entry.basis().key().as_str().len())
-        .max()
-        .unwrap_or(0);
-    let mut quote = state_roots(state.entries().len(), maximum_key_width, contract)?;
+    let mut quote = state_roots(state.entries().len(), contract)?;
     for entry in state.entries() {
-        let mut bytes = entry.basis().owned_allocation_capacity_bytes() as u64;
-        bytes = sum(
-            bytes,
-            entry.value().owned_allocation_capacity_bytes() as u64,
-        )?;
+        let mut bytes = entry.basis().owned_retained_bytes() as u64;
+        bytes = sum(bytes, entry.value().owned_retained_bytes() as u64)?;
         // Independently retained source/readmission holders include reachable
         // shared backing; this is not a physical Clone invoice.
         quote.add(Quote::bytes(bytes, bytes))?;
@@ -340,17 +341,16 @@ pub fn contracts(
     let mut largest = 0;
     for contract in schema.retained_aspect_contracts() {
         work(request, 1)?;
-        let nested = super::aspect_contract::contract_clone_bytes(contract, request)
+        let nested = super::aspect_contract::retained_contract_bytes(contract, request)
             .map_err(Failure::Request)?;
-        largest = largest.max(
-            u64::try_from(contract.owned_allocation_capacity_bytes()).map_err(|_| overflow())?,
-        );
+        largest =
+            largest.max(u64::try_from(contract.owned_retained_bytes()).map_err(|_| overflow())?);
         // Original-to-portable and portable-to-catalog copies coexist.
         bytes = sum(bytes, times(nested, 2)?)?;
         // Readmission also constructs the immutable contract-definition Arc.
         bytes = sum(
             bytes,
-            u64::try_from(contract.owned_allocation_capacity_bytes()).map_err(|_| overflow())?,
+            u64::try_from(contract.owned_retained_bytes()).map_err(|_| overflow())?,
         )?;
     }
     work(request, bytes)?;

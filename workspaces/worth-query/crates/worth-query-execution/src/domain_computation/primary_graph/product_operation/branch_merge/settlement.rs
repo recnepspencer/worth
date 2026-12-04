@@ -253,9 +253,9 @@ pub(super) fn publish<Schema: ApplicationSchema>(
 }
 
 pub(super) fn clock_mismatch() -> Denial {
-    use crate::domain_computation::primary_graph::{
-        WorthQueryAdvancementDenial as Advancement,
-        WorthQueryManagedComputationResourceDenial as Resource,
+    use {
+        crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial as Resource,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advancement,
     };
     Denial::Advancement(Advancement::Resource(Resource::ForeignAdmissionClock))
 }
@@ -286,7 +286,9 @@ pub(super) fn open_refusal(refusal: WorldOpenAttemptRefusal) -> Denial {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn publish_staged<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     scope: &WorthQueryRequestScope,
     (target, source): (
         &worth_runtime_world::facade::ProductBranchObservation,
@@ -306,11 +308,12 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
     let content = ChangeContent::Retained(source.basis().relational_basis());
     let coupling = coupling.filter(|ctx| !ctx.families.is_empty());
     let provider = application.inner.runtime.primary_provider_ref();
-    let lane = coupling.map(|_| provider.application_branch_commit_lane(target));
+    let lane = provider.application_branch_commit_lane(target);
     // Producer entry already takes the branch lane before entering the journal.
-    let coordination = lane.as_ref().map(|lane| lane.enter());
-    let publication = super::obligation_custody::lock_admitted(application, target, source)?;
-    if let (Some(coupling), Some(coordination)) = (coupling, coordination.as_ref()) {
+    let coordination = lane.enter();
+    let publication =
+        super::obligation_custody::lock_admitted(application, &execution, target, source)?;
+    if let Some(coupling) = coupling {
         let basis = target.basis().relational_basis();
         let admission = judgment(application, basis)?;
         let transaction = provider.graph_ref().with_runtime(&execution, |runtime| {
@@ -333,7 +336,7 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
             preview,
             coupling,
             publication.as_ref(),
-            coordination,
+            &coordination,
         )? {
             super::settlement_coupled::CoupledSettlementResult::Published(published) => {
                 Ok(Ok(published))

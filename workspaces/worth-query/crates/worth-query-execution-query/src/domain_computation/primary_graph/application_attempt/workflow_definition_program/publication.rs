@@ -1,5 +1,5 @@
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_definition_program::publication::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::{WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationUncommitted};

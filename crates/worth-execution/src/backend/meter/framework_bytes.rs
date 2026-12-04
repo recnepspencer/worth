@@ -1,4 +1,5 @@
 use std::mem::size_of;
+use worth_foundational::allocation_layout::{arc_bytes, rc_bytes};
 
 use crate::authority::{CancellationToken, ExecutionResourceLease};
 
@@ -69,8 +70,7 @@ impl RunLimits {
         physical_cell_charged: bool,
     ) -> Option<u64> {
         let token_bytes = token_count.checked_mul(size_of::<CancellationToken>())?;
-        let per_partition = size_of::<KernelState>()
-            .checked_add(2 * size_of::<usize>())? // Rc allocation header
+        let per_partition = rc_bytes::<KernelState>()?
             .checked_add(token_bytes)? // checkpoint lineage, per inherited source
             .checked_add(size_of::<(usize, u64)>())?; // worker context stack
         let partition_bytes = partitions.checked_mul(per_partition)?;
@@ -79,12 +79,11 @@ impl RunLimits {
         let worker_guards = max_workers
             .min(partitions.max(1))
             .checked_mul(size_of::<crate::authority::ResourceReservation>())?;
-        let fixed = size_of::<WorkerActivity>()
-            .checked_add(2 * size_of::<usize>())? // Arc allocation header
+        let fixed = arc_bytes::<WorkerActivity>()?
             .checked_add(token_bytes)?
             .checked_add(worker_guards)?
             .checked_add(if physical_cell_charged {
-                size_of::<PhysicalActivity>().checked_add(2 * size_of::<usize>())?
+                arc_bytes::<PhysicalActivity>()?
             } else {
                 0
             })?;

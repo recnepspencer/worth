@@ -81,7 +81,7 @@ impl WorthQueryArtifactProjectionSink {
             .iter()
             .chain(&self.pending_row)
             .fold(outer_capacity, |capacity, value| {
-                capacity.saturating_add(value.owned_allocation_capacity_bytes())
+                capacity.saturating_add(value.owned_retained_bytes())
             })
     }
 

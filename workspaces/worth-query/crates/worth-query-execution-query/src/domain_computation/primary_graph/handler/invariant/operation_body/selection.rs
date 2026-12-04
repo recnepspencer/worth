@@ -1,12 +1,16 @@
 //! Prepare selection preimages inside the body's native decision observation.
-use super::{
-    ApplicationMutationBinding, ApplicationSchema, DecisionReader, HandlerExecutionDenial,
-};
-use crate::domain_computation::primary_graph::{
-    operation_body::{PreparedBodySelection, PreparedBodySelections},
-    WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
-};
 use worth_query_declaration::facade::application_schema::ApplicationOperationDecisionReadTarget;
+use {
+    super::{ApplicationMutationBinding, ApplicationSchema, DecisionReader},
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        operation_body::{PreparedBodySelection, PreparedBodySelections},
+        WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
     DecisionReader<'_, '_, '_, Schema, Binding>
 {
@@ -39,8 +43,11 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
                     // The native identity and mutation target share this Arc name.
                     // Admit conversion's temporary String plus the Arc counters/name.
                     .and_then(|bytes| bytes.checked_add(to.len()))
-                    .and_then(|bytes| bytes.checked_add(to.len()))
-                    .and_then(|bytes| bytes.checked_add(2 * size_of::<usize>()))
+                    .and_then(|bytes| {
+                        bytes.checked_add(worth_foundational::allocation_layout::arc_str_bytes(
+                            to.len(),
+                        )?)
+                    })
             })
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or_else(|| {

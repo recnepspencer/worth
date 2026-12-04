@@ -85,20 +85,14 @@ impl WorthQueryManagedRunAdmission<'_> {
                 resource_attempt,
             ));
         }
-        let retention = match resource_attempt.resources().envelope().boundary() {
-            WorthQueryExecutionBoundary::Atomic => {
-                crate::ports::ManagedRunRetention::RidesWithCommit
-            }
-            WorthQueryExecutionBoundary::BoundedStep => {
-                crate::ports::ManagedRunRetention::DurableBeforeRun
-            }
-        };
+        let atomic = resource_attempt.resources().envelope().boundary()
+            == WorthQueryExecutionBoundary::Atomic;
         let identity = if dry_run {
             super::durable_custody::ManagedRunIdentity::local()
         } else {
             let (identity, pending) = match self.query.managed_run_custody.issue(
                 resource_attempt.attempt_identity().as_str(),
-                retention,
+                atomic,
                 &execution,
                 operation.application_product_observation(),
             ) {

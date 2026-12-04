@@ -1,14 +1,15 @@
 //! External Native-only preflight on this installed Query runtime's actual basis.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::{
-    basis::WorthQueryProductBranch, domain_computation::primary_graph::WorthQueryAdvancementDenial,
-};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{identity::EntityId, transactions::TransactionCommitError};
+use {
+    crate::basis::WorthQueryProductBranch,
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
     /// Observe the actual Native refusal for its endpoint-update verb. There is
     /// no Query endpoint-update verb, no invented publication and no effect door.

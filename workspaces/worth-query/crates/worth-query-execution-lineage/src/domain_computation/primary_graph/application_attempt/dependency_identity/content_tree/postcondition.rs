@@ -16,7 +16,7 @@ enum FieldPostcondition<'a> {
 impl FieldPostcondition<'_> {
     fn value_capacity(self) -> usize {
         match self {
-            Self::Present(value) => value.owned_allocation_capacity_bytes(),
+            Self::Present(value) => value.owned_retained_bytes(),
             Self::FieldAbsent | Self::AspectAbsent | Self::ParentAbsent => 0,
         }
     }
@@ -158,7 +158,7 @@ impl FactContent {
             // The borrowed effect owns its value. This NEW temporary clone has
             // its own admission; patch.replace funds the surviving clone.
             let quote = locator
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .checked_add(value.value_capacity())
                 .and_then(|bytes| u64::try_from(bytes).ok())
                 .ok_or(StoreDenial::Representability)?;

@@ -89,66 +89,50 @@ fn export_older(
 }
 
 #[test]
-fn content_carried_export_preserves_version_and_size_refusals_across_repeated_calls() {
-    for fault in [1, 2] {
-        let cancel = CancellationSource::new();
-        let budget = SerialMemoryBudget::new(None);
-        let request = SerialRequest::from_memory(budget, cancel.token(), None);
-        let execution = ExecutionRequest::serial(&request);
-        let (target, source) = cold_runtime(&execution);
-        let before = target
-            .observe_branch(&target.main_branch_identity())
-            .unwrap()
-            .0;
-        source.fault.store(fault, Ordering::SeqCst);
-        for _ in 0..2 {
-            let refusal = export_older(&target, &execution).unwrap_err();
-            let RelationalNativeCheckpointCaptureDenial::ArtifactFrame(frame) = refusal else {
-                panic!("{refusal:?}");
-            };
-            match fault {
-                1 => assert_eq!(
-                    frame,
-                    RelationalCanonicalCommitArtifactFrameRefusal::UnsupportedVersion(
-                        worth_foundational::BoundaryProtocolCompatibilityWindow::inclusive(
-                            worth_foundational::BoundaryProtocolVersion::new(
-                                RelationalCanonicalCommitArtifact::FORMAT_VERSION as u32
-                            ),
-                            worth_foundational::BoundaryProtocolVersion::new(
-                                RelationalCanonicalCommitArtifact::FORMAT_VERSION as u32
-                            ),
-                        )
-                        .admit(worth_foundational::BoundaryProtocolVersion::new(2))
-                        .unwrap_err(),
-                    )
-                ),
-                2 => assert_eq!(
-                    frame,
-                    RelationalCanonicalCommitArtifactFrameRefusal::SizeLimit {
-                        declared_payload: 256 * 1024 * 1024 - 65,
-                        maximum_frame: 256 * 1024 * 1024
-                    }
-                ),
-                value => panic!("unexpected fault {value}"),
-            }
-            assert_eq!(
-                target
-                    .observe_branch(&target.main_branch_identity())
-                    .unwrap()
-                    .0,
-                before
-            );
-        }
-        assert_eq!(
-            source.reads.load(Ordering::SeqCst),
-            2,
-            "eligibility refusal must not poison the backing as corrupt"
+fn a_retired_carried_frame_is_refused_without_poisoning_the_source() {
+    let cancel = CancellationSource::new();
+    let request = SerialRequest::from_memory(SerialMemoryBudget::new(None), cancel.token(), None);
+    let execution = ExecutionRequest::serial(&request);
+    let (target, source) = cold_runtime(&execution);
+    let before = target.observe_branch(&target.main_branch_identity()).unwrap().0;
+    source.fault.store(1, Ordering::SeqCst);
+    for _ in 0..2 {
+        let refusal = export_older(&target, &execution).unwrap_err();
+        assert!(
+            matches!(refusal, RelationalNativeCheckpointCaptureDenial::ArtifactFrame(
+                RelationalCanonicalCommitArtifactFrameRefusal::UnsupportedVersion(reason)
+            ) if reason.produced().get() == 13),
+            "{refusal:?}"
         );
+        assert_eq!(target.observe_branch(&target.main_branch_identity()).unwrap().0, before);
     }
+    assert_eq!(source.reads.load(Ordering::SeqCst), 2);
 }
 
 #[test]
-fn content_carried_export_actual_digest_damage_becomes_a_sticky_typed_refusal() {
+fn an_inflated_carried_frame_length_is_truncated_and_damage_stays_sticky() {
+    let cancel = CancellationSource::new();
+    let request = SerialRequest::from_memory(SerialMemoryBudget::new(None), cancel.token(), None);
+    let execution = ExecutionRequest::serial(&request);
+    let (target, source) = cold_runtime(&execution);
+    source.fault.store(2, Ordering::SeqCst);
+    let refusal = export_older(&target, &execution).unwrap_err();
+    assert!(
+        matches!(refusal, RelationalNativeCheckpointCaptureDenial::ArtifactFrame(
+            RelationalCanonicalCommitArtifactFrameRefusal::TruncatedPayload { declared, available }
+        ) if declared == (256 << 20) - 65 && available < declared),
+        "{refusal:?}"
+    );
+    let refusal = export_older(&target, &execution).unwrap_err();
+    assert!(
+        matches!(refusal, RelationalNativeCheckpointCaptureDenial::Durability(ref error) if error.class == RecoveryFailureClass::ColdStorageUnavailable),
+        "{refusal:?}"
+    );
+    assert_eq!(source.reads.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_carried_frame_with_a_damaged_seal_stays_refused() {
     let cancel = CancellationSource::new();
     let request = SerialRequest::from_memory(SerialMemoryBudget::new(None), cancel.token(), None);
     let execution = ExecutionRequest::serial(&request);
@@ -159,7 +143,7 @@ fn content_carried_export_actual_digest_damage_becomes_a_sticky_typed_refusal() 
         matches!(
             refusal,
             RelationalNativeCheckpointCaptureDenial::ArtifactFrame(
-                RelationalCanonicalCommitArtifactFrameRefusal::DigestMismatch { .. }
+                RelationalCanonicalCommitArtifactFrameRefusal::SealMismatch
             )
         ),
         "{refusal:?}"

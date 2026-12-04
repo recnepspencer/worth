@@ -2,7 +2,7 @@
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    decode_canonical_redo_v3, decode_canonical_redo_v3_with_storage,
+    decode_canonical_redo_v3_with_storage, BoundedDecodeStorage,
     PersistedPhysicalRecoveryOperation, PersistedPhysicalRecoveryProjection,
     PhysicalRecordFormatDeclaration, PhysicalRecoveryProjectionDecodeLimits,
 };
@@ -45,16 +45,23 @@ pub(super) fn matched_projection(
         frames,
         cutoff,
         |bytes, start, end, bound, limits| {
-            if bound.checked_mul(4).ok_or(Denial::BoundExceeded)?
-                > delta::MAX_TRANSITION_MEMORY
-                    .checked_sub(retained_peak)
-                    .ok_or(Denial::BoundExceeded)?
-            {
+            let budget = delta::MAX_TRANSITION_MEMORY
+                .checked_sub(retained_peak)
+                .ok_or(Denial::BoundExceeded)?;
+            if bound.checked_mul(4).ok_or(Denial::BoundExceeded)? > budget {
                 return Err(Denial::BoundExceeded);
             }
-            let (_, projection) =
-                decode_canonical_redo_v3(bytes, start, end, bound, None, limits, format)
-                    .map_err(|_| Denial::WalFate)?;
+            let mut storage = BoundedDecodeStorage::new(budget);
+            let (_, projection) = decode_canonical_redo_v3_with_storage(
+                bytes,
+                start,
+                end,
+                bound,
+                limits,
+                format,
+                &mut storage,
+            )
+            .map_err(super::super::ordinary_member::bounded_decode_denial)?;
             Ok(projection)
         },
     )

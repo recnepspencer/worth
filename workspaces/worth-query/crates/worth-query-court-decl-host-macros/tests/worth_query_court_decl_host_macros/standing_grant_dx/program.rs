@@ -96,7 +96,7 @@ impl WorthQueryFeatureDefinition<QmsSchema> for QmsDefinition {
 }
 
 fixture_owner_authorization!(
-    FixtureOwnerAuthorization for QmsSchema in Records, Member where MemberFacts::member_id => 1;
+    FixtureOwnerAuthorization for QmsSchema in Records, Member where super::schema::MemberRow::COL.member_id => 1;
     SetSiteStatusOp, SetAssignmentStatusOp, SetGrantStatusOp, AssignRoleOp,
 );
 
@@ -136,15 +136,15 @@ fn grant(
     let grant = format!("{site}-{role}");
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(RoleGrant::reference(), key(&grant))
-            .field(RoleGrantFacts::grant_id(), grant.clone())
-            .field(RoleGrantFacts::role(), role.to_owned())
-            .field(RoleGrantFacts::purpose(), GrantPurpose::Quality)
-            .field(RoleGrantFacts::grant_status(), ACTIVE.to_owned())
-            .field(RoleGrantFacts::valid_from(), window.valid_from)
-            .field(RoleGrantFacts::valid_until(), window.valid_until)
-            .field(RoleGrantFacts::first_day(), window.first_day)
-            .field(RoleGrantFacts::last_day(), window.last_day)
-            .field(RoleGrantFacts::amount_limit(), 100_u64),
+            .field(RoleGrantRow::COL.grant_id, grant.clone())
+            .field(RoleGrantRow::COL.role, role.to_owned())
+            .field(RoleGrantRow::COL.purpose, GrantPurpose::Quality)
+            .field(RoleGrantRow::COL.grant_status, ACTIVE.to_owned())
+            .field(RoleGrantRow::COL.valid_from, window.valid_from)
+            .field(RoleGrantRow::COL.valid_until, window.valid_until)
+            .field(RoleGrantRow::COL.first_day, window.first_day)
+            .field(RoleGrantRow::COL.last_day, window.last_day)
+            .field(RoleGrantRow::COL.amount_limit, 100_u64),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         RoleHolder::reference(),
@@ -176,8 +176,8 @@ fn seed(
     for site in SITES {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Site::reference(), key(site))
-                .field(SiteFacts::site_id(), site.to_owned())
-                .field(SiteFacts::site_status(), ACTIVE.to_owned()),
+                .field(SiteRow::COL.site_id, site.to_owned())
+                .field(SiteRow::COL.site_status, ACTIVE.to_owned()),
         )?;
         for role in [REVIEW, APPROVE, AUDIT, WITNESS, OBSERVE, COUNTERSIGN] {
             grant(graph, site, role, window)?;
@@ -198,8 +198,8 @@ fn assign(
     let assignment = format!("{member}-{site}");
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Assignment::reference(), key(&assignment))
-            .field(AssignmentFacts::assignment_id(), assignment.clone())
-            .field(AssignmentFacts::assignment_status(), ENABLED.to_owned()),
+            .field(AssignmentRow::COL.assignment_id, assignment.clone())
+            .field(AssignmentRow::COL.assignment_status, ENABLED.to_owned()),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         AssignmentHolder::reference(),

@@ -132,9 +132,8 @@ fn layout<T>(count: usize) -> Result<u64, Refusal> {
         .map_err(|_| Refusal::Malformed)
 }
 fn arc_layout<T>() -> Result<u64, Refusal> {
-    std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map(|(layout, _)| layout.pad_to_align().size() as u64)
+    worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+        .map(|layout| layout.size() as u64)
         .map_err(|_| Refusal::Malformed)
 }
 fn overflow(

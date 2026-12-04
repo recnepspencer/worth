@@ -4,17 +4,7 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_lineage::facade::ports::InvariantProjectionReaderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::OperationInvariantProjectionReaderInternalPort as _;
 use super::*;
-use crate::domain_computation::primary_graph::{
-    application_attempt::{SourcePublicationRead, WorthQueryApplicationFactKey},
-    application_contribution::{WorthQueryApplicationOutputDemand, WorthQueryProducerOutputFamily},
-    application_query::{
-        ApplicationQueryNativeAccess, SourceQueryObservationStop, SourceQueryReaderAccess,
-    },
-    invariant_projection::{
-        ObservedOutputCandidate, ObservedOutputPosture, WorthQueryObservedOutputAvailability,
-        WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState,
-    },
-};
+use {crate::domain_computation::primary_graph::{application_attempt::{SourcePublicationRead, WorthQueryApplicationFactKey}, application_contribution::{WorthQueryApplicationOutputDemand, WorthQueryProducerOutputFamily}, application_query::{ApplicationQueryNativeAccess, SourceQueryObservationStop, SourceQueryReaderAccess}, invariant_projection::{ObservedOutputCandidate, WorthQueryObservedOutputAvailability, WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState}}, worth_query_execution_lineage::facade::observed_output_posture::ObservedOutputPosture};
 use worth_query_declaration::facade::{
     application_query::{
         ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeBinding,

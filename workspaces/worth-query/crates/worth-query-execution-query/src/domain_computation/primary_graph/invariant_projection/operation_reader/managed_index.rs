@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::application_query::{
 use crate::domain_computation::primary_graph::application_query::managed_index::index_fold::{
     AdmittedOrderedIndexFold, IndexRows, WorthQueryManagedIndexFold,
 };
-use crate::domain_computation::primary_graph::HandlerExecutionDenial;
+use worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial;
 use worth_query_declaration::facade::{
     application_query::{
         ApplicationManagedIndexQueryIntent, ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,

@@ -37,17 +37,17 @@ impl FieldAuthoringPatch {
             && self.aspect_clears.is_empty()
     }
 
-    pub(super) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(super) fn owned_retained_bytes(&self) -> u64 {
         let fields = self.field_clears.iter().fold(
             (self.field_clears.capacity() * std::mem::size_of::<AspectFieldLocator>()) as u64,
-            |bytes, locator| bytes.saturating_add(locator.owned_allocation_capacity_bytes() as u64),
+            |bytes, locator| bytes.saturating_add(locator.owned_retained_bytes() as u64),
         );
         let aspects = self.aspect_clears.iter().fold(
             (self.aspect_clears.capacity() * std::mem::size_of::<AspectKey>()) as u64,
-            |bytes, key| bytes.saturating_add(key.owned_allocation_capacity_bytes() as u64),
+            |bytes, key| bytes.saturating_add(key.owned_retained_bytes() as u64),
         );
         self.field_sets
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .saturating_add(fields)
             .saturating_add(aspects)
     }

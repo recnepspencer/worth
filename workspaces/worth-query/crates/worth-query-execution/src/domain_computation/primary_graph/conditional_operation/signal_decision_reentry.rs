@@ -27,7 +27,8 @@ pub struct WorthQueryRetainedConditionalWake {
     pub due: BridgeManagedDueWake,
     pub decision: WorthQueryRetainedConditionalDecision,
     pub(super) attempt: u64,
-    pub(super) last_signal_decision: Option<super::WorthQueryConditionalSignalDecision>,
+    pub(super) last_signal_decision:
+        Option<worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision>,
     pub application_attempted: bool,
     pub continuation_identity: Option<WorthQueryConditionalContinuationIdentity>,
     /// Explicit settlement state recorded by `retry_original_key`:
@@ -43,7 +44,9 @@ impl WorthQueryRetainedConditionalWake {
     pub fn from_evaluation(
         due: BridgeManagedDueWake,
         decision: WorthQueryRetainedConditionalDecision,
-        last_signal_decision: Option<super::WorthQueryConditionalSignalDecision>,
+        last_signal_decision: Option<
+            worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision,
+        >,
     ) -> Self {
         Self {
             lifecycle_token: Default::default(),
@@ -245,7 +248,7 @@ fn decide_due_wake(
     attempt: u64,
 ) -> (
     WorthQueryRetainedConditionalDecision,
-    Option<super::WorthQueryConditionalSignalDecision>,
+    Option<worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision>,
 ) {
     let mut compute = BridgeManagedConditionalComputeInput::new(attempt);
     match bridge.reconsider_managed_due_wake(
@@ -275,18 +278,18 @@ fn decide_due_wake(
 
 fn classify(
     evidence: BridgeConditionalDecisionEvidence,
-    signal: super::WorthQueryConditionalSignalDecision,
+    signal: worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision,
 ) -> WorthQueryRetainedConditionalDecision {
     match signal {
-        super::WorthQueryConditionalSignalDecision::Eligible => {
+        worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision::Eligible => {
             WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Eligible)
         }
-        super::WorthQueryConditionalSignalDecision::DependencyUnchanged
-        | super::WorthQueryConditionalSignalDecision::RevertedClean
-        | super::WorthQueryConditionalSignalDecision::Suppressed => {
+        worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision::DependencyUnchanged
+        | worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision::RevertedClean
+        | worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision::Suppressed => {
             WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Suppressed)
         }
-        super::WorthQueryConditionalSignalDecision::Deferred => {
+        worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision::Deferred => {
             WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Deferred)
         }
     }
@@ -294,12 +297,12 @@ fn classify(
 
 pub(crate) fn classify_bridge_signal(
     evidence: &BridgeConditionalDecisionEvidence,
-) -> super::WorthQueryConditionalSignalDecision {
+) -> worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision {
     super::execution_provenance::signal_decision(evidence.signal().class())
 }
 
 pub(crate) fn classify_bridge_signal_observation(
     evidence: &worth_runtime_bridge::facade::BridgeConditionalCausalObservation,
-) -> super::WorthQueryConditionalSignalDecision {
+) -> worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision {
     super::execution_provenance::signal_decision(evidence.signal_class())
 }

@@ -5,22 +5,22 @@
 /// Adds work the wave charged, only while observed. Qualified use charges
 /// its marking, comparisons and lookups here too: it is scheduling work.
 pub(in crate::domain_computation::primary_graph) fn charged(units: u64) {
-    crate::domain_computation::execution_observation::record_wave_charged(units);
+    worth_query_execution_lineage::facade::domain_computation::execution_observation::record_wave_charged(units);
 }
 /// Counts retained candidate reads qualified use visited in one lookup,
 /// only while observed: an index visits the entries it needs, a scan all.
 pub(in crate::domain_computation::primary_graph) fn visited_retained_reads(entries: u64) {
-    crate::domain_computation::execution_observation::record_retained_reads_visited(entries);
+    worth_query_execution_lineage::facade::domain_computation::execution_observation::record_retained_reads_visited(entries);
 }
 
 /// Counts completed rows a quiescent outgoing reclosure ran again (PR C §4).
 pub(super) fn record_outgoing_rows_revisited(rows: u64) {
-    crate::domain_computation::execution_observation::record_outgoing_rows_revisited(rows);
+    worth_query_execution_lineage::facade::domain_computation::execution_observation::record_outgoing_rows_revisited(rows);
 }
 
 /// Records one event, formatted only while observed.
 pub(super) fn record(event: impl FnOnce() -> String) {
-    crate::domain_computation::execution_observation::record_wave_event(event);
+    worth_query_execution_lineage::facade::domain_computation::execution_observation::record_wave_event(event);
 }
 
 /// Records one task prepare outcome, formatted only while observed.

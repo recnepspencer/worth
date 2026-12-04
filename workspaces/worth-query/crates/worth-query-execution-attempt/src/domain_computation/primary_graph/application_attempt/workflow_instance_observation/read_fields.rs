@@ -1,6 +1,6 @@
 //! Paid current native field projections; no command facts or actor policy.
 use super::*;
-use crate::domain_computation::primary_graph::application_discovery::WorthQueryWorkflowReadDenial as Denial;
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_foundational::facade::{AspectFieldLocator, InternedString};
 use worth_relational::facade::{
     identity::KindId,

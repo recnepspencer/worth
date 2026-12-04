@@ -7,9 +7,9 @@ use super::WorthQueryApplicationOperationInvariantProjectionReader as Reader;
 use crate::domain_computation::primary_graph::application_attempt::{
     observation::aspect_presence::observe_aspect_presence_in_view, WorthQueryApplicationFactKey,
 };
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind,
+    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
 };
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
@@ -147,7 +147,7 @@ impl NativeFragmentRead<'_, '_> {
                     raw = observed
                         .map(|raw| {
                             let bytes = raw
-                                .owned_allocation_capacity_bytes()
+                                .owned_retained_bytes()
                                 .checked_add(path.len())
                                 .and_then(|bytes| {
                                     bytes.checked_add(

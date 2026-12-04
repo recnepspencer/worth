@@ -1,12 +1,5 @@
 //! Ordinary declared index queries use the admitted decision reader's original request.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    application_query::managed_index::index_fold::{
-        AdmittedOrderedIndexFold, IndexRows, WorthQueryManagedIndexFold,
-        WorthQueryManagedIndexRangeFold,
-    },
-    HandlerExecutionDenial, WorthQueryApplicationProjection,
-};
 use std::ops::RangeBounds;
 use worth_query_declaration::facade::{
     application_query::{
@@ -14,6 +7,16 @@ use worth_query_declaration::facade::{
         ApplicationQueryScopeResolution,
     },
     application_schema::ApplicationStructuredValueBinding,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::managed_index::index_fold::{
+            AdmittedOrderedIndexFold, IndexRows, WorthQueryManagedIndexFold,
+            WorthQueryManagedIndexRangeFold,
+        },
+        WorthQueryApplicationProjection,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
 };
 
 type ParentRow<S, Parent> = <<<Parent as ApplicationQueryIntent<S>>::Binding as ApplicationQueryBinding<S>>::ResultBinding as ApplicationStructuredValueBinding>::Value;

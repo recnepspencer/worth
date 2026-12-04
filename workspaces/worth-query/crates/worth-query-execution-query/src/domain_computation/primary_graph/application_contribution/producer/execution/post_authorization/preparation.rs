@@ -62,7 +62,7 @@ where
     let selected = shared.selected();
     require_selected_program(selected, &commit_authority)?;
 
-    let application_identity = crate::domain_computation::execution_observation::is_installed().then(|| {
+    let application_identity = worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed().then(|| {
         crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::observation::WorthQueryAdvancementIdentityForTest::Producer {
         producer: Binding::IDENTITY.to_owned(),
         query: *observed_source.query_identity().as_bytes(),

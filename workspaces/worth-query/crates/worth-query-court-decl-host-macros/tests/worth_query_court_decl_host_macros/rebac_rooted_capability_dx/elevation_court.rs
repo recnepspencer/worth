@@ -76,34 +76,34 @@ fn read_elev_facts(
     >,
 ) {
     let e = reader
-        .resolve_entity(ElevationFacts::elevation_id(), "E1".to_owned())
+        .resolve_entity(ElevationRow::COL.elevation_id, "E1".to_owned())
         .unwrap();
     let r = reader
-        .resolve_entity(ReviewFacts::review_id(), "R1".to_owned())
+        .resolve_entity(ReviewRow::COL.review_id, "R1".to_owned())
         .unwrap();
     reader
-        .require_decision_field(&e, ElevationFacts::elevation_id())
+        .require_decision_field(&e, ElevationRow::COL.elevation_id)
         .unwrap();
     reader
-        .require_decision_field(&e, ElevationFacts::reason())
+        .require_decision_field(&e, ElevationRow::COL.reason)
         .unwrap();
     reader
-        .require_decision_field(&e, ElevationFacts::elev_status())
+        .require_decision_field(&e, ElevationRow::COL.elev_status)
         .unwrap();
     reader
-        .require_decision_field(&e, ElevationFacts::not_before())
+        .require_decision_field(&e, ElevationRow::COL.not_before)
         .unwrap();
     reader
-        .require_decision_field(&e, ElevationFacts::not_after())
+        .require_decision_field(&e, ElevationRow::COL.not_after)
         .unwrap();
     reader
-        .require_decision_field(&r, ReviewFacts::review_id())
+        .require_decision_field(&r, ReviewRow::COL.review_id)
         .unwrap();
     reader
-        .require_decision_field(&r, ReviewFacts::review_kind())
+        .require_decision_field(&r, ReviewRow::COL.review_kind)
         .unwrap();
     reader
-        .require_decision_field(&r, ReviewFacts::review_status())
+        .require_decision_field(&r, ReviewRow::COL.review_status)
         .unwrap();
     reader
         .decision_relations_to(ElevationRequester::reference(), &e)
@@ -165,7 +165,7 @@ fn rooted_emergency_elevation_request_approval_conflict_and_descendant_pinning()
             &projection,
             |reader, doc| {
                 reader
-                    .require_decision_field(doc, DocumentFacts::doc_id())
+                    .require_decision_field(doc, DocumentRow::COL.doc_id)
                     .unwrap();
                 Ok::<_, Infallible>(())
             },

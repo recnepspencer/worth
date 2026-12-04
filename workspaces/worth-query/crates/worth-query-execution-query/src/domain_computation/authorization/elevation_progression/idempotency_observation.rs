@@ -10,12 +10,7 @@ use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenialKind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryApplicationIdempotencyResolution,
-    WorthQueryApplicationIdempotencyResolutionDenial as Denial,
-    WorthQueryPrimaryGraphApplicationRuntime,
-};
+use {crate::domain_computation::primary_graph::{WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolution, WorthQueryApplicationIdempotencyResolutionDenial as Denial, WorthQueryPrimaryGraphApplicationRuntime}, worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase};
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_schema::{ApplicationOperationMarkerIdentity, TypedMutationPreconditions},
@@ -50,9 +45,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         };
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| Denial::from_authorization(
-                WorthQueryOperationAuthorizationDenial::foreign_phase(operation.operation(), cause),
-            ))?;
+            .map_err(|cause| {
+                Denial::from_authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                    operation.operation(),
+                    cause,
+                ))
+            })?;
         let (_, _, role) = self
             .runtime
             .authorization

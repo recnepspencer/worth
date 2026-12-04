@@ -48,7 +48,7 @@ impl WorthQueryImpactReads {
             scope: query.scope_entity().to_owned(),
             reads: query.read_graph().clone(),
             projects_names: <<Binding::ResultBinding as ApplicationStructuredValueBinding>::Value
-                as WorthQueryApplicationProjection<Schema, Binding::Query>>::PROJECTS_PERSISTENT_NAMES,
+                as WorthQueryApplicationProjection<Schema, Binding::Query>>::NAME_REQUIREMENT.reads_names(),
             output: None,
         })
     }

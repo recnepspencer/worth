@@ -1,5 +1,5 @@
 //! Physical owner denials remain typed until the concrete read adapter maps them.
-use super::super::source_facts::SourceFactReadDenial;
+use worth_query_execution_contracts::facade::SourceFactReadDenial;
 use worth_relational::facade::{
     runtime::{BoundedFrontierReadStop, PinnedStructuralWalkDenialKind},
     transactions::RelationalExecutionDenialCause,

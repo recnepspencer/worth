@@ -142,7 +142,7 @@ fn seed(
     for site in [1_u64, 2] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Site::reference(), key(&format!("site-{site}")))
-                .field(SiteFacts::site_id(), site),
+                .field(SiteRow::COL.site_id, site),
         )?;
     }
     for (user, id, role, level, site) in USERS {
@@ -152,8 +152,8 @@ fn seed(
         let assignment = format!("assignment-{user}");
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Assignment::reference(), key(&assignment))
-                .field(AssignmentFacts::role(), role)
-                .field(AssignmentFacts::level(), level),
+                .field(AssignmentRow::COL.role, role)
+                .field(AssignmentRow::COL.level, level),
         )?;
         let held = format!("holds-{user}");
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
@@ -174,9 +174,9 @@ fn seed(
         let name = format!("case-{case}");
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Case::reference(), key(&name))
-                .field(CaseFacts::case_id(), case)
-                .field(CaseFacts::author_id(), user_id(author))
-                .field(CaseFacts::note(), 0),
+                .field(CaseRow::COL.case_id, case)
+                .field(CaseRow::COL.author_id, user_id(author))
+                .field(CaseRow::COL.note, 0),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             CaseSite::reference(),

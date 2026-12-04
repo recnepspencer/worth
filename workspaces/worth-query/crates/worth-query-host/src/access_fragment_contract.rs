@@ -24,14 +24,14 @@
 //! #[worth_query(entity, aspects(NoteFacts))]
 //! pub struct Note;
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+//! #[worth_query(bindings = NativeScalars, aspect = TaskFacts, fragment = Board, entity = Task)]
 //! pub struct TaskRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub task_key: u64,
 //!     pub title: String,
 //! }
 //! #[derive(WorthQueryRecord)]
-//! #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Board, entity = Note, legacy_aliases)]
+//! #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Board, entity = Note)]
 //! pub struct NoteRow {
 //!     #[worth_query(equality, read_only)]
 //!     pub note_key: u64,
@@ -43,8 +43,8 @@
 //!         /// Resolves a task by key and retitles it.
 //!         task_access {
 //!             read_entities: [crate::Task];
-//!             read_fields: [crate::TaskFacts::task_key(), crate::TaskFacts::title()];
-//!             writes: [crate::TaskFacts::title()];
+//!             read_fields: [crate::TaskRow::COL.task_key, crate::TaskRow::COL.title];
+//!             writes: [crate::TaskRow::COL.title];
 //!         }
 //!     }
 //!     pub(crate) use task_access;
@@ -53,19 +53,19 @@
 //!     /// Includes `task_access` and repeats its title read and write.
 //!     audited_task_access {
 //!         include: [crate::posting::task_access];
-//!         read_fields: [crate::TaskFacts::title()];
-//!         writes: [crate::TaskFacts::title()];
+//!         read_fields: [crate::TaskRow::COL.title];
+//!         writes: [crate::TaskRow::COL.title];
 //!     }
 //! }
 //! worth_query_access_fragment! {
 //!     /// Creates a note beside the retitle; repeats the title write.
-//!     note_access { creates: [Note]; writes: [TaskFacts::title()]; }
+//!     note_access { creates: [Note]; writes: [TaskRow::COL.title]; }
 //! }
 //! worth_query_structured_value_binding!(pub RetitleInput for () {
 //!     identity: "doc.fragment.retitle.input"
 //! });
 //! worth_query_operation!(pub Retitle for Schema, input RetitleInput;
-//!     access { include: [audited_task_access, note_access]; read_fields: [TaskFacts::title()]; }
+//!     access { include: [audited_task_access, note_access]; read_fields: [TaskRow::COL.title]; }
 //! );
 //!
 //! pub struct Contracts;

@@ -66,7 +66,7 @@ pub(super) fn append(
             let bytes = entry
                 .definition
                 .owned_bytes()
-                .checked_add(value.owned_allocation_capacity_bytes())
+                .checked_add(value.owned_retained_bytes())
                 .ok_or(Denial::SizeOverflow)?;
             let _scratch = execution.reserve_retained_memory(bytes)?;
             generation.append(

@@ -17,8 +17,8 @@ worth_query_capability!(pub ApproveCapability in BirthSchema);
 worth_query_operation!(
     pub ApproveOp for BirthSchema, input RequestSubjectBinding;
     access {
-        read_fields: [CompanyFacts::company_id(), RequestFacts::request_id(), RequestFacts::company_code()];
-        writes: [RequestFacts::approved()];
+        read_fields: [CompanyRow::COL.company_id, RequestRow::COL.request_id, RequestRow::COL.company_code];
+        writes: [RequestRow::COL.approved];
     };
     reads [Request]
 );
@@ -51,7 +51,7 @@ worth_query_mutation_binding!(
     workflow_authority required,
     workflow_requirements ApplicationWorkflowExecutionRequirements::occurrence_only(),
     outputs NoApplicationMutationOutputs,
-    scope RequestId, field RequestFacts::request_id(), value request_scope,
+    scope RequestRow::COL.request_id, value request_scope,
 );
 
 impl ApplicationCapabilityMutationBinding<BirthSchema> for ApproveBinding {
@@ -69,7 +69,7 @@ pub(super) fn approve_operation(
     ApproveOp::reference()
         .typed_body()
         .in_scope(Request::reference())
-        .assign(RequestFacts::approved(), true)
+        .assign(RequestRow::COL.approved, true)
         .finish_pure_definition()
         .unwrap()
 }

@@ -1,5 +1,6 @@
 //! One selected candidate verified at the reader's own snapshot.
 
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
@@ -123,10 +124,10 @@ where
         candidate: &WorthQueryCurrentOutputCandidate,
         selected: &PositionedRelationalSnapshot,
     ) -> Result<
-        crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead,
+        crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead,
         WorthQueryCurrentOutputDenial,
-    > {
-        use crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead;
+    >{
+        use crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead;
         Ok(RequestedOutputRead::new(
             Arc::clone(&candidate.settlement_identity),
             selected.clone(),

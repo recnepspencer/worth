@@ -23,6 +23,8 @@ use crate::physical_runtime::{
     ServingPhysicalRuntime,
 };
 
+mod bounded_prefix;
+mod chunks;
 mod frame;
 mod growth;
 mod head_memo;
@@ -35,6 +37,8 @@ pub use payload_stream::OrderedJournalPayloadStream;
 mod name;
 mod publication;
 mod publication_cause;
+mod publication_input;
+pub use publication_input::OrderedJournalPublication;
 mod registry;
 pub(in crate::physical_runtime) use publication::JournalPublicationShared;
 pub use publication::*;
@@ -101,64 +105,6 @@ pub enum OrderedJournalResolution {
     /// fate in this runtime incarnation. Recovery establishes it; nothing else
     /// may.
     Unresolved,
-}
-
-/// One requested publication at `position`, which must be the head plus one.
-pub struct OrderedJournalPublication {
-    position: u64,
-    payload: Vec<u8>,
-    placement: AdmittedRecordPlacementPolicy,
-    deadline: PhysicalMutationDeadline,
-    input_memory: Option<worth_execution::ExecutionMemoryReservation>,
-}
-
-impl OrderedJournalPublication {
-    /// Admit both the input and the framed copy held through journal settlement.
-    pub fn new_for_request(
-        position: u64,
-        payload: &[u8],
-        placement: AdmittedRecordPlacementPolicy,
-        deadline: PhysicalMutationDeadline,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Self, worth_execution::WorkCeilingDenial> {
-        let bytes = (payload.len() as u64)
-            .checked_mul(2)
-            .and_then(|bytes| bytes.checked_add(frame::MAXIMUM_HEADER_BYTES as u64))
-            .ok_or(worth_execution::WorkCeilingDenial::Admission(
-                worth_execution::LeaseDenial::ChargedBytesOverflow,
-            ))?;
-        let input_memory = request.reserve_retained_memory(bytes)?;
-        Ok(Self {
-            position,
-            payload: payload.to_vec(),
-            placement,
-            deadline,
-            input_memory,
-        })
-    }
-
-    /// Carries the encoder's original input charge until actual settlement.
-    pub fn with_input_memory(
-        mut self,
-        memory: worth_execution::ExecutionMemoryReservation,
-    ) -> Self {
-        self.input_memory = Some(memory);
-        self
-    }
-    pub fn new(
-        position: u64,
-        payload: Vec<u8>,
-        placement: AdmittedRecordPlacementPolicy,
-        deadline: PhysicalMutationDeadline,
-    ) -> Self {
-        Self {
-            position,
-            payload,
-            placement,
-            deadline,
-            input_memory: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

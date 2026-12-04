@@ -360,3 +360,9 @@ impl WorthQueryApplicationOutputLineage {
 }
 
 mod court_doors_for_test;
+
+pub(crate) mod verification_result;
+
+pub(crate) mod pending_output_read;
+
+pub(crate) mod observed_output_posture;

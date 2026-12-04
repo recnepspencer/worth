@@ -7,7 +7,7 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     pub fn project_admitted_operation<A, Output>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &A,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<
@@ -31,7 +31,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
 
     pub(crate) fn project_admitted_operation_in_mode<A, Output, const MUTABLE: bool>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &A,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<
@@ -56,7 +56,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             .map_err(|_| {
                 WorthQueryOperationProjectionDenial::from_invariant(
                     WorthQueryInvariantProjectionDenial::from_kind(
-                        super::super::WorthQueryInvariantProjectionDenialKind::ForeignPhase,
+                        crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::ForeignPhase,
                     ),
                     admission.operation(),
                 )

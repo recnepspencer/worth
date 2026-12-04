@@ -85,7 +85,7 @@ fn seed(
             Inbox::reference(),
             WorthQueryApplicationEntityKey::new(INBOX.to_owned()).unwrap(),
         )
-        .field(InboxFacts::inbox_id(), INBOX.to_owned()),
+        .field(InboxRow::COL.inbox_id, INBOX.to_owned()),
     )
 }
 

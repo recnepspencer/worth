@@ -54,6 +54,10 @@ impl OwnerSchema {
 }
 
 impl TopologyModelBinding for OwnerSchema {}
+
+impl ApplicationOperationAuthorization<OwnerSchema> for TotalRegionOutput {
+    type Mode = PrincipalOnly;
+}
 pub struct OwnerMembers;
 impl worth_query_decl::facade::application_schema::ApplicationSchemaContribution<OwnerSchema>
     for OwnerMembers
@@ -83,6 +87,7 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<OwnerS
         Ok({
             let schema = base_model::declare(schema);
             region_output::declare(schema)
+                .operation_requires_principal(TotalRegionOutput::reference::<OwnerSchema>())
                 .application_query(planar_query_definition::<OwnerSchema>())
                 .application_query_binding::<PlanarReadBinding<OwnerSchema>>()
         })

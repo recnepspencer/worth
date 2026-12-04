@@ -58,6 +58,7 @@ fn acknowledged_initial_accepts_only_the_live_owners_interrupted_rollback() {
         pending_output_discharges: Default::default(),
         retired_branches: Default::default(),
         demand_lifecycles: Default::default(),
+        local_operations: Default::default(),
         original_execution_claims: BTreeMap::from([(identity, Arc::downgrade(&claimant))]),
         entries: BTreeMap::new(),
         journal: Some(QueryObligationJournalState::from_ledger(ledger)),

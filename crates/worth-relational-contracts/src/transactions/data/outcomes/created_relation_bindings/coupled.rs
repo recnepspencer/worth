@@ -122,12 +122,10 @@ impl OriginalRelation<'_> {
     fn copy_bytes(&self) -> Result<usize, TransactionCommitError> {
         let endpoint_bytes = |endpoint: &EntityReference| match endpoint {
             EntityReference::Existing(_) => 0,
-            EntityReference::Created(created) => {
-                created.client_key.owned_allocation_capacity_bytes()
-            }
+            EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
         };
         (std::mem::size_of::<CreatedRelationRef>() as u64)
-            .checked_add(self.key.owned_allocation_capacity_bytes())
+            .checked_add(self.key.owned_retained_bytes())
             .and_then(|bytes| bytes.checked_add(endpoint_bytes(self.source)))
             .and_then(|bytes| bytes.checked_add(endpoint_bytes(self.target)))
             .and_then(|bytes| usize::try_from(bytes).ok())

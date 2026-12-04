@@ -1,9 +1,11 @@
 //! Original native owner stops from a non-driving output observation.
-use crate::domain_computation::primary_graph::{
-    application_query::SourceQueryObservationStop,
-    invariant_projection::ConsumedOutputVerificationStop,
-    output_lineage::invalidation::SettlementRegistrationStop, WorthQueryCurrentOutputDenial,
-    WorthQueryInvariantDecisionPlanDenial, WorthQueryOutputDemandDenial,
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::SourceQueryObservationStop,
+        output_lineage::invalidation::SettlementRegistrationStop, WorthQueryCurrentOutputDenial,
+        WorthQueryInvariantDecisionPlanDenial, WorthQueryOutputDemandDenial,
+    },
+    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop,
 };
 /// Original admission, source-read or output-verification refusal.
 /// The causal accessors retain native failure meaning; a refusal grants no

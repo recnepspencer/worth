@@ -52,7 +52,7 @@ impl WorthQueryApplicationProjectedField {
             value,
             content: _,
         } = self;
-        value.owned_allocation_capacity_bytes()
+        value.owned_retained_bytes()
     }
 
     pub fn matches<Query, Slot, Schema, Entity, Aspect, Field, Value>(

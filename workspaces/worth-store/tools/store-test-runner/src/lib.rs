@@ -38,12 +38,13 @@ fn run_planned_product(arguments: Arguments, workspace_root: &Path) -> Result<()
     }
 
     println!("{}: {} unit(s)", plan.product_name(), plan.units().len());
-    let started = worth_execution::MonotonicClock::system().now();
+    let clock = worth_execution::MonotonicClock::system();
+    let started = clock.now();
     execution::execute(plan.units(), arguments.target_root.as_deref())?;
     println!(
         "{}: passed in {:.2}s",
         plan.product_name(),
-        started.elapsed().as_secs_f64()
+        clock.now().duration_since(started).as_secs_f64()
     );
     Ok(())
 }

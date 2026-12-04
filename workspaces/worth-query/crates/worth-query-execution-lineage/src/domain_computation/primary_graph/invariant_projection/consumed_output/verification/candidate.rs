@@ -1,5 +1,6 @@
 //! Ordinary currentness and native observational candidate entry points.
 use super::*;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 impl ConsumedOutputEvidence {
     /// The source owner decides whether this settlement is clean, which exact
     /// fact ordinals are dirty, or whether retained evidence must be verified.

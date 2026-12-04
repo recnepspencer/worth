@@ -99,8 +99,7 @@ impl FundedSourceMaterialReceipt {
     }
 }
 fn arc_bytes(value: Layout) -> Option<u64> {
-    Layout::new::<[usize; 2]>()
-        .extend(value)
+    worth_foundational::allocation_layout::arc_layout(value)
         .ok()
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+        .and_then(|layout| u64::try_from(layout.size()).ok())
 }

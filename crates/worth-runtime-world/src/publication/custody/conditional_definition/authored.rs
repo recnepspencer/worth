@@ -12,7 +12,7 @@ pub(crate) struct AuthoredConditionalDefinitionAttemptCustody {
 }
 impl AuthoredConditionalDefinitionAttemptCustody {
     pub(crate) const fn metadata_charge_hint() -> usize {
-        std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>()
+        worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout")
     }
     pub(crate) fn new(prepared: BridgePreparedAuthoredDefinitionPublication) -> Arc<Self> {
         let completion = prepared.completion();

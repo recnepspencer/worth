@@ -102,6 +102,7 @@ impl PhysicalRecoveryYieldpointStage {
 /// is also supported so the same seam can be exercised without a kill.
 #[derive(Debug, Clone)]
 pub struct PhysicalRecoveryProcessYieldpoint {
+    clock: worth_execution::MonotonicClock,
     stage: PhysicalRecoveryYieldpointStage,
     reached: PathBuf,
     release: PathBuf,
@@ -138,15 +139,17 @@ impl PhysicalRecoveryYieldpointWaitResult {
 
 impl PhysicalRecoveryProcessYieldpoint {
     pub fn new(
+        clock: worth_execution::MonotonicClock,
         stage: PhysicalRecoveryYieldpointStage,
         reached: PathBuf,
         release: PathBuf,
         cancel: PathBuf,
     ) -> Self {
-        Self::new_with_wait_deadline(stage, reached, release, cancel, WAIT_DEADLINE)
+        Self::new_with_wait_deadline(clock, stage, reached, release, cancel, WAIT_DEADLINE)
     }
 
     pub fn new_with_wait_deadline(
+        clock: worth_execution::MonotonicClock,
         stage: PhysicalRecoveryYieldpointStage,
         reached: PathBuf,
         release: PathBuf,
@@ -154,6 +157,7 @@ impl PhysicalRecoveryProcessYieldpoint {
         wait_deadline: Duration,
     ) -> Self {
         Self {
+            clock,
             stage,
             reached,
             release,
@@ -182,14 +186,14 @@ impl PhysicalRecoveryProcessYieldpoint {
             return PhysicalRecoveryYieldpointWaitResult::NotArmed;
         }
         publish_marker_atomically(&self.reached, stage.label());
-        let deadline = worth_execution::MonotonicClock::system().now() + wait_deadline;
+        let deadline = self.clock.now() + wait_deadline;
         while !self.release.exists() {
             if self.cancel.exists() {
                 return PhysicalRecoveryYieldpointWaitResult::Cancelled {
                     partial_effect_possible: true,
                 };
             }
-            if worth_execution::MonotonicClock::system().now() >= deadline {
+            if self.clock.now() >= deadline {
                 return PhysicalRecoveryYieldpointWaitResult::DeadlineExceeded {
                     partial_effect_possible: true,
                 };
@@ -223,6 +227,7 @@ mod tests {
         let (reached, release, cancel) = test_paths("cancel");
         std::fs::write(&cancel, "cancel").expect("arm cancellation");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new(
+            worth_execution::MonotonicClock::system(),
             PhysicalRecoveryYieldpointStage::StagingMaterialization,
             reached.clone(),
             release,
@@ -249,6 +254,7 @@ mod tests {
         let cancel = dir.join("stage.pending");
         std::fs::write(&cancel, "cancel").expect("arm cancel marker");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new(
+            worth_execution::MonotonicClock::system(),
             PhysicalRecoveryYieldpointStage::StagingMaterialization,
             reached.clone(),
             release,
@@ -260,7 +266,10 @@ mod tests {
                 partial_effect_possible: true,
             }
         );
-        assert_eq!(std::fs::read_to_string(&reached).unwrap(), "staging-materialization");
+        assert_eq!(
+            std::fs::read_to_string(&reached).unwrap(),
+            "staging-materialization"
+        );
         assert_eq!(std::fs::read_to_string(&cancel).unwrap(), "cancel");
     }
 
@@ -268,6 +277,7 @@ mod tests {
     fn expired_boundary_is_reported_as_partial_effect_possible() {
         let (reached, release, cancel) = test_paths("deadline");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new(
+            worth_execution::MonotonicClock::system(),
             PhysicalRecoveryYieldpointStage::StagingSynchronization,
             reached,
             release,
@@ -289,6 +299,7 @@ mod tests {
     fn configured_process_deadline_is_distinct_from_cancellation() {
         let (reached, release, cancel) = test_paths("configured-deadline");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new_with_wait_deadline(
+            worth_execution::MonotonicClock::system(),
             PhysicalRecoveryYieldpointStage::CandidateMaterialization,
             reached,
             release,

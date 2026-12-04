@@ -15,17 +15,17 @@ pub(super) fn memory_bound(
         .saturating_mul(2);
     for delta in deltas {
         for aspect in &delta.changed_aspects {
-            bytes = bytes.saturating_add(aspect.owned_allocation_capacity_bytes() as u64);
+            bytes = bytes.saturating_add(aspect.owned_retained_bytes() as u64);
         }
         for binding in &delta.evaluated_bindings {
             if !binding.changed {
                 continue;
             }
             visit_changed_fields(binding, delta.structural_change, |field, _| {
-                let field_bytes = field.owned_allocation_capacity_bytes() as u64;
+                let field_bytes = field.owned_retained_bytes() as u64;
                 // The field transition is borrowed; only its retained path is allocated.
                 bytes = bytes.saturating_add(field_bytes)
-                    .saturating_add(binding.aspect_key.owned_allocation_capacity_bytes() as u64)
+                    .saturating_add(binding.aspect_key.owned_retained_bytes() as u64)
                     .saturating_add(size_of::<worth_foundational::facade::FieldKey>() as u64);
                 catalog.catalog.with_field(&binding.aspect_key, field, |definitions| {
                     for definition in definitions.iter().filter(|definition| definition.index_id.0 < catalog.next_index_id) {
@@ -42,7 +42,7 @@ pub(super) fn memory_bound(
                                 bytes = bytes.saturating_add(contracts::storage::data::authoritative_field_comparison_key::AuthoritativeFieldComparisonKey::required_encoded_capacity_bytes(value).unwrap_or(u64::MAX));
                             }
                         }
-                        bytes = bytes.saturating_add(binding.aspect_key.owned_allocation_capacity_bytes() as u64)
+                        bytes = bytes.saturating_add(binding.aspect_key.owned_retained_bytes() as u64)
                             .saturating_add(field_bytes).saturating_add(size_of::<worth_foundational::facade::FieldKey>() as u64);
                     }
                 });

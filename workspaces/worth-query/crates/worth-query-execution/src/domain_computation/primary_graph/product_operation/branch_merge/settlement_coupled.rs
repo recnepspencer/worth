@@ -91,7 +91,9 @@ impl WorthQueryUnpublishedSettlement {
 /// Bind an admitted incoming merge to the target's selected publication program.
 pub fn settlement_merge_publication_binding<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     admitted_head: worth_runtime_world::facade::ProductBranchObservation,
 ) -> Result<WorthQueryProductPublicationBinding, Denial> {
     use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;

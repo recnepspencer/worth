@@ -1,0 +1,6 @@
+crate_prefix = "worth-query-execution"
+similarity_percent = 60
+minimum_lines = 20
+
+[allow]
+"inline_type_sizes.rs" = "Each crate owns assertions for the sizes of its own inline types. Similar assertion syntax does not share ownership of those layout budgets."

@@ -80,9 +80,9 @@ impl<T> StorageAllocation<T> {
     }
 
     pub(crate) fn layout() -> Result<std::alloc::Layout, std::alloc::LayoutError> {
-        std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<AllocationBacking<T>>())
-            .map(|(layout, _)| layout.pad_to_align())
+        worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            AllocationBacking<T>,
+        >())
     }
 
     pub(crate) fn shares_backing(&self, other: &Self) -> bool {

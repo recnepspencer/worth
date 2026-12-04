@@ -2,7 +2,6 @@ use crate::internal_port::content::schema::RelationalContentSchemaSnapshotOwnerP
 
 #[cfg(test)]
 use crate::internal_port::schema::data::authority_snapshot::carried_projection::SchemaAuthoritySnapshotOwnerPort as _;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::data::{CascadeDeletePolicy, CrossContextPolicy};
@@ -15,34 +14,29 @@ use super::{
 };
 
 pub mod carried_projection;
+pub mod decoding;
 pub mod encoding;
 pub use carried_projection::SchemaAuthoritySnapshot;
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaAuthoritySnapshotParts {
     pub primary_schema_id: Option<SchemaId>,
     pub primary_schema_version_id: Option<SchemaVersionId>,
     pub entity_kinds: Vec<SchemaAuthorityKindSnapshot>,
     pub relation_kinds: Vec<SchemaAuthorityRelationSnapshot>,
-    /// Complete executable recipes. Older decoding defaults remain separate
-    /// from the required content-format authority below.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Complete executable recipes.
     pub derived_relations: Vec<crate::derived_relation::definition::DerivedRelationDefinitionParts>,
-    /// The finite member-domain authority retains its older decoding default.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The finite member-domain authority.
     pub projected_member_domains: Vec<crate::projected_member_domain::ProjectedMemberDomainParts>,
     /// Required even when no content format is installed.
     pub content_formats: crate::content::schema::RelationalContentSchemaSnapshot,
-    /// Installed persistent-name scheme contracts (omitted when empty so
-    /// schemaless roots preserve bit-exact digests and positional wire bytes).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Installed persistent-name scheme contracts.
     pub persistent_name_schemes: Vec<SchemaAuthorityNamingSchemeSnapshot>,
-    /// Installed kind-to-scheme bindings (omitted when empty).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Installed kind-to-scheme bindings.
     pub kind_name_schemes: Vec<SchemaAuthorityKindNamingBindingSnapshot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaAuthorityKindSnapshot {
     pub kind_id: KindId,
     pub kind_name: String,
@@ -51,7 +45,7 @@ pub struct SchemaAuthorityKindSnapshot {
     pub aspect_plan_revision: AspectContractPlanRevision,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaAuthorityRelationSnapshot {
     pub kind_id: KindId,
     pub kind_name: String,
@@ -188,10 +182,12 @@ fn cascade_delete_policy_tag(policy: CascadeDeletePolicy) -> u8 {
 }
 
 #[cfg(test)]
+mod encoding_tests;
+#[cfg(test)]
 mod tests;
 
 impl SchemaAuthoritySnapshotParts {
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         let entity_storage = (self.entity_kinds.capacity() as u64)
             .saturating_mul(std::mem::size_of::<SchemaAuthorityKindSnapshot>() as u64);
         let relation_storage = (self.relation_kinds.capacity() as u64)
@@ -221,7 +217,7 @@ impl SchemaAuthoritySnapshotParts {
             .saturating_add(
                 self.persistent_name_schemes
                     .iter()
-                    .map(SchemaAuthorityNamingSchemeSnapshot::owned_allocation_capacity_bytes)
+                    .map(SchemaAuthorityNamingSchemeSnapshot::owned_retained_bytes)
                     .sum(),
             );
         let naming_binding_storage = (self.kind_name_schemes.capacity() as u64)
@@ -229,7 +225,7 @@ impl SchemaAuthoritySnapshotParts {
             .saturating_add(
                 self.kind_name_schemes
                     .iter()
-                    .map(SchemaAuthorityKindNamingBindingSnapshot::owned_allocation_capacity_bytes)
+                    .map(SchemaAuthorityKindNamingBindingSnapshot::owned_retained_bytes)
                     .sum(),
             );
         self.entity_kinds

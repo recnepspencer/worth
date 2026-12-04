@@ -32,7 +32,7 @@ pub enum WorthQuerySourceCurrentnessFailure {
     Execution(worth_relational::facade::transactions::RelationalExecutionDenialCause),
     Unavailable,
     ManagedIndex(crate::domain_computation::primary_graph::application_query::managed_index::WorthQueryManagedIndexWorkDenial),
-    OutputObservation(crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop),
+    OutputObservation(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop),
 }
 
 pub(super) fn attempt_failure(denial: super::super::WorthQueryApplicationAttemptDenial) -> Failure {

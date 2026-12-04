@@ -83,7 +83,7 @@ fn upkeep_drains_a_soft_bound_backlog_when_no_checkpoint_is_due() {
         committed += 1;
     }
     assert!(matches!(
-        operation.automatic_checkpoint_maintenance(),
+        operation.automatic_checkpoint_maintenance(&execution),
         Ok(None)
     ));
     super::background_upkeep::eventually(|| serving.committed_backlog_bytes() == 0);
@@ -138,7 +138,9 @@ fn commits_beside_concurrent_backlog_publication_survive_an_unclean_drop() {
             &execution,
             &format!("beside-drain-{commit}"),
         );
-        operation.automatic_checkpoint_maintenance().unwrap();
+        operation
+            .automatic_checkpoint_maintenance(&execution)
+            .unwrap();
     }
     assert!(publisher.join() > 0, "no publication raced a commit");
     let acknowledged =

@@ -59,6 +59,7 @@ const _: fn() = || {
     assert_contract::<RelationalCommitStop>();
     assert_contract::<RelationalPreEffectDenial>();
     assert_contract::<VerificationCapacityStop>();
+    assert_contract::<WorthQueryAdvancementDenial>();
     assert_contract::<WorthQueryApplicationEntityKeyDenial>();
     assert_contract::<WorthQueryApplicationOutputProjectionDenial>();
     assert_contract::<WorthQueryApplicationProjectionDenial>();

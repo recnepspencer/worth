@@ -5,16 +5,14 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
-use worth_execution::ExecutionRequest;
-use worth_query_declaration::facade::application_schema::ApplicationSchema;
-use worth_query_execution::facade::application_home_integration::decode_request_cause;
-use worth_query_execution::facade::primary_graph::{
-    KnownProjectedHeapBytes, WorthQueryApplicationOneShotDenialKind,
-    WorthQueryApplicationProjectionDenialKind, WorthQueryApplicationQueryAdmissionDenialKind,
-    WorthQueryApplicationRootWindow, WorthQueryEntityResolutionDenialKind,
-    WorthQueryPrincipalResolutionDenialKind,
+use worth_execution::{
+    report::{DenialClass, Reportable},
+    ExecutionRequest,
 };
-use worth_query_execution::facade::product::WorthQueryProductBranchAdmissionDenial;
+use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution::facade::primary_graph::{
+    KnownProjectedHeapBytes, WorthQueryApplicationRootWindow,
+};
 use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationReadObservation, WorthQueryApplicationRequestQueryDenial,
 };
@@ -194,62 +192,44 @@ fn map_query_denial(
     denial: WorthQueryApplicationRequestQueryDenial,
     schema_version: &SchemaVersionIdentity,
 ) -> HistoricalReadDenial {
+    use WorthQueryApplicationRequestQueryDenial as Query;
+    let stopped = matches!(
+        denial.denial_class(),
+        DenialClass::Cancelled | DenialClass::DeadlineElapsed | DenialClass::Exhausted
+    );
+    let unsupported = || HistoricalReadDenial::UnsupportedHistoricalMeaning {
+        schema_version: schema_version.clone(),
+    };
     match denial {
-        WorthQueryApplicationRequestQueryDenial::Execution(exec_denial) => {
-            match exec_denial.kind() {
-                WorthQueryApplicationOneShotDenialKind::Cancelled
-                | WorthQueryApplicationOneShotDenialKind::DeadlineExceeded
-                | WorthQueryApplicationOneShotDenialKind::WorkLimitExceeded
-                | WorthQueryApplicationOneShotDenialKind::ExecutionRequest(_) => {
-                    HistoricalReadDenial::RequestStopped
-                }
-                WorthQueryApplicationOneShotDenialKind::Projection(
-                    WorthQueryApplicationProjectionDenialKind::ValueDecode(cause),
-                ) if decode_request_cause(cause).is_some() => HistoricalReadDenial::RequestStopped,
-                _ => HistoricalReadDenial::UnsupportedHistoricalMeaning {
-                    schema_version: schema_version.clone(),
-                },
-            }
-        }
-        WorthQueryApplicationRequestQueryDenial::Admission(adm_denial) => match adm_denial.kind() {
-            WorthQueryApplicationQueryAdmissionDenialKind::Cancelled
-            | WorthQueryApplicationQueryAdmissionDenialKind::DeadlineExceeded
-            | WorthQueryApplicationQueryAdmissionDenialKind::WorkLimitExceeded
-            | WorthQueryApplicationQueryAdmissionDenialKind::ExecutionRequest(_) => {
-                HistoricalReadDenial::RequestStopped
-            }
-            _ => HistoricalReadDenial::UnsupportedHistoricalMeaning {
-                schema_version: schema_version.clone(),
-            },
-        },
-        WorthQueryApplicationRequestQueryDenial::ProductSelection(
-            WorthQueryProductBranchAdmissionDenial::Stopped(_),
-        )
-        | WorthQueryApplicationRequestQueryDenial::ExecutionRequest(_) => {
-            HistoricalReadDenial::RequestStopped
-        }
-        WorthQueryApplicationRequestQueryDenial::PrincipalResolution(ref d)
-            if matches!(
-                d.kind(),
-                WorthQueryPrincipalResolutionDenialKind::Stopped(_)
-            ) =>
+        Query::ExecutionRequest(_)
+        | Query::Execution(_)
+        | Query::Admission(_)
+        | Query::ContinuationExecution(_)
+        | Query::ManagedIndex(_)
+        | Query::OutputSettlement(_)
+        | Query::ProductSelection(_)
+        | Query::PrincipalResolution(_)
+        | Query::ScopeResolution(_)
+        | Query::CapabilityAdmission(_)
+            if stopped =>
         {
             HistoricalReadDenial::RequestStopped
         }
-        WorthQueryApplicationRequestQueryDenial::ScopeResolution(ref d)
-            if matches!(d.kind(), WorthQueryEntityResolutionDenialKind::Stopped(_)) =>
-        {
-            HistoricalReadDenial::RequestStopped
-        }
-        WorthQueryApplicationRequestQueryDenial::RequestMode
-        | WorthQueryApplicationRequestQueryDenial::Limit(_)
-        | WorthQueryApplicationRequestQueryDenial::InputPreparation(_)
-        | WorthQueryApplicationRequestQueryDenial::BindingInstallation(_) => {
-            HistoricalReadDenial::UnsupportedHistoricalMeaning {
-                schema_version: schema_version.clone(),
-            }
-        }
-        _ => corrupt(),
+        Query::ExecutionRequest(_)
+        | Query::Execution(_)
+        | Query::Admission(_)
+        | Query::RequestMode
+        | Query::Limit(_)
+        | Query::InputPreparation(_)
+        | Query::BindingInstallation(_) => unsupported(),
+        Query::ProductSelection(_)
+        | Query::PrincipalResolution(_)
+        | Query::ScopeResolution(_)
+        | Query::OutputSettlement(_)
+        | Query::ManagedIndex(_)
+        | Query::ContinuationExecution(_)
+        | Query::CapabilityInstallation(_)
+        | Query::CapabilityAdmission(_) => corrupt(),
     }
 }
 
@@ -383,3 +363,6 @@ pub(super) fn compute_query_basis_commitment(
     hasher.update(origin_digest);
     hasher.finalize().into()
 }
+
+#[cfg(test)]
+mod tests;

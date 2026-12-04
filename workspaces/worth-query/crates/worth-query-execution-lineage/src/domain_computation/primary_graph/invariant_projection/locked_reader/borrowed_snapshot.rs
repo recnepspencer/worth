@@ -316,7 +316,7 @@ fn finish_native_read<'output>(
     } else {
         exhausted.then(|| {
             WorthQueryInvariantProjectionDenial::from_kind(
-                super::super::WorthQueryInvariantProjectionDenialKind::RetentionCapacityExhausted,
+                crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::RetentionCapacityExhausted,
             )
         })
     };

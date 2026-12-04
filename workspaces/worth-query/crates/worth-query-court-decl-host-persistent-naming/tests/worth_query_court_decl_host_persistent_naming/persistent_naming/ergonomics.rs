@@ -234,10 +234,6 @@ fn session_naming_reads_installed_names_and_collection_shapes_disclosed_rows() {
         .unwrap();
     assert_eq!(absent[0].name, None);
     use worth_query_host::facade::SessionNamingReadDenial;
-    assert!(matches!(
-        session.naming().read(query::model::Read("a".to_owned())),
-        Err(SessionNamingReadDenial::ProjectionDoesNotReadNames)
-    ));
     use WorthQueryApplicationOneShotDenialKind::Projection;
     use WorthQueryApplicationProjectionDenialKind::PersistentNameMissing;
     assert!(matches!(

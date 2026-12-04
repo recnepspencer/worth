@@ -10,7 +10,7 @@ use super::{
     WorthQueryManagedComputationExecution,
 };
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 /// Runs `body` under `phase` with no snapshot or loan held.
 ///

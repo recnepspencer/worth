@@ -78,10 +78,7 @@ fn retain_reference(
     {
         checkpoint(
             context,
-            created
-                .client_key
-                .owned_allocation_capacity_bytes()
-                .saturating_add(1),
+            created.client_key.owned_retained_bytes().saturating_add(1),
         )
         .map_err(custody::execution_stop)?;
         *reference = EntityReference::Created(created.clone());

@@ -20,14 +20,16 @@ impl CanonicalAuthoredIndexWrite {
     pub fn owned_bytes(&self) -> u64 {
         self.definition
             .owned_bytes()
-            .saturating_add(self.old_key.as_ref().map_or(
-                0,
-                AuthoritativeFieldComparisonKey::owned_allocation_capacity_bytes,
-            ))
-            .saturating_add(self.new_key.as_ref().map_or(
-                0,
-                AuthoritativeFieldComparisonKey::owned_allocation_capacity_bytes,
-            ))
+            .saturating_add(
+                self.old_key
+                    .as_ref()
+                    .map_or(0, AuthoritativeFieldComparisonKey::owned_retained_bytes),
+            )
+            .saturating_add(
+                self.new_key
+                    .as_ref()
+                    .map_or(0, AuthoritativeFieldComparisonKey::owned_retained_bytes),
+            )
     }
 }
 
@@ -199,11 +201,8 @@ impl CanonicalAuthoredIndexWrites {
 
     pub fn root_bytes() -> Option<u64> {
         Some(
-            Layout::new::<(usize, usize)>()
-                .extend(Layout::new::<Backing>())
+            worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>())
                 .ok()?
-                .0
-                .pad_to_align()
                 .size() as u64,
         )
     }

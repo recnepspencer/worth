@@ -43,8 +43,13 @@ pub(super) fn opening(conflicts: u32, request_key: u8) -> HomeReviewOpening {
 pub(super) fn record(ledger: &mut CustodyLedger, record: CustodyRecord) -> Result<u64, Denial> {
     let position = ledger.position() + 1;
     ledger.check(&record)?;
-    let frame = encode(home(), position, &record);
-    let decoded = decode(home(), position, &frame).expect("its own frame decodes");
+    let frame = encode(
+        home(),
+        position,
+        ledger.audit_count() as u64 + u64::from(record.audit().is_some()),
+        &record,
+    );
+    let (_, decoded) = decode(home(), position, &frame).expect("its own frame decodes");
     assert_eq!(decoded, record, "a frame reads back as written");
     ledger.apply(position, digest(&frame), decoded)?;
     Ok(position)
@@ -173,6 +178,7 @@ fn a_promotion_key_is_its_allocation_frame_and_settles_at_most_once() {
         digest(&encode(
             home(),
             promotion,
+            0,
             &CustodyRecord::PromotionAllocated(intent)
         ))
     );
@@ -218,7 +224,7 @@ fn a_frame_of_another_home_or_position_is_refused() {
         revision: None,
         refusal: Some("query.host.branch.moved".to_owned()),
     });
-    let frame = encode(home(), 1, &audit);
+    let frame = encode(home(), 1, 1, &audit);
     let other = HomeIdentity::from_observed_bytes([8; 16]).unwrap();
     assert!(matches!(decode(other, 1, &frame), Err(Denial::Malformed)));
     assert!(matches!(decode(home(), 2, &frame), Err(Denial::Malformed)));

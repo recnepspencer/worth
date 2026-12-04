@@ -20,7 +20,7 @@ proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root
 proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:125-189 sha256:58dd643bb7d1bd6223b88473c5f154ee2f27fe2c26d71ef9ef74d1fa957c0171
 proof-mirror: crates/worth-runtime-world/src/history/dag/first_parent.rs:62-145 sha256:3bb6ca93141514181fb07d9d8eebe68726b8fbf3967ca026fbd70ac357983905
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:78-96 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:34-93 sha256:c39b9ab313031d27aa80f30799f74a3d228cf08fd8f1e0183ad533967a21f8aa
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:34-87 sha256:ed9462ea5128168b133e3c924f0a7b6eefa3e3404658fa99277265aab4ee0601
 -/
 
 namespace SemanticGit.WorkspaceRefPreserved
@@ -302,8 +302,8 @@ target already checked by the first-parent and external-effect gates.
 
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:142-249 sha256:d5d2c206d0de8ddbd6b5c2d728756b51a3826402166f48309e1bee39259ed498
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:314-346 sha256:8d49d9343b6523de1c491c6aca4d0dd4792cc2f70af80b77f3a0e403ed38dacc
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/undo.rs:174-206 sha256:408ca6252ce2e51419992f741cabd977d2ec11c77ef6c75949feb0b3fd53c98b
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/catalog.rs:240-275 sha256:59b7780895ea1680ced4cde14d6a2429fcf82e47206b229963fd49d276475912
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/undo.rs:176-208 sha256:408ca6252ce2e51419992f741cabd977d2ec11c77ef6c75949feb0b3fd53c98b
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/catalog.rs:193-228 sha256:59b7780895ea1680ced4cde14d6a2429fcf82e47206b229963fd49d276475912
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/opening/redo_custody.rs:1-57 sha256:6ddd8e00f22a57860eb905138af2456e145cc86afbd7306c7aa55771b132e689
 -/
 

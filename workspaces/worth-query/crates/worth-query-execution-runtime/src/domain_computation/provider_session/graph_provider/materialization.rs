@@ -20,7 +20,7 @@ impl WorthQueryGraphReadMaterialization {
 
     pub(super) fn push(&mut self, material: WorthQueryGraphReadMaterial) -> usize {
         let retained_bytes = material
-            .owned_allocation_capacity_bytes()
+            .owned_retained_bytes()
             .saturating_add(Self::node_allocation_bytes());
         self.row_count = self.row_count.saturating_add(material.rows().len());
         self.chunk_count = self.chunk_count.saturating_add(1);

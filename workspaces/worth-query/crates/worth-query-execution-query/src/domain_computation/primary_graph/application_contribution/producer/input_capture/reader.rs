@@ -4,15 +4,18 @@ use crate::domain_computation::primary_graph::application_contribution::{
     QueryRequestExecution, WorthQueryManagedComputationInterruption,
     WorthQueryManagedComputationResourceDenial,
 };
-use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, HandlerInterruption, WorthQueryApplicationDependentOutputConnection,
-    WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
-};
 use worth_query_declaration::facade::{
     application_operation::ApplicationMutationScopeBinding,
     application_program::{ApplicationConnectionShape, WorthQueryProducerOutputFamily},
     application_query::{ApplicationQueryBinding, ApplicationQueryScopeBinding},
     application_schema::{ApplicationEntityMarkerIdentity, OperationReads},
+};
+use {
+    crate::domain_computation::primary_graph::{
+        HandlerInterruption, WorthQueryApplicationDependentOutputConnection,
+        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
 };
 mod content;
 mod control;
@@ -55,7 +58,7 @@ pub enum InputCaptureStop {
     ForeignPort,
     Finished,
     ForeignCapture,
-    Work(crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial),
+    Work(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     Read(std::sync::Arc<HandlerExecutionDenial>),
 }
 impl InputCaptureStop {

@@ -3,45 +3,39 @@ use super::InvariantRule;
 use crate::identity::data::KindId;
 
 impl InvariantRule {
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::EntityAspectExclusion
             | Self::LiveRecordRequiresSidecar(_)
             | Self::MaxMergedIntents(_) => 0,
             Self::UniqueEntityAspectField { field_locator, .. } => {
-                field_locator.owned_allocation_capacity_bytes() as u64
+                field_locator.owned_retained_bytes() as u64
             }
             Self::EndpointKindContract(contract) => contract
                 .contract_id
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .saturating_add(kind_vec(&contract.allowed_source_kinds))
                 .saturating_add(kind_vec(&contract.allowed_target_kinds)),
             Self::CardinalityMaximumContract(contract) => {
-                contract.contract_id.owned_allocation_capacity_bytes()
+                contract.contract_id.owned_retained_bytes()
             }
             Self::CardinalityMinimumContract(contract) => contract
                 .contract_id
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .saturating_add(kind_vec(&contract.candidate_source_kinds))
                 .saturating_add(kind_vec(&contract.candidate_target_kinds)),
-            Self::UniquenessContract(contract) => {
-                contract.contract_id.owned_allocation_capacity_bytes()
-            }
-            Self::SymmetryContract(contract) => {
-                contract.contract_id.owned_allocation_capacity_bytes()
-            }
+            Self::UniquenessContract(contract) => contract.contract_id.owned_retained_bytes(),
+            Self::SymmetryContract(contract) => contract.contract_id.owned_retained_bytes(),
             Self::EndpointDeletionIntegrityContract(contract) => {
-                contract.contract_id.owned_allocation_capacity_bytes()
+                contract.contract_id.owned_retained_bytes()
             }
-            Self::AcyclicityContract(contract) => {
-                contract.contract_id.owned_allocation_capacity_bytes()
-            }
+            Self::AcyclicityContract(contract) => contract.contract_id.owned_retained_bytes(),
             Self::PartitionIsolationContract(contract) => {
-                contract.contract_id.owned_allocation_capacity_bytes()
+                contract.contract_id.owned_retained_bytes()
             }
             Self::ConnectivityMinimumContract(contract) => contract
                 .contract_id
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .saturating_add(kind_vec(&contract.source_kind_ids))
                 .saturating_add(kind_vec(&contract.target_kind_ids)),
         }
@@ -80,15 +74,15 @@ mod tests {
             enforcement_boundary: ConnectivityMinimumEnforcement::SnapshotPublication,
             plan_revision: RelationIntegrityPlanRevision(0),
         });
-        assert_eq!(rule.owned_allocation_capacity_bytes(), actual as u64);
+        assert_eq!(rule.owned_retained_bytes(), actual as u64);
         let cloned = rule.clone();
         let InvariantRule::ConnectivityMinimumContract(contract) = &cloned else {
             unreachable!()
         };
-        let cloned_actual = contract.contract_id.owned_allocation_capacity_bytes()
+        let cloned_actual = contract.contract_id.owned_retained_bytes()
             + kind_vec(&contract.source_kind_ids)
             + kind_vec(&contract.target_kind_ids);
-        assert_eq!(cloned.owned_allocation_capacity_bytes(), cloned_actual);
+        assert_eq!(cloned.owned_retained_bytes(), cloned_actual);
         assert!(
             cloned_actual > 0,
             "native payload cannot be counted as absent"

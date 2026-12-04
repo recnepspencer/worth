@@ -28,8 +28,8 @@ impl ViewDependency {
 
     pub fn retained_bytes(&self) -> usize {
         let owned = match self {
-            Self::Aspect(_, aspect) => aspect.owned_allocation_capacity_bytes(),
-            Self::Field(_, locator) => locator.owned_allocation_capacity_bytes(),
+            Self::Aspect(_, aspect) => aspect.owned_retained_bytes(),
+            Self::Field(_, locator) => locator.owned_retained_bytes(),
             Self::Entity(_) | Self::Adjacency(..) => 0,
         };
         std::mem::size_of::<Self>()

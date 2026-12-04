@@ -215,18 +215,22 @@ impl BoundedMediaWalk {
     }
 
     fn elapsed_exhaustion(&mut self) -> Option<OfflineIndeterminatePhysicalReason> {
-        (self.started.elapsed().as_millis() as u64 > self.limits.maximum_elapsed_milliseconds())
-            .then(|| {
-                self.last_exhaustion =
-                    Some(OfflineIndeterminatePhysicalReason::ElapsedBoundExceeded);
-                self.mark_bound_exhausted();
-                OfflineIndeterminatePhysicalReason::ElapsedBoundExceeded
-            })
+        (crate::integrity_observation::observation_clock::monotonic_now()
+            .duration_since(self.started)
+            .as_millis() as u64
+            > self.limits.maximum_elapsed_milliseconds())
+        .then(|| {
+            self.last_exhaustion = Some(OfflineIndeterminatePhysicalReason::ElapsedBoundExceeded);
+            self.mark_bound_exhausted();
+            OfflineIndeterminatePhysicalReason::ElapsedBoundExceeded
+        })
     }
 
     fn remaining_elapsed_budget(&self) -> Duration {
-        Duration::from_millis(self.limits.maximum_elapsed_milliseconds())
-            .saturating_sub(self.started.elapsed())
+        Duration::from_millis(self.limits.maximum_elapsed_milliseconds()).saturating_sub(
+            crate::integrity_observation::observation_clock::monotonic_now()
+                .duration_since(self.started),
+        )
     }
 
     fn refused_path_reason(

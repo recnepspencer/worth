@@ -1,6 +1,6 @@
 //! Descriptive backing bounds for owned portable admission and canonical apply.
 use super::{AuthoritativeRecordAspectPatch, FieldLevelAspectPatch};
-use crate::aspects::allocation_visitor::checked_arc_slice_allocation_bytes;
+use crate::allocation_layout::arc_slice_bytes;
 use crate::aspects::{AspectContract, CanonicalFieldPath, ContractValidatedAspectValue, FieldKey};
 use crate::values::AspectValue;
 use std::alloc::Layout;
@@ -62,7 +62,7 @@ impl FieldLevelAspectPatch {
         let set_bytes = backing_bytes::<(FieldKey, AspectValue)>(sets)?;
         let clear_bytes = backing_bytes::<FieldKey>(clears)?;
         // Each single-field path stores its key inline in the Arc slice.
-        let mask_bytes = checked_arc_slice_allocation_bytes::<CanonicalFieldPath>(selected)?;
+        let mask_bytes = arc_slice_bytes::<CanonicalFieldPath>(selected)?;
         let retained = set_bytes
             .checked_add(clear_bytes)?
             .checked_add(mask_bytes)?;

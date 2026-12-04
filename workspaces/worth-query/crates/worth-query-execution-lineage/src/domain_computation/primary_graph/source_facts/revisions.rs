@@ -34,8 +34,8 @@ impl WorthQueryObservedFieldRevision {
         } = self;
         entity_name
             .capacity()
-            .saturating_add(aspect.owned_allocation_capacity_bytes())
-            .saturating_add(field.owned_allocation_capacity_bytes())
+            .saturating_add(aspect.owned_retained_bytes())
+            .saturating_add(field.owned_retained_bytes())
     }
 }
 impl WorthQueryObservedAdjacencyRevision {

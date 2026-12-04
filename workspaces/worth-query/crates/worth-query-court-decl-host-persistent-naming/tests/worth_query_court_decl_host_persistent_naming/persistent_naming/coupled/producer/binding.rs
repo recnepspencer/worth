@@ -64,9 +64,9 @@ macro_rules! producer_binding {
             pub value: u64,
         }
         worth_query_structured_value_binding!(pub InputBinding for Input { identity: $identity });
-        type Scope = ApplicationMutationFieldScope<ModelKey>;
-        fn model_key() -> ModelKey {
-            ModelFactsRow::select_modelkey()
+        type Scope = ApplicationMutationFieldScope<<ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelkey") }>>::Selector>;
+        fn model_key() -> <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelkey") }>>::Selector {
+            ModelFactsRow::COL.modelkey
         }
         pub struct Binding;
         impl ApplicationMutationBinding<Schema> for Binding {
@@ -90,7 +90,7 @@ macro_rules! producer_binding {
             const IDENTITY: &'static str = $identity;
             const HANDLER_IDENTITY: &'static str = $identity;
             const IDEMPOTENCY_IDENTITY: &'static str = $identity;
-            fn scope_field() -> ModelKey {
+            fn scope_field() -> <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelkey") }>>::Selector {
                 model_key()
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<

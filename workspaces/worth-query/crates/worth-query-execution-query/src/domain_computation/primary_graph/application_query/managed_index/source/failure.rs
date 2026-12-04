@@ -55,11 +55,11 @@ pub fn retain_failure<E: std::error::Error + Send + Sync + 'static>(
     if let Err(stop) = execution.consult() {
         return source_storage(stop.into());
     }
-    let Some(bytes) = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<PreparationFailure<E>>())
-        .ok()
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
-    else {
+    let Some(bytes) = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+        PreparationFailure<E>,
+    >())
+    .ok()
+    .and_then(|layout| u64::try_from(layout.size()).ok()) else {
         return source_storage(worth_relational::facade::transactions::RelationalExecutionDenialCause::ChargedBytesOverflow);
     };
     let memory = match execution.reserve_retained_memory(bytes) {

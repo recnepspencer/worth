@@ -63,7 +63,7 @@ pub fn read_view_from_snapshot_state(
         counters.visible_authoritative_entity_records_materialized += entities.len();
         counters.visible_authoritative_relation_records_materialized += relations.len();
     });
-    record_memory::claim(memory, handle.branch_id.0.len() as u64)?;
+    record_memory::claim(memory, handle.branch_id.owned_retained_bytes() as u64)?;
     Ok(RelationalReadView {
         snapshot: handle.clone(),
         entities,

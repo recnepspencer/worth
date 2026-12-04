@@ -13,6 +13,7 @@ use crate::internal_port::visibility::materialization::read_records::reader::tru
 use crate::storage::data::RecordLifecycleState;
 use crate::storage::overlay::PartitionAccess;
 use crate::storage::partition::{AdjacencyDirection, AdjacencyKindBasis};
+use crate::storage::residency::RegionRecordLocus;
 
 use super::read_record_identity_ordering::relation_identity_order_key;
 use super::VisibilityProjectionView;
@@ -282,9 +283,14 @@ impl VisibilityProjectionView {
         );
         let mut ledger = AdjacencyLeaseLedger::default();
         let ids = if self.is_exact_basis() {
+            let head = self
+                .admitted_adjacency_slot(
+                    entity_id.partition_id,
+                    RegionRecordLocus::entity(entity_id),
+                )
+                .map_err(request)?;
             ledger.lease_current(
-                self.admitted_head_region(entity_id.partition_id)
-                    .and_then(|head| head.adjacency(direction).get(entity_id.slot_index())),
+                head.and_then(|head| head.adjacency(direction).get(entity_id.slot_index())),
                 kind_id,
             )
         } else {
@@ -311,12 +317,11 @@ impl VisibilityProjectionView {
                     records.len(),
                 )?;
                 examined += 1;
-                let clone_bytes =
-                    super::ProjectionRecordSource::candidate_relation_heap_for_id(self, id)
-                        .map_err(request)?;
+                let head = self.admitted_adjacency_relation(id).map_err(request)?;
+                let clone_bytes = self.quote_adjacency_relation(id, head).map_err(request)?;
                 super::super::read_work::record_memory::claim(memory, clone_bytes)
                     .map_err(request)?;
-                let Some(record) = self.project_relation_record(id) else {
+                let Some(record) = self.project_adjacency_relation(id, head) else {
                     super::super::read_work::record_memory::release(memory, clone_bytes)
                         .map_err(request)?;
                     continue;

@@ -1,24 +1,20 @@
 //! Quotes come from the concrete semantic owner's fields and portable roster.
 use super::{BridgeSemanticDependencyCandidate, BridgeSemanticLocality, FundedMeaning, D};
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
-use worth_foundational::facade::{
-    AspectShape, AuthoritativeAspectChangeKind, PortableAspectContract,
+use worth_foundational::allocation_layout::{
+    arc_bytes, arc_str_bytes, copied_str_bytes, vec_bytes,
 };
+use worth_foundational::facade::{AuthoritativeAspectChangeKind, PortableAspectContract};
 
 fn add(total: &mut usize, bytes: usize) -> Result<(), D> {
     *total = total.checked_add(bytes).ok_or(D::SizeLimit)?;
     Ok(())
 }
 fn array<T>(count: usize) -> Result<usize, D> {
-    std::alloc::Layout::array::<T>(count)
-        .map(|layout| layout.size())
-        .map_err(|_| D::SizeLimit)
+    vec_bytes::<T>(count).ok_or(D::SizeLimit)
 }
 fn fixed() -> Result<usize, D> {
-    let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-        .extend(std::alloc::Layout::new::<FundedMeaning>())
-        .map_err(|_| D::SizeLimit)?;
-    Ok(layout.pad_to_align().size())
+    arc_bytes::<FundedMeaning>().ok_or(D::SizeLimit)
 }
 pub(super) fn capture(candidate: &BridgeSemanticDependencyCandidate) -> Result<u64, D> {
     let mut total = fixed()?;
@@ -29,32 +25,23 @@ pub(super) fn capture(candidate: &BridgeSemanticDependencyCandidate) -> Result<u
     ] {
         add(&mut total, text.len())?;
     }
-    let contract = candidate.contract();
-    add(&mut total, contract.key().as_str().len())?;
-    let fields = match contract.shape() {
-        AspectShape::Struct(shape) => {
-            for field in shape.fields() {
-                add(&mut total, field.key().as_str().len())?;
-            }
-            shape.fields().len()
-        }
-        AspectShape::Scalar(_) | AspectShape::Reference(_) | AspectShape::Opaque(_) => 0,
-    };
     add(
         &mut total,
-        PortableAspectContract::decode_field_roster_storage_bytes(fields).ok_or(D::SizeLimit)?,
+        PortableAspectContract::capture_retained_bytes(candidate.contract()).ok_or(D::SizeLimit)?,
     )?;
     let paths = candidate.projection_mask().paths();
     add(&mut total, array::<Vec<String>>(paths.len())?)?;
     for path in paths {
         add(&mut total, array::<String>(path.fields().len())?)?;
         for field in path.fields() {
-            add(&mut total, field.as_str().len())?;
+            add(&mut total, copied_str_bytes(field.as_str()))?;
         }
     }
-    add(&mut total, candidate.binding().clone_allocation_bytes())?;
+    add(&mut total, candidate.binding().owned_retained_bytes())?;
     match candidate.locality() {
-        BridgeSemanticLocality::SourcePartition(role) => add(&mut total, role.as_str().len())?,
+        BridgeSemanticLocality::SourcePartition(role) => {
+            add(&mut total, copied_str_bytes(role.as_str()))?
+        }
         BridgeSemanticLocality::SourceRecord
         | BridgeSemanticLocality::ManagedSourceRecord
         | BridgeSemanticLocality::WholeLogicalGraph => {}
@@ -103,7 +90,10 @@ impl<'de> Visitor<'de> for Count<'_> {
         self.0.string_bytes = self
             .0
             .string_bytes
-            .checked_add(text.len())
+            .checked_add(
+                arc_str_bytes(text.len())
+                    .ok_or_else(|| E::custom("semantic text layout overflow"))?,
+            )
             .ok_or_else(|| E::custom("semantic string storage overflow"))?;
         Ok(())
     }
@@ -163,35 +153,29 @@ pub(super) fn decode(bytes: &[u8]) -> Result<u64, D> {
     total.try_into().map_err(|_| D::SizeLimit)
 }
 
-pub(super) fn retained(data: &super::Meaning, string_bytes: usize) -> Result<u64, D> {
+pub(super) fn retained(data: &super::Meaning) -> Result<u64, D> {
     let mut total = fixed()?;
-    let fields = data.contract.struct_field_count();
-    // Portable's private Vec backing is quoted by its owner. The JSON decoder
-    // has no exact size hint, so retain a checked growth/minimum-capacity bound.
-    let capacity = if fields == 0 {
-        0
-    } else {
-        fields
-            .checked_mul(2)
-            .and_then(|n| n.checked_add(4))
-            .ok_or(D::SizeLimit)?
-    };
-    add(
-        &mut total,
-        PortableAspectContract::decode_field_roster_storage_bytes(capacity).ok_or(D::SizeLimit)?,
-    )?;
+    add(&mut total, data.contract.owned_retained_bytes())?;
+    add(&mut total, data.binding.owned_retained_bytes())?;
+    for text in data.stage.iter().chain([&data.node, &data.graph_role]) {
+        add(&mut total, array::<u8>(text.capacity())?)?;
+    }
+    if let BridgeSemanticLocality::SourcePartition(role) = &data.locality {
+        add(&mut total, role.owned_retained_bytes())?;
+    }
     add(
         &mut total,
         array::<Vec<String>>(data.projection_paths.capacity())?,
     )?;
     for path in &data.projection_paths {
         add(&mut total, array::<String>(path.capacity())?)?;
+        for field in path {
+            add(&mut total, array::<u8>(field.capacity())?)?;
+        }
     }
     add(
         &mut total,
         array::<AuthoritativeAspectChangeKind>(data.changes.capacity())?,
     )?;
-    // All owned strings are decoded from disjoint spans of this JSON input.
-    add(&mut total, string_bytes)?;
     total.try_into().map_err(|_| D::SizeLimit)
 }

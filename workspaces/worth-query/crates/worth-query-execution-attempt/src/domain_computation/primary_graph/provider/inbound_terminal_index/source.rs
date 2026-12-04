@@ -1,5 +1,6 @@
 //! Canonical completion protection retains its actual live or readmitted source.
 use super::*;
+use crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as Denial;
 use std::sync::Arc;
 use worth_runtime_world::facade::WorldObservedHomePublication;
 
@@ -33,12 +34,9 @@ impl WorthQueryInboundTerminalIndex {
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         crate::domain_computation::primary_graph::WorthQueryOperationHomeRetirementProgress,
-        crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial,
-    > {
-        use crate::domain_computation::primary_graph::{
-            WorthQueryHomeRetirementDenial as Denial,
-            WorthQueryOperationHomeRetirementProgress as Progress,
-        };
+        crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial,
+    >{
+        use crate::domain_computation::primary_graph::WorthQueryOperationHomeRetirementProgress as Progress;
         request.consult().map_err(Denial::Execution)?;
         let state = self.state.get_mut().unwrap_or_else(|p| p.into_inner());
         state.rebuilding = None;
@@ -83,10 +81,7 @@ impl WorthQueryInboundTerminalIndex {
         if let Some(derived) = &mut state.derived {
             derived.insert(sealed.correlation, sealed.clone());
         }
-        state.protected.insert(
-            sealed.correlation,
-            Arc::new(source),
-        );
+        state.protected.insert(sealed.correlation, Arc::new(source));
         state.generation = state.generation.wrapping_add(1);
         state.rebuilding = None;
         Ok(())

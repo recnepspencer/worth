@@ -128,7 +128,7 @@ fn child_values(
         ) else {
             return Ok(None);
         };
-        work.prepare(1, value.owned_allocation_capacity_bytes() as u64)?;
+        work.prepare(1, value.owned_retained_bytes() as u64)?;
         values.push(value.clone());
     }
     Ok(Some(values))

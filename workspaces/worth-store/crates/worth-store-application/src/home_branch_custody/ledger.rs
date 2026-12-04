@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use worth_runtime_world::facade::PinId;
 
+mod checkpoint;
+
 #[path = "ledger_check.rs"]
 mod check;
 
@@ -20,15 +22,17 @@ mod check;
 pub(super) struct CustodyLedger {
     position: u64,
     digest: [u8; 32],
-    reviews: HashMap<HomeReviewId, HomeReviewEntry>,
+    reviews: BTreeMap<HomeReviewId, HomeReviewEntry>,
     review_pins: BTreeSet<PinId>,
     requests: HashMap<[u8; 32], HomeReviewId>,
     promotions: HashMap<HomePromotionKey, HomePromotionEntry>,
-    promotion_keys: HashMap<u64, HomePromotionKey>,
+    promotion_keys: BTreeMap<u64, HomePromotionKey>,
     occurrences: MergeOccurrences,
     imports: Vec<HomeImportedReview>,
     audit: Vec<HomeBranchAudit>,
-    navigations: HashMap<(u64, u64), usize>,
+    audit_prefix: usize,
+    audit_cut: u64,
+    navigations: BTreeMap<(u64, u64), [u8; 32]>,
     undo: UndoCustody,
 }
 
@@ -104,6 +108,15 @@ impl CustodyLedger {
         self.occurrences.reconciled_through(branch)
     }
 
+    pub(super) fn audit_count(&self) -> usize {
+        self.audit_prefix + self.audit.len()
+    }
+
+    pub(super) fn audit_tail(&self) -> (usize, u64, &[HomeBranchAudit]) {
+        (self.audit_prefix, self.audit_cut, &self.audit)
+    }
+
+    #[cfg(test)]
     pub(super) fn audit(&self) -> &[HomeBranchAudit] {
         &self.audit
     }
@@ -223,7 +236,7 @@ impl CustodyLedger {
                         approver,
                         expected_revision,
                         landed: None,
-                        audit_index: None,
+                        audit_digest: None,
                     });
             }
             CustodyRecord::SettlementLanded {
@@ -233,11 +246,11 @@ impl CustodyLedger {
                 audit,
             } => {
                 let made = self.landed_review(review, revision, commit)?;
-                let audit_index = Some(self.audit.len());
+                let audit_digest = Some(super::record::audit_digest(&audit));
                 let entry = self.advance(review, Some(Phase::Settled))?;
                 if let Some(settlement) = entry.settlement.as_mut() {
                     settlement.landed = Some((revision, commit));
-                    settlement.audit_index = audit_index;
+                    settlement.audit_digest = audit_digest;
                 }
                 self.occurrences.note(made);
                 self.audit.push(audit);
@@ -296,7 +309,7 @@ impl CustodyLedger {
                 audit,
             } => {
                 self.navigations
-                    .insert((incarnation, revision), self.audit.len());
+                    .insert((incarnation, revision), super::record::audit_digest(&audit));
                 self.audit.push(audit);
             }
             undo @ (CustodyRecord::UndoStepRecorded(_)

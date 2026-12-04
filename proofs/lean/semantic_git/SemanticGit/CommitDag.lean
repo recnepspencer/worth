@@ -1,8 +1,8 @@
 /-!
 # Commit history as a graph of parents
 
-proof-mirror: crates/worth-runtime-world/src/history/dag/mod.rs:39-45 sha256:fe6e6fced98456b31abb068e0ec79eae231d4b46abb92d3b10580a1b14284533
-proof-mirror: crates/worth-runtime-world/src/history/dag/mod.rs:61-63 sha256:65fb05218822c44cc1bea19b9502899f94ce16bcbe0151b97541ed46c3e7667a
+proof-mirror: crates/worth-runtime-world/src/history/dag/mod.rs:40-46 sha256:fe6e6fced98456b31abb068e0ec79eae231d4b46abb92d3b10580a1b14284533
+proof-mirror: crates/worth-runtime-world/src/history/dag/mod.rs:62-64 sha256:65fb05218822c44cc1bea19b9502899f94ce16bcbe0151b97541ed46c3e7667a
 
 Models `RetainedCommit` and `RetainedHistory`
 (`crates/worth-runtime-world/src/history/dag/mod.rs`). `History` is every commit

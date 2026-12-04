@@ -6,7 +6,7 @@ pub use {
 };
 
 pub const REDO_DOMAIN: &[u8] = b"store.physical.wal.canonical-redo.v3";
-pub const CURRENT_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v18";
+pub const CURRENT_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v19";
 
 pub fn independent_canonical_redo(
     records: &[&[u8]],

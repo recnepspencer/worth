@@ -87,7 +87,9 @@ impl WorthQueryRecoverySafeRetryAdmission {
 /// On denial, [`WorthQueryRecoverySafeRetryDenial::Retained`] hands the live
 /// handle back; `Terminal` means the handle had already ended.
 pub fn safe_retry_recovery_handle(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     handle: WorthQueryRecoveryHandle,
     authority: &WorthQueryRecoveryEffectAuthority,
     redispatch: WorthQueryPerformedExternalRedispatch,

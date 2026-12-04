@@ -19,7 +19,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
     {
         pub fn admit_output_demand_at<Family>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             source_result: WorthQueryApplicationOutputDemandSource<
                 FamilySourceQuery<Schema, Family>,
                 FamilySourceValue<Schema, Family>,
@@ -58,8 +58,8 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_contribution_request_execution_advancement_installed_opening {
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::request_execution::advancement::WorthQueryAdvancementDenial;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::request_execution::advancement::WorthQueryAdvancementPhase;
+    use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::request_execution::advancement::WorthQueryBootstrapAdvancementPhase;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::request_execution::advancement::WorthQueryForeignAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -106,7 +106,12 @@ mod domain_computation_primary_graph_application_contribution_request_execution_
             retain_returned_outcome: bool,
             body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
         ) -> Result<R, WorthQueryAdvancementDenial> {
-            self.inner.with_application_execution_request(execution, request, retain_returned_outcome, body)
+            self.inner.with_application_execution_request(
+                execution,
+                request,
+                retain_returned_outcome,
+                body,
+            )
         }
         pub fn with_bootstrap_handed_off_advancement<R>(
             &self,

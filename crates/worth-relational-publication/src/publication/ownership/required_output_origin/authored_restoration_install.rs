@@ -1,28 +1,30 @@
 //! Assemble exact Native inverse publication custody before effects.
-use worth_relational_contracts::internal_port as contracts;
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
 use super::retention_budget::origin_retention_bytes;
 use super::*;
-use worth_relational_branch::internal_port::branch::basis::{AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _};
+use crate::mvcc::publication::application_publication::RelationalAuthoredRestoration;
+use crate::mvcc::publication::application_publication::RelationalInstalledApplicationPublicationAuthority;
 use contracts::execution::request_stage::checkpoint;
 use contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputRolePosture;
 use contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputRoleTarget;
-use contracts::transactions::data::primitives::EntityReference;
-use worth_relational_branch::internal_port::history::data::required_output_positions::RequiredOutputPublicationPositions;
-use crate::mvcc::publication::application_publication::RelationalAuthoredRestoration;
-use crate::mvcc::publication::application_publication::RelationalInstalledApplicationPublicationAuthority;
-use worth_relational_storage::internal_port::storage::overlay::slot_resolution::current_entity_partition_source_for_slot;
-use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
-use worth_relational_storage::internal_port::storage::overlay::access::OverlayStateView;
-use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
+use contracts::publication::data::publication_error::PublicationErrorOwnerPort as _;
 use contracts::transactions::data::outcomes::created_entity_bindings::CommitCreatedEntityBindings;
 use contracts::transactions::data::outcomes::created_relation_bindings::CommitCreatedRelationBindings;
+use contracts::transactions::data::primitives::EntityReference;
 use contracts::transactions::data::primitives::RecordRef;
 use std::sync::Arc;
 use worth_execution::{ExecutionResourceLease, MapKernelContext};
-use contracts::publication::data::publication_error::PublicationErrorOwnerPort as _;
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
+use worth_relational_branch::internal_port::branch::basis::{
+    AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _,
+};
 use worth_relational_branch::internal_port::branch::basis_descriptor_owner::RelationalBranchBasisDescriptorOwnerPort as _;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
+use worth_relational_branch::internal_port::history::data::required_output_positions::RequiredOutputPublicationPositions;
+use worth_relational_contracts::internal_port as contracts;
+use worth_relational_storage::internal_port::storage::overlay::access::OverlayStateView;
+use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
+use worth_relational_storage::internal_port::storage::overlay::slot_resolution::current_entity_partition_source_for_slot;
+use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn install(
@@ -137,7 +139,7 @@ pub(super) fn install(
             source
                 .extra()
                 .authoritative_aspect_state()
-                .map_or(1, |state| state.owned_allocation_capacity_bytes()) as u64,
+                .map_or(1, |state| state.owned_retained_bytes()) as u64,
         )
         .map_err(origin_request)?;
         if source.extra().authoritative_aspect_state()

@@ -14,32 +14,35 @@
 //! reclamation under the Home journal writer. Beyond that ordering, a commit
 //! waits only when the WAL that no completed checkpoint covers has reached
 //! the hard bound; it then
-//! waits for completed cycles, never a wall clock, and refuses with
+//! waits for completed cycles while polling the caller's stops, and refuses with
 //! `BackpressureExceeded` once consecutive cycles complete no checkpoint and
 //! leave the debt unrelieved. One such cycle may be a commit that raced
 //! capture; the next cycle runs while this writer is parked. The hard bound
 //! is the one installed with the thread, never a caller's.
 //! Retirement stops and joins the thread; a panicked cycle is kept as health
 //! and refuses every later wake and the close capture.
-use super::panic_boundary::contain;
 use super::worker::{MaintenanceWorker, WORKER_STACK_BYTES};
+use super::{panic_boundary::contain, UpkeepFailure};
 use crate::checkpoint::operation::UpkeepSource;
 use crate::{
     ApplicationHomeCheckpointDenial as Denial,
     ApplicationHomeCheckpointMaintenanceDenial as Maintenance,
 };
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use worth_store::physical_runtime::CommittedBacklogDrainLease;
+use std::time::Duration;
+use worth_execution::ExecutionRequest;
+use worth_store::physical_runtime::{CommittedBacklogDrainLease, PhysicalCommittedBacklogFailure};
 
 /// Consecutive unrelieving cycles a parked writer observes before refusing.
 const FAILED_CYCLES_BEFORE_REFUSAL: u32 = 2;
+const BACKPRESSURE_POLL: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Default)]
 struct UpkeepState {
     requested: bool,
     stopping: bool,
     exited: bool,
-    panicked: bool,
+    failure: Option<UpkeepFailure>,
     completed_cycles: u64,
     /// The last completed cycle published a checkpoint.
     last_cycle_relieved: bool,
@@ -77,7 +80,11 @@ impl UpkeepSignal {
     /// Request one upkeep cycle. Returns at once while `debt()` stays below
     /// the installed hard bound; otherwise waits for completed cycles until
     /// it does, re-requesting only after a completed cycle left it at bound.
-    pub(in crate::checkpoint) fn wake(&self, debt: impl Fn() -> u64) -> Result<(), Denial> {
+    pub(in crate::checkpoint) fn wake(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        debt: impl Fn() -> u64,
+    ) -> Result<(), Denial> {
         let Some(mut seen) = self.request()? else {
             return Ok(());
         };
@@ -101,9 +108,10 @@ impl UpkeepSignal {
                 seen = state.completed_cycles;
             }
             while state.completed_cycles == seen && Self::serving(&state)? {
-                state = self
+                request.consult().map_err(Denial::Execution)?;
+                (state, _) = self
                     .completed
-                    .wait(state)
+                    .wait_timeout(state, BACKPRESSURE_POLL)
                     .unwrap_or_else(|error| error.into_inner());
             }
             if !Self::serving(&state)? {
@@ -129,10 +137,16 @@ impl UpkeepSignal {
         Ok(Some(state.completed_cycles))
     }
 
-    /// A panicked worker refuses; a retiring one leaves the rest to close.
+    pub(in crate::checkpoint) fn check_health(&self) -> Result<(), Denial> {
+        self.lock()
+            .failure
+            .map_or(Ok(()), |failure| Err(failure.denial()))
+    }
+
+    /// A failed worker refuses; a clean retirement leaves the rest to close.
     fn serving(state: &UpkeepState) -> Result<bool, Denial> {
-        if state.panicked {
-            return Err(Denial::Maintenance(Maintenance::WorkerPanicked));
+        if let Some(failure) = state.failure {
+            return Err(failure.denial());
         }
         Ok(!state.stopping && !state.exited)
     }
@@ -222,7 +236,7 @@ impl BackgroundUpkeep {
 
     /// Stop and join. Clean retirement drains the in-flight cycle; `cancel`
     /// (abnormal drop) stops it at its next poll instead.
-    pub(super) fn retire(self, cancel: bool) -> Result<(), Denial> {
+    pub(super) fn retire(self, cancel: bool) -> Option<UpkeepFailure> {
         let Self {
             signal,
             worker,
@@ -240,17 +254,13 @@ impl BackgroundUpkeep {
         // The upkeep thread itself released the last Home owner: it is past
         // its final cycle and exits without touching the Home again.
         if thread.thread().id() == std::thread::current().id() {
-            return Ok(());
+            return None;
         }
-        let joined = thread.join();
-        let panicked = joined.is_err() || signal.lock().panicked;
-        if let Err(payload) = joined {
+        if let Err(payload) = thread.join() {
             contain(move || drop(payload));
+            return Some(UpkeepFailure::WorkerPanicked);
         }
-        if panicked {
-            return Err(Denial::Maintenance(Maintenance::WorkerPanicked));
-        }
-        Ok(())
+        signal.lock().failure
     }
 }
 
@@ -262,17 +272,18 @@ impl BackgroundUpkeep {
 struct ExitNotice<'a> {
     signal: &'a UpkeepSignal,
     drain: Option<CommittedBacklogDrainLease>,
-    /// A contained cycle panic, published with the exit.
-    cycle_panicked: bool,
+    failure: Option<UpkeepFailure>,
 }
 impl Drop for ExitNotice<'_> {
     fn drop(&mut self) {
         drop(self.drain.take());
         let mut state = self.signal.lock();
         state.exited = true;
-        if self.cycle_panicked || std::thread::panicking() {
-            state.panicked = true;
-        }
+        state.failure = if std::thread::panicking() {
+            Some(UpkeepFailure::WorkerPanicked)
+        } else {
+            self.failure
+        };
         self.signal.completed.notify_all();
     }
 }
@@ -286,7 +297,7 @@ fn serve(
     let mut exit = ExitNotice {
         signal,
         drain: Some(drain),
-        cycle_panicked: false,
+        failure: None,
     };
     loop {
         let mut state = signal.lock();
@@ -324,9 +335,18 @@ fn serve(
         });
         drop(operation);
         let Some(result) = cycle else {
-            exit.cycle_panicked = true;
+            exit.failure = Some(UpkeepFailure::WorkerPanicked);
             break;
         };
+        if matches!(
+            result,
+            Err(Denial::Maintenance(Maintenance::CommittedBacklog(
+                PhysicalCommittedBacklogFailure::PublicationStopped,
+            )))
+        ) {
+            exit.failure = Some(UpkeepFailure::PublicationStopped);
+            break;
+        }
         let mut state = signal.lock();
         state.completed_cycles = state.completed_cycles.wrapping_add(1);
         state.last_cycle_relieved = matches!(result, Ok(Some(_)));

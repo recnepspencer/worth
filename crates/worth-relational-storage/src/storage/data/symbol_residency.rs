@@ -108,10 +108,10 @@ impl RuntimeSymbolResidency {
     {
         use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
         crate::execution::request_custody::check_request(request)?;
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .map(|(layout, _)| layout.pad_to_align().size())
-            .map_err(|_| Cause::MemoryOverflow)?;
+        let bytes =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .map(|layout| layout.size())
+                .map_err(|_| Cause::MemoryOverflow)?;
         let memory = request.reserve_retained_memory(bytes as u64)?;
         let (mut detached, owner) = self.detached_with_owner(snapshot);
         detached._memory = memory;

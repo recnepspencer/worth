@@ -109,9 +109,8 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                     .ok_or(DerivedIndexMaintenanceDenialKind::WorkBudgetExceeded)?;
                 let backing = generation
                     .source_branch_id
-                    .0
-                    .capacity()
-                    .checked_add(generation.applicability.branch_id.0.capacity())
+                    .owned_retained_bytes()
+                    .checked_add(generation.applicability.branch_id.owned_retained_bytes())
                     .ok_or(DerivedIndexMaintenanceDenialKind::WorkBudgetExceeded)?;
                 work.prepare(initialized as u64 + 1, backing as u64)?;
                 reused.push(generation.as_ref().clone());
@@ -140,7 +139,9 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                 work.grow_vec(&mut reused)?;
                 work.prepare(
                     1,
-                    (seed.source_branch_id.0.len() + seed.applicability.branch_id.0.len()) as u64,
+                    (seed.source_branch_id.clone_allocation_bytes()
+                        + seed.applicability.branch_id.clone_allocation_bytes())
+                        as u64,
                 )?;
                 reused.push(seed.as_ref().clone());
                 if let Some(basis) = &mut basis {
@@ -155,7 +156,9 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                 work.grow_vec(&mut reused)?;
                 work.prepare(
                     1,
-                    (prior.source_branch_id.0.len() + prior.applicability.branch_id.0.len()) as u64,
+                    (prior.source_branch_id.clone_allocation_bytes()
+                        + prior.applicability.branch_id.clone_allocation_bytes())
+                        as u64,
                 )?;
                 reused.push(prior.as_ref().clone());
                 work.note_reused_generations(1);
@@ -284,7 +287,7 @@ impl super::owner::IndexMaintenanceOwner<'_> {
         }
         work.prepare(
             request.branch_id.0.len() as u64,
-            request.branch_id.0.capacity() as u64,
+            request.branch_id.owned_retained_bytes() as u64,
         )?;
         let publication = IndexGenerationPublicationBasis::new(
             request,

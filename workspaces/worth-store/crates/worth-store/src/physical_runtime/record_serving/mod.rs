@@ -149,7 +149,7 @@ pub(in crate::physical_runtime) use publication::{
     PreparedPhysicalMutationContext, PreparedPhysicalRootCandidate,
     PreparedRecordCompletionProjection, PreparedReleasedDirectoryRebinding,
     PreparedReleasedDropBasis, RecordPublicationDirector, RecordPublicationFoundation,
-    SelectedBlobManifestPins, WrittenRootPublicationCandidate,
+    RootSelectionTail, SelectedBlobManifestPins, WrittenRootPublicationCandidate,
 };
 pub use publication::{
     InlineArtifactRewritePlanDenial, PhysicalArenaEvacuationPreparationOutcome,

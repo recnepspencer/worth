@@ -51,7 +51,7 @@ fn direct_serial_patch_preparation_matches_packet_merge_order() {
                     + packet
                         .authoritative_record_patches
                         .iter()
-                        .map(|record| record.owned_allocation_capacity_bytes())
+                        .map(|record| record.owned_retained_bytes())
                         .sum::<u64>(),
                 memory: contracts::execution::packet_memory::PacketMemory::Declared {
                     scratch: 0,

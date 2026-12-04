@@ -7,14 +7,14 @@ use super::super::{
 };
 use super::*;
 use crate::domain_computation::primary_graph::{
-    application_query::{capture_parameters, ApplicationQueryNativeAccess},
-    WorthQueryPrincipalResolutionMode,
+    application_query::ApplicationQueryNativeAccess, WorthQueryPrincipalResolutionMode,
 };
 use worth_query_declaration::facade::{
     application_query::ApplicationQueryScopeResolution,
     application_resource::ApplicationResourceInput,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_attempt::facade::primary_graph::application_query::capture_parameters;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryResourceAccessPurpose;
 
@@ -132,8 +132,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 .map_err(ResourceCause::Scope)?;
             let parameters = capture_parameters::<Schema, Binding::Access>(
                 execution,
-                self.runtime.inner(),
-                std::mem::size_of::<OriginalResourceAccess>() + 2 * std::mem::size_of::<usize>(),
+                self.runtime.inner().installed_schema(),
+                worth_foundational::allocation_layout::arc_bytes::<OriginalResourceAccess>()
+                    .expect("sized Arc layout"),
                 || Ok(Binding::parameters(input)),
             )
             .map_err(ResourceCause::ParameterCapture)?;

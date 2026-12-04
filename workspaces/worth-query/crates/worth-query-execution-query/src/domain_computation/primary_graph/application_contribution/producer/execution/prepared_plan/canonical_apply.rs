@@ -16,7 +16,7 @@ pub struct CanonicalApplyCursor<
         OwnerPlan<'owner, Value, Stop>,
         Result<
             crate::domain_computation::primary_graph::application_contribution::computation::wave_dispatch::ComputedMember,
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
         >,
     )>,
 }
@@ -68,7 +68,7 @@ impl<'owner, Key, Value, Stop> CanonicalApplyCursor<'owner, Key, Value, Stop> {
         mut published: impl FnMut(Key, Result<Value, Stop>) -> Result<(), Stop>,
         refused: impl FnOnce(
             Key,
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
         ) -> Stop,
     ) -> Result<(), Stop> {
         let Self {
@@ -122,7 +122,7 @@ mod court_doors_for_test {
             OwnerPlan<'owner, Value, Stop>,
             Result<
                 crate::domain_computation::primary_graph::application_contribution::computation::wave_dispatch::ComputedMember,
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
             >,
         )>{
             &self.slots
@@ -136,7 +136,7 @@ mod court_doors_for_test {
             published: impl FnMut(Key, Result<Value, Stop>) -> Result<(), Stop>,
             refused: impl FnOnce(
                 Key,
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
             ) -> Stop,
         ) -> Result<(), Stop> {
             Self::apply(self, published, refused)

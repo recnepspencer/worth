@@ -142,7 +142,7 @@ impl WorthQueryInstalledApplicationValueBinding {
         if value.value_family() != self.recipe.scalar_family() {
             return Err(ApplicationNativeInputAdmissionDenial::InvalidValue);
         }
-        let bytes = u64::try_from(value.owned_allocation_capacity_bytes())
+        let bytes = u64::try_from(value.owned_retained_bytes())
             .map_err(|_| ApplicationNativeInputAdmissionDenial::CapacityOverflow)?;
         profile
             .requirements(bytes)

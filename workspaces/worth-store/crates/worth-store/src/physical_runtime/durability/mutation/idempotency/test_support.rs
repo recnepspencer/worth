@@ -6,6 +6,11 @@ use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::registry::PhysicalMutationIdempotencyRegistry;
 use crate::physical_runtime::{
+    durability::mutation::{
+        request::PhysicalMutationDurabilityRequest, PhysicalMutationFingerprintInput,
+        PhysicalMutationOperationFamily, PhysicalMutationPayloadDigest,
+        PhysicalMutationRequestScope, PhysicalMutationSecurityBasis,
+    },
     CheckpointMemoryLimit, FilesystemMediaAdmission, GroupCommitDelay, GroupCommitLimit,
     IdempotencyRetentionGenerations, LifecycleGeneration, LiveIdempotencyBindingLimit,
     PendingUnresolvedMutationLimit, PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration,
@@ -13,11 +18,6 @@ use crate::physical_runtime::{
     PhysicalMutationRequestFingerprint, PhysicalOperationIdentity, PhysicalRuntimeAdmission,
     PhysicalStore, PhysicalWalPolicy, PhysicalWorkGeneration, PhysicalWorkIdentity,
     RetainedWalTailLimit, RuntimeIdentity, WalSegmentByteLimit, WalSegmentInventoryLimit,
-    durability::mutation::{
-        PhysicalMutationFingerprintInput, PhysicalMutationOperationFamily,
-        PhysicalMutationPayloadDigest, PhysicalMutationRequestScope, PhysicalMutationSecurityBasis,
-        request::PhysicalMutationDurabilityRequest,
-    },
 };
 
 pub(super) struct RegistryFixture {
@@ -38,8 +38,11 @@ pub(super) fn fixture(pending: u32) -> RegistryFixture {
 
 pub(super) fn fixture_with_limits(pending: u32, live: u32) -> RegistryFixture {
     let root = tempfile::tempdir().unwrap();
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
+            .unwrap(),
+    )
+    .unwrap();
     let media = match runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

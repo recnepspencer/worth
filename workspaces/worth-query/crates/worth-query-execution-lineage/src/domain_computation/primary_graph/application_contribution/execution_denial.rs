@@ -313,26 +313,36 @@ pub use publication::publication_execution_kind;
 pub use scope::scope_stop_kind;
 
 /// Native lifecycle owners keep the original admitted request's exact stop cause.
-pub fn advancement_scope_stop(denial: WorkCeilingDenial) -> super::WorthQueryAdvancementDenial {
+pub fn advancement_scope_stop(
+    denial: WorkCeilingDenial,
+) -> worth_query_execution_contracts::facade::WorthQueryAdvancementDenial {
     match denial {
         WorkCeilingDenial::Admission(denial) => {
-            super::WorthQueryAdvancementDenial::Resource(lease_denial(denial))
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
+                lease_denial(denial),
+            )
         }
         WorkCeilingDenial::Stopped(stop) => advancement_checkpoint_stop(stop),
-        WorkCeilingDenial::Panicked => super::WorthQueryAdvancementDenial::Panicked,
+        WorkCeilingDenial::Panicked => {
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Panicked
+        }
     }
 }
 
-pub fn advancement_checkpoint_stop(stop: MapKernelStop) -> super::WorthQueryAdvancementDenial {
+pub fn advancement_checkpoint_stop(
+    stop: MapKernelStop,
+) -> worth_query_execution_contracts::facade::WorthQueryAdvancementDenial {
     match checkpoint_denial(stop) {
         WorthQueryManagedComputationCheckpointDenial::Resource(resource) => {
-            super::WorthQueryAdvancementDenial::Resource(resource)
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(resource)
         }
         WorthQueryManagedComputationCheckpointDenial::Interrupted(interruption) => {
-            super::WorthQueryAdvancementDenial::Interrupted(interruption)
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Interrupted(
+                interruption,
+            )
         }
         WorthQueryManagedComputationCheckpointDenial::NestedPatternStopped => {
-            super::WorthQueryAdvancementDenial::NestedStopped
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::NestedStopped
         }
     }
 }

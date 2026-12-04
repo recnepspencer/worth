@@ -29,7 +29,7 @@ pub(super) fn admission(
         // Lookup clones share the definition without allocating. The admitted
         // successor independently funds all reachable backing until its drop.
         // Portable payloads move, but outlive their candidate holder's grant.
-        let contract_bytes = contract.owned_allocation_capacity_bytes();
+        let contract_bytes = contract.owned_retained_bytes();
         lookup_peak = lookup_peak.max(
             contract
                 .clone_allocation_bytes()
@@ -43,10 +43,7 @@ pub(super) fn admission(
                     ContractValidatedAspectValue::admission_storage_bytes(contract)
                         .ok_or_else(super::super::memory_overflow)?,
                 )?;
-                add(
-                    &mut bounds.retained_bytes,
-                    value.owned_allocation_capacity_bytes(),
-                )?;
+                add(&mut bounds.retained_bytes, value.owned_retained_bytes())?;
             }
             PortableAspectPatchOperation::ClearWhole { .. } => {}
             PortableAspectPatchOperation::PatchFields {
@@ -58,26 +55,20 @@ pub(super) fn admission(
                 for field in field_sets {
                     add(
                         &mut bounds.retained_bytes,
-                        field.field().owned_allocation_capacity_bytes(),
+                        field.field().owned_retained_bytes(),
                     )?;
                     add(
                         &mut bounds.retained_bytes,
-                        field.value().owned_allocation_capacity_bytes(),
+                        field.value().owned_retained_bytes(),
                     )?;
                 }
                 for key in field_clears {
-                    add(
-                        &mut bounds.retained_bytes,
-                        key.owned_allocation_capacity_bytes(),
-                    )?;
+                    add(&mut bounds.retained_bytes, key.owned_retained_bytes())?;
                 }
                 // The admitted mask shares the Arc slice already quoted above.
                 // Independently fund the key backing reachable through it.
                 for key in selected_fields {
-                    add(
-                        &mut bounds.retained_bytes,
-                        key.owned_allocation_capacity_bytes(),
-                    )?;
+                    add(&mut bounds.retained_bytes, key.owned_retained_bytes())?;
                 }
             }
         }

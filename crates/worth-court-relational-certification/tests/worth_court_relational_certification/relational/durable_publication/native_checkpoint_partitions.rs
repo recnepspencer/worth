@@ -73,7 +73,7 @@ pub(super) fn partition_image(
     let wire: Wire = rmp_serde::from_slice(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK28\n")
+            .strip_prefix(b"WORTH-REL-CHK30\n")
             .unwrap(),
     )
     .unwrap();
@@ -102,7 +102,7 @@ pub(super) fn partition_image(
         <[u8; 32]>::from(Sha256::digest(bytes.as_ref())),
         region.head.sha256
     );
-    let framed = bytes.as_ref().strip_prefix(b"WORTH-REL-REG10\n").unwrap();
+    let framed = bytes.as_ref().strip_prefix(b"WORTH-REL-REG11\n").unwrap();
     assert_eq!(&framed[..2], &8_u16.to_be_bytes());
     assert_eq!(&framed[2..6], &partition.as_u32().to_be_bytes());
     assert_eq!(framed[38], 0);

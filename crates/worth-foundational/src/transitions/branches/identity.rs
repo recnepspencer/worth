@@ -20,6 +20,11 @@ impl FoundationalBranchId {
         Ok(Self(name))
     }
 
+    pub fn owned_retained_bytes(&self) -> usize {
+        crate::allocation_layout::vec_bytes::<u8>(self.0.capacity())
+            .expect("live branch name layout")
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

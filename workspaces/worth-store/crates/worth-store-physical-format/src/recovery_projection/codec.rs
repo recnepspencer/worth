@@ -17,6 +17,10 @@ mod anchor_advance_tests;
 #[path = "codec/frame_payload_tests.rs"]
 mod frame_payload_tests;
 mod head_effect;
+mod inline_page_gap;
+#[cfg(test)]
+#[path = "codec/inline_page_gap_tests.rs"]
+mod inline_page_gap_tests;
 use head_effect::{decode_head_effect, encode_head_effect};
 #[cfg(test)]
 #[path = "codec/head_effect_tests.rs"]
@@ -69,9 +73,21 @@ impl PersistedPhysicalRecoveryProjection {
         match &self.payload {
             PersistedPhysicalRecoveryPayload::Frames(frames) => {
                 target.push(0);
-                write_sequence(&mut target, frames, |target, frame| {
-                    write_frame(target, frame, &self.record_identities, records)
-                });
+                target.extend_from_slice(&(frames.len() as u64).to_le_bytes());
+                let mut used_gap_bytes = 0_usize;
+                for frame in frames.iter() {
+                    let encoded_prefix_bytes = target.len();
+                    let mut encoded = Vec::new();
+                    write_frame(
+                        &mut encoded,
+                        frame,
+                        &self.record_identities,
+                        records,
+                        encoded_prefix_bytes,
+                        &mut used_gap_bytes,
+                    );
+                    field(&mut target, &encoded);
+                }
             }
             PersistedPhysicalRecoveryPayload::SourceCopy(recipe) => {
                 target.push(1);
@@ -176,6 +192,7 @@ impl PersistedPhysicalRecoveryProjection {
             })
             .transpose()?
             .unwrap_or(0);
+        let mut remaining_gap_bytes = inline_page_gap::gap_budget(bytes.len());
         let payload = match cursor.byte()? {
             0 => PersistedPhysicalRecoveryPayload::Frames(
                 read_sequence(&mut cursor, limits.frames, storage, |bytes, storage| {
@@ -184,6 +201,7 @@ impl PersistedPhysicalRecoveryProjection {
                         &record_identities,
                         records,
                         &mut remaining_slice_bytes,
+                        &mut remaining_gap_bytes,
                         storage,
                     )
                 })?

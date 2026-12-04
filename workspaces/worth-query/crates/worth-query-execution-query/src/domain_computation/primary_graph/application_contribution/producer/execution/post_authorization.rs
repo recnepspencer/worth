@@ -4,10 +4,10 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 mod completion;
 mod preparation;
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 pub use preparation::prepare_authorized;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 type MutationScope<Schema, Binding> = <<Operation<Schema, Binding> as ApplicationMutationBinding<
     Schema,

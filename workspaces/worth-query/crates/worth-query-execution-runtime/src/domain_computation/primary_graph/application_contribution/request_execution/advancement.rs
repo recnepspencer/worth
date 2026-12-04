@@ -5,68 +5,10 @@ use super::{Form, QueryRequestExecution, Resource};
 use crate::domain_computation::primary_graph::WorthQueryManagedComputationInterruption;
 use worth_execution::{ExecutionRequest, ExecutionWorkCeiling};
 
-/// Why an advancement could not return its ordinary result.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum WorthQueryAdvancementDenial {
-    Resource(Resource),
-    Interrupted(WorthQueryManagedComputationInterruption),
-    /// A public call tried to open an advancement from an active host call or
-    /// a member compute.
-    NestedOpening,
-    NestedStopped,
-    Panicked,
-}
-
-impl WorthQueryAdvancementDenial {
-    pub const fn is_transient(self) -> bool {
-        match self {
-            Self::Resource(Resource::NativeAllocationRefused { kind, .. }) => matches!(
-                kind,
-                worth_execution::ExecutionPhysicalAllocationDenialKind::Allocator
-            ),
-            Self::Resource(Resource::MemoryLimit { level, .. }) => match level {
-                crate::domain_computation::primary_graph::WorthQueryMemoryLimitLevel::Process => {
-                    true
-                }
-                crate::domain_computation::primary_graph::WorthQueryMemoryLimitLevel::Policy
-                | crate::domain_computation::primary_graph::WorthQueryMemoryLimitLevel::PolicyAncestor(_)
-                | crate::domain_computation::primary_graph::WorthQueryMemoryLimitLevel::Declared => {
-                    false
-                }
-            },
-            Self::Resource(
-                Resource::WorkExhausted
-                | Resource::WorkCounterOverflow
-                | Resource::AccountingUnavailable
-                | Resource::RetainedBytesExhausted
-                | Resource::ScratchCapacityExceeded
-                | Resource::ResultCapacityExceeded
-                | Resource::CapacityOverflow
-                | Resource::ChargedBytesOverflow
-                | Resource::WorkerLimit
-                | Resource::PolicyMemoryLimit
-                | Resource::WorkLimit
-                | Resource::NestedLeaseMisuse
-                | Resource::NestedAdvancementOpening
-                | Resource::ForeignAdmissionClock
-                | Resource::ForeignAdvancementPhase
-                | Resource::NoActiveExecutionScope
-                | Resource::EquivalenceContractUnavailable,
-            )
-            | Self::Interrupted(
-                WorthQueryManagedComputationInterruption::Cancelled
-                | WorthQueryManagedComputationInterruption::DeadlineExceeded,
-            )
-            | Self::NestedOpening
-            | Self::NestedStopped
-            | Self::Panicked => false,
-        }
-    }
-}
-
-mod phase_custody;
+pub(crate) mod phase_custody;
 pub mod runner;
-pub use phase_custody::{WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase};
+pub use phase_custody::WorthQueryForeignAdvancementPhase;
+pub use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 mod bootstrap_opening;
 pub use bootstrap_opening::with_bootstrap_advancement_from_request;
 mod bootstrap_custody;
@@ -180,42 +122,6 @@ fn with_owned_bootstrap_advancement<R>(
     execution.run_advancement(None, None, body)
 }
 
-impl WorthQueryAdvancementDenial {
-    pub fn provider_denial_cause(
-        self,
-    ) -> Result<
-        crate::domain_computation::WorthQueryProviderSessionDenialKind,
-        crate::domain_computation::WorthQueryProviderSessionControlStopKind,
-    > {
-        use crate::domain_computation::{
-            WorthQueryProviderSessionControlStopKind as Control,
-            WorthQueryProviderSessionDenialKind as Kind,
-        };
-        match self {
-            Self::Resource(denial) => {
-                Ok(worth_query_execution_contracts::facade::provider_resource_kind(denial, None))
-            }
-            Self::Interrupted(WorthQueryManagedComputationInterruption::Cancelled) => {
-                Err(Control::Cancelled)
-            }
-            Self::Interrupted(WorthQueryManagedComputationInterruption::DeadlineExceeded) => {
-                Err(Control::TimedOut)
-            }
-            Self::NestedOpening => Ok(Kind::ExecutionResource {
-                denial: Resource::NestedAdvancementOpening,
-                partition_identity: None,
-                policy_ancestor: None,
-            }),
-            Self::NestedStopped => Ok(Kind::ExecutionNestedPatternStopped {
-                partition_identity: None,
-            }),
-            Self::Panicked => Ok(Kind::ExecutionWorkerPanicked {
-                partition_identity: None,
-            }),
-        }
-    }
-}
-
 pub mod observation;
 
 pub use observation::{
@@ -257,41 +163,4 @@ pub use test_host_policy::TestHostRequest;
 
 mod court_doors_for_test;
 
-worth_query_admission::query_denial_report!(WorthQueryAdvancementDenial, denial => {
-    use worth_query_admission::query_denial_description as description;
-    match denial {
-        Self::Resource(cause) => {
-            use worth_execution::report::Reportable;
-            worth_query_admission::integration::denial_report::DenialDescription::from_cause(
-                cause.report_code(), cause.diagnostic_summary(), cause,
-            )
-        },
-        Self::Interrupted(cause) => {
-            use worth_execution::report::Reportable;
-            worth_query_admission::integration::denial_report::DenialDescription::from_cause(
-                cause.report_code(), cause.diagnostic_summary(), cause,
-            )
-        },
-        Self::NestedOpening => description!(
-            "query.runtime.advancement.nested_opening",
-            InvalidInput,
-            "Advancement: nested opening.",
-        ),
-        Self::NestedStopped => description!(
-            "query.runtime.advancement.nested_stopped",
-            InvalidInput,
-            "Advancement: nested stopped.",
-        ),
-        Self::Panicked => description!("query.runtime.advancement.panicked", Defect, "Advancement: panicked."),
-    }
-});
-
-impl std::error::Error for WorthQueryAdvancementDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Interrupted(cause) => Some(cause),
-            Self::Resource(cause) => Some(cause),
-            Self::NestedOpening | Self::NestedStopped | Self::Panicked => None,
-        }
-    }
-}
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;

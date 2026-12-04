@@ -139,7 +139,7 @@ impl BridgeConditionalContract {
     ) -> Result<u64, super::retention::BridgeRetentionDenial> {
         let condition = match &self.condition {
             BridgeConditionalCondition::DeltaThreshold(threshold) => threshold
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .and_then(|bytes| u64::try_from(bytes).ok())
                 .ok_or(super::retention::BridgeRetentionDenial::BytesExhausted)?,
             BridgeConditionalCondition::Always

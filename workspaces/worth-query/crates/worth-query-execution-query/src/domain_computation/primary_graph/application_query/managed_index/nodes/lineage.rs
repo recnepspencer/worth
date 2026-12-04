@@ -1,11 +1,8 @@
 //! Descriptive node coordinates are never reused across isolated sibling edits.
 use super::{Stop, WorthQueryManagedIndexControl};
-use std::{
-    alloc::Layout,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
 };
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 
@@ -20,12 +17,10 @@ impl NodeLineage {
         control: &WorthQueryManagedIndexControl<'_>,
     ) -> Result<Arc<Self>, Stop> {
         control.checkpoint(1)?;
-        let bytes = Layout::new::<Self>()
-            .extend(Layout::new::<[usize; 2]>())
-            .map_err(|_| control.refuse(Stop::CapacityOverflow))?
-            .0
-            .pad_to_align()
-            .size();
+        let bytes =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .map_err(|_| control.refuse(Stop::CapacityOverflow))?
+                .size();
         let bytes = u64::try_from(bytes).map_err(|_| control.refuse(Stop::CapacityOverflow))?;
         let memory = execution
             .reserve_retained_memory(bytes)

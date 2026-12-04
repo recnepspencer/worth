@@ -66,7 +66,7 @@ fn answer(
                 .map(|candidate: &NameCandidate<Member, _>| {
                     let owners = candidate.owners().iter().map(|owner| {
                         reader
-                            .field(owner, ModelFactsRow::select_modelkey())
+                            .field(owner, ModelFactsRow::COL.modelkey)
                             .expect("an owner reads its fields")
                     });
                     (candidate.name(), owners.collect())

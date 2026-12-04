@@ -31,7 +31,7 @@ impl CompiledWorkflowNodeKind {
             } => origin
                 .len()
                 .saturating_add(effect.len())
-                .saturating_add(protocol.identity().as_str().len())
+                .saturating_add(protocol.identity().owned_retained_bytes())
                 .saturating_add(source_identity.len()),
             Self::Assessment {
                 query,

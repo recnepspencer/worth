@@ -77,8 +77,8 @@ impl<Schema: ApplicationSchema> crate::basis::WorthQuerySourceProgramResolver
     > {
         match crate::domain_computation::primary_graph::product_activation::inspect_selected_program(execution, self.inner(), source.relational_basis()) {
             Ok(selected) => Ok(Some(*selected.revision())),
-            Err(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ReadExecution(stop)) => Err(crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(stop)),
-            Err(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramSupportUnavailable | crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnavailable | crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable | crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnrostered) => Ok(None),
+            Err(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ReadExecution(stop)) => Err(crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(stop)),
+            Err(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramSupportUnavailable | worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnavailable | worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnreadable | worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial::ProgramActivationUnrostered) => Ok(None),
         }
     }
 }

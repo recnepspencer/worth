@@ -53,9 +53,9 @@ pub fn resolve(
             .typed_entity(Counter::reference())
             .ok_or("counter")?,
         id: resolver
-            .typed_field(CounterFacts::counter_id())
+            .typed_field(CounterRow::COL.counter_id)
             .ok_or("counter id")?,
-        value: resolver.typed_field(CounterFacts::value()).ok_or("value")?,
+        value: resolver.typed_field(CounterRow::COL.value).ok_or("value")?,
     })
 }
 

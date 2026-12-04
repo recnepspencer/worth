@@ -25,11 +25,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(TaskFacts), reference(S, F))] pub struct Task;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task)]
 //! pub struct TaskRowRec { #[worth_query(equality, read_only)] pub k: u64, #[worth_query(equality)] pub state: String }
 //! #[derive(Clone, Debug, Eq, PartialEq)] pub struct TaskView { pub k: u64 }
 //! impl TaskView {
@@ -50,8 +50,8 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = K, fields = TaskFacts, limits = 8,
-//!     where_equal(state = &Box::new(String::from("OPEN"))),
+//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     where_equal(TaskRowRec::COL.state = &Box::new(String::from("OPEN"))),
 //! )]
 //! pub struct BoxedLiteralQuery { #[worth_query(scope)] pub k: u64 }
 //! ```
@@ -96,11 +96,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(TaskFacts), reference(S, F))] pub struct Task;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task)]
 //! pub struct TaskRowRec { #[worth_query(equality, read_only)] pub k: u64, #[worth_query(equality)] pub code: &'static str }
 //! #[derive(Clone, Debug, Eq, PartialEq)] pub struct TaskView { pub k: u64 }
 //! impl TaskView {
@@ -122,8 +122,8 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = K, fields = TaskFacts, limits = 8,
-//!     where_equal(code = OPEN_CODE),
+//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     where_equal(TaskRowRec::COL.code = OPEN_CODE),
 //! )]
 //! pub struct ExactStrRefLiteralQuery { #[worth_query(scope)] pub k: u64 }
 //! let _def = ExactStrRefLiteralQueryQuery::definition();
@@ -170,11 +170,11 @@
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(PA))] pub struct P;
 //! #[derive(Clone, Copy, WorthQuerySchema)] #[worth_query(entity, aspects(TaskFacts), reference(S, F))] pub struct Task;
 //! #[derive(WorthQuerySchema)] #[worth_query(relation, to = P, from = M, reference(S, F))] pub struct MT;
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = MA, fragment = F, entity = M)]
 //! pub struct MRow { #[worth_query(equality)] pub ext: WorthQueryExternalPrincipalIdentity, #[worth_query(equality)] pub st: WorthQueryPrincipalMappingStatus }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = PA, fragment = F, entity = P)]
 //! pub struct PRow { #[worth_query(equality, read_only)] pub pid: u64 }
-//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task, legacy_aliases)]
+//! #[derive(WorthQueryRecord)] #[worth_query(bindings = C, aspect = TaskFacts, fragment = F, entity = Task)]
 //! pub struct TaskRowRec { #[worth_query(equality, read_only)] pub k: u64, #[worth_query(equality)] pub code: &'static str }
 //! #[derive(Clone, Debug, Eq, PartialEq)] pub struct TaskView { pub k: u64 }
 //! impl TaskView {
@@ -195,8 +195,8 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = K, fields = TaskFacts, limits = 8,
-//!     where_equal(code = &Box::new("OPEN")),
+//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     where_equal(TaskRowRec::COL.code = &Box::new("OPEN")),
 //! )]
 //! pub struct DerefStrRefLiteralQuery { #[worth_query(scope)] pub k: u64 }
 //! ```

@@ -1,12 +1,12 @@
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 mod authored_source;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::{
     conditional_operation::installation::route_binding::InstalledConditionalRoute,
     managed_bridge::conditional_execution::ConditionalExecutionOwner,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_runtime_bridge::facade::{
     BridgeConditionalComputeProvider, BridgeConditionalCondition, BridgeConditionalContract,
@@ -21,9 +21,11 @@ use worth_signal::facade::{
     SignalConditionalVersionComparator,
 };
 
-use crate::domain_computation::primary_graph::{
-    WorthQueryConditionalSignalDecision, WorthQueryPrimaryGraphInstallationDenial,
-    WorthQueryPrimaryGraphInstallationDenialKind,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind,
+    },
+    worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision,
 };
 
 pub struct WorthQueryInstalledOutputProducerRoute {

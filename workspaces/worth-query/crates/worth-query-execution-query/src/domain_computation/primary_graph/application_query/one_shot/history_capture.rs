@@ -9,25 +9,28 @@ use super::{
     validate_one_shot_plan, WorthQueryApplicationOneShotDenialKind,
     WorthQueryApplicationOneShotResult,
 };
-use crate::domain_computation::primary_graph::{
-    application_query::{
-        authorized_read::{
-            execute_authorized_read_with_access, WorthQueryAuthorizedApplicationReadDenial,
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::{
+            authorized_read::{
+                execute_authorized_read_with_access, WorthQueryAuthorizedApplicationReadDenial,
+            },
+            history::{
+                prepare_capture, SubjectQuery, SubjectResult,
+                WorthQueryAdmittedApplicationHistoryCapture,
+                WorthQueryApplicationHistoryDenial as Denial,
+                WorthQueryCapturedApplicationHistorySubjects,
+            },
+            read_execution::{
+                persistent_names::observe_persistent_names, project_non_live_kernel_with_decode,
+                read_bounded_root_rows,
+            },
+            WorthQueryApplicationProjection,
         },
-        history::{
-            prepare_capture, SubjectQuery, SubjectResult,
-            WorthQueryAdmittedApplicationHistoryCapture,
-            WorthQueryApplicationHistoryDenial as Denial,
-            WorthQueryCapturedApplicationHistorySubjects,
-        },
-        read_execution::{
-            persistent_names::observe_persistent_names, project_non_live_kernel_with_decode,
-            read_bounded_root_rows,
-        },
-        WorthQueryApplicationProjection,
+        value_decode::ValueDecodeState,
+        WorthQueryPrimaryGraphApplicationRuntime,
     },
-    value_decode::ValueDecodeState,
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// The ordinary disclosed result and the exact generations captured from that result.
@@ -111,13 +114,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 let mut raw = read_bounded_root_rows(runtime, execution, layout, plan, None)
                     .map_err(WorthQueryAuthorizedApplicationReadDenial::Read)
                     .map_err(Denial::from)?;
-                if SubjectResult::<Schema, History>::PROJECTS_PERSISTENT_NAMES {
+                if SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,
                         execution,
                         plan,
                         &mut raw,
-                        SubjectResult::<Schema, History>::PROJECTS_GROUP_NAMES,
+                        SubjectResult::<Schema, History>::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok::<_, Denial>(raw)

@@ -32,12 +32,11 @@ impl RelationalDurableMemberCustody {
         request: &worth_execution::ExecutionRequest<'_, '_>,
         make_owner: impl FnOnce() -> Result<T, super::RelationalDurableOwnedReadRefusal>,
     ) -> Result<Self, super::RelationalDurableOwnedReadRefusal> {
-        let control = std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::new::<OriginalMemberCustody>())
-            .map_err(|_| super::RelationalDurableOwnedReadRefusal::Bounds)?
-            .0
-            .pad_to_align()
-            .size();
+        let control = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            OriginalMemberCustody,
+        >())
+        .map_err(|_| super::RelationalDurableOwnedReadRefusal::Bounds)?
+        .size();
         let bytes = control
             .checked_add(std::alloc::Layout::new::<T>().size())
             .ok_or(super::RelationalDurableOwnedReadRefusal::Bounds)?;
@@ -119,12 +118,11 @@ impl RelationalDurableMemberCustodyOwnerPort for RelationalDurableMemberCustody 
         source: &Arc<dyn RelationalDurableColdSource>,
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Self, super::RelationalDurableOwnedReadRefusal> {
-        let bytes = std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::new::<OriginalMemberCustody>())
-            .map_err(|_| super::RelationalDurableOwnedReadRefusal::Bounds)?
-            .0
-            .pad_to_align()
-            .size();
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            OriginalMemberCustody,
+        >())
+        .map_err(|_| super::RelationalDurableOwnedReadRefusal::Bounds)?
+        .size();
         let memory = request.reserve_retained_memory(bytes as u64)?;
         request
             .check_live()

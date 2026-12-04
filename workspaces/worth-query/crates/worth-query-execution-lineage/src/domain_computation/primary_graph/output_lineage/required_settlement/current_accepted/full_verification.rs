@@ -1,6 +1,7 @@
 //! Completed executions may have sound facts that cannot be indexed.
 use super::*;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 
 /// Both variants prove this exact accepted row at its selected basis. Full
 /// comparison never manufactures a Clean actor row or its cleanup authority.

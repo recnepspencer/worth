@@ -7,8 +7,9 @@ use super::record::{kind_tag, CustodyRecord, CHECKSUM_BYTES, MAGIC, VERSION};
 use super::undo::{HomeRedoTip, HomeUndoStep, HomeUndoStepLabel};
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
-    HomePromotionIntent, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
+    HomePromotionIntent, HomeReviewId, HomeReviewOpening,
 };
+use super::wire::Input;
 use super::HomeBranchCustodyDenial as Denial;
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::HomeIdentity;
@@ -18,7 +19,7 @@ pub(super) fn decode(
     home: HomeIdentity,
     position: u64,
     frame: &[u8],
-) -> Result<CustodyRecord, Denial> {
+) -> Result<(u64, CustodyRecord), Denial> {
     let body = frame
         .len()
         .checked_sub(CHECKSUM_BYTES)
@@ -35,9 +36,13 @@ pub(super) fn decode(
     {
         return Err(Denial::Malformed);
     }
+    let audit_count = input.u64()?;
     let record = decode_record(&mut input)?;
+    if audit_count > position || (audit_count == 0 && record.audit().is_some()) {
+        return Err(Denial::Malformed);
+    }
     match input.0.is_empty() {
-        true => Ok(record),
+        true => Ok((audit_count, record)),
         false => Err(Denial::Malformed),
     }
 }
@@ -162,7 +167,7 @@ fn decode_review(tag: u8, input: &mut Input<'_>) -> Result<CustodyRecord, Denial
     })
 }
 
-fn decode_import(input: &mut Input<'_>) -> Result<HomeReviewImport, Denial> {
+pub(super) fn decode_import(input: &mut Input<'_>) -> Result<HomeReviewImport, Denial> {
     let (archive, root) = (input.array()?, input.array()?);
     let count = u32::from_le_bytes(input.array()?) as usize;
     if count > MAXIMUM_IMPORTED_COMMITS {
@@ -186,7 +191,7 @@ fn decode_import(input: &mut Input<'_>) -> Result<HomeReviewImport, Denial> {
     })
 }
 
-fn decode_opening(input: &mut Input<'_>) -> Result<HomeReviewOpening, Denial> {
+pub(super) fn decode_opening(input: &mut Input<'_>) -> Result<HomeReviewOpening, Denial> {
     let [target_branch, target_revision, target_commit, source_branch, source_revision, source_commit] = [
         input.u64()?,
         input.u64()?,
@@ -217,7 +222,7 @@ fn decode_opening(input: &mut Input<'_>) -> Result<HomeReviewOpening, Denial> {
     })
 }
 
-fn decode_intent(input: &mut Input<'_>) -> Result<HomePromotionIntent, Denial> {
+pub(super) fn decode_intent(input: &mut Input<'_>) -> Result<HomePromotionIntent, Denial> {
     let [fork, fork_branch, fork_revision, fork_commit, target_branch, expected_revision] = [
         input.u64()?,
         input.u64()?,
@@ -238,7 +243,7 @@ fn decode_intent(input: &mut Input<'_>) -> Result<HomePromotionIntent, Denial> {
     })
 }
 
-fn decode_audit(input: &mut Input<'_>) -> Result<HomeBranchAudit, Denial> {
+pub(super) fn decode_audit(input: &mut Input<'_>) -> Result<HomeBranchAudit, Denial> {
     let principal = input.principal()?;
     let operation = input.text()?;
     let branch = input.text()?;
@@ -259,7 +264,7 @@ fn decode_audit(input: &mut Input<'_>) -> Result<HomeBranchAudit, Denial> {
     })
 }
 
-fn kind_of(tag: u8) -> Result<HomeCommitProvenanceKind, Denial> {
+pub(super) fn kind_of(tag: u8) -> Result<HomeCommitProvenanceKind, Denial> {
     use HomeCommitProvenanceKind as Kind;
     [
         Kind::Merge,
@@ -271,51 +276,4 @@ fn kind_of(tag: u8) -> Result<HomeCommitProvenanceKind, Denial> {
     .into_iter()
     .find(|kind| kind_tag(*kind) == tag)
     .ok_or(Denial::Malformed)
-}
-
-struct Input<'a>(&'a [u8]);
-
-impl<'a> Input<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8], Denial> {
-        if count > self.0.len() {
-            return Err(Denial::Malformed);
-        }
-        let (taken, rest) = self.0.split_at(count);
-        self.0 = rest;
-        Ok(taken)
-    }
-
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], Denial> {
-        self.take(N)?.try_into().map_err(|_| Denial::Malformed)
-    }
-
-    fn byte(&mut self) -> Result<u8, Denial> {
-        self.array::<1>().map(|[byte]| byte)
-    }
-
-    fn u64(&mut self) -> Result<u64, Denial> {
-        self.array().map(u64::from_le_bytes)
-    }
-
-    fn optional(&mut self) -> Result<Option<u64>, Denial> {
-        match (self.byte()?, self.u64()?) {
-            (0, 0) => Ok(None),
-            (1, value) => Ok(Some(value)),
-            _ => Err(Denial::Malformed),
-        }
-    }
-
-    fn text(&mut self) -> Result<String, Denial> {
-        let length = u32::from_le_bytes(self.array()?) as usize;
-        if length > MAXIMUM_TEXT_BYTES {
-            return Err(Denial::Malformed);
-        }
-        std::str::from_utf8(self.take(length)?)
-            .map(str::to_owned)
-            .map_err(|_| Denial::Malformed)
-    }
-
-    fn principal(&mut self) -> Result<HomeCustodyPrincipal, Denial> {
-        Ok(HomeCustodyPrincipal::new(self.text()?, self.text()?))
-    }
 }

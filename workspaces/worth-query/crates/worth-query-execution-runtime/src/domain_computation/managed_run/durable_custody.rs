@@ -1,5 +1,5 @@
 //! Home custody follows the actual affinity; native owners alone report release.
-use crate::ports::ManagedRunObligationPort;
+use crate::ports::{ManagedRunBranchLease, ManagedRunObligationPort};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, OnceLock},
@@ -51,8 +51,15 @@ pub struct ManagedRunIdentity {
     pub(super) logical: Arc<str>,
     pub(super) custody: Option<Arc<ManagedRunCustody>>,
 }
+struct EphemeralRun {
+    branch: worth_runtime_world::facade::ProductBranchIncarnation,
+    _lease: ManagedRunBranchLease,
+}
+
 pub struct ManagedRunCustody {
-    pub(super) identity: ManagedRunObligationIdentity,
+    identity: Mutex<Option<ManagedRunObligationIdentity>>,
+    ephemeral: Mutex<Option<EphemeralRun>>,
+    settlement: Mutex<()>,
     recovery: Mutex<Option<worth_query_execution_obligations::facade::query_obligations::QueryManagedRunRecovery>>,
     logical: Arc<str>,
     history: Arc<dyn ManagedRunObligationPort>,
@@ -78,7 +85,7 @@ impl ManagedRunCustodyRegistry {
     pub fn issue(
         &self,
         attempt: &str,
-        retention: crate::ports::ManagedRunRetention,
+        atomic: bool,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
     ) -> Result<(ManagedRunIdentity, Option<QueryObligationDenial>), QueryObligationDenial> {
@@ -92,56 +99,70 @@ impl ManagedRunCustodyRegistry {
             .get(attempt)
             .cloned();
         let logical = if let Some(known) = known {
-            match known
-                .history
-                .settle_managed_run_retention(request, known.identity)
-            {
-                Ok(true) => {
-                    return Ok((
-                        ManagedRunIdentity {
-                            logical: Arc::clone(&known.logical),
-                            custody: Some(known),
-                        },
-                        None,
-                    ))
-                }
-                Err(cause) => {
-                    return Ok((
-                        ManagedRunIdentity {
-                            logical: Arc::clone(&known.logical),
-                            custody: Some(known),
-                        },
-                        Some(cause),
-                    ))
-                }
+            let retained = match known.identity() {
+                Some(identity) => known
+                    .history
+                    .settle_managed_run_retention(request, identity),
+                None => Ok(known.has_ephemeral_lease()),
+            };
+            match retained {
                 Ok(false) => {
-                    self.live
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .remove(attempt);
+                    self.remove(attempt, &known);
                     Arc::clone(&known.logical)
+                }
+                retained => {
+                    return Ok((
+                        ManagedRunIdentity {
+                            logical: Arc::clone(&known.logical),
+                            custody: Some(known),
+                        },
+                        retained.err(),
+                    ));
                 }
             }
         } else {
             super::run_affinity::fresh_logical_identity()
         };
-        // Publish prior actual releases before admitting further work. The
-        // registry retains active owners and at most the latest completed wave,
-        // rather than accumulating terminal observations until process close.
         self.flush(request)?;
-        let Some((identity, pending)) =
-            history.retain_managed_run(request, &logical, attempt, product, retention)?
-        else {
-            return Ok((
-                ManagedRunIdentity {
-                    logical,
-                    custody: None,
-                },
+        let branch = product
+            .map(worth_runtime_world::facade::ProductBranchObservation::lifecycle_incarnation);
+        let (identity, ephemeral, pending) = if atomic {
+            let Some(branch) = branch else {
+                return Ok((
+                    ManagedRunIdentity {
+                        logical,
+                        custody: None,
+                    },
+                    None,
+                ));
+            };
+            let lease = history.lease_managed_run_branch(branch)?;
+            (
                 None,
-            ));
+                Some(EphemeralRun {
+                    branch,
+                    _lease: lease,
+                }),
+                None,
+            )
+        } else {
+            let Some((identity, pending)) =
+                history.retain_managed_run(request, &logical, attempt, branch)?
+            else {
+                return Ok((
+                    ManagedRunIdentity {
+                        logical,
+                        custody: None,
+                    },
+                    None,
+                ));
+            };
+            (Some(identity), None, pending)
         };
         let custody = Arc::new(ManagedRunCustody {
-            identity,
+            identity: Mutex::new(identity),
+            ephemeral: Mutex::new(ephemeral),
+            settlement: Mutex::new(()),
             logical: Arc::clone(&logical),
             history: Arc::clone(history),
             posture: Mutex::new(None),
@@ -160,28 +181,6 @@ impl ManagedRunCustodyRegistry {
             pending,
         ))
     }
-    /// The live owner can have released its resources before the journal
-    /// handoff is flushed. This observation does not advance that handoff.
-    pub fn run_released(
-        &self,
-        identity: ManagedRunObligationIdentity,
-        original_attempt: &str,
-    ) -> bool {
-        self.live
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(original_attempt)
-            .filter(|owner| owner.identity == identity)
-            .is_some_and(|owner| {
-                owner
-                    .posture
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .as_ref()
-                    .is_some_and(|(posture, _)| posture.resources_released())
-            })
-    }
-
     pub fn flush(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -194,65 +193,41 @@ impl ManagedRunCustodyRegistry {
             .map(|(attempt, owner)| (attempt.clone(), Arc::clone(owner)))
             .collect::<Vec<_>>();
         for (attempt, owner) in live {
-            let retained = owner
-                .history
-                .settle_managed_run_retention(request, owner.identity)?;
-            let posture = owner
-                .posture
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            if !retained {
-                if posture
-                    .as_ref()
-                    .is_some_and(|(posture, _)| posture.resources_released())
-                {
-                    self.live
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .remove(&attempt);
-                    continue;
-                }
-                return Err(QueryObligationDenial::ManagedRunPending {
-                    identity: owner.identity,
-                });
-            }
-            let original = *owner
-                .original
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(original) = original {
-                owner
-                    .history
-                    .associate_managed_run_original(request, owner.identity, original)?;
-            }
-            let recovery = *owner
-                .recovery
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(cause) = recovery {
-                owner
-                    .history
-                    .associate_managed_run_recovery(request, owner.identity, cause)?;
-            }
-            if let Some((posture, current_attempt)) = posture {
-                owner.history.record_managed_run_handoff(
-                    request,
-                    owner.identity,
-                    posture,
-                    &current_attempt,
-                )?;
-                if posture.resources_released() {
-                    self.live
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .remove(&attempt);
-                }
+            if owner.settle(request, &attempt)? {
+                self.remove(&attempt, &owner);
             }
         }
         Ok(())
     }
+
+    pub fn settle_run_after_cleanup(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        attempt: &str,
+        owner: &Arc<ManagedRunCustody>,
+    ) -> Result<(), QueryObligationDenial> {
+        if owner.settle(request, attempt)? {
+            self.remove(attempt, owner);
+        }
+        Ok(())
+    }
+
+    fn remove(&self, attempt: &str, owner: &Arc<ManagedRunCustody>) {
+        let mut live = self
+            .live
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if live
+            .get(attempt)
+            .is_some_and(|current| Arc::ptr_eq(current, owner))
+        {
+            live.remove(attempt);
+        }
+    }
 }
+
+mod settlement;
+
 impl ManagedRunIdentity {
     pub(super) fn local() -> Self {
         Self {
@@ -293,6 +268,15 @@ impl ManagedRunCustody {
         self.record(QueryManagedRunPosture::AdmissionReleased, attempt);
     }
     pub(super) fn record(&self, posture: QueryManagedRunPosture, attempt: &str) {
+        if posture.completed_cleanly()
+            && self
+                .recovery
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_none()
+        {
+            self.release_ephemeral_lease();
+        }
         *self
             .posture
             .lock()

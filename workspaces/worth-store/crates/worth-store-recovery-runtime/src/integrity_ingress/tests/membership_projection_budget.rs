@@ -289,8 +289,14 @@ fn write_node(
 }
 
 fn initialize_media(root: &std::path::Path) {
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.to_path_buf()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.to_path_buf(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     let TransitionOutcome::Success(media) =

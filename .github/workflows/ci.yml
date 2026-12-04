@@ -154,6 +154,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: actions/setup-python@v5
         with:
@@ -179,6 +181,7 @@ jobs:
         shell: pwsh
         env:
           WORTH_CONSTITUTION_PREBUILT: '1'
+          WORTH_EXECUTION_RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
         run: ./scripts/check-constitution.ps1
       - name: Test the boundary checker
         run: cargo test --manifest-path tools/boundary-check/Cargo.toml --target-dir target/constitution-tools

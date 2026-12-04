@@ -1,7 +1,7 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_lineage::facade::ports::ApplicationCleanupRequiredInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CleanupRequiredInternalPort as _;
 use worth_query_execution_runtime::facade::ports::RunningDirectRunInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 pub mod cleanup_failure;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -63,22 +63,35 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
         cleanup,
         request,
     } = progressed.consume();
-    if let Some(custody) = running.managed_home_custody() {
+    let custody = running.managed_home_custody();
+    if let Some(custody) = &custody {
         custody.associate_original(crate::domain_computation::primary_graph::application_attempt::business_original::from_progression(&outcome));
     }
     let terminal = terminal_for(&outcome);
+    let attempt = custody.as_ref().map(|_| running.identity().to_owned());
     let branch = lease.product().lifecycle_incarnation();
     let snapshot_release = lease.release_custody();
     application
         .runtime
         .primary_provider
         .observe_managed_application_cleanup();
-    let completion = match cleanup.finish(
+    let cleanup = cleanup.finish(
         &application.runtime.primary_provider,
         running,
         terminal,
         snapshot_release,
-    ) {
+    );
+    if let Some((custody, attempt)) = custody.as_ref().zip(attempt.as_deref()) {
+        use worth_query_execution_runtime::facade::ports::ExecutionRuntimeManagedRunCustodyPort as _;
+        // An interrupted handoff leaves custody with the run owner. The
+        // next admission or Home retirement can retry with a live request.
+        let _ = application
+            .runtime
+            .execution()
+            .managed_run_custody()
+            .settle_run_after_cleanup(execution, attempt, custody);
+    }
+    let completion = match cleanup {
         Ok(completion) => completion,
         Err(failure) => {
             let (evidence, original) =

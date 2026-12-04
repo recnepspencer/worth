@@ -3,8 +3,9 @@ pub mod home_retirement;
 pub(crate) mod internal_port;
 pub mod output_availability_candidate;
 pub mod retention;
-pub use output_availability_candidate::{ObservedOutputCandidate, ObservedOutputPosture};
+pub use output_availability_candidate::ObservedOutputCandidate;
 pub mod admission_denial;
+pub use admission_denial::WorthQueryInvariantProjectionDenialKind;
 pub mod aggregate;
 pub mod aggregate_read;
 pub mod component;
@@ -17,8 +18,6 @@ pub mod entity_resident;
 pub mod field_projection;
 pub mod fragment_identity;
 pub mod identity_encoding;
-pub mod pending_output_read;
-pub use pending_output_read::RequestedOutputRead;
 pub mod inventory;
 pub mod lineage;
 pub mod orbit;
@@ -68,23 +67,17 @@ use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIden
 
 pub use super::read_observation::WorthQueryInvariantProjectionWork;
 pub use super::value_decode::WorthQueryValueDecodeDenial;
-pub use admission_denial::{
-    WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionDenialKind,
-};
+pub use admission_denial::WorthQueryInvariantProjectionDenial;
 pub use aggregate::{
     WorthQueryInvariantAggregate, WorthQueryInvariantAggregateDenial,
     WorthQueryInvariantAggregateDenialKind,
 };
 pub use consumed_output::SelectedPendingConsumedOutput;
 pub use consumed_output::VerificationCapacityStop;
-pub use consumed_output::{
-    ConsumedOutputEvidence, ConsumedOutputVerification, ConsumedOutputVerificationStop,
-    PublicationRecoveryStop,
-};
+pub use consumed_output::{ConsumedOutputEvidence, PublicationRecoveryStop};
 pub use field_projection::WorthQueryRetainedSnapshotRead;
 pub use locked_reader::{
     WorthQueryApplicationInvariantProjectionReader, WorthQueryCompletedInvariantProjection,
-    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
 };
 pub use operation_projection_denial::{
     WorthQueryOperationProjectionDenial, WorthQueryOperationProjectionDenialKind,
@@ -184,7 +177,7 @@ where
 
     pub fn snapshot(
         &self,
-        phase: &super::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         WorthQueryApplicationInvariantProjectionSnapshot<Schema>,
         WorthQueryInvariantProjectionDenial,

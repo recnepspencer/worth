@@ -6,6 +6,7 @@ use crate::equality_type_id::EqualityTypeId;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryBinding, ApplicationQueryParameterSet,
 };
+use worth_query_execution_attempt::facade::primary_graph::application_query::capture_parameters;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::runtime::RelationalPinnedRead;
@@ -189,8 +190,8 @@ where
         Err(cause) if cause.kind() == crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenialKind::Refused(
             crate::domain_computation::primary_graph::WorthQueryEntityResolutionRefusalKind::UnknownEntity,
         ) => {
-            let captured = crate::domain_computation::primary_graph::application_query::capture_parameters::<Schema, SourceBinding<Schema, Binding>>(
-                execution, runtime, 0, || Ok(parameters),
+            let captured = capture_parameters::<Schema, SourceBinding<Schema, Binding>>(
+                execution, runtime.installed_schema(), 0, || Ok(parameters),
             ).map_err(CoupledSourceReadStop::capture)?;
             return created::read(installed, execution, runtime, external, request, selected, before_pin,
                 &candidate, &arguments.value, &captured, cause, assembly, demand, purpose);
@@ -212,12 +213,13 @@ where
             None,
         )
         .map_err(|cause| principal_rejected(Binding::IDENTITY, cause))?;
-    let parameters =
-        crate::domain_computation::primary_graph::application_query::capture_parameters::<
-            Schema,
-            SourceBinding<Schema, Binding>,
-        >(execution, runtime, 0, || Ok(parameters))
-        .map_err(CoupledSourceReadStop::capture)?;
+    let parameters = capture_parameters::<Schema, SourceBinding<Schema, Binding>>(
+        execution,
+        runtime.installed_schema(),
+        0,
+        || Ok(parameters),
+    )
+    .map_err(CoupledSourceReadStop::capture)?;
     let (product, application_basis) = runtime
         .retain_selected_query_basis_admitted(&shared)
         .map_err(|stop| failed(Binding::IDENTITY, stop))?;

@@ -8,6 +8,7 @@
 "license" = { "workspace" = true }
 
 [dependencies]
+"worth-execution" = { "path" = "../../../../crates/worth-execution" }
 "worth-testkit-compiler" = { "path" = "../../../../crates/worth-testkit-compiler" }
 "stats_alloc" = { "version" = "^0.1" }
 "worth-store" = { "path" = "../worth-store" }

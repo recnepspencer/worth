@@ -1,24 +1,24 @@
 //! Exact-data locator shared by original-intent discovery and indexed enumeration.
 use super::admission::admit;
-use super::admission::WorthQueryWorkflowReadDenial as Denial;
 use super::original_intent::OriginalWorkflowCandidate;
 use super::view::WorthQueryWorkflowReadBasis;
 use crate::domain_computation::primary_graph::application_attempt::observe_adjacency;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection;
 use crate::domain_computation::primary_graph::application_discovery::workflow::view::WorthQueryWorkflowReadBasisRuntimeExt as _;
 use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowReadBinding;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_execution_attempt::facade::ports::WorkflowReadBasisInternalPort as _;
+use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_query_installation::facade::WorthQueryInstalledWorkflowReadBinding;
 use worth_relational::facade::identity::EntityId;

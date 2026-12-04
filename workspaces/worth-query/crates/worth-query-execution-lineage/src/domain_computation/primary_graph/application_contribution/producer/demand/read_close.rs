@@ -1,13 +1,13 @@
 //! Explicit disposal of caller read custody, never completion of a source mutation.
 use super::denial;
 use super::WorthQueryOutputDemandDenial;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::ports::WorthQueryReadCleanupRuntime;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 /// Why a read request's native cleanup or recovery custody remains undisposed.
 #[derive(Debug)]
 pub enum WorthQueryOutputReadCloseDenial {
-    Execution(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     ForeignDemand,
     NativePublicationRetained,
     ProducerRecoveryRetained,

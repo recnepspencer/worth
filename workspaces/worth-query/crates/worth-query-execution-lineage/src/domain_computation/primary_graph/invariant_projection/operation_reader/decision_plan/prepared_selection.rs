@@ -18,8 +18,9 @@ use super::{
     WorthQueryInvariantDecisionPlanDenialKind,
 };
 use crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, WorthQueryEntityResolutionDenialKind, WorthQueryInvariantEntityIdentity,
+    WorthQueryEntityResolutionDenialKind, WorthQueryInvariantEntityIdentity,
 };
 
 /// A declared equality target prepared at one actual projection and operation

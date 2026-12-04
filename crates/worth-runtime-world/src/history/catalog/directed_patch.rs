@@ -187,7 +187,7 @@ impl CompositeHistoryCatalog {
         };
         let origins = events.of_patch(&edge)?;
         let (mut held, mut undone, mut partly) = (BTreeSet::new(), 0_usize, false);
-        for origin in &origins {
+        for origin in &origins.rows {
             if events.holds(head, *origin)? {
                 let identity = state.by_ordinal.get(origin);
                 held.insert(*identity.ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?);
@@ -198,13 +198,13 @@ impl CompositeHistoryCatalog {
                 }
             }
         }
-        let whole = held.len() == origins.len();
+        let whole = held.len() == origins.rows.len();
         let standing = match undone {
-            _ if origins.is_empty() => PatchStanding::Empty,
+            _ if origins.rows.is_empty() => PatchStanding::Empty,
             _ if partly => PatchStanding::Mixed,
             0 if whole => PatchStanding::Active,
             0 => PatchStanding::Absent,
-            undone if undone == origins.len() => PatchStanding::Compensated,
+            undone if undone == origins.rows.len() => PatchStanding::Compensated,
             _ => PatchStanding::Mixed,
         };
         Ok(PatchStandingReport { standing, held })

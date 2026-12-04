@@ -66,8 +66,7 @@ pub struct Contains;
 
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = ExternalIdentity, fragment = Board,
-    entity = ExternalMapping,
-    legacy_aliases)]
+    entity = ExternalMapping)]
 pub struct ExternalIdentityValue {
     #[worth_query(column = "ExternalIdentityField", equality)]
     pub identity: WorthQueryExternalPrincipalIdentity,
@@ -76,7 +75,7 @@ pub struct ExternalIdentityValue {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ProjectFacts, fragment = Board, entity = Project, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = ProjectFacts, fragment = Board, entity = Project)]
 pub struct ProjectFactsValue {
     #[worth_query(column = "ProjectKey", equality, read_only)]
     pub key: u64,
@@ -84,7 +83,7 @@ pub struct ProjectFactsValue {
 
 /// Columns default to the field name in PascalCase; `TaskKey` keeps its own.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Board, entity = Task)]
 pub struct TaskFactsValue {
     #[worth_query(column = "TaskKey", equality, read_only)]
     pub key: u64,
@@ -131,10 +130,10 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityValue::select_identity(),
+                    ExternalIdentityValue::COL.identity,
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    ExternalIdentityValue::select_status(),
+                    ExternalIdentityValue::COL.status,
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),

@@ -153,7 +153,7 @@ fn semantic_result_preserves_independent_original_execution_and_enforcement_vers
     let mut malformed = original_decision.clone();
     malformed.decision = InvariantDecisionKind::Violated;
     let replacement = rmp_serde::to_vec_named(&malformed).unwrap();
-    let mut bytes = artifact.as_bytes().to_vec();
+    let mut bytes = logical_canonical_frame(artifact.as_bytes());
     let offsets = bytes
         .windows(encoded.len())
         .enumerate()

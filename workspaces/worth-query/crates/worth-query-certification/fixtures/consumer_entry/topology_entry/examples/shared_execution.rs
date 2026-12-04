@@ -1,6 +1,4 @@
 //! Two independent Directory Homes and a reopened root share one process service.
-// The mounted test inherits its crate root's limit; this example is test=false.
-#![cfg_attr(not(test), recursion_limit = "256")]
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,

@@ -1,0 +1,3 @@
+# Register a contract only with its owning trait path, the implementing
+# crate, and the owner ruling explaining the direction.
+contracts = []

@@ -55,7 +55,7 @@ struct DemandDenialEvidence {
         >,
     )>,
     requested_output:
-        Option<crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead>,
+        Option<crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>,
     capacity_stop: Option<
         crate::domain_computation::primary_graph::invariant_projection::VerificationCapacityStop,
     >,
@@ -105,7 +105,7 @@ impl WorthQueryOutputDemandDenial {
     }
     pub fn release_managed_cleanup(
         &mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         Option<
             crate::domain_computation::primary_graph::WorthQueryApplicationManagedCleanupReceipt,
@@ -121,7 +121,7 @@ impl WorthQueryOutputDemandDenial {
 
     pub fn close_read_cleanup_with(
         &mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         close_recovery: &mut dyn FnMut(
             crate::domain_computation::WorthQueryProductUnpublishedRecovery,
         ) -> Result<
@@ -162,7 +162,7 @@ impl WorthQueryOutputDemandDenial {
 
     pub fn with_requested_output(
         mut self,
-        requested: crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead,
+        requested: crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead,
     ) -> Self {
         self.evidence_mut().requested_output = Some(requested);
         self
@@ -170,8 +170,8 @@ impl WorthQueryOutputDemandDenial {
 
     pub fn take_requested_output(
         &mut self,
-    ) -> Option<crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead>
-    {
+    ) -> Option<crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>
+{
         self.evidence
             .as_mut()
             .and_then(|evidence| evidence.requested_output.take())
@@ -359,7 +359,7 @@ impl WorthQueryOutputDemandDenial {
     /// A typed refusal before the caller pass enters its request.
     pub fn close_read_cleanup<R: crate::ports::WorthQueryReadCleanupRuntime>(
         &mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &R,
     ) -> Result<(), super::WorthQueryOutputReadCloseDenial> {
         if let Some(cleanup) = self.cleanup.as_mut() {
@@ -371,7 +371,7 @@ impl WorthQueryOutputDemandDenial {
     }
 
     pub fn request_admission(
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ) -> Self {
         Self::new(
             WorthQueryOutputDemandDenialKind::ExecutionRequest(cause),

@@ -101,7 +101,7 @@ impl RelationalDurableColdSource for Source {
             self.reads.fetch_add(1, Ordering::SeqCst);
             match self.fault.load(Ordering::SeqCst) {
                 0 => {}
-                1 => bytes[8..10].copy_from_slice(&2_u16.to_le_bytes()),
+                1 => bytes[8..10].copy_from_slice(&13_u16.to_le_bytes()),
                 2 => bytes[58..66].copy_from_slice(&(256_u64 * 1024 * 1024 - 65).to_le_bytes()),
                 3 => *bytes.last_mut().unwrap() ^= 1,
                 value => panic!("unrecognized court fault {value}"),
@@ -303,7 +303,7 @@ fn corrupted_original(
         .map_err(Refusal::Buffer)?;
     match fault {
         1 => {
-            for (offset, byte) in 2_u16.to_le_bytes().into_iter().enumerate() {
+            for (offset, byte) in 13_u16.to_le_bytes().into_iter().enumerate() {
                 bytes
                     .replace_initialized(8 + offset, byte)
                     .map_err(Refusal::Buffer)?;

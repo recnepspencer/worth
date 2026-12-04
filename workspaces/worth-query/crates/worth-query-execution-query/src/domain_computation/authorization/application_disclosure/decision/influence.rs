@@ -85,7 +85,7 @@ impl WorthQueryApplicationQueryGovernance {
                 let use_identity =
                     WorthQueryCapabilityUseIdentity::retain(authorization, execution, allocation)?;
                 let disclosure = &computation.disclosure_value;
-                let bytes = disclosure.owned_allocation_capacity_bytes() as u64;
+                let bytes = disclosure.owned_retained_bytes() as u64;
                 allocation.claim(execution, bytes)?;
                 admit(bytes)?;
                 let use_descriptor = use_identity.descriptor(&mut admit, &overflow)?;

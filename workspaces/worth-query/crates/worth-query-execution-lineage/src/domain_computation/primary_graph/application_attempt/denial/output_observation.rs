@@ -1,6 +1,6 @@
 //! Lossless native source-output stop in a decision dependency comparison.
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop as Stop;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
 impl WorthQueryApplicationAttemptDenial {
     pub fn output_observation(stop: Stop) -> Self {
         let kind = match stop {

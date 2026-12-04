@@ -126,9 +126,8 @@ impl SignalConditionalEvaluationSourceEvidence {
     pub(super) fn retained_representation_bytes(&self) -> usize {
         match &self.source {
             SignalConditionalEvaluationSourceBinding::NoRelationalSource { projection } => {
-                projection
-                    .len()
-                    .saturating_add(4 * std::mem::size_of::<usize>())
+                worth_foundational::allocation_layout::arc_str_bytes(projection.len())
+                    .expect("live projection layout")
             }
             SignalConditionalEvaluationSourceBinding::AdmittedRelationalSource { source } => {
                 source.retained_representation_bytes()

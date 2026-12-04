@@ -5,7 +5,7 @@ use worth_execution::ExecutionRequest;
 
 /// Locate the exact `WSANREC2` anchored record for `home.checkpoint` at
 /// `expected_generation`, decode its `WAPHCKP1` Relational section, and
-/// extract the Native `WORTH-REL-CHK28` frame without falling back to older
+/// extract the Native `WORTH-REL-CHK30` frame without falling back to older
 /// checkpoint generations.
 pub(super) fn read_native_checkpoint_frame_for_generation(
     root: &Path,
@@ -66,7 +66,7 @@ pub(super) fn read_native_checkpoint_frame_for_generation(
             }
             let version = u32::from_le_bytes(payload[8..12].try_into().expect("fixed"));
             let section_count = u16::from_le_bytes(payload[12..14].try_into().expect("fixed"));
-            if version != 4 || section_count != 4 {
+            if version != 5 || section_count != 4 {
                 continue;
             }
             let relational_tag = u16::from_le_bytes(payload[14..16].try_into().expect("fixed"));

@@ -28,7 +28,7 @@ impl BranchBoundRelationalTransaction {
                 for intent in batches.iter().flat_map(|batch| &batch.intents) {
                     crate::execution::request_stage::checkpoint(
                         context,
-                        intent.owned_allocation_capacity_bytes().saturating_add(1),
+                        intent.owned_retained_bytes().saturating_add(1),
                     )
                     .map_err(request_stop)?;
                     intent

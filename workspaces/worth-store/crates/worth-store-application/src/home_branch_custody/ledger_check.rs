@@ -227,10 +227,8 @@ impl CustodyLedger {
                 revision,
                 audit,
             } => {
-                self.navigations
-                    .get(&(*incarnation, *revision))
-                    .and_then(|index| self.audit.get(*index))
-                    == Some(audit)
+                self.navigations.get(&(*incarnation, *revision))
+                    == Some(&super::super::record::audit_digest(audit))
             }
 
             CustodyRecord::ReviewCancelled { review, revision } => {
@@ -248,8 +246,8 @@ impl CustodyLedger {
                 entry.phase == Phase::Settled
                     && entry.settlement.as_ref().is_some_and(|settled| {
                         settled.landed == Some((*revision, *commit))
-                            && settled.audit_index.and_then(|index| self.audit.get(index))
-                                == Some(audit)
+                            && settled.audit_digest
+                                == Some(super::super::record::audit_digest(audit))
                     })
             }),
             CustodyRecord::SettlementVoided { review } => self

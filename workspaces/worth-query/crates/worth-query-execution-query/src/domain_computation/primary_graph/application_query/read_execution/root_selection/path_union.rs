@@ -1,25 +1,28 @@
 //! Query admission, controls and receipt materialization around the sole path engine.
 use super::{BoundedRootSelection, RootSelectionWork};
-use crate::domain_computation::primary_graph::{
-    application_query::{
-        observed_source::WorthQueryObservedRootSelection,
-        read_execution::{
-            read_execution_denial, read_plan::ReadPlan, OneShotReadWorkObservation,
-            WorthQueryApplicationReadExecutionDenial, WorthQueryApplicationReadExecutionDenialKind,
-        },
-    },
-    root_path_selection::{
-        self, RootPathOrientation, RootPathReadBasis, RootPathReadPorts, RootPathSelection,
-        RootPathSelectionRequest,
-    },
-    source_facts::{SourceFacts, SourceFactsAllocation},
-};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 use worth_query_installation::facade::WorthQueryInstalledRootPath;
 use worth_relational::facade::identity::EntityId;
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::{
+            observed_source::WorthQueryObservedRootSelection,
+            read_execution::{
+                read_execution_denial, read_plan::ReadPlan, OneShotReadWorkObservation,
+                WorthQueryApplicationReadExecutionDenial,
+                WorthQueryApplicationReadExecutionDenialKind,
+            },
+        },
+        root_path_selection::{
+            self, RootPathReadBasis, RootPathReadPorts, RootPathSelection, RootPathSelectionRequest,
+        },
+        source_facts::{SourceFacts, SourceFactsAllocation},
+    },
+    worth_query_execution_contracts::facade::RootPathOrientation,
+};
 mod adapter;
 pub fn prepare_steps(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

@@ -5,7 +5,7 @@
 //! global allocator counts every allocation on the thread; no production
 //! counter is involved and the currentness check cannot opt out.
 
-use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};
+use stats_alloc::Region;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_naming::NameSelection;
 use worth_query_execution_naming::facade::{NameReadCurrentness, NameReadDependencies};
@@ -13,8 +13,7 @@ use worth_query_execution_naming::facade::{NameReadCurrentness, NameReadDependen
 use crate::naming_execution_fixture::{execution_lease_for_workers, CadNamingSchema, Face};
 use crate::naming_tracked_world::TrackedWorld;
 
-#[global_allocator]
-static COUNTED: &StatsAlloc<std::alloc::System> = &INSTRUMENTED_SYSTEM;
+use crate::COUNTED;
 
 /// Allocation calls and bytes of one currentness check over `watched`
 /// recorded live names, against a commit splitting one of them.

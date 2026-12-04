@@ -174,28 +174,28 @@ impl MutationIntent {
     }
 
     pub(crate) fn retained_backing_bytes(&self) -> usize {
-        usize::try_from(self.owned_allocation_capacity_bytes()).unwrap_or(usize::MAX)
+        usize::try_from(self.owned_retained_bytes()).unwrap_or(usize::MAX)
     }
 }
 
 impl MaterializationMutationIntent {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::SuspendEntity(_) | Self::SuspendRelation(_) => 0,
-            Self::RematerializeEntity(intent) => intent.fields.owned_allocation_capacity_bytes(),
-            Self::RematerializeRelation(intent) => intent.fields.owned_allocation_capacity_bytes(),
+            Self::RematerializeEntity(intent) => intent.fields.owned_retained_bytes(),
+            Self::RematerializeRelation(intent) => intent.fields.owned_retained_bytes(),
         }
     }
 }
 
 impl CreateIntent {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::Entity(spec) => entity_spec_bytes(spec),
             Self::EntityAspects(intent) => intent
                 .client_key
-                .owned_allocation_capacity_bytes()
-                .saturating_add(intent.aspect_patch.owned_allocation_capacity_bytes() as u64),
+                .owned_retained_bytes()
+                .saturating_add(intent.aspect_patch.owned_retained_bytes() as u64),
             Self::BulkEntities(intent) => {
                 client_key_vector_bytes(&intent.client_keys, intent.client_keys.capacity())
                     .saturating_add(field_patch_vector_bytes(
@@ -206,10 +206,10 @@ impl CreateIntent {
             Self::Relation(spec) => relation_spec_bytes(spec),
             Self::RelationAspects(intent) => intent
                 .client_key
-                .owned_allocation_capacity_bytes()
+                .owned_retained_bytes()
                 .saturating_add(entity_reference_bytes(&intent.source))
                 .saturating_add(entity_reference_bytes(&intent.target))
-                .saturating_add(intent.aspect_patch.owned_allocation_capacity_bytes() as u64),
+                .saturating_add(intent.aspect_patch.owned_retained_bytes() as u64),
             Self::BulkRelations(intent) => {
                 client_key_vector_bytes(&intent.client_keys, intent.client_keys.capacity())
                     .saturating_add(
@@ -235,12 +235,10 @@ impl CreateIntent {
 }
 
 impl EntityMutationIntent {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         match self {
-            Self::UpdateFields(intent) => intent.fields.owned_allocation_capacity_bytes(),
-            Self::ApplyAspectPatch(intent) => {
-                intent.aspect_patch.owned_allocation_capacity_bytes() as u64
-            }
+            Self::UpdateFields(intent) => intent.fields.owned_retained_bytes(),
+            Self::ApplyAspectPatch(intent) => intent.aspect_patch.owned_retained_bytes() as u64,
             Self::Replace(intent) => entity_spec_bytes(&intent.replacement),
             Self::Delete(_) | Self::Revalidate(_) => 0,
         }
@@ -248,13 +246,11 @@ impl EntityMutationIntent {
 }
 
 impl RelationMutationIntent {
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         match self {
             Self::UpdateEndpoints(intent) => entity_reference_bytes(&intent.source)
                 .saturating_add(entity_reference_bytes(&intent.target)),
-            Self::ApplyAspectPatch(intent) => {
-                intent.aspect_patch.owned_allocation_capacity_bytes() as u64
-            }
+            Self::ApplyAspectPatch(intent) => intent.aspect_patch.owned_retained_bytes() as u64,
             Self::Delete(_) | Self::Revalidate(_) => 0,
         }
     }
@@ -262,42 +258,42 @@ impl RelationMutationIntent {
 
 fn entity_spec_bytes(spec: &EntitySpec) -> u64 {
     spec.client_key
-        .owned_allocation_capacity_bytes()
-        .saturating_add(spec.fields.owned_allocation_capacity_bytes())
+        .owned_retained_bytes()
+        .saturating_add(spec.fields.owned_retained_bytes())
 }
 
 fn relation_spec_bytes(spec: &RelationSpec) -> u64 {
     spec.client_key
-        .owned_allocation_capacity_bytes()
+        .owned_retained_bytes()
         .saturating_add(entity_reference_bytes(&spec.source))
         .saturating_add(entity_reference_bytes(&spec.target))
-        .saturating_add(spec.fields.owned_allocation_capacity_bytes())
+        .saturating_add(spec.fields.owned_retained_bytes())
 }
 
 fn entity_reference_bytes(reference: &EntityReference) -> u64 {
     match reference {
         EntityReference::Existing(_) => 0,
-        EntityReference::Created(created) => created.client_key.owned_allocation_capacity_bytes(),
+        EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
     }
 }
 
 fn client_key_vector_bytes(values: &[ClientKey], capacity: usize) -> u64 {
     values.iter().fold(
         (capacity * std::mem::size_of::<ClientKey>()) as u64,
-        |bytes, key| bytes.saturating_add(key.owned_allocation_capacity_bytes()),
+        |bytes, key| bytes.saturating_add(key.owned_retained_bytes()),
     )
 }
 
 fn field_patch_vector_bytes(values: &[AspectFieldPatch], capacity: usize) -> u64 {
     values.iter().fold(
         (capacity * std::mem::size_of::<AspectFieldPatch>()) as u64,
-        |bytes, patch| bytes.saturating_add(patch.owned_allocation_capacity_bytes()),
+        |bytes, patch| bytes.saturating_add(patch.owned_retained_bytes()),
     )
 }
 
 /// Operations used by the Relational owners.
 pub trait MutationIntentOwnerPort: Sized {
-    fn owned_allocation_capacity_bytes(&self) -> u64;
+    fn owned_retained_bytes(&self) -> u64;
     /// The entity a delete intent removes.
     fn deleted_entity(&self) -> Option<EntityId>;
     /// The relation a delete intent removes.
@@ -319,12 +315,12 @@ impl MutationIntentOwnerPort for MutationIntent {
         }
     }
 
-    fn owned_allocation_capacity_bytes(&self) -> u64 {
+    fn owned_retained_bytes(&self) -> u64 {
         match self {
-            Self::Create(intent) => intent.owned_allocation_capacity_bytes(),
-            Self::Entity(intent) => intent.owned_allocation_capacity_bytes(),
-            Self::Relation(intent) => intent.owned_allocation_capacity_bytes(),
-            Self::Materialization(intent) => intent.owned_allocation_capacity_bytes(),
+            Self::Create(intent) => intent.owned_retained_bytes(),
+            Self::Entity(intent) => intent.owned_retained_bytes(),
+            Self::Relation(intent) => intent.owned_retained_bytes(),
+            Self::Materialization(intent) => intent.owned_retained_bytes(),
         }
     }
 }

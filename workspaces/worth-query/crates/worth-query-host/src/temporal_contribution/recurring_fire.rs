@@ -113,7 +113,7 @@ pub trait WorthQueryRecurringFireHook<Schema, Operation, RuleEntity> {
 }
 
 /// A domain action declared with `on_fire: Hook { creates: [..]; links: [..];
-/// writes: [..]; } in Target by TargetFacts::key()` on
+/// writes: [..]; } in Target by TargetRow::COL.key` on
 /// explicit application registration: each fire first resolves its `Target` row
 /// whose unique `key` field equals [`Self::target_key`], at the fire's
 /// decision basis, and hands it to `on_fire` beside the rule row.

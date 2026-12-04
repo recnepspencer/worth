@@ -6,7 +6,7 @@ use crate::basis::WorthQueryProductBranchAdmissionDenial as Admission;
 pub enum WorthQueryGeneratedOutputSuspensionRecoveryStage {
     SourceSelection(Admission),
     /// The request stopped while continuing retained recovery.
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     /// The unpublished product state could not be inspected.
     Inspection,
     /// Owner settlement of the unpublished effects did not finish.

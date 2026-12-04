@@ -22,8 +22,10 @@ impl IndexingSubsystem {
         prepare(
             branch.0.len() as u64 + 1,
             branch.0.len() as u64
-                + (std::mem::size_of::<super::super::IndexSelectionState>()
-                    + 2 * std::mem::size_of::<usize>()) as u64,
+                + (worth_foundational::allocation_layout::arc_bytes::<
+                    super::super::IndexSelectionState,
+                >()
+                .expect("sized Arc layout")) as u64,
         )?;
         Ok(PreparedIndexBasisSelection {
             branch: branch.clone(),

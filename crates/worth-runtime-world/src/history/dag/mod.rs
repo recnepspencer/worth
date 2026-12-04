@@ -12,6 +12,7 @@ mod macros;
 mod exclusive;
 mod first_parent;
 mod frontier;
+pub(super) use frontier::FrontierCommit;
 mod lca_walker;
 mod mainline_jump;
 mod merge_parents;

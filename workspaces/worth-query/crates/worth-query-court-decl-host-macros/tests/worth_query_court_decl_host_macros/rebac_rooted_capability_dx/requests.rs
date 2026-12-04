@@ -20,29 +20,29 @@ fn rooted_projection(
 > {
     let mut ctx = ApplicationCapabilityRequestContext::new(FolderContext::reference()).entity(
         FolderSlot::reference(),
-        application_capability_selector(FolderFacts::folder_id(), folder)?,
+        application_capability_selector(FolderRow::COL.folder_id, folder)?,
     );
     if let Some(elev_id) = elevation_slot {
         ctx = ctx.entity(
             ElevationSlot::reference(),
-            application_capability_selector(ElevationFacts::elevation_id(), elev_id)?,
+            application_capability_selector(ElevationRow::COL.elevation_id, elev_id)?,
         );
     }
     if let Some(rev_id) = review_slot {
         ctx = ctx.entity(
             ReviewSlot::reference(),
-            application_capability_selector(ReviewFacts::review_id(), rev_id)?,
+            application_capability_selector(ReviewRow::COL.review_id, rev_id)?,
         );
     }
     let mut proj = ApplicationCapabilityRequestProjection::new(
-        application_capability_selector(DocumentFacts::doc_id(), doc)?,
-        application_capability_request_value(&GrantFacts::action(), action)?,
-        application_capability_request_value(&GrantFacts::purpose(), PURPOSE_WORK)?,
+        application_capability_selector(DocumentRow::COL.doc_id, doc)?,
+        application_capability_request_value(&GrantRow::COL.action, action)?,
+        application_capability_request_value(&GrantRow::COL.purpose, PURPOSE_WORK)?,
         ctx,
     );
     if let Some(elev_id) = elevation_request {
         proj = proj.elevation(application_capability_selector(
-            ElevationFacts::elevation_id(),
+            ElevationRow::COL.elevation_id,
             elev_id,
         )?);
     }
@@ -110,20 +110,20 @@ impl ApplicationCapabilityDelegationRequest<RootedSchema, EditDocCapability> for
             .map_err(|_| err())?;
         ApplicationCapabilityDelegationRequestProjection::new(
             target,
-            application_capability_selector(GrantFacts::grant_id(), &*self.parent_grant)
+            application_capability_selector(GrantRow::COL.grant_id, &*self.parent_grant)
                 .map_err(|_| err())?,
-            application_capability_selector(UserFacts::user_id(), self.grantee_user_id)
+            application_capability_selector(UserRow::COL.user_id, self.grantee_user_id)
                 .map_err(|_| err())?,
             self.child_key.clone(),
-            application_capability_grant_value(GrantFacts::grant_id(), self.child_grant_id.clone())
+            application_capability_grant_value(GrantRow::COL.grant_id, self.child_grant_id.clone())
                 .map_err(|_| err())?,
-            application_capability_grant_value(GrantFacts::grant_workflow(), self.workflow.clone())
+            application_capability_grant_value(GrantRow::COL.grant_workflow, self.workflow.clone())
                 .map_err(|_| err())?,
-            application_capability_grant_value(GrantFacts::valid_from(), self.valid_from)
+            application_capability_grant_value(GrantRow::COL.valid_from, self.valid_from)
                 .map_err(|_| err())?,
-            application_capability_grant_value(GrantFacts::valid_until(), self.valid_until)
+            application_capability_grant_value(GrantRow::COL.valid_until, self.valid_until)
                 .map_err(|_| err())?,
-            application_capability_grant_value(GrantFacts::remaining(), self.remaining)
+            application_capability_grant_value(GrantRow::COL.remaining, self.remaining)
                 .map_err(|_| err())?,
             [],
         )
@@ -150,7 +150,7 @@ impl ApplicationCapabilityRevocationRequest<RootedSchema, RevokeDocCapability> f
         ApplicationCapabilityRevocationRequestProjection<RootedSchema>,
         ApplicationCapabilityRevocationRequestProjectionDenial,
     > {
-        let sel = application_capability_selector(GrantFacts::grant_id(), &*self.target_grant)
+        let sel = application_capability_selector(GrantRow::COL.grant_id, &*self.target_grant)
             .map_err(|_| {
                 ApplicationCapabilityRevocationRequestProjectionDenial::input_variant("grant")
             })?;
@@ -185,18 +185,18 @@ impl ApplicationCapabilityElevationRequest<RootedSchema, ReqElevOp> for ReqElevI
             .map_err(|_| err())?;
         ApplicationCapabilityElevationRequestProjection::new(
             target,
-            application_capability_selector(GrantFacts::grant_id(), &*self.grant)
+            application_capability_selector(GrantRow::COL.grant_id, &*self.grant)
                 .map_err(|_| err())?,
             self.elevation_key.clone(),
             application_capability_grant_value(
-                ElevationFacts::elevation_id(),
+                ElevationRow::COL.elevation_id,
                 self.elevation_id.clone(),
             )
             .map_err(|_| err())?,
             self.review_key.clone(),
-            application_capability_grant_value(ReviewFacts::review_id(), self.review_id.clone())
+            application_capability_grant_value(ReviewRow::COL.review_id, self.review_id.clone())
                 .map_err(|_| err())?,
-            application_capability_grant_value(ElevationFacts::reason(), self.reason.clone())
+            application_capability_grant_value(ElevationRow::COL.reason, self.reason.clone())
                 .map_err(|_| err())?,
             Duration::from_secs(self.duration_secs),
         )

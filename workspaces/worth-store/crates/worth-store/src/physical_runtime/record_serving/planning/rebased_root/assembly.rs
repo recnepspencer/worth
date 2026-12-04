@@ -1,11 +1,7 @@
-use worth_store_physical_format::{
-    BootstrapCatalog, CurrentRootCatalogEntry, CurrentRootCatalogGeneration,
-    DurableFreeSpaceManifestHeader, DurableRootSelector, RecordArtifactFile, RootSelectorIdentity,
-    RootSelectorRole,
-};
+use worth_store_physical_format::{DurableFreeSpaceManifestHeader, RecordArtifactFile};
 
 use super::{projection::ProjectedSuccessorRoot, RootRebaseContext};
-use crate::physical_runtime::record_serving::publication::PublicationPlan;
+use crate::physical_runtime::record_serving::publication::{PublicationPlan, RootSelectionTail};
 
 pub(super) struct RootAssemblyContext<'a> {
     pub(super) media: &'a worth_store_physical_backend::QualifiedFilesystemMedia,
@@ -42,44 +38,22 @@ pub(super) fn assemble_successor(
     publication.root = RecordArtifactFile::RootManifest { generation };
     publication.manifest = projected.root;
     publication.root_bytes = publication.manifest.encode(context.format.declaration());
-    publication.catalog_bytes = BootstrapCatalog::new(
+    let tail = RootSelectionTail::new(
         context.media.store_identity(),
         context.format.declaration(),
-        CurrentRootCatalogEntry::new(
-            CurrentRootCatalogGeneration::new(generation).expect("successor is nonzero"),
-        ),
-    )
-    .encode()
-    .to_vec();
-    let previous_generation = context.current_root.generation();
-    let previous_identity = RootSelectorIdentity::new(previous_generation)
-        .expect("published root generation is nonzero");
-    let current_identity =
-        RootSelectorIdentity::new(generation).expect("successor root generation is nonzero");
-    publication.previous_selector_bytes = DurableRootSelector::new(
-        context.media.store_identity(),
-        context.format.declaration(),
-        previous_identity,
-        RootSelectorRole::Previous,
-        previous_generation,
-        Some(current_identity),
-        Some(generation),
-    )
-    .expect("successor-linked previous selector is valid")
-    .encode()
-    .to_vec();
-    publication.current_selector_bytes = DurableRootSelector::new(
-        context.media.store_identity(),
-        context.format.declaration(),
-        current_identity,
-        RootSelectorRole::Current,
+        publication.candidate,
         generation,
-        Some(previous_identity),
-        Some(previous_generation),
     )
-    .expect("previous-linked current selector is valid")
-    .encode()
-    .to_vec();
+    .expect("a successor root owns one catalog candidate");
+    let [previous, current, catalog] = tail
+        .linked_to(context.current_root.generation())
+        .expect("a successor links to the published root below it");
+    publication.previous_selector_candidate = previous.artifact;
+    publication.previous_selector_bytes = previous.bytes;
+    publication.current_selector_candidate = current.artifact;
+    publication.current_selector_bytes = current.bytes;
+    debug_assert_eq!(catalog.artifact, publication.candidate);
+    publication.catalog_bytes = catalog.bytes;
     publication.manifests = projected
         .manifests
         .into_iter()

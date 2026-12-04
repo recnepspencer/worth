@@ -25,7 +25,7 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
 #[derive(Debug)]
 pub enum WorthQueryConditionalDefinitionPublicationDenial {
     /// The host call was refused admission to its execution request.
-    ExecutionRequest(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     /// The clock handle's conditional operation is not live in this
     /// application.
     ForeignConditionalOperation,

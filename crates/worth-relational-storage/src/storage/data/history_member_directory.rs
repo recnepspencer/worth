@@ -150,11 +150,9 @@ impl RelationalHistoryMemberDirectory {
     pub fn empty_for_request(
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<std::sync::Arc<Self>, RelationalRecoveryStop> {
-        let layout = std::alloc::Layout::new::<(usize, usize)>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .map_err(|_| RelationalExecutionDenialCause::ChargedBytesOverflow)?
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .map_err(|_| RelationalExecutionDenialCause::ChargedBytesOverflow)?;
         let bytes = u64::try_from(layout.size())
             .map_err(|_| RelationalExecutionDenialCause::ChargedBytesOverflow)?;
         let memory = request

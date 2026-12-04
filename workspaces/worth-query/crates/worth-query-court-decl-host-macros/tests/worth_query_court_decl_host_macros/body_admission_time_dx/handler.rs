@@ -17,7 +17,7 @@ impl OperationHandler<DeskSchema, NoteDeskBinding> for NoteDeskHandler {
         reader: &mut DecisionReader<'_, '_, '_, DeskSchema, NoteDeskBinding>,
     ) -> Result<NoteDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let noted_at = reader.admitted_at().map_err(HandlerExecutionDenial::new)?;
-        let desk = reader.resolve_entity(DeskFacts::desk_id(), input.desk)?;
+        let desk = reader.resolve_entity(DeskRow::COL.desk_id, input.desk)?;
         let target = reader.write_target(&desk)?;
         Ok(NoteDecision { target, noted_at })
     }
@@ -28,8 +28,11 @@ impl OperationHandler<DeskSchema, NoteDeskBinding> for NoteDeskHandler {
         decision: NoteDecision,
         writer: &mut CandidateWriter<'_, DeskSchema, NoteDeskBinding>,
     ) -> Result<CanonicalTimestamp, HandlerFailure<WorthQueryOperationBodyDenial>> {
-        let desk = writer.projected_entity(&decision.target).map_err(HandlerExecutionDenial::new)?;
-        writer.write_field(&desk, DeskFacts::noted_at(), decision.noted_at)
+        let desk = writer
+            .projected_entity(&decision.target)
+            .map_err(HandlerExecutionDenial::new)?;
+        writer
+            .write_field(&desk, DeskRow::COL.noted_at, decision.noted_at)
             .map_err(HandlerExecutionDenial::new)?;
         Ok(decision.noted_at)
     }

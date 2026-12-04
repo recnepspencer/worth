@@ -7,7 +7,7 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn readmit_stopped_branch_set_adoptions(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<Vec<WorthQueryStoppedBranchSetAdoption>, WorthQueryBranchSetAdoptionResumeDenial>
     {
         use WorthQueryBranchSetAdoptionResumeDenial as Denial;

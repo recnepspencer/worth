@@ -45,7 +45,7 @@ pub fn require_original_artifact(
                 entry,
                 native_directory(directory.as_ref()),
                 execution,
-                1 << 30,
+                u64::MAX,
             );
         }
         let bytes = match loan.backing() {
@@ -64,7 +64,7 @@ pub fn require_original_artifact(
                     return Err(failure(Cause::SourceUnavailable));
                 }
                 protection
-                    .read_commit_owned_at(actual, execution, entry.position, 1 << 30)
+                    .read_commit_owned_at(actual, execution, entry.position, u64::MAX)
                     .map_err(|cause| {
                         worth_relational_storage::internal_port::durability::medium::owned_read_stop::owned_stop(
                             cause,
@@ -126,8 +126,7 @@ pub fn export_artifact(
             entry,
             native_directory(directory.as_ref()),
             execution,
-            contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_ARTIFACT_BYTES
-                as u64,
+            u64::MAX,
         );
         if let Err(stop) = &result {
             loan.remember_original_failure(stop);
@@ -148,13 +147,11 @@ pub fn export_artifact(
         subject: RelationalStorageSubject::Envelope(entry.position),
         cause,
     };
-    const LIMIT: u64 =
-        contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_ARTIFACT_BYTES
-            as u64;
+    use contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_UNDECLARED_FRAME_READ_BYTES;
     let result = match captured {
         Err(cause) => Err(cause),
         Ok(Some((actual, protection))) if std::sync::Arc::ptr_eq(&actual, source) => {
-            match protection.read_commit_owned_at(&actual, execution, entry.position, LIMIT) {
+            match protection.read_commit_owned_at(&actual, execution, entry.position, u64::MAX) {
                 Err(cause) => Err(owned_export_denial(cause, entry.position)),
                 Ok(bytes) => Artifact::from_owned_original(bytes, execution)
                     .map_err(frame_copy_denial)
@@ -165,9 +162,9 @@ pub fn export_artifact(
             // Cold sources without protected owned reads certify no length
             // before reading; reserve the complete bounded temporary first.
             let _read = execution
-                .reserve_retained_memory(LIMIT)
+                .reserve_retained_memory(MAXIMUM_UNDECLARED_FRAME_READ_BYTES)
                 .map_err(|cause| Denial::Request(cause.into()))?;
-            match source.read_commit(entry.position, LIMIT) {
+            match source.read_commit(entry.position, MAXIMUM_UNDECLARED_FRAME_READ_BYTES) {
                 Err(cause) => Err(Denial::StorageUnavailable(failure(cause))),
                 Ok(bytes) => Artifact::copy_frame_original(&bytes, execution)
                     .map_err(frame_copy_denial)
@@ -252,7 +249,7 @@ fn frame_proves_damage(
 ) -> bool {
     use contracts::durability::canonical_commit_artifact::frame_refusal::RelationalCanonicalCommitArtifactFrameRefusal as Frame;
     match cause {
-        Frame::UnsupportedVersion(_) | Frame::SizeLimit { .. } => false,
+        Frame::UnsupportedVersion(_) => false,
         Frame::InvalidVersion
         | Frame::InvalidPayloadShape
         | Frame::UnrecognizedMagic
@@ -282,7 +279,7 @@ pub(crate) fn selected_artifact(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     limit: u64,
 ) -> Result<Artifact, Stop> {
-    let member = directory
+    let row = directory
         .manifest
         .canonical_members
         .member(entry.position)
@@ -290,17 +287,9 @@ pub(crate) fn selected_artifact(
             subject: RelationalStorageSubject::Envelope(entry.position),
             cause: Cause::MissingMember,
         })?;
-    let bytes = directory
-        .canonical_read
-        .read_member(&directory.source, execution, member, limit)
-        .map_err(|cause| {
-            worth_relational_storage::internal_port::durability::medium::owned_read_stop::owned_stop(
-                cause,
-                RelationalStorageSubject::Envelope(entry.position),
-            )
-        })?;
-    // Only this consumer read a canonical body; generic selected reads
-    // also carry derived-index members and cannot certify this event.
+    let member = row.member;
+    let bytes = read_selected_frame(directory, row, execution, limit)?;
+    // Only this consumer reconstructed the canonical body.
     directory.source.observe_canonical_member_read(member);
     if worth_relational_storage::internal_port::storage::data::member_frame::locator_for_request(
         execution,
@@ -316,6 +305,48 @@ pub(crate) fn selected_artifact(
     let artifact = Artifact::from_owned_original(bytes, execution).map_err(original_frame_stop)?;
     artifact.check_index(entry)?;
     Ok(artifact)
+}
+
+fn read_selected_frame(
+    directory: &RelationalCheckpointDirectory,
+    row: &crate::durability::checkpoint_history::inventory::CanonicalCheckpointMember,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    limit: u64,
+) -> Result<worth_execution::ExecutionImmutableBytes, Stop> {
+    let subject = RelationalStorageSubject::Envelope(row.position);
+    let read = |locator| {
+        directory.canonical_read.read_member(&directory.source, execution, locator, limit)
+            .map_err(|cause| worth_relational_storage::internal_port::durability::medium::owned_read_stop::owned_stop(cause, subject))
+    };
+    let physical = row.physical_members();
+    if let [single] = physical {
+        return read(*single);
+    }
+    let length = usize::try_from(row.member.length)
+        .ok()
+        .filter(|_| row.member.length <= limit)
+        .ok_or(RelationalStorageUnavailable {
+            subject,
+            cause: Cause::IntegrityMismatch,
+        })?;
+    let mut output = worth_execution::ExecutionRequestArrayBuilder::allocate(*execution, length)
+        .map_err(checkpoint_array_stop)?;
+    for &part in physical {
+        let bytes = read(part)?;
+        for chunk in bytes.bytes().chunks(4096) {
+            execution
+                .consult()
+                .map_err(|cause| Stop::Request(cause.into()))?;
+            output
+                .extend_from_slice(chunk)
+                .map_err(checkpoint_array_stop)?;
+        }
+    }
+    output.seal_immutable_bytes().map_err(checkpoint_array_stop)
+}
+
+fn checkpoint_array_stop(cause: worth_execution::ExecutionRequestArrayDenial) -> Stop {
+    crate::durability::checkpoint_history::capture::array_capture_stop(cause).into()
 }
 
 fn native_directory(

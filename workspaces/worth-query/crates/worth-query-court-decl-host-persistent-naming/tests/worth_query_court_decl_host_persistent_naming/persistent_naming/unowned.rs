@@ -172,7 +172,7 @@ impl WorthQueryNamedKind for Badge {
     type OwnerScope = Unowned;
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Bindings, aspect = BadgeFacts, fragment = Storage, entity = Badge, legacy_aliases)]
+#[worth_query(bindings = Bindings, aspect = BadgeFacts, fragment = Storage, entity = Badge)]
 struct BadgeFactsRow {
     #[worth_query(column = "BadgeKey", equality, unique)]
     badgekey: String,
@@ -271,10 +271,10 @@ worth_query_structured_value_binding!(DeniedBinding for Denied { identity: "unow
 
 worth_query_operation!(SplitAndProbe for Schema, input SplitInput; access {
     read_entities: [Badge];
-    read_fields: [BadgeFactsRow::select_badgekey(), BadgeFactsRow::select_badgevalue()];
+    read_fields: [BadgeFactsRow::COL.badgekey, BadgeFactsRow::COL.badgevalue];
     creates: [Badge];
     deletes: [Badge];
-    writes: [BadgeFactsRow::select_badgekey(), BadgeFactsRow::select_badgevalue()];
+    writes: [BadgeFactsRow::COL.badgekey, BadgeFactsRow::COL.badgevalue];
     principal_only: [];
 });
 // The court is about name resolution, not authorization: any admitted operator
@@ -293,7 +293,7 @@ worth_query_mutation_binding!(SplitBinding for SplitIntent, schema Schema,
     handler identity "unowned.split.handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64,
     identity_binding U64ApplicationValueBinding,
-    scope BadgeKey, field BadgeFactsRow::select_badgekey(), value split_scope,
+    scope BadgeFactsRow::COL.badgekey, value split_scope,
 );
 
 static HELD_BADGE: Mutex<Option<WorthQueryName<Badge>>> = Mutex::new(None);

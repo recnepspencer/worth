@@ -16,18 +16,13 @@ pub(super) fn measure(
         let (count, payload) = match locus {
             Locus::Entity(_) | Locus::Relation(_) | Locus::Adjacency(_, _, _) => (1, 0),
             Locus::Field(_, field) => {
-                let bytes = field
-                    .aspect()
-                    .aspect_key()
-                    .owned_allocation_capacity_bytes() as u64;
+                let bytes = field.aspect().aspect_key().owned_retained_bytes() as u64;
                 (
                     3,
                     bytes
                         .checked_mul(2)
                         .and_then(|n| {
-                            n.checked_add(
-                                field.field_path().owned_allocation_capacity_bytes() as u64
-                            )
+                            n.checked_add(field.field_path().owned_retained_bytes() as u64)
                         })
                         .ok_or(Stop::SizeOverflow)?,
                 )

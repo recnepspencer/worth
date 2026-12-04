@@ -57,7 +57,7 @@ impl WorthQueryPerformedRelationalProductChangeDeliveryOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorthQueryPerformedRelationalProductChangeDeliveryDenialKind {
     /// The receiving runtime refused the advancement's custody.
-    ExecutionRequest(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     ForeignProductRoot,
     ForeignProductOccurrence,
     ForeignConditionalOperation,
@@ -106,7 +106,9 @@ worth_query_admission::query_denial_report!(WorthQueryPerformedRelationalProduct
 impl std::error::Error for WorthQueryPerformedRelationalProductChangeDeliveryDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match &self.kind {
-            WorthQueryPerformedRelationalProductChangeDeliveryDenialKind::ExecutionRequest(cause) => Some(cause),
+            WorthQueryPerformedRelationalProductChangeDeliveryDenialKind::ExecutionRequest(
+                cause,
+            ) => Some(cause),
             _ => None,
         }
     }

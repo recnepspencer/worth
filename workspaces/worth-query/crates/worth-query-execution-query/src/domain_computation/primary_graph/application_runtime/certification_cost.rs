@@ -98,13 +98,13 @@ pub trait WorthQueryCertificationCostRuntimeExt<Schema: ApplicationSchema> {
     /// selected-head sharing. Never called by ordinary publication or capture.
     fn observe_certification_retained_storage(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<RelationalRetainedStorageObservation, WorthQueryCertificationCostDenial>;
     /// Captures the cost baseline for a product branch. Refused when the branch
     /// cannot be admitted.
     fn capture_certification_cost_scope(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         branch: crate::basis::WorthQueryProductBranch,
     ) -> Result<WorthQueryCertificationCostScope, WorthQueryCertificationCostDenial>;
 
@@ -112,7 +112,7 @@ pub trait WorthQueryCertificationCostRuntimeExt<Schema: ApplicationSchema> {
     /// branch's storage cost cannot be inspected.
     fn observe_certification_cost(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         scope: &WorthQueryCertificationCostScope,
     ) -> Result<WorthQueryCertificationCostObservation, WorthQueryCertificationCostDenial>;
 }
@@ -122,7 +122,7 @@ impl<Schema: ApplicationSchema> WorthQueryCertificationCostRuntimeExt<Schema>
 {
     fn observe_certification_retained_storage(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<RelationalRetainedStorageObservation, WorthQueryCertificationCostDenial> {
         let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
         self.runtime
@@ -134,7 +134,7 @@ impl<Schema: ApplicationSchema> WorthQueryCertificationCostRuntimeExt<Schema>
 
     fn capture_certification_cost_scope(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         branch: crate::basis::WorthQueryProductBranch,
     ) -> Result<WorthQueryCertificationCostScope, WorthQueryCertificationCostDenial> {
         let lease = self
@@ -168,7 +168,7 @@ impl<Schema: ApplicationSchema> WorthQueryCertificationCostRuntimeExt<Schema>
 
     fn observe_certification_cost(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         scope: &WorthQueryCertificationCostScope,
     ) -> Result<WorthQueryCertificationCostObservation, WorthQueryCertificationCostDenial> {
         let execution = phase.execution_request_for(&self.runtime.product_runtime)?;

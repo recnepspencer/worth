@@ -17,13 +17,13 @@ pub(crate) struct InvariantStageOutput {
 }
 
 impl InvariantStageOutput {
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         (self.envelopes.capacity() as u64)
             .saturating_mul(std::mem::size_of::<InvariantWorkerEnvelope>() as u64)
             .saturating_add(self.envelopes.iter().fold(0_u64, |total, envelope| {
-                total.saturating_add(envelope.owned_allocation_capacity_bytes())
+                total.saturating_add(envelope.owned_retained_bytes())
             }))
-            .saturating_add(self.proof_boundary.owned_allocation_capacity_bytes())
+            .saturating_add(self.proof_boundary.owned_retained_bytes())
     }
 }
 
@@ -44,7 +44,7 @@ pub(crate) struct InvariantWorkerEnvelope {
 }
 
 impl InvariantWorkerEnvelope {
-    pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub(crate) fn owned_retained_bytes(&self) -> u64 {
         // Read owned capacities directly: encoding just to measure them would
         // allocate outside the packet's admitted scratch allowance.
         let vector_bytes = (self.results.capacity() as u64)
@@ -81,22 +81,22 @@ impl InvariantWorkerEnvelope {
 }
 
 pub(crate) fn identity_bytes(identity: &ValidationResultIdentity) -> u64 {
-    rule_bytes(&identity.rule).saturating_add(identity.witness.owned_allocation_capacity_bytes())
+    rule_bytes(&identity.rule).saturating_add(identity.witness.owned_retained_bytes())
 }
 
 fn rule_bytes(rule: &InvariantReportedRule) -> u64 {
     match rule {
-        InvariantReportedRule::Native(rule) => rule.owned_allocation_capacity_bytes(),
+        InvariantReportedRule::Native(rule) => rule.owned_retained_bytes(),
         InvariantReportedRule::Custom(identity) => identity.rule_id.as_str().len() as u64,
     }
 }
 
 pub(crate) fn decision_record_bytes(record: &InvariantDecisionRecord) -> u64 {
-    rule_bytes(&record.rule).saturating_add(record.witness.owned_allocation_capacity_bytes())
+    rule_bytes(&record.rule).saturating_add(record.witness.owned_retained_bytes())
 }
 
 pub(crate) fn decision_clone_bytes(result: &InvariantCheckResult) -> u64 {
-    rule_bytes(&result.rule).saturating_add(result.witness.owned_allocation_capacity_bytes())
+    rule_bytes(&result.rule).saturating_add(result.witness.owned_retained_bytes())
 }
 
 pub(crate) fn check_result_bytes(result: &InvariantCheckResult) -> u64 {
@@ -122,12 +122,12 @@ pub(crate) fn check_result_bytes(result: &InvariantCheckResult) -> u64 {
         InvariantVerdict::Pass | InvariantVerdict::NotApplicable => 0,
         InvariantVerdict::Violation(violation) | InvariantVerdict::Advisory { violation, .. } => {
             (violation.detail.capacity() as u64)
-                .saturating_add(violation.fields.owned_allocation_capacity_bytes())
+                .saturating_add(violation.fields.owned_retained_bytes())
         }
         &_ => unreachable!("unhandled Relational contract variant"),
     };
     rule_bytes(&result.rule)
-        .saturating_add(result.witness.owned_allocation_capacity_bytes())
+        .saturating_add(result.witness.owned_retained_bytes())
         .saturating_add(provenance_bytes)
         .saturating_add(verdict_bytes)
 }

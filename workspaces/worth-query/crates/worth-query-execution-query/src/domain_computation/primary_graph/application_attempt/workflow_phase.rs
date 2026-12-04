@@ -1,15 +1,18 @@
 //! Foreign workflow advancements are denied at their first adapter boundary.
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementDenialCommitExt as _,
-    WorthQueryAdvancementPhase, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationIdempotencyResolutionDenial,
-    WorthQueryApplicationUncommitted, WorthQueryOperationAuthorizationDenial,
-    WorthQueryOperationAuthorizationDenialKind, WorthQueryPrimaryGraphApplicationRuntime,
-};
 use worth_execution::ExecutionRequest;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryForeignAdvancementPhase;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryAdvancementDenialCommitExt as _, WorthQueryApplicationAttemptDenial,
+        WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationIdempotencyResolutionDenial,
+        WorthQueryApplicationUncommitted, WorthQueryOperationAuthorizationDenial,
+        WorthQueryOperationAuthorizationDenialKind, WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 pub(super) fn request<'scope, Schema, Denial>(
     phase: &WorthQueryAdvancementPhase<'scope>,

@@ -6,10 +6,13 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryOperationAuthorizationDenial as Denial,
-    WorthQueryOperationAuthorizationDenialKind as DenialKind,
-    WorthQueryOperationAuthorizationRefusalKind as Refusal, WorthQuerySelectedProductOperation,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryOperationAuthorizationDenial as Denial,
+        WorthQueryOperationAuthorizationDenialKind as DenialKind,
+        WorthQueryOperationAuthorizationRefusalKind as Refusal, WorthQuerySelectedProductOperation,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 pub(crate) type EmergencyElevationAudit = Box<

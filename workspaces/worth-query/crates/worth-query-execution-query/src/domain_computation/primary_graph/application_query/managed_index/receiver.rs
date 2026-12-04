@@ -6,17 +6,6 @@ use super::{
     },
     execution::ProviderExecutionDenial,
 };
-use crate::domain_computation::primary_graph::{
-    application_query::{
-        authorized_read::execute_authorized_read,
-        one_shot::{self},
-        read_execution::{self, read_plan::ReadPlan, ReadInterruption},
-        WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationOneShotResult,
-        WorthQueryApplicationProjection,
-    },
-    source_facts::SourceFactsAllocation,
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-};
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::{
@@ -25,6 +14,20 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
+use {
+    crate::domain_computation::primary_graph::{
+        application_query::{
+            authorized_read::execute_authorized_read,
+            one_shot,
+            read_execution::{self, read_plan::ReadPlan, ReadInterruption},
+            WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationOneShotResult,
+            WorthQueryApplicationProjection,
+        },
+        source_facts::SourceFactsAllocation,
+        WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 mod context;
 mod eviction;
@@ -103,7 +106,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
-        let context = context::prepare_with_mode(execution, self, binding, &mut plan, allocation, true)?;
+        let context =
+            context::prepare_with_mode(execution, self, binding, &mut plan, allocation, true)?;
         let read = self.read_managed_parent::<B>(
             execution,
             plan,
@@ -279,13 +283,13 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                     None,
                     ReadInterruption::Query(plan.controls.request_scope()),
                 )?;
-                if ResultValue::<S, B>::PROJECTS_PERSISTENT_NAMES {
+                if ResultValue::<S, B>::NAME_REQUIREMENT.reads_names() {
                     read_execution::persistent_names::observe_persistent_names(
                         runtime,
                         execution,
                         plan,
                         &mut raw,
-                        ResultValue::<S, B>::PROJECTS_GROUP_NAMES,
+                        ResultValue::<S, B>::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok(raw)

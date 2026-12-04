@@ -5,7 +5,7 @@ impl WorthQueryProductSharedRoot {
     #[doc(hidden)]
     pub fn deliver_performed_relational_change(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
 
         lowering: &worth_runtime_bridge::facade::BridgeConditionalSignalBasisBinding,
         dependency_ordinal: usize,
@@ -60,7 +60,7 @@ impl WorthQueryProductSharedRoot {
     #[doc(hidden)]
     pub fn deliver_performed_relational_change_with_bridge(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
         bridge: &worth_query_execution_contracts::facade::ConditionalExecutionOwner<'_>,
         lowering: &worth_runtime_bridge::facade::BridgeConditionalSignalBasisBinding,
         dependency_ordinal: usize,

@@ -1,7 +1,8 @@
 //! Native decision work borrows the existing request lease, never a new request.
 use super::super::execution_denial::lease_denial;
-use super::advancement::{advancement_denial, WorthQueryAdvancementDenial};
+use super::advancement::advancement_denial;
 use super::{ExecutionWorkCeiling, Form, MapKernelContext, QueryRequestExecution};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 impl QueryRequestExecution<'_> {
     pub fn decision_stage<R>(

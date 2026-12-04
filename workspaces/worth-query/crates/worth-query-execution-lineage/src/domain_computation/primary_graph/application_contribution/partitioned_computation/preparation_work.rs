@@ -9,12 +9,15 @@ use worth_query_declaration::facade::{
 };
 
 use super::super::super::request_local::{assert_request_local, RequestLocal};
-use super::super::{
-    execution_denial::checkpoint_denial, request_execution::QueryRequestExecution,
-    WorthQueryAdvancementDenial, WorthQueryManagedComputationCheckpointDenial as CheckpointDenial,
-    WorthQueryManagedComputationResourceDenial as Resource,
-};
 use super::WorthQueryPartitionedComputationDenial as Denial;
+use {
+    super::super::{
+        execution_denial::checkpoint_denial, request_execution::QueryRequestExecution,
+        WorthQueryManagedComputationCheckpointDenial as CheckpointDenial,
+        WorthQueryManagedComputationResourceDenial as Resource,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 
 /// Records canonical preparation work for native full-equivalent reuse.
 /// This is a receipt counter, never a separate admission ceiling.

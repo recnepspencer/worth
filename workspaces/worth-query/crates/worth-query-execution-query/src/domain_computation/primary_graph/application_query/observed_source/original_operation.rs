@@ -71,7 +71,7 @@ pub fn capture_original_operation_source<Q>(
 impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S> {
     pub fn readmit_original_operation_source<B>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         _: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
         external: &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<S>,
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,

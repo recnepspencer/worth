@@ -64,12 +64,13 @@ impl WorthQueryManagedIndexProviderFailure {
         D: Copy + Eq + std::error::Error + Send + Sync + 'static,
     {
         control.poll()?;
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<PaidProviderDenial<D>>())
-            .ok()
-            .map(|(layout, _)| layout.pad_to_align().size())
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .ok_or_else(|| control.refuse(WorthQueryManagedIndexStop::CapacityOverflow))?;
+        let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            PaidProviderDenial<D>,
+        >())
+        .ok()
+        .map(|layout| layout.size())
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(|| control.refuse(WorthQueryManagedIndexStop::CapacityOverflow))?;
         let memory = execution
             .reserve_retained_memory(bytes)
             .map_err(|cause| control.refuse(WorthQueryManagedIndexStop::Request(cause)))?;

@@ -25,23 +25,6 @@ use worth_query_installation::facade::ApplicationReadableScalarValueBinding;
 type Query<S, I> =
     <<I as ApplicationManagedIndexBinding<S>>::SourceBinding as ApplicationQueryBinding<S>>::Query;
 
-/// A controlled read refused either its actual projection or original request.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum WorthQueryManagedIndexTextReadDenial {
-    Projection(WorthQueryApplicationProjectionDenial),
-    Controlled(Stop),
-}
-impl From<Stop> for WorthQueryManagedIndexTextReadDenial {
-    fn from(cause: Stop) -> Self {
-        Self::Controlled(cause)
-    }
-}
-impl From<WorthQueryApplicationProjectionDenial> for WorthQueryManagedIndexTextReadDenial {
-    fn from(cause: WorthQueryApplicationProjectionDenial) -> Self {
-        Self::Projection(cause)
-    }
-}
-
 /// The installed identity of one lent text field.
 struct TextKey<'key> {
     entity: &'key str,
@@ -96,7 +79,12 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
         row: WorthQueryApplicationProjectionRow<'child, S, Query<S, I>>,
     ) -> WorthQueryManagedIndexSourceRow<'child, S, I> {
         WorthQueryManagedIndexSourceRow::new(
-            row, self.slot, self.text, self.decode, self.control, self.execution,
+            row,
+            self.slot,
+            self.text,
+            self.decode,
+            self.control,
+            self.execution,
         )
     }
 
@@ -234,7 +222,11 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
         Ok(output)
     }
     fn decode_stop(&self) -> Stop {
-        let stop = self.decode.denial().map(Stop::ValueDecode).unwrap_or(Stop::SourceSlotUnavailable);
+        let stop = self
+            .decode
+            .denial()
+            .map(Stop::ValueDecode)
+            .unwrap_or(Stop::SourceSlotUnavailable);
         self.control.refuse(stop)
     }
     fn check(&self) -> Result<(), Stop> {
@@ -253,16 +245,4 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> std::ops::D
     }
 }
 
-impl std::fmt::Display for WorthQueryManagedIndexTextReadDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("managed Source text read denied")
-    }
-}
-impl std::error::Error for WorthQueryManagedIndexTextReadDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Projection(cause) => Some(cause),
-            Self::Controlled(cause) => Some(cause),
-        }
-    }
-}
+use worth_query_execution_contracts::facade::WorthQueryManagedIndexTextReadDenial;

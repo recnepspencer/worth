@@ -158,14 +158,10 @@ fn optional(
     }
 }
 fn shared_root<T>() -> Result<OwnerAllocation, Refusal> {
-    let layout = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map_err(|_| malformed())?
-        .0
-        .pad_to_align();
-    u64::try_from(layout.size())
+    worth_foundational::allocation_layout::arc_bytes::<T>()
+        .and_then(|bytes| u64::try_from(bytes).ok())
         .map(OwnerAllocation::from)
-        .map_err(|_| malformed())
+        .ok_or_else(malformed)
 }
 fn shared_vector<T>(
     value: BorrowedPayload<'_>,
@@ -183,16 +179,10 @@ fn shared_vector<T>(
         .transient
         .checked_add(temporary)
         .ok_or_else(malformed)?;
-    let layout = std::alloc::Layout::array::<T>(count).map_err(|_| malformed())?;
-    let layout = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(layout)
-        .map_err(|_| malformed())?
-        .0
-        .pad_to_align();
-    add(
-        &mut bytes,
-        u64::try_from(layout.size()).map_err(|_| malformed())?,
-    )?;
+    let shared = worth_foundational::allocation_layout::arc_slice_bytes::<T>(count)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(malformed)?;
+    add(&mut bytes, shared)?;
     Ok(bytes)
 }
 fn shared_text(
@@ -201,15 +191,11 @@ fn shared_text(
 ) -> Result<OwnerAllocation, Refusal> {
     let mut bytes = text(value, request)?;
     bytes.transient = bytes.retained;
-    let tail =
-        std::alloc::Layout::array::<u8>(usize::try_from(bytes.retained).map_err(|_| malformed())?)
-            .map_err(|_| malformed())?;
-    let layout = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(tail)
-        .map_err(|_| malformed())?
-        .0
-        .pad_to_align();
-    bytes.retained = u64::try_from(layout.size()).map_err(|_| malformed())?;
+    bytes.retained = usize::try_from(bytes.retained)
+        .ok()
+        .and_then(worth_foundational::allocation_layout::arc_str_bytes)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(malformed)?;
     Ok(bytes)
 }
 fn association(

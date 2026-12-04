@@ -1,5 +1,8 @@
 //! Fold the admitted selected image and only its original uncovered W tails.
-use super::{WorldCheckpointCoverage, WorldCheckpointImage, WorldCheckpointReadSource};
+use super::{
+    WorldCheckpointCoverage, WorldCheckpointImage, WorldCheckpointReadSource,
+    WorldCheckpointReadView,
+};
 use crate::durability::{WorldDurableHomeBinding, WorldReadmissionDenial as Denial};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::WorldDurableJournal;
@@ -15,7 +18,21 @@ impl WorldCheckpointImage {
             >,
         >,
     ) -> Result<(Self, WorldCheckpointCoverage), Denial> {
-        let mut view = source.read(request).map_err(Denial::Medium)?;
+        let view = source.read(request).map_err(Denial::Medium)?;
+        Self::read_view(source, view, binding, request, selected_native)
+    }
+
+    pub(super) fn read_view(
+        source: &dyn WorldCheckpointReadSource,
+        mut view: WorldCheckpointReadView,
+        binding: &WorldDurableHomeBinding,
+        request: &ExecutionRequest<'_, '_>,
+        selected_native: Option<
+            &mut Option<
+                std::sync::Arc<worth_relational::facade::durability::RelationalWorldSourceCatalog>,
+            >,
+        >,
+    ) -> Result<(Self, WorldCheckpointCoverage), Denial> {
         let has_selected = view.selected.is_some();
         let mut image = match view.selected.take() {
             Some((bytes, region)) => {

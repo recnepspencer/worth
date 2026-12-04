@@ -69,8 +69,8 @@ impl WorthQueryApplicationBasisIdentity {
         let strings = branch_id
             .0
             .len()
-            .checked_add(descriptor.branch_id().0.len())?
-            .checked_add(descriptor.reference().branch_id().as_str().len())?;
+            .checked_add(descriptor.branch_id().owned_retained_bytes())?
+            .checked_add(descriptor.reference().branch_id().owned_retained_bytes())?;
         let parents = match descriptor.reference().target() {
             worth_foundational::FoundationalBranchTarget::Empty => 0,
             worth_foundational::FoundationalBranchTarget::Basis(target) => {

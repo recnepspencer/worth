@@ -124,7 +124,7 @@ fn seed(
     for site in [SITE, OTHER_SITE] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Site::reference(), key(site))
-                .field(SiteFacts::site_id(), site.to_owned()),
+                .field(SiteRow::COL.site_id, site.to_owned()),
         )?;
     }
     for (subject, id, enabled, site) in OPERATORS {
@@ -143,14 +143,16 @@ fn seed(
             status,
         )?;
     }
-    for document in DOCUMENTS.into_iter().map(str::to_owned)
+    for document in DOCUMENTS
+        .into_iter()
+        .map(str::to_owned)
         .chain((0..additional_documents).map(|i| format!("key-{i:04}")))
     {
         let document = document.as_str();
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Document::reference(), key(document))
-                .field(DocumentFacts::document_id(), document.to_owned())
-                .field(DocumentFacts::approved(), false),
+                .field(DocumentRow::COL.document_id, document.to_owned())
+                .field(DocumentRow::COL.approved, false),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             Publishes::reference(),
@@ -189,9 +191,9 @@ fn seed_assignment(
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Assignment::reference(), key(assignment))
-            .field(AssignmentFacts::assignment_id(), assignment.to_owned())
-            .field(AssignmentFacts::role(), role.to_owned())
-            .field(AssignmentFacts::active(), true),
+            .field(AssignmentRow::COL.assignment_id, assignment.to_owned())
+            .field(AssignmentRow::COL.role, role.to_owned())
+            .field(AssignmentRow::COL.active, true),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         Holds::reference(),
@@ -335,11 +337,11 @@ pub fn branches_of(site: &str) -> BranchAuthorization<QmsSchema> {
         .merging(on(site, MergeBranches::reference()))
         .administering(manages())
         .disclosing(documents(), on(site, ReadDocuments::reference()))
-        .reaching(DocumentFacts::document_id(), |document| {
+        .reaching(DocumentRow::COL.document_id, |document| {
             WorthQueryEligibilityQuestion::new(
                 Qms,
                 ReviewDocuments::reference(),
-                DocumentFacts::document_id(),
+                DocumentRow::COL.document_id,
                 document,
             )
         })
@@ -349,8 +351,8 @@ pub fn branches_of(site: &str) -> BranchAuthorization<QmsSchema> {
 pub fn documents() -> DisclosureScope<QmsSchema> {
     DisclosureScope::new()
         .entity(Document::reference())
-        .column(DocumentFacts::document_id())
-        .column(DocumentFacts::approved())
+        .column(DocumentRow::COL.document_id)
+        .column(DocumentRow::COL.approved)
 }
 
 fn on<Ability>(
@@ -360,8 +362,15 @@ fn on<Ability>(
         Ability,
         Site,
     >,
-) -> WorthQueryEligibilityQuestion<QmsSchema, Qms, Ability, SiteId> {
-    WorthQueryEligibilityQuestion::new(Qms, ability, SiteFacts::site_id(), site.to_owned())
+) -> WorthQueryEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    Ability,
+    <SiteRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("site_id") },
+    >>::Selector,
+> {
+    WorthQueryEligibilityQuestion::new(Qms, ability, SiteRow::COL.site_id, site.to_owned())
 }
 
 /// Authenticates `subject` as a local process; the graph decides whether it

@@ -1,14 +1,16 @@
 //! Concrete Query proof, observation and denial handoff; never a component authority.
 use super::*;
 use crate::domain_computation::primary_graph::application_query::read_execution::relational_read_denial;
-use crate::domain_computation::primary_graph::{
-    root_path_selection::{RootPathReadDenial as Denial, RootPathReadObservation as Observation},
-    source_facts::SourceFactReadDenial,
-};
 use worth_query_declaration::facade::application_query::ApplicationQueryObservableInfluence;
 use worth_query_installation::facade::WorthQueryInstalledRootPathGuard;
 use worth_relational::facade::runtime::{
     BoundedFrontierFieldEqualityTruthRead, PinnedStructuralWalkDenialKind,
+};
+use {
+    crate::domain_computation::primary_graph::root_path_selection::{
+        RootPathReadDenial as Denial, RootPathReadObservation as Observation,
+    },
+    worth_query_execution_contracts::facade::SourceFactReadDenial,
 };
 type Error = WorthQueryApplicationReadExecutionDenial;
 pub fn read_guard<Phase>(

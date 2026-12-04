@@ -5,7 +5,6 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_query:
 mod access_context;
 mod access_receipt;
 pub mod admission;
-pub use admission::capture_parameters;
 pub use admission::CapturedApplicationQueryParameters;
 pub use admission::{
     FreshQueryPermissionStop, PreparedApplicationQueryPermission, SelectedIssuedAccessRoot,
@@ -34,10 +33,9 @@ pub mod execution_validation;
 mod graph_read_plan_binding;
 pub mod history;
 pub use history::{
-    WorthQueryAdmittedApplicationHistoryCapture, WorthQueryApplicationHistoryCaptureLimits,
-    WorthQueryApplicationHistoryCursor, WorthQueryApplicationHistoryDenial,
-    WorthQueryApplicationHistoryEntry, WorthQueryApplicationHistoryPage,
-    WorthQueryApplicationHistoryPageLimits, WorthQueryCapturedApplicationHistorySubjects,
+    WorthQueryAdmittedApplicationHistoryCapture, WorthQueryApplicationHistoryCursor,
+    WorthQueryApplicationHistoryDenial, WorthQueryApplicationHistoryEntry,
+    WorthQueryApplicationHistoryPage, WorthQueryCapturedApplicationHistorySubjects,
 };
 pub use one_shot::WorthQueryApplicationHistoryCaptureResult;
 mod installed_schema_currentness;
@@ -58,8 +56,7 @@ pub use managed_index::{
     WorthQueryManagedIndexRefinementProvider, WorthQueryManagedIndexRefusal,
     WorthQueryManagedIndexSourceChange, WorthQueryManagedIndexSourceRow,
     WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
-    WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexTextReadDenial,
-    WorthQueryManagedIndexWorkDenial,
+    WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexWorkDenial,
 };
 pub use managed_index::{
     WorthQueryManagedIndexWatch, WorthQueryManagedIndexWatchOutcome,
@@ -121,9 +118,7 @@ pub use continuation::{
 };
 pub use controls::WorthQueryApplicationQueryControls;
 pub use controls::{
-    WorthQueryAdmittedApplicationQueryControls, WorthQueryApplicationQueryBasisPosture,
-    WorthQueryApplicationQueryConsistency, WorthQueryApplicationQueryFreshness,
-    WorthQueryApplicationQueryResumeControls,
+    WorthQueryAdmittedApplicationQueryControls, WorthQueryApplicationQueryResumeControls,
 };
 pub use denial::{
     WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryAdmissionDenialKind,
@@ -206,3 +201,8 @@ pub(crate) mod inline_type_budget;
 pub use observed_source::retained_parameters::WorthQueryRetainedObservedParameters;
 
 mod retained_read_runtime;
+
+pub use projection::{
+    DerivedEntityNames, DerivedGroupNames, DerivedNoNames, DerivedProjectionNames,
+    ProjectionNameRequirement, ProjectionNames, ProjectsPersistentNames,
+};

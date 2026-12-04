@@ -23,11 +23,9 @@ impl Readmission<'_, '_, '_> {
             .map_err(native_stop)
     }
     fn reserve<T>(&self, tail: usize) -> Result<Option<ExecutionMemoryReservation>, Refusal> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<T>())
-            .map_err(|_| Refusal::CapacityOverflow)?
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+                .map_err(|_| Refusal::CapacityOverflow)?;
         let bytes = layout
             .size()
             .checked_add(tail)

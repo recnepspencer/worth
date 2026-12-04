@@ -98,7 +98,7 @@ fn collect_planned_entities(
                 if contract_candidate_kind_matches(spec.kind_id, kind_ids) {
                     if !context.claim_scratch(
                         (std::mem::size_of::<EntityReference>() as u64)
-                            .saturating_add(spec.client_key.owned_allocation_capacity_bytes()),
+                            .saturating_add(spec.client_key.owned_retained_bytes()),
                     ) {
                         return;
                     }
@@ -118,7 +118,7 @@ fn collect_planned_entities(
                     }
                     if !context.claim_scratch(
                         (std::mem::size_of::<EntityReference>() as u64)
-                            .saturating_add(client_key.owned_allocation_capacity_bytes()),
+                            .saturating_add(client_key.owned_retained_bytes()),
                     ) {
                         return;
                     }

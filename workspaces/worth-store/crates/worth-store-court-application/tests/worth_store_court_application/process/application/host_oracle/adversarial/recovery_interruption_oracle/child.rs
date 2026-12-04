@@ -189,6 +189,7 @@ fn run_recovery_child(location: &Path, markers: &Path, spec: &str) {
     if let Some(stage_label) = spec.strip_prefix("phys:") {
         let stage = PhysStage::from_label(stage_label).expect("valid physical recovery stage");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new(
+            worth_execution::MonotonicClock::system(),
             stage,
             markers.join("reached"),
             markers.join("release"),

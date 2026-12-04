@@ -10,6 +10,7 @@ use super::{PhysicalWorkExecutor, PhysicalWorkSignalOwner};
 use crate::physical_runtime::work::PhysicalWorkSubmissionOwner;
 
 pub(in crate::physical_runtime) struct PhysicalStoreWorkRuntime {
+    clock: worth_execution::MonotonicClock,
     pub(in crate::physical_runtime) submission: PhysicalWorkSubmissionOwner,
     pub(in crate::physical_runtime) signal: PhysicalWorkSignalOwner,
     pub(in crate::physical_runtime) executor: PhysicalWorkExecutor,
@@ -50,6 +51,7 @@ pub(in crate::physical_runtime) struct PhysicalExecutionCall {
 
 impl PhysicalStoreWorkRuntime {
     pub(super) fn new(
+        clock: worth_execution::MonotonicClock,
         submission: PhysicalWorkSubmissionOwner,
         signal: PhysicalWorkSignalOwner,
         executor: PhysicalWorkExecutor,
@@ -57,6 +59,7 @@ impl PhysicalStoreWorkRuntime {
         recovery: crate::physical_runtime::work::PhysicalEffectRecoveryInventory,
     ) -> Arc<Self> {
         Arc::new(Self {
+            clock,
             submission,
             signal,
             executor,
@@ -72,6 +75,10 @@ impl PhysicalStoreWorkRuntime {
                 changed: Condvar::new(),
             }),
         })
+    }
+
+    pub(in crate::physical_runtime) fn clock(&self) -> &worth_execution::MonotonicClock {
+        &self.clock
     }
 
     pub(in crate::physical_runtime) fn execution(
@@ -105,6 +112,7 @@ impl PhysicalStoreWorkRuntime {
             #[cfg(feature = "certification-test-authority")]
             {
                 state.drain_waiting = true;
+                self.gate.changed.notify_all();
             }
             state = self
                 .gate
@@ -128,12 +136,17 @@ impl PhysicalStoreWorkRuntime {
 
 impl PhysicalWorkExecution {
     #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn read_call_drain_is_waiting(&self) -> bool {
-        self.gate
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .drain_waiting
+    pub(in crate::physical_runtime) fn await_read_call_drain(
+        &self,
+        timeout: std::time::Duration,
+    ) -> bool {
+        let state = self.gate.state.lock().unwrap_or_else(|p| p.into_inner());
+        let (state, _) = self
+            .gate
+            .changed
+            .wait_timeout_while(state, timeout, |state| !state.drain_waiting)
+            .unwrap_or_else(|p| p.into_inner());
+        state.drain_waiting
     }
     pub(in crate::physical_runtime) fn bind_projection_failure(
         &self,

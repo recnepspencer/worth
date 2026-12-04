@@ -106,7 +106,7 @@ impl<Lane: GraphExecutionLane> ActiveGraphExecution<Lane> {
 
     pub fn advance(
         mut self,
-        execution: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        execution: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
     ) -> GraphStep<Lane> {
         let request = match self.running.request_in_advancement(execution) {
             Ok(request) => request,
@@ -170,7 +170,7 @@ impl<Lane: GraphExecutionLane> ActiveGraphExecution<Lane> {
         material: WorthQueryGraphReadMaterial,
     ) -> GraphStep<Lane> {
         let width = u64::try_from(material.rows().len()).unwrap_or(u64::MAX);
-        let retained_bytes = material.owned_allocation_capacity_bytes();
+        let retained_bytes = material.owned_retained_bytes();
         if !self.execution.projection_chunk_fits_ceiling() {
             drop(material);
             let _ = self.release_pending_chunk(retained_bytes);
@@ -316,7 +316,7 @@ impl<Lane: GraphExecutionLane> ActiveGraphExecution<Lane> {
         let Some(material) = report.take_projection() else {
             return true;
         };
-        let retained_bytes = material.owned_allocation_capacity_bytes();
+        let retained_bytes = material.owned_retained_bytes();
         drop(material);
         self.release_pending_chunk(retained_bytes)
     }

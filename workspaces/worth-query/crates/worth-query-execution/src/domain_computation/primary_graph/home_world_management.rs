@@ -2,10 +2,6 @@
 use crate::domain_computation::execution_runtime::product_world::{
     WorthQueryProductBranchCreationDenial, WorthQueryProductBranchCreationOutcome,
 };
-use crate::domain_computation::primary_graph::{
-    product_activation::inspect_selected_program, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQuerySelectedProgramInspectionDenial,
-};
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
@@ -17,6 +13,12 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
     ProductBranchCreationIntent, ProductBranchObservation, RuntimeWorldCancellationToken,
     RuntimeWorldRetainedBranchAdmissionDenial,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        product_activation::inspect_selected_program, WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
 };
 
 pub fn home_world_ports<S>(

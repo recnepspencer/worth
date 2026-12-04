@@ -1,9 +1,9 @@
 //! The owner holds completion while sealed requests carry only prepared compute.
-use super::HandlerResult;
 use crate::domain_computation::primary_graph::application_contribution::{
     computation::prepared_request::{ComputedSlot, PreparedCompute},
     QueryRequestExecution,
 };
+use crate::domain_computation::primary_graph::handler::outcome::HandlerResult;
 use std::any::Any;
 
 /// One handler's prepared computation requests and owner-only completion.
@@ -211,15 +211,20 @@ impl<Value, Denial> DecisionCompletion<Value, Denial> {
 }
 
 fn execution_failure<Value, Denial>(
-    cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 ) -> HandlerResult<Value, Denial> {
-    use crate::domain_computation::primary_graph::{
-        WorthQueryAdvancementDenial as Failure, WorthQueryManagedComputationInterruption as Stop,
+    use {
+        crate::domain_computation::primary_graph::WorthQueryManagedComputationInterruption as Stop,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Failure,
     };
     match cause {
         Failure::Interrupted(Stop::Cancelled) => HandlerResult::Cancelled,
         Failure::Interrupted(Stop::DeadlineExceeded) => HandlerResult::DeadlineExceeded,
-        cause => HandlerResult::ExecutionDenied(super::HandlerExecutionDenial::new(cause)),
+        cause => HandlerResult::ExecutionDenied(
+            crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial::new(
+                cause,
+            ),
+        ),
     }
 }
 

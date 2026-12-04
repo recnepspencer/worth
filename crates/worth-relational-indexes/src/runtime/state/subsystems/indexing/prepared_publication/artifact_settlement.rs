@@ -10,10 +10,10 @@ pub(in crate::internal_port::runtime::state::subsystems::indexing) struct IndexA
 );
 impl IndexArtifactSettlement {
     pub(super) fn allocation_bytes() -> Option<u64> {
-        let (layout, _) = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .ok()?;
-        u64::try_from(layout.pad_to_align().size()).ok()
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .ok()?;
+        u64::try_from(layout.size()).ok()
     }
 
     pub(in crate::internal_port::runtime::state::subsystems::indexing) fn settle(&self) {

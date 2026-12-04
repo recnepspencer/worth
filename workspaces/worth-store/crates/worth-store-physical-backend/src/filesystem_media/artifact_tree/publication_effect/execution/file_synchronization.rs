@@ -46,9 +46,9 @@ impl ArtifactTreeMedia<'_> {
             Ok(coordination) => coordination,
             Err(_) => return denied(),
         };
-        let cache = self.owner.append_handle();
+        let cache = self.owner.artifact_handles();
         let (lease, cached) = cache.map_or((None, None), |cache| {
-            let (lease, cached) = cache.take(&key);
+            let (lease, cached) = cache.take_append(&key);
             (Some(lease), cached)
         });
         // Only appends cache a handle: a miss opens one for this
@@ -66,7 +66,7 @@ impl ArtifactTreeMedia<'_> {
         if let (true, Some(cache), Some(lease)) = (hit, cache, lease)
             && matches!(outcome, ArtifactTreePublicationEffectOutcome::Completed(_))
         {
-            cache.restore(lease, open);
+            cache.restore_append(lease, open);
         }
         outcome
     }

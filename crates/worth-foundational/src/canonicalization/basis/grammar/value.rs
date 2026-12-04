@@ -62,18 +62,18 @@ pub enum CanonicalBasisValue {
 }
 
 impl CanonicalBasisValue {
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         match self {
-            Self::InlineBytes(value) => value.owned_allocation_capacity_bytes(),
+            Self::InlineBytes(value) => value.owned_retained_bytes(),
             Self::ExactText(value) | Self::DecimalText(value) | Self::BigIntText(value) => {
-                value.owned_allocation_capacity_bytes()
+                value.owned_retained_bytes()
             }
             Self::RationalText {
                 numerator,
                 denominator,
             } => numerator
-                .owned_allocation_capacity_bytes()
-                .saturating_add(denominator.owned_allocation_capacity_bytes()),
+                .owned_retained_bytes()
+                .saturating_add(denominator.owned_retained_bytes()),
             _ => 0,
         }
     }

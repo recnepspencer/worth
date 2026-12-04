@@ -22,7 +22,7 @@ mod domain_computation_primary_graph_application_query_continuation_mod {
             Scope,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             plan: WorthQueryAdmittedApplicationQueryPlan<
                 '_,
                 Schema,
@@ -78,7 +78,7 @@ mod domain_computation_primary_graph_application_query_continuation_readmission 
             Scope,
         >(
             &'a self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             query: &'a WorthQueryInstalledApplicationQuery<
                 Schema,
                 Query,
@@ -131,7 +131,7 @@ mod domain_computation_primary_graph_application_query_continuation_readmission 
             Input,
         >(
             &'a self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             query: &'a WorthQueryInstalledApplicationQuery<
                 Schema,
                 Query,

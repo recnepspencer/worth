@@ -53,7 +53,7 @@ pub fn execute_index_packets(
         .enumerate()
         .map(|(ordinal, packet)| ReadOnlyPacket {
             identity: PartitionIdentity::new(ordinal as u64),
-            input_bytes: packet.definition.owned_allocation_capacity_bytes(),
+            input_bytes: packet.definition.owned_retained_bytes(),
             memory,
             value: packet,
         })
@@ -85,11 +85,11 @@ pub fn execute_index_inputs(
                 index_packet_result_checked(lane, execution, projection, packet, context)
             },
             |stream: &IndexResultStream| {
-                stream.owned_allocation_capacity_bytes(|_, result| {
+                stream.owned_retained_bytes(|_, result| {
                     result
                         .entries
                         .as_ref()
-                        .map_or(0, DerivedIndexEntries::owned_allocation_capacity_bytes)
+                        .map_or(0, DerivedIndexEntries::owned_retained_bytes)
                 })
             },
         )
@@ -110,7 +110,7 @@ pub fn execute_index_inputs(
                 result
                     .entries
                     .as_ref()
-                    .map_or(0, DerivedIndexEntries::owned_allocation_capacity_bytes)
+                    .map_or(0, DerivedIndexEntries::owned_retained_bytes)
             },
             |_| 0,
         )
@@ -212,8 +212,13 @@ fn index_packet_result(
     let entries = match &packet.definition.kind {
         DerivedIndexKind::EntityField { field_locator } => DerivedIndexEntries::EntityField(
             build_entity_aspect_field_index(
-                lane, execution, projection, field_locator, packet.definition.unique_entity_kind,
-            )?.into(),
+                lane,
+                execution,
+                projection,
+                field_locator,
+                packet.definition.unique_entity_kind,
+            )?
+            .into(),
         ),
         DerivedIndexKind::RelationField { field_locator } => DerivedIndexEntries::RelationField(
             build_relation_aspect_field_index(lane, execution, projection, field_locator)?.into(),

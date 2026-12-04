@@ -46,11 +46,11 @@ fn conflict_clause() -> ApplicationCapabilityGraphRule {
 
 fn rooted_target(action: u64) -> ApplicationCapabilityTargetDefinition {
     ApplicationCapabilityTargetDefinition::new(
-        application_capability_grant_value(GrantFacts::action(), action).unwrap(),
+        application_capability_grant_value(GrantRow::COL.action, action).unwrap(),
         rooted_resource(),
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::not_applicable(),
-        application_capability_grant_value(GrantFacts::purpose(), PURPOSE_WORK).unwrap(),
+        application_capability_grant_value(GrantRow::COL.purpose, PURPOSE_WORK).unwrap(),
     )
 }
 
@@ -59,18 +59,18 @@ fn rooted_constraints() -> ApplicationCapabilityConstraintDefinition {
         ApplicationCapabilityMagnitudeDimension::not_applicable(),
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::new(
-            application_capability_grant_value(GrantFacts::status(), STATUS_ACTIVE).unwrap(),
+            application_capability_grant_value(GrantRow::COL.status, STATUS_ACTIVE).unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::grant_workflow())
+                ApplicationCapabilityFieldBinding::from_reference(GrantRow::COL.grant_workflow)
                     .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(DocumentFacts::workflow_id())
+                ApplicationCapabilityFieldBinding::from_reference(DocumentRow::COL.workflow_id)
                     .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::valid_from())
+                ApplicationCapabilityFieldBinding::from_reference(GrantRow::COL.valid_from)
                     .unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::valid_until())
+                ApplicationCapabilityFieldBinding::from_reference(GrantRow::COL.valid_until)
                     .unwrap(),
             ),
         ),
@@ -83,7 +83,7 @@ fn base_delegation() -> ApplicationCapabilityDelegationDefinition {
         ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantGrantor::reference()),
         ApplicationCapabilityRelationBinding::from_reference(GrantHolder::reference()),
-        ApplicationCapabilityFieldBinding::from_reference(GrantFacts::remaining()).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(GrantRow::COL.remaining).unwrap(),
         GrantProvenance::reference(),
     )
 }
@@ -147,12 +147,12 @@ fn edit_contract(
         base_delegation()
             .with_activation(ApplicationCapabilityDelegationActivationDefinition::new(
                 DelegateDocOp::reference(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::grant_id()).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(GrantRow::COL.grant_id).unwrap(),
             ))
             .with_revocation(ApplicationCapabilityRevocationDefinition::new(
                 RevokeDocOp::reference(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::grant_id()).unwrap(),
-                application_capability_grant_value(GrantFacts::status(), STATUS_REVOKED).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(GrantRow::COL.grant_id).unwrap(),
+                application_capability_grant_value(GrantRow::COL.status, STATUS_REVOKED).unwrap(),
             )),
     )
     .composition(ApplicationCapabilityComposition::new(
@@ -182,25 +182,25 @@ fn edit_contract(
 fn emerg_contract(
 ) -> ApplicationCapabilityContract<RootedSchema, EmergDocCapability, EmergDocOp, DocInput> {
     let elev_def = ApplicationCapabilityElevationDefinition::new(
-        ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::elevation_id()).unwrap(),
-        ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::reason()).unwrap(),
-        ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::elev_status()).unwrap(),
-        ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::closed_at()).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(ElevationRow::COL.elevation_id).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(ElevationRow::COL.reason).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(ElevationRow::COL.elev_status).unwrap(),
+        ApplicationCapabilityFieldBinding::from_reference(ElevationRow::COL.closed_at).unwrap(),
         ApplicationCapabilityElevationStates::new(
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_REQUESTED)
+            application_capability_grant_value(ElevationRow::COL.elev_status, ELEV_REQUESTED)
                 .unwrap(),
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_APPROVED)
+            application_capability_grant_value(ElevationRow::COL.elev_status, ELEV_APPROVED)
                 .unwrap(),
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_EXPIRED)
+            application_capability_grant_value(ElevationRow::COL.elev_status, ELEV_EXPIRED)
                 .unwrap(),
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_REVOKED)
+            application_capability_grant_value(ElevationRow::COL.elev_status, ELEV_REVOKED)
                 .unwrap(),
         ),
         ApplicationCapabilityValidityDefinition::new(
             ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-            ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::not_before())
+            ApplicationCapabilityFieldBinding::from_reference(ElevationRow::COL.not_before)
                 .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::not_after()).unwrap(),
+            ApplicationCapabilityFieldBinding::from_reference(ElevationRow::COL.not_after).unwrap(),
         ),
         Duration::from_secs(600),
         ApplicationCapabilityRelationBinding::from_reference(ElevationRequester::reference()),
@@ -230,17 +230,17 @@ fn emerg_contract(
         ),
         ApplicationCapabilityMandatoryReviewDefinition::new(
             ApplicationCapabilityRelationBinding::from_reference(ElevationReview::reference()),
-            ApplicationCapabilityFieldBinding::from_reference(ReviewFacts::review_id()).unwrap(),
-            application_capability_grant_value(ReviewFacts::review_kind(), REVIEW_KIND_ELEV)
+            ApplicationCapabilityFieldBinding::from_reference(ReviewRow::COL.review_id).unwrap(),
+            application_capability_grant_value(ReviewRow::COL.review_kind, REVIEW_KIND_ELEV)
                 .unwrap(),
             ApplicationCapabilityRelationBinding::from_reference(ReviewDoc::reference()),
             ApplicationCapabilityRelationBinding::from_reference(Reviewer::reference()),
-            ApplicationCapabilityFieldBinding::from_reference(ReviewFacts::review_status())
+            ApplicationCapabilityFieldBinding::from_reference(ReviewRow::COL.review_status)
                 .unwrap(),
-            ApplicationCapabilityFieldBinding::from_reference(ReviewFacts::reviewed_at()).unwrap(),
-            application_capability_grant_value(ReviewFacts::review_status(), REVIEW_REQUIRED)
+            ApplicationCapabilityFieldBinding::from_reference(ReviewRow::COL.reviewed_at).unwrap(),
+            application_capability_grant_value(ReviewRow::COL.review_status, REVIEW_REQUIRED)
                 .unwrap(),
-            application_capability_grant_value(ReviewFacts::review_status(), REVIEW_COMPLETED)
+            application_capability_grant_value(ReviewRow::COL.review_status, REVIEW_COMPLETED)
                 .unwrap(),
         ),
     )
@@ -301,8 +301,8 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(EditDocOp::reference(), 64)
-        .operation_read_field(EditDocOp::reference(), DocumentFacts::doc_id())
-        .operation_read_field(EditDocOp::reference(), FolderFacts::folder_id())
+        .operation_read_field(EditDocOp::reference(), DocumentRow::COL.doc_id)
+        .operation_read_field(EditDocOp::reference(), FolderRow::COL.folder_id)
         .operation(
             DelegateDocOp::reference()
                 .definition()
@@ -311,10 +311,10 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(DelegateDocOp::reference(), 64)
-        .operation_read_field(DelegateDocOp::reference(), DocumentFacts::doc_id())
-        .operation_read_field(DelegateDocOp::reference(), FolderFacts::folder_id())
-        .operation_read_field(DelegateDocOp::reference(), GrantFacts::grant_id())
-        .operation_read_field(DelegateDocOp::reference(), UserFacts::user_id())
+        .operation_read_field(DelegateDocOp::reference(), DocumentRow::COL.doc_id)
+        .operation_read_field(DelegateDocOp::reference(), FolderRow::COL.folder_id)
+        .operation_read_field(DelegateDocOp::reference(), GrantRow::COL.grant_id)
+        .operation_read_field(DelegateDocOp::reference(), UserRow::COL.user_id)
         .operation(
             RevokeDocOp::reference()
                 .definition()
@@ -331,8 +331,8 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(EmergDocOp::reference(), 64)
-        .operation_read_field(EmergDocOp::reference(), DocumentFacts::doc_id())
-        .operation_read_field(EmergDocOp::reference(), FolderFacts::folder_id());
+        .operation_read_field(EmergDocOp::reference(), DocumentRow::COL.doc_id)
+        .operation_read_field(EmergDocOp::reference(), FolderRow::COL.folder_id);
     let s = super::elevation_ops::declare_elev_ops(s);
     s.capability(edit_contract())
         .capability(simple_cmd(
@@ -353,9 +353,9 @@ pub fn declare(
             .delegation(
                 base_delegation().with_revocation(ApplicationCapabilityRevocationDefinition::new(
                     RevokeDocOp::reference(),
-                    ApplicationCapabilityFieldBinding::from_reference(GrantFacts::grant_id())
+                    ApplicationCapabilityFieldBinding::from_reference(GrantRow::COL.grant_id)
                         .unwrap(),
-                    application_capability_grant_value(GrantFacts::status(), STATUS_REVOKED)
+                    application_capability_grant_value(GrantRow::COL.status, STATUS_REVOKED)
                         .unwrap(),
                 )),
             )

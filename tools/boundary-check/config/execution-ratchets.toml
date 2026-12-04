@@ -1,0 +1,6 @@
+facade = "worth-query-execution"
+kernel = "worth-query-execution-kernel"
+
+[source_identifier_denials]
+patterns = ["Workflow*", "Elevation*", "MandatoryReview*", "CapabilityRevocation*", "Delegation*", "*Correction*", "*Outbox*", "*Aftermath*", "BranchMerge*", "*OutputDemand*", "*Invariant*"]
+allow = []

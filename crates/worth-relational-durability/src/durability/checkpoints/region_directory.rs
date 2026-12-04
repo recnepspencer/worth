@@ -97,11 +97,10 @@ impl ReadmittedRegionDirectory {
             )
             .into());
         }
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<ReadmittedOriginalSchemas>())
-            .map_err(|_| corrupt("readmitted schema directory layout overflow"))?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            ReadmittedOriginalSchemas,
+        >())
+        .map_err(|_| corrupt("readmitted schema directory layout overflow"))?;
         let count = directory.manifest.schemas.len();
         let nodes = if count == 0 {
             0

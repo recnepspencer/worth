@@ -23,7 +23,7 @@ impl<Schema: ApplicationSchema, Program: 'static>
         self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<WorthQueryApplicationHomeClosed, Self> {
-        match *self.custody {
+        match self.custody.into_custody() {
             CloseCustody::WorldAdmission { home, .. }
             | CloseCustody::QueryAdmission { home, .. } => home.close(request),
             CloseCustody::World { query, home } => match home.try_seal_world(request) {

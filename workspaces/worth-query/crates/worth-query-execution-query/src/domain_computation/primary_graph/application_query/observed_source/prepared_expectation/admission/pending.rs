@@ -10,7 +10,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation, Inp
     pub fn consume_pending<Query>(
         self,
         pending: WorthQueryPendingSourceExpectation<Query>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<(), WorthQuerySourceExpectationDenial> {
         let Self { runtime, admission } = self;
 

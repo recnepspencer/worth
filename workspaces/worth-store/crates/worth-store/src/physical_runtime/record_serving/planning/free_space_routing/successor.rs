@@ -14,6 +14,7 @@ use super::super::super::{AdmittedPhysicalRecordFormat, AdmittedRecordAccessPoli
 use super::super::inline_plan_failure::manifest_lookup_failure;
 use super::reader::FreeSpaceReader;
 mod repack;
+pub(in crate::physical_runtime::record_serving) use repack::free_space_repack_bytes;
 
 #[cfg(test)]
 #[path = "successor/tests.rs"]

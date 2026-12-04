@@ -31,9 +31,9 @@ const SLOTS_NS: ApplicationIdentityNamespace =
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DaymarkSchema, root = Task, namespace = SLOT_ROW_NS)]
 pub struct TaskSlotRow {
-    #[worth_query(field = TaskKey)]
+    #[worth_query(field = TaskFactsValue::COL.task_key)]
     pub task_key: u64,
-    #[worth_query(field = DueDate)]
+    #[worth_query(field = TaskFactsValue::COL.due_date)]
     pub due_date: Option<CanonicalDate>,
 }
 
@@ -44,7 +44,7 @@ pub struct TaskSlotRow {
     namespace = SLOTS_NS,
     result = TaskSlotRow,
     root = Task,
-    scope = ProjectKey,
+    scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
     order_by(TaskSlotRow::task_key(), Ascending),
     live = whole_result,

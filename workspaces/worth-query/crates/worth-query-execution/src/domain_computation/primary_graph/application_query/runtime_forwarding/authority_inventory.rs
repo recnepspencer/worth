@@ -2,7 +2,6 @@
 
 use crate::basis::WorthQueryProductBranch;
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -13,6 +12,7 @@ use worth_query_declaration::facade::application_schema::{
 use worth_query_execution_query::facade::domain_computation::authorization::eligibility::{
     WorthQueryAbilityEligibilityDenial, WorthQueryAuthorityInventory, WorthQueryAuthorityQuestion,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// The subject's authority inventory behind the asker's disclosure; see

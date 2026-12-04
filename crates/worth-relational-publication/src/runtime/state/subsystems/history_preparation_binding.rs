@@ -180,7 +180,20 @@ impl RelationalPreparationHistory {
             .canonical_routes
             .prepare_authored_generation(execution, &resident)
             .map_err(super::canonical_publication_routes::authored_write_commit_denial)?;
-        let original_payload = worth_relational_durability::internal_port::durability::canonical_commit_artifact::prepared_payload::PreparedOriginalCanonicalPayload::capture(resident, &execution)
+        // The prepared root's Original evidence encoded this envelope's tuple;
+        // the canonical field splices those bytes instead of re-encoding them.
+        let original = root
+            .commit_evidence()
+            .and_then(|evidence| evidence.original_payload())
+            .ok_or_else(|| {
+                contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError::publication(
+                    contracts::publication::data::publication_error::PublicationError::new(
+                        contracts::publication::bundle::publication_status::PublicationStage::BundleAssembly,
+                        "prepared publication root lacks Original evidence",
+                    ),
+                )
+            })?;
+        let original_payload = worth_relational_durability::internal_port::durability::canonical_commit_artifact::prepared_payload::PreparedOriginalCanonicalPayload::capture(&original, resident, &execution)
             .map_err(|cause| match cause {
                 contracts::durability::data::recovery_stop::RelationalRecoveryStop::Content(cause) => worth_relational_branch::internal_port::content::publication::commit_denial(cause),
                 contracts::durability::data::recovery_stop::RelationalRecoveryStop::Request(cause) => contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError::execution(cause.into()),

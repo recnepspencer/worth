@@ -1,11 +1,11 @@
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledWorkflowDefinitionContract,
 };
@@ -24,7 +24,7 @@ pub struct WorthQueryWorkflowDefinitionPublicationAdapter;
 impl WorthQueryWorkflowDefinitionPublicationAdapter {
     #[doc(hidden)]
     pub fn prepare<Schema, Capability, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &dyn crate::ports::SelectedProductOperationRef<'_, Schema>,
         contract: WorthQueryInstalledWorkflowDefinitionContract<Schema, Spec>,
         expected_predecessor: WorkflowDefinitionExpectedPredecessor,
@@ -70,18 +70,19 @@ impl WorthQueryWorkflowDefinitionPublicationAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
-                Ok(request) => request,
-                Err(cause) => return WorkflowDefinitionPublicationOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
+        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            Ok(request) => request,
+            Err(cause) => {
+                return WorkflowDefinitionPublicationOutcome::Application(
+                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
                         cause,
                     )
                     .into_commit_outcome()
                     .landed()
                     .expect_err("a foreign phase cannot commit"),
-                ),
-            };
+                )
+            }
+        };
         let execution = &phase_request;
 
         runtime.compare_and_commit_workflow_definition_publication(

@@ -1,7 +1,7 @@
 //! One selected Product and native image for an exact required-output wave.
 
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::sync::Arc;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;

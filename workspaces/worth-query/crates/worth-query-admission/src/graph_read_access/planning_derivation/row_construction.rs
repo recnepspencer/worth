@@ -161,8 +161,8 @@ fn predicate_authorities<Admission>(
         );
         let count_work = "predicate_authority:::"
             .len()
-            .checked_add(field.aspect().as_str().len())
-            .and_then(|work| work.checked_add(field.field().as_str().len()))
+            .checked_add(str::len(field.aspect().as_str()))
+            .and_then(|work| work.checked_add(str::len(field.field().as_str())))
             .and_then(|work| work.checked_add(field.native_family().len()))
             .ok_or(Stop::AccountingOverflow)
             .and_then(amount)?;

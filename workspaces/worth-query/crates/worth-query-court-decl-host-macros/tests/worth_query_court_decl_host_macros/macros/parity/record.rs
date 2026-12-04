@@ -23,7 +23,7 @@ mod derived {
     #[worth_query(entity, aspects(NoteFacts))]
     pub struct Note;
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Notes, entity = Note, legacy_aliases)]
+    #[worth_query(bindings = NativeScalars, aspect = NoteFacts, fragment = Notes, entity = Note)]
     pub struct NoteFactsValue {
         #[worth_query(equality, read_only)]
         pub note_key: u64,
@@ -106,11 +106,11 @@ fn derived_schema_markers_and_records_declare_the_written_schema() {
     // Each selection alias is named after its column, overrides included,
     // and selects the optional column's value type.
     assert_eq!(
-        derived::NoteFactsValue::select_body().binding_recipe(),
+        derived::NoteFactsValue::COL.body.expected_recipe(),
         worth_query_decl::facade::application_schema::fragment::select_field::<_, _, _, String, _, _>(written::Notes, written::Note, written::NoteFacts, "LegacyBody").binding_recipe()
     );
     assert_eq!(
-        derived::NoteFactsValue::select_due().binding_recipe(),
+        derived::NoteFactsValue::COL.due.expected_recipe(),
         worth_query_decl::facade::application_schema::fragment::select_field::<
             _,
             _,

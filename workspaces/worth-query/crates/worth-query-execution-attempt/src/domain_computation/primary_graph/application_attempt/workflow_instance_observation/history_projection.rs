@@ -1,11 +1,8 @@
 //! Read-only row projections. Audit is admitted by the caller before any role read.
 use super::read_fields::ReadFields;
 use super::*;
-use crate::domain_computation::primary_graph::application_discovery::{
-    WorthQueryWorkflowApprovalRead as Approval, WorthQueryWorkflowHistoryAudit as Audit,
-    WorthQueryWorkflowHistoryEntry as Entry, WorthQueryWorkflowReadDenial as Denial,
-    WorthQueryWorkflowRecordedActor as Actor,
-};
+use crate::domain_computation::primary_graph::application_discovery::{WorthQueryWorkflowApprovalRead as Approval, WorthQueryWorkflowHistoryAudit as Audit, WorthQueryWorkflowHistoryEntry as Entry, WorthQueryWorkflowRecordedActor as Actor};
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial as Denial;
 pub fn observe(
     fields: &ReadFields<'_, '_, '_>,
     layout: &WorthQueryWorkflowLayout,

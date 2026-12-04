@@ -19,7 +19,9 @@ use super::catalog::HomeBranchCustody;
 use super::record::CustodyRecord;
 use super::vocabulary::MAXIMUM_TEXT_BYTES;
 use super::HomeBranchCustodyDenial as Denial;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+
+mod checkpoint;
 use worth_execution::ExecutionRequest;
 use worth_runtime_world::facade::PinId;
 
@@ -67,8 +69,8 @@ pub struct HomeRedoTip {
 /// rewound branch.
 #[derive(Default)]
 pub(super) struct UndoCustody {
-    steps: HashMap<u64, HomeUndoStep>,
-    redo_tips: HashMap<u64, HomeRedoTip>,
+    steps: BTreeMap<u64, HomeUndoStep>,
+    redo_tips: BTreeMap<u64, HomeRedoTip>,
 }
 
 impl UndoCustody {

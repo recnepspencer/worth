@@ -288,17 +288,8 @@ impl<'row, Schema, Query> WorthQueryApplicationProjectionRows<'row, Schema, Quer
 /// Implement `project` by reading fields and relations through the row's
 /// query-bound selectors. Returning a denial refuses the whole read.
 pub trait WorthQueryApplicationProjection<Schema, Query>: Sized {
-    /// Whether `project` reads a row's persistent name, here or in a related
-    /// row. A read then observes its rows' names in the same pass; a
-    /// projection that leaves this `false` pays nothing and its name reads
-    /// refuse `PersistentNamesUnavailable`.
-    const PROJECTS_PERSISTENT_NAMES: bool = false;
-    /// Whether `project` reads a row's group name (`group_name`), here or
-    /// in a related row. Its rows' footprints then keep their members' group
-    /// membership, which regrouping changes without touching any record. A
-    /// hand-written projection that projects names is assumed to read group
-    /// names too, so it never loses that dependency.
-    const PROJECTS_GROUP_NAMES: bool = Self::PROJECTS_PERSISTENT_NAMES;
+    /// Persistent naming evidence this projection reads, including related rows.
+    const NAME_REQUIREMENT: ProjectionNameRequirement = ProjectionNameRequirement::None;
 
     fn project(
         row: &WorthQueryApplicationProjectionRow<'_, Schema, Query>,
@@ -336,3 +327,9 @@ fn relation_cardinality_denial(
         relation.result_path(),
     )
 }
+
+mod naming_contract;
+pub use naming_contract::{
+    DerivedEntityNames, DerivedGroupNames, DerivedNoNames, DerivedProjectionNames,
+    ProjectionNameRequirement, ProjectionNames, ProjectsPersistentNames,
+};

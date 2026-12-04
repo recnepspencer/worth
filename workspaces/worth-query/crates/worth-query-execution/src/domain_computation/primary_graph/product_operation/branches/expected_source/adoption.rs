@@ -1,7 +1,7 @@
 //! Replace an application head only while the candidate's exact source is current.
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -206,6 +206,20 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
                 return Err(Denial::CandidateMoved);
             }
         }
+        let _custody = if matches!(
+            target,
+            AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_)
+        ) {
+            super::super::super::branch_merge::obligation_custody::lock_admitted(
+                application,
+                &execution,
+                expected_source,
+                candidate.observation(),
+            )
+            .map_err(Denial::Merge)?
+        } else {
+            None
+        };
         if matches!(
             target,
             AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_)

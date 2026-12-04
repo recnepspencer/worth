@@ -122,11 +122,8 @@ fn arc<T>() -> Result<usize, Denial> {
     arc_layout(Layout::new::<T>())
 }
 fn arc_layout(data: Layout) -> Result<usize, Denial> {
-    Ok(Layout::new::<[usize; 2]>()
-        .extend(data)
+    Ok(worth_foundational::allocation_layout::arc_layout(data)
         .map_err(|_| Denial::MemoryOverflow)?
-        .0
-        .pad_to_align()
         .size())
 }
 

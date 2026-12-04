@@ -2,7 +2,7 @@
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_provider_execution_elevation_lifecycle_elevation_request {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryElevationRequestOutcome;
@@ -31,10 +31,9 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_elev
     }
 }
 
-
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_provider_execution_elevation_lifecycle_mandatory_review {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitDenial;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;

@@ -1,17 +1,17 @@
 //! One exact Native aggregate acquisition and its original projection work debit.
-use super::{
-    WorthQueryApplicationInvariantProjectionReader,
-    WorthQueryInvariantProjectionTraversalDenial as Denial,
-    WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use crate::domain_computation::primary_graph::{
     aggregate_observation::{AggregateObservation, AggregateQuery, AggregateSelection},
     application_attempt::WorthQueryApplicationAdjacencyDirection as Direction,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::runtime::{
     PinnedAggregateReadDenial, PinnedAggregateReadDenialKind, RelationalAdjacencyDirection,
     RelationalPinnedReadAdmissionDenial,
+};
+use {
+    super::WorthQueryApplicationInvariantProjectionReader,
+    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
 impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'_, Schema> {
     pub(crate) fn read_aggregate_identity(

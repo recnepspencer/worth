@@ -1,7 +1,8 @@
 //! Borrow one exact snapshot scalar without the ordinary observation's clone.
 use super::WorthQueryApplicationInvariantProjectionReader;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, HandlerInterruption, WorthQueryInvariantEntityIdentity,
+    HandlerInterruption, WorthQueryInvariantEntityIdentity,
 };
 use worth_foundational::facade::AspectValue as ApplicationValue;
 use worth_query_installation::facade::{ApplicationReadableScalarValueBinding, ApplicationSchema};

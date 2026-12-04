@@ -6,13 +6,6 @@ use worth_relational::facade::transactions::RecordRef;
 pub mod correction_lineage;
 pub use correction_lineage::WorthQueryCorrectionLineageBinding;
 
-/// Query meaning of one co-committed aftermath relation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryAftermathCausalRole {
-    RecordedReverse,
-    RecordedReapply,
-}
-
 impl WorthQueryAftermathCausalRole {
     pub const fn code(self) -> u64 {
         match self {
@@ -140,7 +133,7 @@ impl WorthQueryCommittedAftermathCausality {
 }
 
 fn receipt_backing_bytes(receipt: &RelationalCommitReceipt) -> Option<u64> {
-    u64::try_from(receipt.branch_id.0.capacity()).ok()
+    u64::try_from(receipt.branch_id.owned_retained_bytes()).ok()
 }
 
 #[cfg(test)]
@@ -148,3 +141,5 @@ fn receipt_backing_bytes(receipt: &RelationalCommitReceipt) -> Option<u64> {
 pub mod inline_type_budget;
 
 mod court_doors_for_test;
+
+use crate::domain_computation::primary_graph::application_attempt::aftermath_causal_role::WorthQueryAftermathCausalRole;

@@ -1,9 +1,9 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommitOutcomeIdentityInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::super::provider_binding::installed_preimage_demand;
@@ -248,15 +248,19 @@ where
             return terminal(denied_with_detail(DenialStage::InvariantExecution, detail))
         }
     };
-    let provider_attempt =
-        match prepare_application_provider_attempt(application, &lease, provider, mutation_partition) {
-            Ok(prepared) => prepared,
-            Err(denial) => {
-                return terminal(WorthQueryApplicationCommitOutcome::Denied(
-                    WorthQueryApplicationCommitDenial::effect_lowering_denied(&denial),
-                ))
-            }
-        };
+    let provider_attempt = match prepare_application_provider_attempt(
+        application,
+        &lease,
+        provider,
+        mutation_partition,
+    ) {
+        Ok(prepared) => prepared,
+        Err(denial) => {
+            return terminal(WorthQueryApplicationCommitOutcome::Denied(
+                WorthQueryApplicationCommitDenial::effect_lowering_denied(&denial),
+            ))
+        }
+    };
     WorthQueryApplicationCommitPreparation::Ready(WorthQueryPreparedApplicationCommit {
         coupled_outputs,
         admission,

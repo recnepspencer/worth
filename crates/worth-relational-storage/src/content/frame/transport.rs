@@ -16,7 +16,9 @@ impl RelationalContentRecord {
             layout::inspect_paid(frame, control)?;
             let memory = execution
                 .reserve_retained_memory(
-                    (frame.len() + size_of::<FrameBacking>() + 2 * size_of::<usize>()) as u64,
+                    (frame.len()
+                        + worth_foundational::allocation_layout::arc_bytes::<FrameBacking>()
+                            .expect("sized Arc layout")) as u64,
                 )
                 .map_err(|cause| Denial::Execution(cause.into()))?;
             if integrity::digest(frame, control)? != identity {

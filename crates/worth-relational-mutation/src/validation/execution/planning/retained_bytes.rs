@@ -5,7 +5,7 @@ use crate::contracts::validation::data::catalog::InvariantRegistration;
 use crate::contracts::validation::data::descriptor::CustomInvariantAccessContract;
 
 pub(super) fn native_registration_retained_bytes(registration: &InvariantRegistration) -> u64 {
-    let nested = registration.rule.owned_allocation_capacity_bytes();
+    let nested = registration.rule.owned_retained_bytes();
     nested.saturating_add(size_of::<InvariantRegistration>() as u64)
 }
 

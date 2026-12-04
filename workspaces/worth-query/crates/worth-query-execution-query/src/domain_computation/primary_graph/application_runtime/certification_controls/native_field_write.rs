@@ -36,7 +36,7 @@ where
         field: Field,
         value: Value,
         request: &WorthQueryRequestScope,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryAdvancementDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
     where
         Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
             Entity = Entity,

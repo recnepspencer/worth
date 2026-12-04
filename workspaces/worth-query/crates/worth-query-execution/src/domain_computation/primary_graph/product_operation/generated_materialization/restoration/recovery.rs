@@ -27,7 +27,7 @@ use crate::domain_computation::WorthQueryProductUnpublishedRecovery;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryGeneratedOutputRestorationRecoveryStage {
     /// The request stopped while continuing retained recovery.
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     /// The unpublished product state could not be inspected.
     Inspection,
     /// Owner settlement of the unpublished effects did not finish.
@@ -152,9 +152,7 @@ impl WorthQueryGeneratedOutputRestorationRecovery {
     /// Hand back World's unpublished recovery handle when this recovery holds a
     /// single unpublished World record (`Unpublished` or `World`). States with
     /// handoff or pending cleanup custody return `Err(self)` intact.
-    pub fn into_world_recovery(
-        self,
-    ) -> Result<WorthQueryProductUnpublishedRecovery, Self> {
+    pub fn into_world_recovery(self) -> Result<WorthQueryProductUnpublishedRecovery, Self> {
         match self.state {
             RecoveryState::Unpublished { unpublished } => Ok(unpublished.into_world_recovery()),
             RecoveryState::World { recovery, .. } => Ok(recovery),
@@ -225,9 +223,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 ));
             }
         };
-        if unpublished.next_actions().contains(
-            &worth_runtime_world::facade::ProductUnpublishedNextAction::ReopenRequired,
-        ) {
+        if unpublished
+            .next_actions()
+            .contains(&worth_runtime_world::facade::ProductUnpublishedNextAction::ReopenRequired)
+        {
             return Err(failure(
                 WorthQueryGeneratedOutputRestorationRecoveryStage::ReopenRequired,
                 RecoveryState::World { recovery, retry },
@@ -245,7 +244,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Err(PublicationDenial::ClockMismatch) => {
                 return Err(failure(
                     WorthQueryGeneratedOutputRestorationRecoveryStage::ExecutionDenied(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
                     ),
                     RecoveryState::World { recovery, retry },
                 ))
@@ -291,7 +290,7 @@ Err(PublicationDenial::Stopped(stop)) => {
             }
             Err(PublicationDenial::ClockMismatch) => Err(failure(
                 WorthQueryGeneratedOutputRestorationRecoveryStage::ExecutionDenied(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
+                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
                 ),
                 RecoveryState::World { recovery, retry },
             )),

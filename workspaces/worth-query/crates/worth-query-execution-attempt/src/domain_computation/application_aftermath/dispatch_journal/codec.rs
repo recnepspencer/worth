@@ -64,8 +64,8 @@ pub(super) fn encode(
 }
 
 fn observation_tag(observation: QueryDispatchRecordedObservation) -> [u8; 2] {
+    use worth_query_execution_contracts::facade::QueryDispatchUnresolvedCause as Cause;
     use QueryDispatchRecordedObservation as Observation;
-    use QueryDispatchUnresolvedCause as Cause;
     match observation {
         Observation::Completed => [0, 0],
         Observation::Acknowledged => [1, 0],
@@ -89,8 +89,8 @@ fn observation_tag(observation: QueryDispatchRecordedObservation) -> [u8; 2] {
 fn read_observation(
     tag: [u8; 2],
 ) -> Result<QueryDispatchRecordedObservation, QueryDispatchJournalDenial> {
+    use worth_query_execution_contracts::facade::QueryDispatchUnresolvedCause as Cause;
     use QueryDispatchRecordedObservation as Observation;
-    use QueryDispatchUnresolvedCause as Cause;
     Ok(match tag {
         [0, 0] => Observation::Completed,
         [1, 0] => Observation::Acknowledged,

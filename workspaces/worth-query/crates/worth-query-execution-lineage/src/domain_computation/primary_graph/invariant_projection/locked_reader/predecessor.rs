@@ -24,7 +24,7 @@ impl<S: ApplicationSchema> WorthQueryApplicationProjectionAuthority<S> {
                     .map_err(|cause| match cause {
                         worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(stop) =>
                             WorthQueryInvariantProjectionDenial::execution_request_stopped(stop, None),
-                        _ => WorthQueryInvariantProjectionDenial::from_kind(super::super::WorthQueryInvariantProjectionDenialKind::BasisUnavailable),
+                        _ => WorthQueryInvariantProjectionDenial::from_kind(crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::BasisUnavailable),
                     })
             }).transpose()?;
             let access = match (before.as_ref(), input.applied_read()) {

@@ -1,4 +1,5 @@
 //! Concrete original-owner inputs; memory data cannot qualify a Home source.
+use worth_foundational::allocation_layout::copied_str_bytes;
 use worth_relational::facade::{
     durability::{ReadmittedRelationalCreatedEntity, RelationalAssociatedEffectRefusal},
     identity::EntityId,
@@ -21,13 +22,15 @@ impl OriginalPublication {
             Self::Memory(value) => value.matches_receiver(expected),
         }
     }
-    pub(super) fn branch_name_bytes(&self) -> usize {
-        match self {
-            Self::Home(value) => {
-                value.before().branch().name().len() + value.after().branch().name().len()
-            }
-            Self::Memory(value) => value.before().branch().len() + value.after().branch().len(),
-        }
+    pub(super) fn cloned_branch_name_bytes(&self) -> Option<usize> {
+        let (before, after) = match self {
+            Self::Home(value) => (
+                value.before().branch().name(),
+                value.after().branch().name(),
+            ),
+            Self::Memory(value) => (value.before().branch(), value.after().branch()),
+        };
+        copied_str_bytes(before).checked_add(copied_str_bytes(after))
     }
     pub(super) fn world_commit(&self) -> u64 {
         match self {

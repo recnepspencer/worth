@@ -119,22 +119,18 @@ impl RelationalAuthorizationObservationPlan {
         // Each path pays for its nested copy separately.
         admit(4, 0).map_err(Denial::Admission)?;
         let path_count = self.paths.len();
-        let branch_bytes = snapshot.branch_id().0.len();
+        let branch = snapshot.branch_id();
         let outer_bytes = path_count
             .checked_mul(size_of::<RelationalAuthorizationPathPlan>())
             .ok_or(Denial::AccountingOverflow)?;
         let copy_work = outer_bytes
-            .checked_add(branch_bytes)
+            .checked_add(branch.0.len())
             .and_then(|work| work.checked_add(1))
             .ok_or(Denial::AccountingOverflow)?;
         let copy_bytes = outer_bytes
-            .checked_add(branch_bytes)
+            .checked_add(branch.owned_retained_bytes())
             .ok_or(Denial::AccountingOverflow)?;
-        admit(
-            copy_work as u64,
-            copy_bytes as u64,
-        )
-        .map_err(Denial::Admission)?;
+        admit(copy_work as u64, copy_bytes as u64).map_err(Denial::Admission)?;
         let snapshot = snapshot.clone();
         let mut paths = Vec::with_capacity(path_count);
         for path in &self.paths {
@@ -172,11 +168,7 @@ impl RelationalAuthorizationObservationPlan {
         mut admit: impl FnMut(u64, u64) -> Result<(), Stop>,
     ) -> Result<Self, RelationalAuthorizationPlanAdmissionStop<Stop>> {
         use RelationalAuthorizationPlanAdmissionStop as Denial;
-        admit(
-            paths.len() as u64,
-            0,
-        )
-        .map_err(Denial::Admission)?;
+        admit(paths.len() as u64, 0).map_err(Denial::Admission)?;
         // Validation drops each kind path before visiting the next one. Its
         // temporary backing therefore peaks at the longest path, while work
         // still includes every declaration visited below.
@@ -192,11 +184,7 @@ impl RelationalAuthorizationObservationPlan {
         let kind_backing = maximum_kind_slots
             .checked_mul(size_of::<KindId>())
             .ok_or(Denial::AccountingOverflow)?;
-        admit(
-            0,
-            kind_backing as u64,
-        )
-        .map_err(Denial::Admission)?;
+        admit(0, kind_backing as u64).map_err(Denial::Admission)?;
         for path in &paths {
             let kind_slots = path
                 .traversals()
@@ -215,11 +203,7 @@ impl RelationalAuthorizationObservationPlan {
                 .and_then(|value| value.checked_add(path.related_entities().len()))
                 .and_then(|value| value.checked_add(path.exact_adjacencies().len()))
                 .ok_or(Denial::AccountingOverflow)?;
-            admit(
-                visits as u64,
-                0,
-            )
-            .map_err(Denial::Admission)?;
+            admit(visits as u64, 0).map_err(Denial::Admission)?;
         }
         Self::try_new_owned(
             snapshot,
@@ -288,7 +272,6 @@ fn add<Stop>(target: &mut usize, amount: usize) -> CloneResult<(), Stop> {
         .ok_or(RelationalAuthorizationPathCloneStop::AccountingOverflow)?;
     Ok(())
 }
-
 
 #[cfg(test)]
 pub mod tests {

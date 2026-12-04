@@ -29,10 +29,7 @@ impl worth_query_execution_lineage::facade::ports::SourceReadSupportPort
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<
-        (),
-        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop,
-    >{
+    ) -> Result<(), worth_query_execution_contracts::facade::ConsumedOutputVerificationStop> {
         use crate::domain_computation::primary_graph::source_facts::map_source_authorization_currentness;
         self.validate_current(execution, runtime, snapshot)
             .map_err(map_source_authorization_currentness)

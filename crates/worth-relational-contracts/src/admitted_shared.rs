@@ -32,11 +32,8 @@ impl<T: ?Sized> AdmittedShared<T> {
     }
 
     pub(crate) fn control_bytes() -> Option<u64> {
-        let layout = Layout::new::<[usize; 2]>()
-            .extend(Layout::new::<Backing<T>>())
-            .ok()?
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing<T>>()).ok()?;
         u64::try_from(layout.size()).ok()
     }
 }

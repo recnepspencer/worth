@@ -1,9 +1,11 @@
 //! Lower installed literal guards/writes through the native handler phase owners.
-use super::super::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult,
-    OperationHandler,
-};
 use super::{WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial};
+use {
+    super::super::{CandidateWriter, DecisionReader, OperationHandler},
+    worth_query_execution_lineage::facade::handler_outcome::{
+        HandlerExecutionDenial, HandlerFailure, HandlerResult,
+    },
+};
 #[path = "handler/candidate.rs"]
 mod candidate;
 #[path = "handler/creation_initializers.rs"]

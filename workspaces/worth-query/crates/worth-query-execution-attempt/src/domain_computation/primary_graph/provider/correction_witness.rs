@@ -77,12 +77,11 @@ pub(super) fn retain(
             .ok_or(Denial::SizeOverflow),
         None => Ok(0),
     };
-    let root = Layout::new::<(usize, usize)>()
-        .extend(Layout::new::<CorrectionPerformedWitness>())
-        .map_err(|_| Denial::SizeOverflow)?
-        .0
-        .pad_to_align()
-        .size() as u64;
+    let root = worth_foundational::allocation_layout::arc_layout(Layout::new::<
+        CorrectionPerformedWitness,
+    >())
+    .map_err(|_| Denial::SizeOverflow)?
+    .size() as u64;
     let bytes = root
         .checked_add(backing(causality)?)
         .ok_or(Denial::SizeOverflow)?;

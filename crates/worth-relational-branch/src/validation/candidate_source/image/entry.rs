@@ -45,10 +45,9 @@ impl ManagedIndexPublishedSourceRoot {
 fn header_memory<T>(
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<Option<worth_execution::ExecutionMemoryReservation>, Stop> {
-    let bytes = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(std::alloc::Layout::new::<T>())
+    let bytes = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
         .ok()
-        .and_then(|(layout, _)| u64::try_from(layout.pad_to_align().size()).ok())
+        .and_then(|layout| u64::try_from(layout.size()).ok())
         .ok_or(Stop::PreparationMemoryCounterOverflow)?;
     execution
         .reserve_retained_memory(bytes)

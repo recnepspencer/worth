@@ -33,6 +33,8 @@
 # D16: exact production consumers of the same predecessor/Target and registered Source.
 application-home-bridge-stop workspaces/worth-store/crates/worth-store-application/src/world_section/close/admission.rs
 application-home-checkpoint-maintenance workspaces/worth-query/crates/worth-query-host/src/application_home/maintenance.rs
+# The live backlog court installs the real same-Home checkpoint worker.
+application-home-checkpoint-maintenance workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/cost/backlog_upkeep.rs
 application-home-fresh-finalization workspaces/worth-query/crates/worth-query-host/src/application_home/opening/fresh.rs
 application-home-fresh-finalization workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/bootstrap_publication.rs
 application-home-owner-admission workspaces/worth-query/crates/worth-query-host/src/application_home/opening/service.rs

@@ -145,25 +145,25 @@ fn scalar_write_storage(
         let owned = match effect {
             WorthQueryApplicationRealizedEffect::UpdateEntity { fields, .. } => {
                 fields.keys().try_fold(0usize, |bytes, field| {
-                    bytes.checked_add(field.owned_allocation_capacity_bytes())
+                    bytes.checked_add(field.owned_retained_bytes())
                 })
             }
             WorthQueryApplicationRealizedEffect::PatchEntityFields { fields, .. } => {
                 fields.keys().try_fold(0usize, |bytes, field| {
-                    bytes.checked_add(field.owned_allocation_capacity_bytes())
+                    bytes.checked_add(field.owned_retained_bytes())
                 })
             }
             WorthQueryApplicationRealizedEffect::RemoveAspect { contract, .. } => {
-                Some(contract.key().as_str().len())
+                Some(contract.key().owned_retained_bytes())
             }
             _ => unreachable!("eligible scalar effect"),
         }
         .ok_or_else(capacity)?;
         nested_bytes = nested_bytes.checked_add(owned).ok_or_else(capacity)?;
     }
-    let bytes = count
-        .checked_mul(size_of::<Write>())
-        .and_then(|bytes| bytes.checked_add(size_of::<Footprint>() + 2 * size_of::<usize>()))
+    use worth_foundational::allocation_layout::{arc_bytes, vec_bytes};
+    let bytes = vec_bytes::<Write>(count)
+        .and_then(|bytes| bytes.checked_add(arc_bytes::<Footprint>()?))
         .and_then(|bytes| bytes.checked_add(nested_bytes))
         .and_then(|bytes| u64::try_from(bytes).ok())
         .ok_or_else(capacity)?;

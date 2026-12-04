@@ -1,4 +1,5 @@
 //! One exhaustive classification of complete envelope fields for each placement.
+use super::payload_encoding::field_splice::{PayloadField as F, StructSink, WireFieldSink};
 use super::{CanonicalCommitEnvelope, CanonicalCommitEnvelopeBody};
 use crate::diagnostics::data::RelationalDiagnosticArtifact;
 use crate::indexes::data::DerivedIndexArtifacts;
@@ -15,6 +16,28 @@ pub(super) fn serialize<S: serde::Serializer>(
     serializer: S,
     projection: EnvelopeProjection,
 ) -> Result<S::Ok, S::Error> {
+    let mut fields =
+        serializer.serialize_struct("CanonicalCommitEnvelope", field_count(&envelope.body))?;
+    visit_fields(envelope, projection, &mut StructSink(&mut fields))?;
+    fields.end()
+}
+
+/// The number of fields every projection of `body` emits.
+pub(super) fn field_count(body: &CanonicalCommitEnvelopeBody) -> usize {
+    29 + usize::from(!body.authored_index_writes.is_unavailable())
+        + usize::from(body.producer_cascade_retirement.is_some())
+        + usize::from(body.coupled_authored_publication.is_some())
+        + usize::from(body.historical_output_selection.is_some())
+        + usize::from(!body.cancelled_record_allocations.is_empty())
+}
+
+/// Emit every field of `projection` in wire order. Values the Original tuple
+/// also carries are `shared`; the rest are produced for this projection.
+pub(super) fn visit_fields<K: WireFieldSink>(
+    envelope: &CanonicalCommitEnvelope,
+    projection: EnvelopeProjection,
+    fields: &mut K,
+) -> Result<(), K::Error> {
     let CanonicalCommitEnvelopeBody {
         content,
         producer_cascade_retirement,
@@ -56,58 +79,113 @@ pub(super) fn serialize<S: serde::Serializer>(
         entries: Vec::new(),
     };
     let omitted_indexes = DerivedIndexArtifacts::default();
-    let field_count = 29
-        + usize::from(!authored_index_writes.is_unavailable())
-        + usize::from(producer_cascade_retirement.is_some())
-        + usize::from(coupled_authored_publication.is_some())
-        + usize::from(historical_output_selection.is_some())
-        + usize::from(!cancelled_record_allocations.is_empty());
-    let mut fields = serializer.serialize_struct("CanonicalCommitEnvelope", field_count)?;
-    fields.serialize_field("caller_association", caller_association)?;
-    fields.serialize_field("index_definition_delta", index_definition_delta)?;
-    fields.serialize_field("semantic_result", envelope.semantic_result())?;
+    fields.shared(
+        "caller_association",
+        F::CallerAssociation,
+        caller_association,
+    )?;
+    fields.shared(
+        "index_definition_delta",
+        F::IndexDefinitionDelta,
+        index_definition_delta,
+    )?;
+    fields.shared(
+        "semantic_result",
+        F::SemanticResult,
+        envelope.semantic_result(),
+    )?;
     if !authored_index_writes.is_unavailable() {
-        fields.serialize_field("authored_index_writes", authored_index_writes)?;
+        fields.shared(
+            "authored_index_writes",
+            F::AuthoredIndexWrites,
+            authored_index_writes,
+        )?;
     }
-    fields.serialize_field(
+    fields.shared(
         "required_output_codec_retirements",
+        F::RequiredOutputCodecRetirements,
         required_output_codec_retirements,
     )?;
-    fields.serialize_field("required_output_origin", required_output_origin)?;
+    fields.shared(
+        "required_output_origin",
+        F::RequiredOutputOrigin,
+        required_output_origin,
+    )?;
     if let Some(group) = coupled_authored_publication {
-        fields.serialize_field("coupled_authored_publication", group)?;
+        fields.shared(
+            "coupled_authored_publication",
+            F::CoupledAuthoredPublication,
+            group,
+        )?;
     }
     if let Some(selection) = historical_output_selection {
-        fields.serialize_field("historical_output_selection", selection)?;
+        fields.shared(
+            "historical_output_selection",
+            F::HistoricalOutputSelection,
+            selection,
+        )?;
     }
     if producer_cascade_retirement.is_some() {
-        fields.serialize_field("producer_cascade_retirement", producer_cascade_retirement)?;
+        fields.shared(
+            "producer_cascade_retirement",
+            F::ProducerCascadeRetirement,
+            producer_cascade_retirement,
+        )?;
     }
-    fields.serialize_field("authored_cascade_retirement", authored_cascade_retirement)?;
-    fields.serialize_field("authored_cascade_restoration", authored_cascade_restoration)?;
-    fields.serialize_field("content", content)?;
-    fields.serialize_field(
+    fields.shared(
+        "authored_cascade_retirement",
+        F::AuthoredCascadeRetirement,
+        authored_cascade_retirement,
+    )?;
+    fields.shared(
+        "authored_cascade_restoration",
+        F::AuthoredCascadeRestoration,
+        authored_cascade_restoration,
+    )?;
+    fields.shared("content", F::Content, content)?;
+    fields.shared(
         "required_output_materialization",
+        F::RequiredOutputMaterialization,
         required_output_materialization,
     )?;
-    fields.serialize_field("commit", commit)?;
-    fields.serialize_field("branch_context", branch_context)?;
-    fields.serialize_field("branch_cell_checkpoint", branch_cell_checkpoint)?;
-    fields.serialize_field("authority_kind", authority_kind)?;
+    fields.shared("commit", F::Commit, commit)?;
+    fields.shared("branch_context", F::BranchContext, branch_context)?;
+    fields.shared(
+        "branch_cell_checkpoint",
+        F::BranchCellCheckpoint,
+        branch_cell_checkpoint,
+    )?;
+    fields.shared("authority_kind", F::AuthorityKind, authority_kind)?;
     // Existing envelope formats reserve this slot. Ordinary artifacts keep their canonical bytes.
-    fields.serialize_field("strategy_artifacts", &Option::<()>::None)?;
-    fields.serialize_field("schema_version", schema_version)?;
-    fields.serialize_field("schema_authority", schema_authority)?;
-    fields.serialize_field("merged_plan", merged_plan)?;
-    fields.serialize_field("symbol_texts", symbol_texts)?;
-    fields.serialize_field("revision_symbol_references", revision_symbol_references)?;
-    fields.serialize_field("record_allocations", record_allocations)?;
+    fields.owned("strategy_artifacts", &Option::<()>::None)?;
+    fields.shared("schema_version", F::SchemaVersion, schema_version)?;
+    fields.owned("schema_authority", schema_authority)?;
+    fields.shared("merged_plan", F::MergedPlan, merged_plan)?;
+    fields.shared("symbol_texts", F::SymbolTexts, symbol_texts)?;
+    fields.shared(
+        "revision_symbol_references",
+        F::RevisionSymbolReferences,
+        revision_symbol_references,
+    )?;
+    fields.shared(
+        "record_allocations",
+        F::RecordAllocations,
+        record_allocations,
+    )?;
     if !cancelled_record_allocations.is_empty() {
-        fields.serialize_field("cancelled_record_allocations", cancelled_record_allocations)?;
+        fields.shared(
+            "cancelled_record_allocations",
+            F::CancelledRecordAllocations,
+            cancelled_record_allocations,
+        )?;
     }
-    fields.serialize_field("patch", patch)?;
-    fields.serialize_field("descriptive_touches", descriptive_touches)?;
-    fields.serialize_field(
+    fields.shared("patch", F::Patch, patch)?;
+    fields.shared(
+        "descriptive_touches",
+        F::DescriptiveTouches,
+        descriptive_touches,
+    )?;
+    fields.owned(
         "diagnostics_summary",
         if matches!(projection, EnvelopeProjection::Authoritative) {
             &omitted_diagnostics
@@ -115,8 +193,8 @@ pub(super) fn serialize<S: serde::Serializer>(
             diagnostics_summary
         },
     )?;
-    fields.serialize_field("lineage", lineage)?;
-    fields.serialize_field(
+    fields.shared("lineage", F::Lineage, lineage)?;
+    fields.owned(
         "derived_index_artifacts",
         if matches!(projection, EnvelopeProjection::Full) {
             derived_index_artifacts
@@ -124,15 +202,20 @@ pub(super) fn serialize<S: serde::Serializer>(
             &omitted_indexes
         },
     )?;
-    fields.serialize_field("schema_transition", schema_transition)?;
-    fields.serialize_field(
+    fields.shared("schema_transition", F::SchemaTransition, schema_transition)?;
+    fields.shared(
         "schema_continuation_descriptor",
+        F::SchemaContinuationDescriptor,
         schema_continuation_descriptor,
     )?;
-    fields.serialize_field(
+    fields.shared(
         "schema_reconciliation_descriptor",
+        F::SchemaReconciliationDescriptor,
         schema_reconciliation_descriptor,
     )?;
-    fields.serialize_field("descriptor_semantics_version", descriptor_semantics_version)?;
-    fields.end()
+    fields.shared(
+        "descriptor_semantics_version",
+        F::DescriptorSemanticsVersion,
+        descriptor_semantics_version,
+    )
 }

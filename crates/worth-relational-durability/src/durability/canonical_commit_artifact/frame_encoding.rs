@@ -1,16 +1,17 @@
 //! Frame encoding retains the genuine request: a prepared owner is framed in
 //! one serializer pass; a bare positioned commit is counted, emitted and hashed.
-use super::coded_frame::{emit_coded_payload, plan_seal};
-use super::payload_dedup::{plan_scratch_bytes, DedupPlan};
 use super::payload_wire::ArtifactPayloadRef;
 use super::verified_frame::VerifiedCanonicalCommitFrame;
 use super::PreparedOriginalCanonicalPayload;
+use super::{
+    normalized_frame,
+    value_table::{Failure, Normalization, Work},
+};
 use contracts::durability::artifact_payload_emission::request::named_to;
 use contracts::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial as Denial;
 use contracts::durability::canonical_commit_artifact::frame::{
     CanonicalCommitArtifactHeader, DIGEST_OFFSET, HEADER_LEN,
 };
-use contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_ARTIFACT_BYTES;
 use contracts::durability::canonical_commit_artifact::payload_digest::{
     RelationalCanonicalCommitArtifactDigest as Digest,
     RelationalCanonicalCommitArtifactDigestOwnerPort as _,
@@ -117,12 +118,6 @@ fn encode(
     let total = HEADER_LEN
         .checked_add(length)
         .ok_or(Denial::FrameSizeOverflow)?;
-    if total > MAXIMUM_ARTIFACT_BYTES {
-        return Err(Denial::SizeLimit {
-            observed: total,
-            maximum: MAXIMUM_ARTIFACT_BYTES,
-        });
-    }
     let mut bytes =
         ExecutionRequestArrayBuilder::<u8>::allocate(*execution, total).map_err(allocation)?;
     checkpoint(context, HEADER_LEN as u64).map_err(|cause| Denial::Request(cause.into()))?;
@@ -162,8 +157,7 @@ fn encode(
     })
 }
 
-/// Store the canonical dedup coding when it is strictly smaller. The header
-/// keeps the logical digest; the coding is funded by this same request.
+/// Normalize the frame body under the same request that produced it.
 fn code(
     frame: ExecutionImmutableBytes,
     header: &CanonicalCommitArtifactHeader,
@@ -171,31 +165,48 @@ fn code(
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<ExecutionImmutableBytes, Denial> {
     let logical = &frame.bytes()[HEADER_LEN..];
-    let scratch = plan_scratch_bytes(logical.len()).ok_or(Denial::FrameSizeOverflow)?;
-    let _scratch = execution
-        .reserve_retained_memory_in_stage(context, scratch)
-        .map_err(|cause| Denial::Request(cause.into()))?;
-    let Some(plan) = DedupPlan::build(logical, |bytes| {
-        checkpoint(context, bytes).map_err(|cause| Denial::Request(cause.into()))
-    })?
-    else {
-        return Ok(frame);
-    };
-    let seal = plan_seal(&plan, logical, header, |bytes| {
+    let plan = Normalization::build(logical, |work| match work {
+        Work::Scan(bytes) => checkpoint(context, bytes as u64)
+            .map(|()| None)
+            .map_err(|cause| Denial::Request(cause.into())),
+        Work::Reserve(bytes) => execution
+            .reserve_retained_memory_in_stage(context, bytes)
+            .map_err(|cause| Denial::Request(cause.into())),
+    })
+    .map_err(normalization_denial)?;
+    let seal = normalized_frame::seal(&plan, logical, header, |bytes| {
         checkpoint(context, bytes).map_err(|cause| Denial::Request(cause.into()))
     })?;
-    let payload_len = plan.payload_len();
+    let payload_len = normalized_frame::payload_len(&plan);
+    let total = HEADER_LEN
+        .checked_add(payload_len)
+        .ok_or(Denial::FrameSizeOverflow)?;
     let mut coded =
-        ExecutionRequestArrayBuilder::<u8>::allocate(*execution, HEADER_LEN + payload_len)
-            .map_err(allocation)?;
+        ExecutionRequestArrayBuilder::<u8>::allocate(*execution, total).map_err(allocation)?;
     coded
         .extend_from_slice(&header.emit(payload_len as u64))
         .map_err(allocation)?;
-    emit_coded_payload(&plan, logical, &seal, |bytes| {
-        checkpoint(context, bytes.len() as u64).map_err(|cause| Denial::Request(cause.into()))?;
-        coded.extend_from_slice(bytes).map_err(allocation)
+    normalized_frame::emit(&plan, logical, &seal, |bytes| {
+        for part in bytes.chunks(4096) {
+            checkpoint(context, part.len() as u64)
+                .map_err(|cause| Denial::Request(cause.into()))?;
+            coded.extend_from_slice(part).map_err(allocation)?;
+        }
+        Ok::<_, Denial>(())
     })?;
-    Ok(coded.seal().map_err(allocation)?.into_immutable_bytes())
+    Ok(coded.seal_immutable_bytes().map_err(allocation)?)
+}
+
+pub(super) fn normalization_denial(failure: Failure<Denial>) -> Denial {
+    match failure {
+        Failure::Malformed => Denial::PayloadEncoding {
+            detail: "invalid MessagePack token stream".into(),
+        },
+        Failure::Request(denial) => denial,
+        Failure::Allocation => Denial::Request(
+            contracts::execution::denial_cause::RelationalExecutionDenialCause::AllocationFailed,
+        ),
+    }
 }
 
 fn emit(
@@ -214,7 +225,7 @@ fn emit(
     Ok(count)
 }
 
-/// Count `input` against the frame limit, charging and copying it in chunks.
+/// Count `input`, charging and copying it in chunks.
 fn append(
     count: &mut usize,
     input: &[u8],
@@ -224,15 +235,6 @@ fn append(
     *count = count
         .checked_add(input.len())
         .ok_or(Denial::FrameSizeOverflow)?;
-    let total = count
-        .checked_add(HEADER_LEN)
-        .ok_or(Denial::FrameSizeOverflow)?;
-    if total > MAXIMUM_ARTIFACT_BYTES {
-        return Err(Denial::SizeLimit {
-            observed: total,
-            maximum: MAXIMUM_ARTIFACT_BYTES,
-        });
-    }
     for chunk in input.chunks(4096) {
         checkpoint(context, chunk.len() as u64).map_err(|cause| Denial::Request(cause.into()))?;
         if let Some(output) = &mut output {

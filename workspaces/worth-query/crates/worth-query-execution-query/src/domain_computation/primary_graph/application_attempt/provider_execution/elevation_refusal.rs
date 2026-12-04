@@ -1,15 +1,16 @@
 //! Admission refusals recover lifecycle facts from unconsumed candidates.
 use super::super::*;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial, WorthQueryPrimaryGraphApplicationRuntime,
-};
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::SpecializedEffectProgramInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
 use worth_query_installation::facade::ApplicationSchema;
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn refuse_elevation_request<Operation, Input, Scope>(

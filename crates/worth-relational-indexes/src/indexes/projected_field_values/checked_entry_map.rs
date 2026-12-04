@@ -27,7 +27,8 @@ pub(super) fn checked_push<K: Ord, R>(
         0
     };
     let final_key = if new_key {
-        (size_of::<(Arc<K>, DerivedIndexRows<R>)>() + size_of::<K>() + 2 * size_of::<usize>())
+        (size_of::<(Arc<K>, DerivedIndexRows<R>)>()
+            + worth_foundational::allocation_layout::arc_bytes::<K>().expect("sized Arc layout"))
             as u64
             + key_owned_bytes
     } else {
@@ -40,7 +41,11 @@ pub(super) fn checked_push<K: Ord, R>(
     )?;
     context.claim_result(
         final_key
-            .saturating_add((size_of::<R>() + size_of::<Arc<R>>() + 2 * size_of::<usize>()) as u64)
+            .saturating_add(
+                (size_of::<R>()
+                    + worth_foundational::allocation_layout::arc_bytes::<Arc<R>>()
+                        .expect("sized Arc layout")) as u64,
+            )
             .saturating_add(row_owned_bytes),
     )?;
     let rows = entries.entry(key).or_default();

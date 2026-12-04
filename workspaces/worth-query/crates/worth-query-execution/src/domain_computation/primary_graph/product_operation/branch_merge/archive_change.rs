@@ -19,8 +19,6 @@ use crate::domain_computation::primary_graph::schema_layout::{
 /// Why a source's history cannot be carried to another Home.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryUnportableSource {
-    /// A commit picks or reverts another, whose events only this Home names.
-    Patch,
     /// A commit was itself imported. Its archive is what carries it.
     Imported,
     /// A commit changed a workflow's records, which their engine alone restores.

@@ -1,7 +1,6 @@
-use super::{
-    advancement_denial, ExecutionRequest, QueryRequestExecution, WorthQueryAdvancementDenial,
-};
+use super::{advancement_denial, ExecutionRequest, QueryRequestExecution};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 /// The source is always known; bootstrap and owner-only phases cannot lend a
 /// Relational request by omitting a comparison.
@@ -29,12 +28,14 @@ pub(crate) type AdmittedAt = Result<
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub struct WorthQueryForeignAdvancementPhase(());
 
-impl TryFrom<super::WorthQueryAdvancementDenial> for WorthQueryForeignAdvancementPhase {
-    type Error = super::WorthQueryAdvancementDenial;
+impl TryFrom<worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
+    for WorthQueryForeignAdvancementPhase
+{
+    type Error = worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
     fn try_from(denial: Self::Error) -> Result<Self, Self::Error> {
         match denial {
-            super::WorthQueryAdvancementDenial::Resource(
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
                 super::Resource::ForeignAdvancementPhase,
             ) => Ok(Self(())),
             denial => Err(denial),
@@ -42,7 +43,9 @@ impl TryFrom<super::WorthQueryAdvancementDenial> for WorthQueryForeignAdvancemen
     }
 }
 
-impl From<WorthQueryForeignAdvancementPhase> for super::WorthQueryAdvancementDenial {
+impl From<WorthQueryForeignAdvancementPhase>
+    for worth_query_execution_contracts::facade::WorthQueryAdvancementDenial
+{
     fn from(_: WorthQueryForeignAdvancementPhase) -> Self {
         Self::Resource(super::Resource::ForeignAdvancementPhase)
     }
@@ -95,7 +98,10 @@ impl<'scope> WorthQueryAdvancementPhase<'scope> {
     pub fn checked_execution_request_for(
         &self,
         runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
-    ) -> Result<ExecutionRequest<'scope, 'scope>, super::WorthQueryAdvancementDenial> {
+    ) -> Result<
+        ExecutionRequest<'scope, 'scope>,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+    > {
         self.execution_request_for(runtime).map_err(Into::into)
     }
 
@@ -103,7 +109,7 @@ impl<'scope> WorthQueryAdvancementPhase<'scope> {
     pub fn check_live_for(
         &self,
         runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
-    ) -> Result<(), super::WorthQueryAdvancementDenial> {
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         self.checked_execution_request_for(runtime)?
             .check_live()
             .map_err(|stop| {

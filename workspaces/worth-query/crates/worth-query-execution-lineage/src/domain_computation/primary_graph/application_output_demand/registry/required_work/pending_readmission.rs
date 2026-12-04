@@ -81,7 +81,7 @@ impl WorthQueryOutputDemandRegistry {
     /// It is scheduling evidence only; the reached row still certifies Current.
     pub fn requested_ready_readmission(
         &self,
-        requested: &crate::domain_computation::primary_graph::invariant_projection::RequestedOutputRead,
+        requested: &crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead,
         selected: &worth_relational::facade::runtime::PositionedRelationalSnapshot,
 
         claims: &mut RequestedOutputReadClaims,

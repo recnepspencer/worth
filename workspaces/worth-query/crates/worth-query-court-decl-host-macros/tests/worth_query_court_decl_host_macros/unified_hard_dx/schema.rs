@@ -119,7 +119,6 @@ pub struct WatchesProject;
     aspect = ExternalIdentity,
     fragment = DaymarkFragment,
     entity = ExternalMapping,
-    legacy_aliases
 )]
 pub struct ExternalIdentityValue {
     #[worth_query(column = "ExternalIdentityField", equality)]
@@ -134,7 +133,6 @@ pub struct ExternalIdentityValue {
     aspect = PrincipalFacts,
     fragment = DaymarkFragment,
     entity = Principal,
-    legacy_aliases
 )]
 pub struct PrincipalFactsValue {
     #[worth_query(column = "PrincipalIdentity", equality, read_only)]
@@ -147,7 +145,6 @@ pub struct PrincipalFactsValue {
     aspect = ProjectFacts,
     fragment = DaymarkFragment,
     entity = Project,
-    legacy_aliases
 )]
 pub struct ProjectFactsValue {
     #[worth_query(column = "ProjectKey", equality, unique, read_only)]
@@ -161,7 +158,6 @@ pub struct ProjectFactsValue {
     aspect = TaskFacts,
     fragment = DaymarkFragment,
     entity = Task,
-    legacy_aliases
 )]
 pub struct TaskFactsValue {
     #[worth_query(column = "TaskKey", equality, unique, read_only)]
@@ -179,15 +175,15 @@ pub struct TaskFactsValue {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DaymarkSchema, root = Task, namespace = ROW_NS)]
 pub struct TaskRow {
-    #[worth_query(field = TaskKey)]
+    #[worth_query(field = TaskFactsValue::COL.task_key)]
     pub task_key: u64,
-    #[worth_query(field = Title)]
+    #[worth_query(field = TaskFactsValue::COL.title)]
     pub title: String,
-    #[worth_query(field = State)]
+    #[worth_query(field = TaskFactsValue::COL.state)]
     pub state: String,
-    #[worth_query(field = Priority)]
+    #[worth_query(field = TaskFactsValue::COL.priority)]
     pub priority: u64,
-    #[worth_query(field = DueDate)]
+    #[worth_query(field = TaskFactsValue::COL.due_date)]
     pub due_date: Option<CanonicalDate>,
 }
 
@@ -205,16 +201,16 @@ impl DaymarkPrincipal {
             "DaymarkPrincipal",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityValue::select_identity(),
+                    ExternalIdentityValue::COL.identity,
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    ExternalIdentityValue::select_status(),
+                    ExternalIdentityValue::COL.status,
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalFactsValue::select_principal_id(),
+                    PrincipalFactsValue::COL.principal_id,
                 ),
             },
         )

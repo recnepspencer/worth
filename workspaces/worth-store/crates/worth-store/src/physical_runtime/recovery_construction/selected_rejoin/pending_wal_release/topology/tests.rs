@@ -52,8 +52,11 @@ fn independently_valid_same_count_route_and_free_substitution_denied_before_seal
 }
 
 fn initialize(root: &Path) {
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.to_owned()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.to_owned())
+            .unwrap(),
+    )
+    .unwrap();
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     let media = match runtime.try_admit_filesystem_media(admission).into_raw() {

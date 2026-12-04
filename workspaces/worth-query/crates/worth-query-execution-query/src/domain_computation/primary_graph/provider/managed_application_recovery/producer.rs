@@ -11,7 +11,7 @@ pub struct ProducerRecoveryCustody {
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     pub fn recover_original_producer_publication<Operation, Input, Scope>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         recovery: &WorthQueryProductUnpublishedRecovery,
         admission: &WorthQueryAdmittedApplicationOperation<S, Operation, Input, Scope>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
@@ -55,11 +55,11 @@ pub fn reserve_original_output(
         | RecoveredPublicationDelivery::ProgramSource => Ok(None),
         RecoveredPublicationDelivery::Producer(_) => {
             use crate::domain_computation::primary_graph::application_output_demand::RecoveredProducerOutputFacts;
-            let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-                .extend(std::alloc::Layout::new::<RecoveredProducerOutputFacts>())
-                .expect("fixed recovered producer evidence layout")
-                .0
-                .pad_to_align();
+            let layout =
+                worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+                    RecoveredProducerOutputFacts,
+                >())
+                .expect("fixed recovered producer evidence layout");
             request
                 .reserve_retained_memory(layout.size() as u64)
                 .map(Some)

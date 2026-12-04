@@ -113,8 +113,8 @@ impl WorthQueryResolvedEntity {
     pub fn retained_capacity_bytes(&self) -> Option<usize> {
         self.entity_name
             .capacity()
-            .checked_add(self.identity_locator.owned_allocation_capacity_bytes())?
-            .checked_add(self.identity_value.owned_allocation_capacity_bytes())
+            .checked_add(self.identity_locator.owned_retained_bytes())?
+            .checked_add(self.identity_value.owned_retained_bytes())
     }
     pub fn locator(&self) -> &AspectFieldLocator {
         &self.identity_locator

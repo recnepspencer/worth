@@ -93,25 +93,21 @@ pub trait RelationalCallerAssociationOwnerPort: Sized {
 
 impl RelationalCallerAssociationOwnerPort for RelationalCallerAssociation {
     fn payload_allocation_bytes(count: usize) -> Option<u64> {
-        let bytes = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::array::<u8>(count).ok()?)
-            .ok()?
-            .0
-            .pad_to_align()
-            .size();
+        let bytes = worth_foundational::allocation_layout::arc_layout(
+            std::alloc::Layout::array::<u8>(count).ok()?,
+        )
+        .ok()?
+        .size();
         u64::try_from(bytes).ok()
     }
 
     fn retained_allocation_bytes(count: usize) -> Option<u64> {
         let bytes = Self::payload_allocation_bytes(count)?;
-        let funding = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<
-                worth_execution::ExecutionMemoryReservation,
-            >())
-            .ok()?
-            .0
-            .pad_to_align()
-            .size();
+        let funding = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            worth_execution::ExecutionMemoryReservation,
+        >())
+        .ok()?
+        .size();
         bytes.checked_add(u64::try_from(funding).ok()?)
     }
 

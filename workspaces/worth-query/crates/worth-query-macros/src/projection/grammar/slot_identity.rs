@@ -7,12 +7,7 @@ use std::collections::BTreeSet;
 use syn::{Ident, LitStr};
 
 /// Inherent items every derived projection declares beside its selectors.
-const GENERATED: &[&str] = &[
-    "result_shape",
-    "result_shape_builder",
-    "project_row",
-    "PROJECTS_PERSISTENT_NAMES",
-];
+const GENERATED: &[&str] = &["result_shape", "result_shape_builder", "project_row"];
 
 /// An explicit `slot = ".."`, else the namespace's `slot.<name>`.
 pub(super) fn identity(

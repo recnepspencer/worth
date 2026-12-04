@@ -21,7 +21,7 @@ pub(crate) struct RetainedExactHistoryPosition {
 
 impl RetainedExactHistoryPosition {
     pub(crate) const fn owned_backing_bytes() -> usize {
-        std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>()
+        worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout")
     }
 
     pub(crate) fn commit(&self) -> &CompositeRuntimeWorldCommit {

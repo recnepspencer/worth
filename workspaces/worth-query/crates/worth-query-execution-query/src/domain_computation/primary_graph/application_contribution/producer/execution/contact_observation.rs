@@ -12,11 +12,11 @@ thread_local! {
     static LIVE_COMPLETIONS: RefCell<BTreeMap<(u64, String, EntityId), LiveScalars>> = const { RefCell::new(BTreeMap::new()) };
 }
 fn observing() -> bool {
-    if !crate::domain_computation::execution_observation::is_installed() {
+    if !worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed() {
         return false;
     }
     if CLEANUP_REGISTERED.with(|registered| !registered.replace(true)) {
-        crate::domain_computation::execution_observation::register_cleanup(clear_observations);
+        worth_query_execution_lineage::facade::domain_computation::execution_observation::register_cleanup(clear_observations);
     }
     true
 }

@@ -10,11 +10,6 @@ use worth_relational::facade::durability::RelationalCanonicalCommitArtifactFrame
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 use worth_store::physical_runtime::{OrderedJournalDenial, OrderedJournalReadFailure};
 
-/// The largest artifact one journal read admits. A larger record is refused
-/// rather than allocated.
-#[cfg(test)]
-const MAXIMUM_ARTIFACT_BYTES: u64 = 256 << 20;
-
 /// Why the recovered journal could not be handed to Relational.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -57,12 +52,12 @@ pub(crate) fn journal_tail(
     }
     let mut tail = Vec::new();
     for position in covered + 1..=head {
-        let payload = journal
-            .read(position, MAXIMUM_ARTIFACT_BYTES)
-            .map_err(|failure| RelationalStoreJournalRefusal::Unreadable {
+        let payload = journal.read(position, u64::MAX).map_err(|failure| {
+            RelationalStoreJournalRefusal::Unreadable {
                 position: Some(position),
                 failure,
-            })?;
+            }
+        })?;
         let artifact = RelationalCanonicalCommitArtifact::from_untrusted_bytes(
             payload.into_bytes(),
         )

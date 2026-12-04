@@ -137,7 +137,7 @@ impl BridgeAuthoredDependencyDescription {
         }
         execution.consult().map_err(D::Request)?;
         let funding = execution
-            .reserve_retained_memory(memory::retained(&data, bytes.len())?)
+            .reserve_retained_memory(memory::retained(&data)?)
             .map_err(D::Request)?;
         drop(preparation);
         Ok(Self {

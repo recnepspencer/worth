@@ -43,10 +43,10 @@ impl GenericBoardPrincipal {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    super::schema::ExternalIdentityValue::select_identity(),
+                    super::schema::ExternalIdentityValue::COL.identity,
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    super::schema::ExternalIdentityValue::select_status(),
+                    super::schema::ExternalIdentityValue::COL.status,
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(relation(
                     Board,

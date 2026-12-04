@@ -54,11 +54,8 @@ impl BoundAuthoredCoupling {
                     .iter()
                     .chain(&candidate.commands().merged_intents)
                 {
-                    checkpoint(
-                        context,
-                        intent.owned_allocation_capacity_bytes().saturating_add(1),
-                    )
-                    .map_err(custody::execution_stop)?;
+                    checkpoint(context, intent.owned_retained_bytes().saturating_add(1))
+                        .map_err(custody::execution_stop)?;
                 }
                 Ok::<_, TransactionCommitError>(())
             })

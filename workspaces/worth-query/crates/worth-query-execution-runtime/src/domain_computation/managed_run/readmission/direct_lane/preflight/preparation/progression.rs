@@ -91,7 +91,7 @@ pub(super) fn bridge_cleanup_recovery_required(
 }
 
 pub fn readmit_direct(
-    active_request: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    active_request: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
 
     yielded: WorthQueryYieldedDirectRun,
     query_runtime: &WorthQueryExecutionRuntime,

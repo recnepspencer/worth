@@ -127,9 +127,9 @@ impl PreparedFactRebase {
                 match fact.source_currentness_in(runtime, execution, snapshot)? {
                     Err(WorthQuerySourceCurrentnessFailure::ManagedIndex(cause)) => Err(RebaseVerificationFailure::managed_index(cause)),
                     Err(WorthQuerySourceCurrentnessFailure::OutputObservation(stop)) => match stop {
-                        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop::ManagedIndex(cause) => Err(RebaseVerificationFailure::managed_index(cause)),
-                        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop::Execution(cause) => Err(RebaseVerificationFailure::execution(cause)),
-                        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop::Interrupted(event) => return Err(CompanionPreflightStop::Interrupted(event)),
+                        worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::ManagedIndex(cause) => Err(RebaseVerificationFailure::managed_index(cause)),
+                        worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::Execution(cause) => Err(RebaseVerificationFailure::execution(cause)),
+                        worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::Interrupted(event) => return Err(CompanionPreflightStop::Interrupted(event)),
                         _ => Err(unavailable.clone()),
                     },
                     Err(WorthQuerySourceCurrentnessFailure::Execution(cause)) => {

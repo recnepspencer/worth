@@ -6,8 +6,8 @@ use worth_relational_contracts::internal_port::durability::data::recovery_errors
     DurabilityError, RecoveryFailureClass,
 };
 
-pub const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK28\n";
-pub const CHECKPOINT_VERSION: u16 = 28;
+pub const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK30\n";
+pub const CHECKPOINT_VERSION: u16 = 30;
 const CHECKPOINT_FAMILY: &[u8] = b"WORTH-REL-CHK";
 
 pub(crate) fn checkpoint_payload(bytes: &[u8]) -> Result<&[u8], DurabilityError> {
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn checkpoint_payload_refuses_other_versions_and_malformed_headers_distinctly() {
         assert_eq!(
-            checkpoint_payload(b"WORTH-REL-CHK28\npayload").unwrap(),
+            checkpoint_payload(b"WORTH-REL-CHK30\npayload").unwrap(),
             b"payload"
         );
         for (frame, expected) in [
@@ -113,7 +113,9 @@ mod tests {
             (b"WORTH-REL-CHK26\n".as_slice(), 26),
             (b"WORTH-REL-CHK27\n".as_slice(), 27),
             (b"WORTH-REL-CHK27.1\n".as_slice(), 27),
+            (b"WORTH-REL-CHK28\n".as_slice(), 28),
             (b"WORTH-REL-CHK29\n".as_slice(), 29),
+            (b"WORTH-REL-CHK31\n".as_slice(), 31),
         ] {
             let err = checkpoint_payload(frame).unwrap_err();
             assert_eq!(
@@ -125,7 +127,7 @@ mod tests {
             );
         }
         for malformed in [
-            b"WORTH-REL-CHK28.1\n".as_slice(),
+            b"WORTH-REL-CHK30.1\n".as_slice(),
             b"WORTH-REL-CHK024\n".as_slice(),
             b"WORTH-REL-CHK0\n".as_slice(),
             b"WORTH-REL-CHK23.foo\n".as_slice(),

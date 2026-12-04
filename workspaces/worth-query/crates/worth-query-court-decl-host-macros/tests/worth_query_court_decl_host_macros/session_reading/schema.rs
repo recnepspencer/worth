@@ -119,7 +119,7 @@ pub struct MappingRow {
 
 #[derive(WorthQueryRecord)]
 #[worth_query(
-    bindings = Codecs, aspect = BodyFacts, fragment = Records, entity = Body, legacy_aliases
+    bindings = Codecs, aspect = BodyFacts, fragment = Records, entity = Body
 )]
 pub struct BodyRow {
     #[worth_query(equality, unique, read_only)]
@@ -217,7 +217,6 @@ pub struct Edit {
     pub body: u64,
     pub verb: Verb,
 }
-impl OperationWrites<EditOp> for Size {}
 
 pub struct EditTargets {
     body: Target<BodySchema, Body>,
@@ -282,7 +281,7 @@ impl OperationHandler<BodySchema, EditBinding> for BodyEditor {
         let body = writer.projected_entity(&targets.body).map_err(execution)?;
         match input.verb {
             Verb::Resize(size) => writer
-                .write_field(&body, BodyFacts::size(), size)
+                .write_field(&body, BodyRow::COL.size, size)
                 .map_err(execution),
             Verb::AddFace { code, area } => {
                 let key = WorthQueryApplicationEntityKey::new(format!("face-{code}"))

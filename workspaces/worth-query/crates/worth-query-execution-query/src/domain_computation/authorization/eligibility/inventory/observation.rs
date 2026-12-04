@@ -38,10 +38,7 @@ use crate::domain_computation::authorization::operation_admission::capability_ad
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationEntityIdentity,
-    WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation,
-};
+use {crate::domain_computation::primary_graph::{WorthQueryApplicationEntityIdentity, WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation}, worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase};
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
 
 /// The subject's basis: the selected operation and the scope resolved on it.
@@ -71,9 +68,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let (field, value) = question.scope_selection();
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| Denial::Authorization(
-                WorthQueryOperationAuthorizationDenial::foreign_phase(field.entity(), cause),
-            ))?;
+            .map_err(|cause| {
+                Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                    field.entity(),
+                    cause,
+                ))
+            })?;
         admit_request(request, field.entity()).map_err(Denial::Authorization)?;
         let (head, _) =
             self.select_eligibility_bases(&execution, WorthQueryEligibilityBasis::Current(branch))?;

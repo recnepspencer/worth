@@ -23,7 +23,7 @@ fn installed_handler_reader_admits_actual_raw_scalar_and_uses_declared_decoder()
                             let text = text.raw_text().expect("native scalar text");
                             assert_eq!(text, "open");
                             assert_eq!(raw.semantic_byte_width(), 5);
-                            assert!(raw.owned_allocation_capacity_bytes() >= text.len());
+                            assert!(raw.owned_retained_bytes() >= text.len());
                             Ok::<_, ()>(())
                         },
                     )

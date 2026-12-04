@@ -68,11 +68,10 @@ impl RelationalRuntime {
         {
             return Err(Denial::SchemaCapture);
         }
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<AdmittedRelationalHomeProgramTarget>())
-            .map_err(|_| Denial::CapacityOverflow)?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<
+            AdmittedRelationalHomeProgramTarget,
+        >())
+        .map_err(|_| Denial::CapacityOverflow)?;
         let memory = request
             .reserve_retained_memory(layout.size() as u64)
             .map_err(Denial::Request)?;

@@ -7,6 +7,7 @@ use crate::durability::canonical_commit_artifact::{
     verified_frame::VerifiedCanonicalCommitFrame as Frame,
     RelationalCanonicalCommitArtifact,
 };
+use branch::history::commit::original_payload::RelationalOriginalRootCommitEvidence;
 use branch::history::data::canonical_commit_envelope::control_allocation::CanonicalEnvelopeControlAllocation;
 use branch::history::data::canonical_commit_envelope::shared::{
     SharedCanonicalCommitEnvelope, SharedCanonicalCommitEnvelopeOwnerPort as _,
@@ -16,6 +17,7 @@ use branch::history::data::canonical_commit_envelope::{
     CanonicalCommitEnvelope, CanonicalCommitEnvelopeFieldsPort as _,
 };
 use branch::runtime::state::subsystems::history::canonical_publication_routes::position_admission::readmit_positioned_canonical_commit;
+use contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use contracts::identity::data::primitives::PartitionId;
 use contracts::identity::data::record_ids::EntityId;
 use contracts::publication::patch::data::patch_position::PatchStreamPosition;
@@ -232,7 +234,7 @@ fn embedded_checkpoint_preserves_ignored_unknown_nested_fields_without_retaining
 }
 
 #[test]
-fn ordinary_v11_frame_refuses_even_empty_legacy_merge_slots() {
+fn frame_refuses_a_retired_merge_slot_after_wire_verification() {
     use contracts::durability::canonical_commit_artifact::{
         borrowed_payload::BorrowedPayload, frame::CanonicalCommitArtifactHeader,
         payload_digest::RelationalCanonicalCommitArtifactDigestOwnerPort as _,
@@ -242,7 +244,14 @@ fn ordinary_v11_frame_refuses_even_empty_legacy_merge_slots() {
     let host = worth_harness::facade::execution_fixture::serial_request();
     let request = ExecutionRequest::serial(&host);
     let source = source_artifact();
-    let (mut header, payload) = CanonicalCommitArtifactHeader::verify(source.as_bytes()).unwrap();
+    let (mut header, stored) = CanonicalCommitArtifactHeader::verify(source.as_bytes()).unwrap();
+    let payload = request
+        .run_native_with_checkpoint(|context| {
+            super::normalized_frame::expand(&header, stored, &request, context).unwrap()
+        })
+        .unwrap()
+        .0;
+    let payload = payload.bytes();
     let body = BorrowedPayload(payload)
         .field("canonical", &request)
         .unwrap()
@@ -268,8 +277,19 @@ fn ordinary_v11_frame_refuses_even_empty_legacy_merge_slots() {
         leaf("canonical"),
         leaf("original_inputs"),
     );
-    let mut frame = header.emit(payload.len() as u64).to_vec();
-    frame.extend_from_slice(&payload);
+    let plan = super::value_table::Normalization::build(&payload, |_| Ok::<_, ()>(None))
+        .ok()
+        .unwrap();
+    let seal =
+        super::normalized_frame::seal(&plan, &payload, &header, |_| Ok::<_, ()>(())).unwrap();
+    let mut frame = header
+        .emit(super::normalized_frame::payload_len(&plan) as u64)
+        .to_vec();
+    super::normalized_frame::emit(&plan, &payload, &seal, |bytes| {
+        frame.extend_from_slice(bytes);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
     let frame = Frame::copy_frame_original(&frame, &request)
         .unwrap_or_else(|_| panic!("the malformed body must pass framing and digest verification"));
     assert!(matches!(
@@ -294,7 +314,13 @@ fn durable_and_memory_frames_splice_the_committed_fields_into_reference_bytes() 
         let positioned =
             readmit_positioned_canonical_commit(position, Arc::new(canonical_source())).unwrap();
         let reference = encode_canonical_frame_for_request(&positioned, &request).unwrap();
+        let original = RelationalOriginalRootCommitEvidence::prepare(
+            &request,
+            Arc::clone(positioned.canonical_arc()),
+        )
+        .unwrap();
         let prepared = PreparedOriginalCanonicalPayload::capture(
+            &original,
             Arc::clone(positioned.canonical_arc()),
             &request,
         )
@@ -307,7 +333,7 @@ fn durable_and_memory_frames_splice_the_committed_fields_into_reference_bytes() 
         )
         .unwrap();
         assert_eq!(memory.as_bytes(), reference.as_bytes());
-        drop((memory, durable, prepared, reference, positioned));
+        drop((memory, durable, prepared, original, reference, positioned));
         assert_eq!(budget.charged_memory_bytes(), 0);
     }
 }
@@ -315,12 +341,43 @@ fn durable_and_memory_frames_splice_the_committed_fields_into_reference_bytes() 
 #[test]
 fn prepared_payload_capture_refuses_cancelled_request_and_releases_memory() {
     let budget = SerialMemoryBudget::new(Some(16 * 1024 * 1024));
+    let envelope = Arc::new(canonical_source());
+    let live = CancellationSource::new();
+    let live_host = SerialRequest::from_memory(budget.clone(), live.token(), None);
+    let original = RelationalOriginalRootCommitEvidence::prepare(
+        &ExecutionRequest::serial(&live_host),
+        Arc::clone(&envelope),
+    )
+    .unwrap();
+    let held = budget.charged_memory_bytes();
     let stop = CancellationSource::new();
     stop.cancel();
     let host = SerialRequest::from_memory(budget.clone(), stop.token(), None);
     let request = ExecutionRequest::serial(&host);
-    let outcome =
-        PreparedOriginalCanonicalPayload::capture(Arc::new(canonical_source()), &request);
+    let outcome = PreparedOriginalCanonicalPayload::capture(&original, envelope, &request);
     assert!(outcome.is_err());
+    assert_eq!(budget.charged_memory_bytes(), held);
+    drop(original);
     assert_eq!(budget.charged_memory_bytes(), 0);
+}
+
+#[test]
+fn prepared_payload_capture_refuses_evidence_for_a_foreign_envelope() {
+    // Equal DATA in a distinct allocation is still another envelope: the
+    // spliced bytes must come from evidence prepared for this exact owner.
+    let budget = SerialMemoryBudget::new(Some(16 * 1024 * 1024));
+    let stop = CancellationSource::new();
+    let host = SerialRequest::from_memory(budget.clone(), stop.token(), None);
+    let request = ExecutionRequest::serial(&host);
+    let owner = Arc::new(canonical_source());
+    let foreign = Arc::new(canonical_source());
+    let original =
+        RelationalOriginalRootCommitEvidence::prepare(&request, Arc::clone(&owner)).unwrap();
+    let refused = PreparedOriginalCanonicalPayload::capture(&original, foreign, &request);
+    assert!(matches!(
+        refused,
+        Err(RelationalRecoveryStop::Durability(ref error))
+            if error.detail == "prepared root evidence does not own the publication envelope"
+    ));
+    assert!(PreparedOriginalCanonicalPayload::capture(&original, owner, &request).is_ok());
 }

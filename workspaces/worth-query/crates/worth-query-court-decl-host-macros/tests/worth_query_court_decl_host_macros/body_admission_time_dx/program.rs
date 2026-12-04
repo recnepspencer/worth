@@ -133,9 +133,9 @@ fn seed(
             Desk::reference(),
             WorthQueryApplicationEntityKey::new("desk-1".to_owned()).unwrap(),
         )
-        .field(DeskFacts::desk_id(), 1_u64)
+        .field(DeskRow::COL.desk_id, 1_u64)
         .field(
-            DeskFacts::noted_at(),
+            DeskRow::COL.noted_at,
             CanonicalTimestamp {
                 micros_since_unix_epoch: 0,
             },

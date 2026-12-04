@@ -133,14 +133,10 @@ fn change_storage_quote(
                 bytes = bytes
                     .checked_add(std::mem::size_of::<CodecFieldLocus>())
                     .and_then(|bytes| {
-                        bytes.checked_add(binding.contract.key().owned_allocation_capacity_bytes())
+                        bytes.checked_add(binding.contract.key().owned_retained_bytes())
                     })
-                    .and_then(|bytes| {
-                        bytes.checked_add(field.key().owned_allocation_capacity_bytes())
-                    })
-                    .and_then(|bytes| {
-                        bytes.checked_add(binding.binding.owned_allocation_capacity_bytes())
-                    })
+                    .and_then(|bytes| bytes.checked_add(field.key().owned_retained_bytes()))
+                    .and_then(|bytes| bytes.checked_add(binding.binding.owned_retained_bytes()))
                     .ok_or_else(memory_overflow)?;
             }
         }
@@ -232,7 +228,7 @@ fn charge_declarations(
         let width = binding
             .contract
             .semantic_byte_width()
-            .checked_add(binding.binding.owned_allocation_capacity_bytes())
+            .checked_add(binding.binding.owned_retained_bytes())
             .ok_or(CodecFieldComparisonStop::Request(
                 crate::execution::denial_cause::RelationalExecutionDenialCause::WorkCounterOverflow,
             ))?;

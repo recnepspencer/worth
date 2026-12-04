@@ -9,9 +9,9 @@ use super::{
 };
 use background::BackgroundUpkeep;
 use background::UpkeepSignal;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use worker::MaintenanceWorker;
+use worth_store::physical_runtime::PhysicalCommittedBacklogFailure;
 
 pub(super) fn control_memory_bytes() -> Result<std::num::NonZeroU64, Denial> {
     MaintenanceWorker::control_memory_bytes()
@@ -27,13 +27,31 @@ pub enum ApplicationHomeCheckpointMaintenanceDenial {
     /// checkpoint did not bring it back under: debt is never laundered.
     BackpressureExceeded,
     /// Upkeep could not publish the WAL-first committed backlog.
-    CommittedBacklog(worth_store::physical_runtime::PhysicalCommittedBacklogFailure),
+    CommittedBacklog(PhysicalCommittedBacklogFailure),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum UpkeepFailure {
+    WorkerPanicked,
+    PublicationStopped,
+}
+
+impl UpkeepFailure {
+    fn denial(self) -> Denial {
+        use ApplicationHomeCheckpointMaintenanceDenial as Maintenance;
+        Denial::Maintenance(match self {
+            Self::WorkerPanicked => Maintenance::WorkerPanicked,
+            Self::PublicationStopped => {
+                Maintenance::CommittedBacklog(PhysicalCommittedBacklogFailure::PublicationStopped)
+            }
+        })
+    }
 }
 #[derive(Debug, Default)]
 pub(super) struct CheckpointMaintenance {
     worker: Mutex<Option<Arc<MaintenanceWorker>>>,
     upkeep: Mutex<Option<BackgroundUpkeep>>,
-    upkeep_panicked: AtomicBool,
+    retired_failure: OnceLock<UpkeepFailure>,
 }
 impl CheckpointMaintenance {
     pub(super) fn install(
@@ -100,7 +118,7 @@ impl CheckpointMaintenance {
             .map(BackgroundUpkeep::signal)
     }
     /// Stop and join background upkeep, draining its in-flight cycle. Later
-    /// automatic upkeep runs synchronously. A panicked worker stays reported.
+    /// automatic upkeep runs synchronously. Terminal failures stay reported.
     pub(super) fn retire_upkeep(&self) -> Result<(), Denial> {
         self.retire(false);
         self.health()
@@ -117,19 +135,16 @@ impl CheckpointMaintenance {
             .unwrap_or_else(|error| error.into_inner())
             .take();
         if let Some(upkeep) = upkeep
-            && upkeep.retire(cancel).is_err()
+            && let Some(failure) = upkeep.retire(cancel)
         {
-            self.upkeep_panicked.store(true, Ordering::Release);
+            let _ = self.retired_failure.set(failure);
         }
     }
-    /// A panicked upkeep worker refuses every later automatic checkpoint.
-    fn health(&self) -> Result<(), Denial> {
-        if self.upkeep_panicked.load(Ordering::Acquire) {
-            return Err(Denial::Maintenance(
-                ApplicationHomeCheckpointMaintenanceDenial::WorkerPanicked,
-            ));
-        }
-        Ok(())
+    /// Terminal worker failures survive retirement.
+    pub(super) fn health(&self) -> Result<(), Denial> {
+        self.retired_failure
+            .get()
+            .map_or(Ok(()), |failure| Err(failure.denial()))
     }
     pub(super) fn capture(
         &self,
@@ -160,7 +175,7 @@ impl Drop for CheckpointMaintenance {
 
 impl super::owner::HomeCheckpointOwner {
     /// Stop and join this Home's background upkeep, draining its in-flight
-    /// cycle; a panicked worker is recorded and reported.
+    /// cycle; terminal failures are recorded and reported.
     pub(crate) fn retire_background_upkeep(&self) -> Result<(), Denial> {
         self.maintenance.retire_upkeep()
     }

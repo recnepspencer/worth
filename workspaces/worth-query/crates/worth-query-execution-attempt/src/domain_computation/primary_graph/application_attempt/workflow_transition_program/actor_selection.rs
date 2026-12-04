@@ -52,8 +52,7 @@ impl WorkflowRecordedActorObservation {
     /// Shared immutable request provenance; the wire already retains SDK funding.
     pub fn retained_use_bytes(&self) -> Option<u64> {
         u64::try_from(
-            size_of::<Self>()
-                .checked_add(2 * size_of::<usize>())?
+            worth_foundational::allocation_layout::arc_bytes::<Self>()?
                 .checked_add(self.dependencies.wire().len())?,
         )
         .ok()

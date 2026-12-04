@@ -97,11 +97,76 @@ impl QueryOutputDemandObligation {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct QueryAcceptedOutputRecord {
+pub struct QueryAcceptedOutputRecord<Payload = Vec<u8>> {
     pub commit: DurableCompositeCommitIdentity,
     pub branch: String,
     pub producer: String,
     pub scope: (u32, u64, u32),
     pub partition: [u8; 32],
-    pub payload: Vec<u8>,
+    pub payload: Payload,
+}
+
+/// Content identity carried by durable obligation records. The Store owns the
+/// bytes and validates this identity when it opens the selected member.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct QueryOutputBlob {
+    pub sha256: [u8; 32],
+    pub bytes: u64,
+}
+
+pub type QueryAcceptedOutputReference = QueryAcceptedOutputRecord<QueryOutputBlob>;
+
+impl<Payload> QueryAcceptedOutputRecord<Payload> {
+    pub fn try_map_payload<Output, Error>(
+        self,
+        map: impl FnOnce(Payload) -> Result<Output, Error>,
+    ) -> Result<QueryAcceptedOutputRecord<Output>, Error> {
+        Ok(QueryAcceptedOutputRecord {
+            commit: self.commit,
+            branch: self.branch,
+            producer: self.producer,
+            scope: self.scope,
+            partition: self.partition,
+            payload: map(self.payload)?,
+        })
+    }
+}
+
+/// Describes the live blob references at a complete journal prefix. The
+/// adapter must match the prefix with its Store before removing membership.
+#[derive(Debug)]
+pub struct QueryOutputBlobReferences {
+    position: u64,
+    payload_digest: [u8; 32],
+    retained: std::collections::BTreeSet<QueryOutputBlob>,
+}
+
+impl QueryOutputBlobReferences {
+    pub const fn position(&self) -> u64 {
+        self.position
+    }
+
+    pub const fn payload_digest(&self) -> [u8; 32] {
+        self.payload_digest
+    }
+
+    pub fn retained(&self) -> &std::collections::BTreeSet<QueryOutputBlob> {
+        &self.retained
+    }
+}
+
+impl super::QueryObligationLedger {
+    pub fn output_blob_references(&self) -> QueryOutputBlobReferences {
+        let output = super::ledger_inspect::output(self);
+        QueryOutputBlobReferences {
+            position: self.position(),
+            payload_digest: self.payload_digest(),
+            retained: output
+                .accepted
+                .values()
+                .chain(output.prepared_settlements.values().flatten())
+                .map(|row| row.payload)
+                .collect(),
+        }
+    }
 }

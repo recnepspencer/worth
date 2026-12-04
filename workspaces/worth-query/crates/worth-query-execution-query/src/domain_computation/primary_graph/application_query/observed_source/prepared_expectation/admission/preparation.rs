@@ -7,7 +7,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema, Operation, Inp
 {
     pub fn prepare<Binding>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         source: WorthQueryObservedSource<<Binding::SourceExpectation as worth_query_declaration::facade::application_operation::ApplicationMutationSourceExpectation<Schema>>::Query>,
         input: &Input,
     ) -> Result<PreparedObservedSourceExpectation, WorthQuerySourceExpectationDenial>

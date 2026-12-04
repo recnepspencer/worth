@@ -1,9 +1,11 @@
 //! Query support retention keeps the request owner's cause, not producer availability.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial as Advance, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind as Attempt,
-    WorthQueryManagedComputationInterruption as Interrupted,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind as Attempt,
+        WorthQueryManagedComputationInterruption as Interrupted,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advance,
 };
 pub fn candidate_support_denied(
     cause: WorthQueryApplicationAttemptDenial,

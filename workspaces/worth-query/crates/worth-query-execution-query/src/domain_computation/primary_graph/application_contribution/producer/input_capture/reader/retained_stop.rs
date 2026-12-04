@@ -1,7 +1,10 @@
 //! The first stop of a capture outlives every caller that ignores it.
-use super::{HandlerExecutionDenial, InputCaptureStop};
 use crate::domain_computation::primary_graph::{fragment_view::RefusalRetention, FragmentDenial};
 use std::cell::RefCell;
+use {
+    super::InputCaptureStop,
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
+};
 
 #[derive(Default)]
 pub struct RetainedStop(RefCell<Option<InputCaptureStop>>);

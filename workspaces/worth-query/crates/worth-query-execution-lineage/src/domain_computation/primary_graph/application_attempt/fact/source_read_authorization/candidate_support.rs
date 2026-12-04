@@ -79,7 +79,7 @@ impl SourceReadAuthorization {
                     let _storage;
                     let field = if field.aspect().authority() == worth_foundational::facade::LocatorAuthority::Planned {
                         _storage = SourceFactsAllocation::open(execution).map_err(physical)?;
-                        let bytes = u64::try_from(field.owned_allocation_capacity_bytes())
+                        let bytes = u64::try_from(field.owned_retained_bytes())
                             .map_err(|_| unavailable())?;
                         _storage.claim(execution, bytes).map_err(physical)?;
                         SourceFactsAllocation::work(execution, bytes).map_err(physical)?;

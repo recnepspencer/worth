@@ -49,6 +49,7 @@ pub(crate) enum WorldDurablePublicationStop {
 struct JournalFlight {
     subject: Option<WorldDurableArtifact>,
     in_caller: bool,
+    follower_receipt_pending: bool,
     barrier: Option<PublicationBarrier>,
 }
 #[derive(Debug, Clone, Copy)]
@@ -96,11 +97,11 @@ impl WorldDurableMediumBinding {
         medium: Arc<dyn RuntimeWorldDurableMedium>,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Arc<Self>, WorldDurableMediumDenial> {
-        let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed World binding layout");
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .expect("fixed World binding layout");
         let funding = request
-            .reserve_retained_memory(layout.pad_to_align().size() as u64)
+            .reserve_retained_memory(layout.size() as u64)
             .map_err(WorldDurableMediumDenial::Request)?;
         Ok(Arc::new(Self {
             medium,

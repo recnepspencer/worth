@@ -4,7 +4,7 @@ use super::*;
 impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
     pub fn readmit_physical(
         mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
         admission: WorthQueryProviderSessionTokenAdmission,
     ) -> Result<
         super::super::WorthQueryPreparedProviderSession<'run>,
@@ -64,7 +64,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
     }
     pub fn request_for_session(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
     ) -> Result<worth_execution::ExecutionRequest<'run, 'run>, WorthQueryProviderSessionFailure>
     {
         let (source_instance, owner_identity) = match &self.run {
@@ -92,7 +92,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
         }
         .map_err(|cause| {
             failure(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                     .provider_denial_cause()
                     .expect("foreign custody is a resource refusal"),
                 "provider plan belongs to another advancement runtime",

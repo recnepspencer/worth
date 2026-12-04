@@ -65,9 +65,7 @@ impl<'runtime> VisibilityReadContext<'runtime> {
                     .map_or(0, |aspects| {
                         aspects.iter().fold(
                             aspects.capacity() as u64 * std::mem::size_of::<AspectKey>() as u64,
-                            |bytes, key| {
-                                bytes.saturating_add(key.owned_allocation_capacity_bytes() as u64)
-                            },
+                            |bytes, key| bytes.saturating_add(key.owned_retained_bytes() as u64),
                         )
                     })
             },
@@ -138,9 +136,7 @@ impl<'runtime> VisibilityReadContext<'runtime> {
                     .map_or(0, |aspects| {
                         aspects.iter().fold(
                             aspects.capacity() as u64 * std::mem::size_of::<AspectKey>() as u64,
-                            |bytes, key| {
-                                bytes.saturating_add(key.owned_allocation_capacity_bytes() as u64)
-                            },
+                            |bytes, key| bytes.saturating_add(key.owned_retained_bytes() as u64),
                         )
                     })
             },

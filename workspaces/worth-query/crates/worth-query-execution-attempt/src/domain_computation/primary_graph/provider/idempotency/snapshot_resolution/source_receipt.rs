@@ -51,7 +51,7 @@ pub(super) fn read_original(
                 .ok_or(Denial::Unavailable)?;
             bytes = bytes
                 .checked_add(
-                    row.owned_allocation_capacity_bytes()
+                    row.owned_retained_bytes()
                         .checked_mul(2)
                         .ok_or(Denial::Unavailable)?,
                 )
@@ -59,8 +59,11 @@ pub(super) fn read_original(
         }
     }
     bytes = bytes
-        .checked_add(publication.branch_name_bytes() as u64)
-        .and_then(|bytes| bytes.checked_add(2 * std::mem::size_of::<usize>() as u64))
+        .checked_add(
+            publication
+                .cloned_branch_name_bytes()
+                .ok_or(Denial::Unavailable)? as u64,
+        )
         .ok_or(Denial::Unavailable)?;
     let funding = execution
         .reserve_retained_memory(bytes)
@@ -113,7 +116,7 @@ pub(super) fn read_original(
         .provider
         .original_aftermath_causality(execution, context.runtime, &publication, owner, binding.outcome)
         .map_err(|cause| {
-            if let super::super::super::aftermath_causality::WorthQueryAftermathCausalityReadDenial::ExecutionDenied(cause) = cause {
+            if let crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::ExecutionDenied(cause) = cause {
                 Denial::ExecutionDenied(cause)
             } else { Denial::Unavailable }
         })?;

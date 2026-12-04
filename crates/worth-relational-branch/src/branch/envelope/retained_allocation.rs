@@ -5,11 +5,8 @@ use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 pub fn reserve_arc_memory<T>(
     request: Option<&ExecutionRequest<'_, '_>>,
 ) -> Result<Option<ExecutionMemoryReservation>, Denial> {
-    let layout = std::alloc::Layout::new::<(usize, usize)>()
-        .extend(std::alloc::Layout::new::<T>())
-        .map_err(|_| Denial::AllocationLayoutOverflow)?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<T>())
+        .map_err(|_| Denial::AllocationLayoutOverflow)?;
     reserve(layout, request)
 }
 

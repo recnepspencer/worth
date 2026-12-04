@@ -60,11 +60,8 @@ impl CompositeRuntimeWorldCommit {
     ) -> Result<Arc<Self>, ReadmittedWorldCommitDenial> {
         use ReadmittedWorldCommitDenial as Denial;
         request.consult().map_err(Denial::Request)?;
-        let layout = Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(Layout::new::<Self>())
-            .map_err(|_| Denial::CapacityOverflow)?
-            .0
-            .pad_to_align();
+        let layout = worth_foundational::allocation_layout::arc_layout(Layout::new::<Self>())
+            .map_err(|_| Denial::CapacityOverflow)?;
         let native_bytes = owners.relational().map_or(0, |native| {
             native.effect().subject().receipt().branch_id.0.len()
         });
@@ -291,11 +288,10 @@ fn reserve_horizon_commit_memory(
     extra_bytes: usize,
 ) -> Result<Option<worth_execution::ExecutionMemoryReservation>, ReadmittedWorldCommitDenial> {
     use ReadmittedWorldCommitDenial as Denial;
-    let layout = Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-        .extend(Layout::new::<CompositeRuntimeWorldCommit>())
-        .map_err(|_| Denial::CapacityOverflow)?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(Layout::new::<
+        CompositeRuntimeWorldCommit,
+    >())
+    .map_err(|_| Denial::CapacityOverflow)?;
     let bytes = layout
         .size()
         .checked_add(extra_bytes)

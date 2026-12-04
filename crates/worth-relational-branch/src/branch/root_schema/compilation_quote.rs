@@ -29,11 +29,8 @@ impl SchemaCompilationQuote {
         let mut keys = 0u64;
         for contract in previous.retained_aspect_contracts() {
             control.checkpoint().map_err(Denial::Request)?;
-            add(
-                &mut copied,
-                size(contract.owned_allocation_capacity_bytes())?,
-            )?;
-            add(&mut keys, size(contract.key().as_str().len())?)?;
+            add(&mut copied, size(contract.owned_retained_bytes())?)?;
+            add(&mut keys, size(contract.key().owned_retained_bytes())?)?;
         }
         for declarations in (*registry.owner_entity_kinds())
             .values()
@@ -48,9 +45,12 @@ impl SchemaCompilationQuote {
             contracts = checked(contracts.checked_add(declarations.aspects.len()))?;
             for aspect in &declarations.aspects {
                 control.checkpoint().map_err(Denial::Request)?;
-                let clone = size(aspect.contract.owned_allocation_capacity_bytes())?;
+                let clone = size(aspect.contract.owned_retained_bytes())?;
                 add(&mut copied, clone)?; // retained portable contract
-                add(&mut keys, size(aspect.contract.key().as_str().len())?)?;
+                add(
+                    &mut keys,
+                    size(aspect.contract.key().owned_retained_bytes())?,
+                )?;
             }
         }
         add(&mut retained, array::<AspectContract>(contracts)?)?;
@@ -91,10 +91,7 @@ impl SchemaCompilationQuote {
         )?;
         for contract in contracts {
             control.checkpoint().map_err(Denial::Request)?;
-            add(
-                &mut retained,
-                size(contract.owned_allocation_capacity_bytes())?,
-            )?;
+            add(&mut retained, size(contract.owned_retained_bytes())?)?;
         }
         add(
             &mut retained,
@@ -175,12 +172,9 @@ pub(super) fn arc<T>() -> Result<u64, Denial> {
     array_arc::<T>(1)
 }
 fn array_arc<T>(count: usize) -> Result<u64, Denial> {
-    let layout = std::alloc::Layout::new::<[usize; 2]>()
-        .extend(
-            std::alloc::Layout::array::<T>(count).map_err(|_| Denial::AllocationLayoutOverflow)?,
-        )
-        .map_err(|_| Denial::AllocationLayoutOverflow)?
-        .0
-        .pad_to_align();
+    let layout = worth_foundational::allocation_layout::arc_layout(
+        std::alloc::Layout::array::<T>(count).map_err(|_| Denial::AllocationLayoutOverflow)?,
+    )
+    .map_err(|_| Denial::AllocationLayoutOverflow)?;
     size(layout.size())
 }

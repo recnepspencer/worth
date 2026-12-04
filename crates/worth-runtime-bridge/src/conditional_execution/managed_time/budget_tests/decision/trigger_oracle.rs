@@ -4,7 +4,6 @@ use crate::correspondence::{
     BridgeSemanticLocality,
 };
 use std::{collections::HashMap, mem::size_of, sync::Arc};
-use worth_foundational::facade::CanonicalFieldPath;
 
 #[expect(
     clippy::disallowed_methods,
@@ -44,24 +43,20 @@ pub(super) fn expected(set: &BridgeDeliveredCorrespondenceChangeSet) -> u64 {
     bytes += size_of::<worth_signal::facade::PartitionToken>() as u64
         * basis.signal_partitions.len() as u64;
     for partition in &basis.signal_partitions {
-        bytes += partition.0.len() as u64;
+        bytes += partition.owned_retained_bytes() as u64;
     }
     bytes += layout::text(dependency.source_node_identity.len());
     if let Some(stage) = &dependency.source_stage_identity {
         bytes += layout::text(stage.len());
     }
     if let BridgeSemanticLocality::SourcePartition(partition) = &dependency.locality {
-        bytes += partition.as_str().len() as u64;
+        bytes += partition.owned_retained_bytes() as u64;
     }
     // Foundational owns the immutable definition's cached retained payload;
     // this oracle composes that owner quote with Bridge's actual backing layout.
-    bytes += dependency.contract.owned_allocation_capacity_bytes() as u64;
-    bytes +=
-        size_of::<CanonicalFieldPath>() as u64 * dependency.projection_mask.paths().len() as u64;
-    for item in dependency.projection_mask.paths() {
-        bytes += path(item);
-    }
-    bytes += binding(&dependency.binding);
+    bytes += dependency.contract.owned_retained_bytes() as u64;
+    bytes += dependency.projection_mask.owned_retained_bytes() as u64;
+    bytes += dependency.binding.owned_retained_bytes() as u64;
     bytes += size_of::<worth_foundational::facade::AuthoritativeAspectChangeKind>() as u64
         * dependency.relevant_changes.len() as u64;
     if let Some(branch) = set.branch_identity().branch_id() {
@@ -78,30 +73,12 @@ pub(super) fn expected(set: &BridgeDeliveredCorrespondenceChangeSet) -> u64 {
             bytes += layout::text(entity.len());
         }
         if let Some(change) = change.semantic_change() {
-            bytes += change.aspect_key().as_str().len() as u64 + binding(change.binding());
+            bytes += change.aspect_key().owned_retained_bytes() as u64
+                + change.binding().owned_retained_bytes() as u64;
             if let Some(item) = change.field_path() {
-                bytes += path(item);
+                bytes += item.owned_retained_bytes() as u64;
             }
         }
     }
     bytes
-}
-
-fn path(path: &CanonicalFieldPath) -> u64 {
-    (size_of_val(path.fields())
-        + path
-            .fields()
-            .iter()
-            .map(|field| field.as_str().len())
-            .sum::<usize>()) as u64
-}
-
-fn binding(binding: &worth_foundational::facade::AspectBinding) -> u64 {
-    match binding {
-        worth_foundational::facade::AspectBinding::EntityField { field }
-        | worth_foundational::facade::AspectBinding::RelationField { field } => {
-            field.as_str().len() as u64
-        }
-        _ => 0,
-    }
 }

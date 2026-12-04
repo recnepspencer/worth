@@ -48,9 +48,9 @@ pub mod runtime {
         WorthQueryInstalledDomainExecutionAuthority, WorthQueryManagedDirectRunAdmissionFailure,
         WorthQueryManagedGraphCallRequest, WorthQueryManagedRunAdmission,
         WorthQueryManagedTruthReadRequest, WorthQueryManagedWorkflowRunAdmissionFailure,
-        WorthQueryRunningDirectRun, WorthQueryRunningWorkflow,
-        WorthQueryWorkflowGraphStepOutcome, WorthQueryWorkflowRunCleanupOutcome,
-        WorthQueryWorkflowRunCleanupReceipt, WorthQueryWorkflowRunTerminal,
+        WorthQueryRunningDirectRun, WorthQueryRunningWorkflow, WorthQueryWorkflowGraphStepOutcome,
+        WorthQueryWorkflowRunCleanupOutcome, WorthQueryWorkflowRunCleanupReceipt,
+        WorthQueryWorkflowRunTerminal,
     };
     pub use worth_execution::{
         build_ordered_tree, build_sorted_ordered_tree, insert_ordered_tree, remove_ordered_tree,
@@ -114,4 +114,8 @@ pub mod correction_material {
 /// Thin forwarding surface for installed execution persistent naming.
 pub mod application_naming {
     pub use worth_query_execution_naming::facade::*;
+}
+
+pub mod observed_state {
+    pub use crate::domain_computation::primary_graph::workflow::observed_state::WorthQueryWorkflowObservedState;
 }

@@ -69,12 +69,8 @@ impl BridgeAuthoredProviderBinding {
             super::retention::arc_value_charge(self.decoder.as_ref())?,
             super::retention::arc_value_charge(self.description.payload())?,
             super::retention::arc_value_charge(self.description.protocol())?,
-            u64::try_from(
-                self.description
-                    .protocol()
-                    .owned_allocation_capacity_bytes(),
-            )
-            .map_err(|_| super::retention::BridgeRetentionDenial::BytesExhausted)?,
+            u64::try_from(self.description.protocol().owned_retained_bytes())
+                .map_err(|_| super::retention::BridgeRetentionDenial::BytesExhausted)?,
         ])
     }
 }

@@ -43,15 +43,6 @@ pub struct WorthQueryCanonicalCompletionRow {
     pub completion_commit: RelationalCommitReceipt,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum WorthQueryCompletionProvenance {
-    AuthenticatedInbound,
-    InstalledTransportCompletion {
-        attempt_identity: [u8; 32],
-        observation_identity: [u8; 32],
-    },
-}
-
 const COMPLETION_FIELDS: usize = 21;
 
 pub(super) fn decode_completion_row(
@@ -59,7 +50,9 @@ pub(super) fn decode_completion_row(
     values: &[AspectValue],
     completed: RelationalCommitReceipt,
 ) -> Result<WorthQueryCanonicalCompletionRow, WorthQueryInboundCompletionReadDenial> {
-    decode_completion_values(values, completed, |commit| runtime.history().immutable_commit_receipt(commit))
+    decode_completion_values(values, completed, |commit| {
+        runtime.history().immutable_commit_receipt(commit)
+    })
 }
 
 fn decode_completion_values(
@@ -83,7 +76,10 @@ fn decode_completion_values(
     let completion_operation = raw_string(&values[20])?;
     let completion_operation = (!completion_operation.is_empty()).then_some(completion_operation);
     if completion_operation.is_some()
-        && !matches!(provenance, WorthQueryCompletionProvenance::AuthenticatedInbound)
+        && !matches!(
+            provenance,
+            WorthQueryCompletionProvenance::AuthenticatedInbound
+        )
     {
         return Err(Denial::Malformed);
     }
@@ -280,7 +276,10 @@ mod provenance_tests {
             branch_id: worth_relational::facade::history::BranchId("main".to_owned()),
             parents: worth_relational::facade::history::ReceiptParents::empty(),
         };
-        let completed = RelationalCommitReceipt { commit_id: CommitId(18), ..original.clone() };
+        let completed = RelationalCommitReceipt {
+            commit_id: CommitId(18),
+            ..original.clone()
+        };
         let decode = |values: &[AspectValue]| {
             decode_completion_values(values, completed.clone(), |id| {
                 (id == original.commit_id).then(|| original.clone())
@@ -302,7 +301,10 @@ mod provenance_tests {
         values[17] = text("authenticated-inbound");
         assert_eq!(decode(&values).unwrap().completion_operation, None);
         values[20] = text("ApplyInbound");
-        assert_eq!(decode(&values).unwrap().completion_operation.as_deref(), Some("ApplyInbound"));
+        assert_eq!(
+            decode(&values).unwrap().completion_operation.as_deref(),
+            Some("ApplyInbound")
+        );
 
         values[5] = AspectValue::UInt64(0);
         values[6] = AspectValue::UInt64(0);
@@ -312,7 +314,10 @@ mod provenance_tests {
         values[17] = text("installed-transport-completion");
         values[18] = digest.clone();
         values[19] = digest;
-        assert_eq!(decode(&values), Err(WorthQueryInboundCompletionReadDenial::Malformed));
+        assert_eq!(
+            decode(&values),
+            Err(WorthQueryInboundCompletionReadDenial::Malformed)
+        );
         values[20] = text("");
         assert!(decode(&values).is_ok());
     }
@@ -354,3 +359,5 @@ mod provenance_tests {
         );
     }
 }
+
+use crate::domain_computation::primary_graph::provider::completion_provenance::WorthQueryCompletionProvenance;

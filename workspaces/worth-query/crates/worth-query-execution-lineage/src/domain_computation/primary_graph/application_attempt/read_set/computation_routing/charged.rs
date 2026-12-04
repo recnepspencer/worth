@@ -35,15 +35,14 @@ impl ChargedBytes for WorthQueryApplicationFactKey {
             | Self::StructuralWalk(_)
             | Self::Aggregate(_) => 0,
             Self::RelationField(read) => bytes(read.relation.capacity())
-                .saturating_add(bytes(read.locator.owned_allocation_capacity_bytes())),
+                .saturating_add(bytes(read.locator.owned_retained_bytes())),
             Self::Entity { entity, .. } => bytes(entity.capacity()),
             Self::AspectPresence {
                 entity, locator, ..
             }
             | Self::Field {
                 entity, locator, ..
-            } => bytes(entity.capacity())
-                .saturating_add(bytes(locator.owned_allocation_capacity_bytes())),
+            } => bytes(entity.capacity()).saturating_add(bytes(locator.owned_retained_bytes())),
             Self::Relation { relation, .. } | Self::Adjacency { relation, .. } => {
                 bytes(relation.capacity())
             }
@@ -58,19 +57,17 @@ impl ChargedBytes for WorthQueryApplicationFactKey {
 impl ChargedBytes for WorthQueryApplicationObservedFact {
     fn additional_charged_bytes(&self) -> u64 {
         match self {
-            Self::RelationFieldRevision(observed) => bytes(observed.locator.owned_allocation_capacity_bytes()),
+            Self::RelationFieldRevision(observed) => bytes(observed.locator.owned_retained_bytes()),
             Self::RetiredOutputEntity { read_locator, .. } => bytes(read_locator.capacity()),
             Self::SourceAspectRevision { aspect, .. } | Self::AspectPresence { aspect, .. } => {
-                bytes(aspect.owned_allocation_capacity_bytes())
+                bytes(aspect.owned_retained_bytes())
             }
             Self::SourceFieldRevision { locator, .. }
             | Self::AbsentField { locator, .. }
-            | Self::OptionalAspectAbsent { locator, .. } => {
-                bytes(locator.owned_allocation_capacity_bytes())
-            }
+            | Self::OptionalAspectAbsent { locator, .. } => bytes(locator.owned_retained_bytes()),
             Self::SourceAdjacencyRevision { endpoints, .. } => endpoints.additional_charged_bytes(),
-            Self::Field { locator, value, .. } => bytes(locator.owned_allocation_capacity_bytes())
-                .saturating_add(bytes(value.owned_allocation_capacity_bytes())),
+            Self::Field { locator, value, .. } => bytes(locator.owned_retained_bytes())
+                .saturating_add(bytes(value.owned_retained_bytes())),
             Self::Relation {
                 matching_relations, ..
             } => list(matching_relations),
@@ -87,8 +84,8 @@ impl ChargedBytes for WorthQueryApplicationObservedFact {
                 value,
                 candidates,
                 ..
-            } => bytes(locator.owned_allocation_capacity_bytes())
-                .saturating_add(bytes(value.owned_allocation_capacity_bytes()))
+            } => bytes(locator.owned_retained_bytes())
+                .saturating_add(bytes(value.owned_retained_bytes()))
                 .saturating_add(list(candidates)),
             Self::OwnedChild { observation } => observation.charged_bytes(),
             Self::WorkflowInstanceCapacity { instances, .. } => list(instances),

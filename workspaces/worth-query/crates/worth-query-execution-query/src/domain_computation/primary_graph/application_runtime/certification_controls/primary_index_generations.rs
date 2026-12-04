@@ -7,8 +7,8 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
     #[doc(hidden)]
     pub fn release_primary_index_generations_for_test(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-    ) -> Result<usize, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial> {
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+    ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         let execution = phase.execution_request_for(self.product_runtime())?;
         let graph = self
             .runtime
@@ -37,9 +37,9 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         F: worth_query_declaration::facade::application_schema::fragment::RecordSelection,
     >(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         field: F,
-    ) -> Result<usize, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial> {
+    ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         let execution = phase.execution_request_for(self.product_runtime())?;
         let graph = self
             .runtime
@@ -64,10 +64,10 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         F: worth_query_declaration::facade::application_schema::fragment::RecordSelection,
     >(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         branch: crate::basis::WorthQueryProductBranch,
         field: F,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial> {
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         let execution = phase.execution_request_for(self.product_runtime())?;
         let selected = self
             .on_branch(branch)

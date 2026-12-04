@@ -36,7 +36,7 @@ const NO_FIELDS_NS: ApplicationIdentityNamespace =
 )]
 #[allow(non_snake_case)]
 pub struct LowercaseWireAction {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     pub fooBar: String,
     pub foobar: String,
@@ -81,7 +81,10 @@ fn serde_rename_all_lowercase_preserves_mixed_case_struct_fields_matching_serde(
 
     let _ = LowercaseWireOp::reference()
         .typed_body()
-        .assign_input(TaskFacts::title(), LowercaseWireAction::fooBar_input())
+        .assign_input(
+            TaskFactsValue::COL.title,
+            LowercaseWireAction::fooBar_input(),
+        )
         .finish_pure_definition()
         .expect("lowercase-renamed typed selector admits");
 }
@@ -105,7 +108,7 @@ struct PrivateDetail {
     writes(Task),
 )]
 pub struct PublicActionWithPrivateMember {
-    #[worth_query(scope = TaskKey)]
+    #[worth_query(scope = TaskFactsValue::COL.key)]
     pub task: u64,
     pub title: String,
     detail: PrivateDetail,
@@ -124,7 +127,7 @@ fn fixed_inbox(_: &NoFieldsAction) -> u64 {
     input = NoFieldsInput,
     operation = NoFieldsOp,
     binding = NoFieldsBinding,
-    scope = TaskKey,
+    scope = TaskFactsValue::COL.key,
     scope_value = fixed_inbox,
     body,
     reads(Task),
@@ -142,7 +145,7 @@ worth_query_structured_value_binding!(pub UnshapedRenameInput for Rename {
 });
 worth_query_operation!(
     pub UnshapedRenameOp for Schema, input UnshapedRenameInput;
-    access { read_fields: [TaskFactsValue::select_key()]; };
+    access { read_fields: [TaskFactsValue::COL.key]; };
     reads [Task];
     writes [Task]
 );
@@ -153,7 +156,7 @@ worth_query_structured_value_binding!(pub SameShapeRenameInput for Rename {
 });
 worth_query_operation!(
     pub SameShapeRenameOp for Schema, input SameShapeRenameInput;
-    access { read_fields: [TaskFactsValue::select_key()]; };
+    access { read_fields: [TaskFactsValue::COL.key]; };
     reads [Task];
     writes [Task]
 );
@@ -177,7 +180,7 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
     let _ = PublicWithPrivateOp::reference()
         .typed_body()
         .assign_input(
-            TaskFacts::title(),
+            TaskFactsValue::COL.title,
             PublicActionWithPrivateMember::title_input(),
         )
         .finish()
@@ -188,7 +191,7 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
         UnshapedRenameOp::reference()
             .body()
             .assign_input(
-                TaskFacts::title(),
+                TaskFactsValue::COL.title,
                 InputMember::required("title", |input: &Rename| &input.title),
             )
             .err(),
@@ -198,7 +201,7 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
         RenameTask::reference()
             .typed_body()
             .assign_input(
-                TaskFacts::title(),
+                TaskFactsValue::COL.title,
                 InputMember::required("titel", |input: &Rename| &input.title),
             )
             .finish()
@@ -209,7 +212,7 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
         RenameTask::reference()
             .body()
             .expect_input(
-                TaskFacts::title(),
+                TaskFactsValue::COL.title,
                 InputMember::required("task", |input: &Rename| &input.title),
             )
             .err(),
@@ -220,7 +223,7 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
         RescheduleTask::reference()
             .body()
             .set_typed_optional_input(
-                TaskFacts::due(),
+                TaskFactsValue::COL.due,
                 InputMember::required("due", |input: &Reschedule| {
                     input.due.as_ref().expect("the witness is never invoked")
                 }),
@@ -232,14 +235,14 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
     let valid_for_rename = Rename::title_input();
     assert!(RenameTask::reference()
         .typed_body()
-        .assign_input(TaskFacts::title(), valid_for_rename)
+        .assign_input(TaskFactsValue::COL.title, valid_for_rename)
         .finish()
         .is_ok());
     let own_same_shape =
         InputMember::<SameShapeRenameInput, String>::required("title", |input| &input.title);
     assert!(SameShapeRenameOp::reference()
         .typed_body()
-        .assign_input(TaskFacts::title(), own_same_shape)
+        .assign_input(TaskFactsValue::COL.title, own_same_shape)
         .finish()
         .is_ok());
 }

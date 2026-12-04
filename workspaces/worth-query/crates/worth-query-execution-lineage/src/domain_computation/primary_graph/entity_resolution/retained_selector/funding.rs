@@ -27,8 +27,7 @@ impl ChargedBytes for Captured {
 }
 
 fn bytes(description: &super::ScopeDescription) -> Option<u64> {
-    std::mem::size_of::<WorthQueryObservedScopeSelector>()
-        .checked_add(2 * std::mem::size_of::<usize>())?
+    worth_foundational::allocation_layout::arc_bytes::<WorthQueryObservedScopeSelector>()?
         .checked_add(description.retained_capacity_bytes()?)?
         .try_into()
         .ok()
@@ -104,17 +103,13 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
                 LeaseDenial::ChargedBytesOverflow,
             ))
         };
-        let required = std::mem::size_of::<WorthQueryObservedScopeSelector>()
-            .checked_add(2 * std::mem::size_of::<usize>())
-            .and_then(|bytes| {
-                bytes.checked_add(self.identity_value().owned_allocation_capacity_bytes())
-            })
-            .and_then(|bytes| {
-                bytes.checked_add(self.identity_locator().owned_allocation_capacity_bytes())
-            })
-            .and_then(|bytes| bytes.checked_add(self.entity_name().len()))
-            .and_then(|bytes| u64::try_from(bytes).ok())
-            .ok_or_else(overflow)?;
+        let required =
+            worth_foundational::allocation_layout::arc_bytes::<WorthQueryObservedScopeSelector>()
+                .and_then(|bytes| bytes.checked_add(self.identity_value().owned_retained_bytes()))
+                .and_then(|bytes| bytes.checked_add(self.identity_locator().owned_retained_bytes()))
+                .and_then(|bytes| bytes.checked_add(self.entity_name().len()))
+                .and_then(|bytes| u64::try_from(bytes).ok())
+                .ok_or_else(overflow)?;
         let mut memory = execution
             .in_scope(|lease| ExecutionMemoryReservation::reserve_in_scope(lease, 0))
             .map_err(publication_execution_kind)?
@@ -126,7 +121,7 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
             |context, retained| {
                 let work = self
                     .identity_locator()
-                    .owned_allocation_capacity_bytes()
+                    .owned_retained_bytes()
                     .checked_add(self.identity_value().semantic_byte_width())
                     .and_then(|value| value.checked_add(self.entity_name().len()))
                     .and_then(|value| value.checked_add(1))

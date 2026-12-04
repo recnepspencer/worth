@@ -94,7 +94,7 @@ where
     /// Restrict this owned prepared run's compute allowance for certification.
     #[doc(hidden)]
     pub fn with_compute_ceiling_for_test(mut self, ceiling: u64) -> Self {
-        crate::domain_computation::execution_observation::owned_control_scope::current_id();
+        worth_query_execution_lineage::facade::domain_computation::execution_observation::owned_control_scope::current_id();
         match &mut self.run {
             PreparedRun::Full {
                 compute_ceiling, ..

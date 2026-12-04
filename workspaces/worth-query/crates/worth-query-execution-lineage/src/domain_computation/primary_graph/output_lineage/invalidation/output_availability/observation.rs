@@ -80,8 +80,10 @@ impl ObservedSourcePublication {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial> {
-        self.read_closure.applied_current_in(execution, runtime, before, candidate)
+    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+    {
+        self.read_closure
+            .applied_current_in(execution, runtime, before, candidate)
     }
 
     pub fn applied_support_equal(
@@ -106,9 +108,9 @@ impl ObservedSourcePublication {
 
     pub fn posture(
         &self,
-    ) -> crate::domain_computation::primary_graph::invariant_projection::ObservedOutputPosture {
+    ) -> crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture{
         self.candidate.as_ref().map_or(
-            crate::domain_computation::primary_graph::invariant_projection::ObservedOutputPosture::Pending,
+            crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture::Pending,
             |c| c.as_candidate().expected(),
         )
     }

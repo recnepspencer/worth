@@ -81,11 +81,9 @@ impl CompositeRuntimeWorldCommit {
                 }
             }
         };
-        let layout = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .map_err(|_| Denial::CapacityOverflow)?
-            .0
-            .pad_to_align();
+        let layout =
+            worth_foundational::allocation_layout::arc_layout(std::alloc::Layout::new::<Self>())
+                .map_err(|_| Denial::CapacityOverflow)?;
         let names = native.map_or(0, |actual| {
             actual.target_basis().descriptor().branch_id().0.len()
         });

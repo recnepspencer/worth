@@ -84,7 +84,7 @@ where
         Scope,
     >(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         query: WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
         principal: &'principal WorthQueryAuthenticatedPrincipal<
             Schema,
@@ -142,7 +142,7 @@ where
         Input,
     >(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         query: WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
         principal: &'principal WorthQueryAuthenticatedPrincipal<
             Schema,
@@ -210,7 +210,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Scope,
     >(
         &'runtime self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: WholeResultLiveOpenRequest<
             'principal,
             Schema,
@@ -320,13 +320,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let (raw, authorization_work, read_proof) =
             match execute_authorized_read(&execution, self, &plan, |runtime, graph, plan| {
                 let mut raw = read_bounded_root_rows(runtime, &execution, graph, plan, None)?;
-                if QueryResult::PROJECTS_PERSISTENT_NAMES {
+                if QueryResult::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,
                         &execution,
                         plan,
                         &mut raw,
-                        QueryResult::PROJECTS_GROUP_NAMES,
+                        QueryResult::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok(raw)

@@ -129,9 +129,11 @@ impl CompletedApplicationFacts {
             .checked_mul(entry)
             .and_then(|n| {
                 n.checked_add(
-                    (std::mem::size_of::<super::ApplicationFactTable>()
-                        + 2 * std::mem::size_of::<usize>()) as u64,
-                )
+                        (worth_foundational::allocation_layout::arc_bytes::<
+                            super::ApplicationFactTable,
+                        >()
+                        .expect("sized Arc layout")) as u64,
+                    )
             })
             .ok_or_else(denied)?;
         for ordinal in first..self.original.len() {

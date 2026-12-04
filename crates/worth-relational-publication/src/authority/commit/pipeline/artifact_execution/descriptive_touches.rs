@@ -40,7 +40,9 @@ pub(super) fn prepare(
     if matches!(mode, TouchPreparationMode::Unavailable) {
         return Ok(Graph::unavailable());
     }
-    use contracts::execution::packet_preparation::{prepare_borrowed_artifact, prepare_serial_artifact};
+    use contracts::execution::packet_preparation::{
+        prepare_borrowed_artifact, prepare_serial_artifact,
+    };
     let measure = |budget: &mut PacketPreparationBudget<'_, '_, '_, '_>| {
         Ok((maximum_touch_count(catalog, deltas, adjacency, budget)?, 0))
     };
@@ -52,7 +54,9 @@ pub(super) fn prepare(
     };
     let bound = extent::memory_bound(catalog, selected, working, deltas, maximum)?;
     let assemble = |budget: &mut PacketPreparationBudget<'_, '_, '_, '_>| {
-        build(catalog, selected, working, deltas, adjacency, maximum, budget)
+        build(
+            catalog, selected, working, deltas, adjacency, maximum, budget,
+        )
     };
     match lease {
         Some(lease) => prepare_borrowed_artifact(lease, work_budget, bound, assemble)
@@ -201,7 +205,7 @@ fn append_delta(
     }
     for aspect in &delta.changed_aspects {
         budget.checkpoint(1)?;
-        budget.claim(aspect.owned_allocation_capacity_bytes() as u64)?;
+        budget.claim(aspect.owned_retained_bytes() as u64)?;
         touches.push(Touch::AspectRevision {
             record: delta.target.clone(),
             aspect: aspect.clone(),
@@ -215,8 +219,8 @@ fn append_delta(
         budget.checkpoint(possible_field_count(binding) as u64)?;
         visit_changed_fields(binding, delta.structural_change, |field, presence| {
             budget.checkpoint(1)?;
-            let path_bytes = (binding.aspect_key.owned_allocation_capacity_bytes()
-                + field.owned_allocation_capacity_bytes()
+            let path_bytes = (binding.aspect_key.owned_retained_bytes()
+                + field.owned_retained_bytes()
                 + size_of::<worth_foundational::facade::FieldKey>())
                 as u64;
             budget.claim(path_bytes)?;

@@ -115,14 +115,14 @@ pub struct GrantResource;
 pub struct GrantParent;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -131,7 +131,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = CompanyFacts, fragment = Records, entity = Company, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = CompanyFacts, fragment = Records, entity = Company)]
 pub struct CompanyRow {
     #[worth_query(equality, unique, read_only)]
     pub company_id: String,
@@ -140,7 +140,7 @@ pub struct CompanyRow {
 /// `created_at` is read-only: only the birth body initializes it, from
 /// trusted admission time. No caller input carries it.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = RequestFacts, fragment = Records, entity = Request, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = RequestFacts, fragment = Records, entity = Request)]
 pub struct RequestRow {
     #[worth_query(equality, unique, read_only)]
     pub request_id: u64,
@@ -154,7 +154,7 @@ pub struct RequestRow {
 
 /// The typed dimensions every workflow capability contract reads.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant)]
 pub struct GrantRow {
     #[worth_query(equality, unique)]
     pub grant_id: String,
@@ -180,10 +180,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in BirthSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(BIRTH, idempotency),
@@ -194,11 +194,11 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = BirthSchema, root = Request, namespace = BIRTH, member)]
 pub struct RequestView {
-    #[worth_query(field = RequestId)]
+    #[worth_query(field = RequestRow::COL.request_id)]
     pub id: u64,
-    #[worth_query(field = CreatedAt)]
+    #[worth_query(field = RequestRow::COL.created_at)]
     pub created_at: CanonicalTimestamp,
-    #[worth_query(field = Approved)]
+    #[worth_query(field = RequestRow::COL.approved)]
     pub approved: bool,
 }
 
@@ -208,7 +208,7 @@ worth_query_policy!(pub OpenedRequestPolicy in BirthSchema);
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BirthSchema, context = Desktop, namespace = BIRTH, member,
-    result = RequestView, root = Request, scope = RequestId, cardinality = ExactlyOne, limits = 1,
+    result = RequestView, root = Request, scope = RequestRow::COL.request_id, cardinality = ExactlyOne, limits = 1,
     ability = ReadOpenedRequest::reference(),
 )]
 pub struct ReadRequest {

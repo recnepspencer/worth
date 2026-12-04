@@ -306,7 +306,8 @@ pub use record_framing::{
 pub use record_identity::PersistedRecordIdentity;
 pub use recovery_projection::{
     decode_source_copy_publication, decode_source_copy_publication_with_storage,
-    encode_source_copy_publication, is_source_copy_publication, PersistedBlobSemanticRecordBinding,
+    encode_source_copy_publication, is_source_copy_publication, BoundedDecodeStorage,
+    DecodeStorageBudgetExceeded, PersistedBlobSemanticRecordBinding,
     PersistedDerivedDirectoryRecordBinding, PersistedDerivedDirectoryRetirement,
     PersistedExtentCopyRecipe, PersistedInlineSegmentAllocation, PersistedPhysicalRecoveryFrame,
     PersistedPhysicalRecoveryManifest, PersistedPhysicalRecoveryOperation,

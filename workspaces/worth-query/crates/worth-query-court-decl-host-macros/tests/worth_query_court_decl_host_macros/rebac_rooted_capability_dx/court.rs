@@ -107,7 +107,7 @@ fn run_delegate(
                         &admission,
                         |reader, doc| -> Result<(), String> {
                             reader
-                                .require_decision_field(doc, DocumentFacts::doc_id())
+                                .require_decision_field(doc, DocumentRow::COL.doc_id)
                                 .map_err(|e| format!("{e:?}"))?;
                             Ok(())
                         },
@@ -172,7 +172,7 @@ fn run_revoke(
                         &admission,
                         |reader, _doc| -> Result<(), String> {
                             let grant = reader
-                                .resolve_entity(GrantFacts::grant_id(), target_grant.clone())
+                                .resolve_entity(GrantRow::COL.grant_id, target_grant.clone())
                                 .map_err(|e| format!("{e:?}"))?;
                             let folders = reader
                                 .decision_relations_from(GrantFolder::reference(), &grant)
@@ -185,7 +185,7 @@ fn run_revoke(
                                 .require_decision_relation(GrantFolder::reference(), &grant, folder)
                                 .map_err(|e| format!("{e:?}"))?;
                             let status = reader
-                                .decision_field(&grant, GrantFacts::status())
+                                .decision_field(&grant, GrantRow::COL.status)
                                 .map_err(|e| format!("{e:?}"))?;
                             if status != Some(STATUS_ACTIVE) {
                                 return Err("not active".into());
@@ -207,7 +207,7 @@ fn run_revoke(
                     )
                     .map_err(|e| format!("{e:?}"))?;
                 let grant = reads
-                    .resolve_entity(phase, GrantFacts::grant_id(), target_grant.clone())
+                    .resolve_entity(phase, GrantRow::COL.grant_id, target_grant.clone())
                     .map_err(|e| format!("{e:?}"))?;
                 reads
                     .complete_projected_dependencies(phase, SystemAllocation)

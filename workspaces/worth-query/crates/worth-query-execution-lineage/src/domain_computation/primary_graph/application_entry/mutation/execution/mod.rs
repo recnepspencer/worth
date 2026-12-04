@@ -1,7 +1,7 @@
 pub mod decision_query;
 pub use decision_query::native_decision_cause;
 
-use super::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationAttemptDenial, WorthQueryOperationProjectionDenial,
 };

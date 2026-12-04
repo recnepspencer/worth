@@ -36,7 +36,7 @@ fn repeated_automatic_maintenance_never_exhausts_a_lifetime_allowance_before_clo
             &format!("maintenance-{cycle}"),
         );
         let automatic = operation
-            .automatic_checkpoint_maintenance()
+            .automatic_checkpoint_maintenance(&execution)
             .unwrap_or_else(|cause| panic!("automatic run {cycle}: {cause:?}"))
             .expect("the crossing is due");
         assert_eq!(automatic.generation(), cycle);

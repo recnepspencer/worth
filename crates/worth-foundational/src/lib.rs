@@ -33,6 +33,7 @@ mod allocation_observation;
 
 mod aggregate_continuity_rule;
 mod aggregate_member_role;
+pub mod allocation_layout;
 mod application_build_identity;
 mod aspect_exclusion_group_spec;
 mod aspects;

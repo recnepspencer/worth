@@ -182,8 +182,8 @@ fn content_stored_authoritative_field_byte_corruption_refuses_at_physical_integr
         .iter()
         .find_map(|member| match member {
             RelationalCheckpointMember::New { locator, bytes }
-                if bytes.starts_with(b"WORTH-REL-REG10\n")
-                    && bytes.get(b"WORTH-REL-REG10\n".len() + 38) == Some(&2)
+                if bytes.starts_with(b"WORTH-REL-REG11\n")
+                    && bytes.get(b"WORTH-REL-REG11\n".len() + 38) == Some(&2)
                     && bytes.windows(field.len()).any(|word| word == field) =>
             {
                 Some((*locator, bytes))

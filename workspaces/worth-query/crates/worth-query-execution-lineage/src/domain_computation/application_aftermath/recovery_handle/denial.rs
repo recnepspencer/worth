@@ -10,7 +10,7 @@ pub enum WorthQueryRecoveryHandleDenialKind {
     RetainedMaterialUnavailable,
     OriginalRead(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind),
     CompletionExecutionRequest(
-        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ),
     /// Exact installed admission refusal before any effect or owner read.
     AdmissionAuthorization(

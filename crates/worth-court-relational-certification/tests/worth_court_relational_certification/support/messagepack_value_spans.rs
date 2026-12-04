@@ -2,7 +2,7 @@
 use serde::{de::IgnoredAny, Deserialize};
 use std::io::Cursor;
 
-fn value<'a>(bytes: &'a [u8], at: &mut usize) -> &'a [u8] {
+pub(crate) fn value<'a>(bytes: &'a [u8], at: &mut usize) -> &'a [u8] {
     let mut decoder = rmp_serde::Deserializer::new(Cursor::new(&bytes[*at..]));
     IgnoredAny::deserialize(&mut decoder).expect("one complete MessagePack value");
     let end = *at + decoder.position() as usize;

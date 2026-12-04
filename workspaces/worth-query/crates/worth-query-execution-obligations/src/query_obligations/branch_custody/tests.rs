@@ -1,7 +1,8 @@
 use super::*;
 use std::num::NonZeroU64;
 use worth_foundational::facade::{
-    DurableWorldOwnerIdentity, ManagedCleanupObligationIdentity, WorldOwnerSlotIdentity,
+    DurableWorldOwnerIdentity, ManagedCleanupObligationIdentity, ManagedRunObligationIdentity,
+    WorldOwnerSlotIdentity,
 };
 use worth_query_execution_foundation::facade::domain_computation::managed_run_vocabulary::{
     WorthQueryManagedRunCleanupDisposition, WorthQueryManagedRunCleanupFailureKind,
@@ -47,12 +48,12 @@ fn managed_cleanup_release_ends_branch_custody() {
             &mut generations,
         )
         .unwrap();
-    assert!(ledger.has_open_branch_obligations(branch, Some(&release), &[], |_| false, |_| false,));
+    assert!(ledger.has_open_branch_obligations(branch, Some(&release), &[], |_| false,));
     let staged = std::slice::from_ref(&release);
-    assert!(ledger.has_open_branch_obligations(branch, None, staged, |_| false, |_| false,));
-    assert!(!ledger.has_open_branch_obligations(branch, None, staged, |_| true, |_| false,));
+    assert!(ledger.has_open_branch_obligations(branch, None, staged, |_| false,));
+    assert!(!ledger.has_open_branch_obligations(branch, None, staged, |_| true,));
     ledger.readmit(release).unwrap();
-    assert!(!ledger.has_open_branch_obligations(branch, None, &[], |_| false, |_| false,));
+    assert!(!ledger.has_open_branch_obligations(branch, None, &[], |_| false,));
 }
 
 fn occurrence(home: HomeIdentity) -> DurableProductBranchIncarnation {
@@ -76,7 +77,7 @@ fn retained_run(identity: ManagedRunObligationIdentity) -> QueryObligationRecord
 }
 
 #[test]
-fn a_staged_release_report_closes_a_durable_run_its_owner_left() {
+fn a_release_without_a_receipt_cannot_clear_durable_custody() {
     let home = HomeIdentity::from_observed_bytes([24; 16]).unwrap();
     let branch = occurrence(home);
     let identity = ManagedRunObligationIdentity::from_recorded(home, NonZeroU64::MIN);
@@ -100,14 +101,14 @@ fn a_staged_release_report_closes_a_durable_run_its_owner_left() {
     });
     let open = |staged: &QueryObligationFrame| {
         let staged = std::slice::from_ref(staged);
-        ledger.has_open_branch_obligations(branch, None, staged, |_| false, |_| false)
+        ledger.has_open_branch_obligations(branch, None, staged, |_| false)
     };
-    assert!(!open(&released), "the owner reported its release");
+    assert!(open(&released), "a staged report is not a durable release");
     assert!(open(&retaining), "a run still holding resources stays open");
 }
 
 #[test]
-fn an_unproven_run_retention_fences_until_its_owner_reports_release() {
+fn an_unproven_run_retention_fences_until_settled() {
     let home = HomeIdentity::from_observed_bytes([25; 16]).unwrap();
     let branch = occurrence(home);
     let identity = ManagedRunObligationIdentity::from_recorded(home, NonZeroU64::MIN);
@@ -117,9 +118,6 @@ fn an_unproven_run_retention_fences_until_its_owner_reports_release() {
     let staged = [ledger
         .prepare_scoped(retain, Some(branch), &mut generations)
         .unwrap()];
-    let open = |released: bool| {
-        ledger.has_open_branch_obligations(branch, None, &staged, |_| false, |_| released)
-    };
-    assert!(open(false), "an active run fences its occurrence");
-    assert!(!open(true), "a released run fences nothing");
+    assert!(ledger.has_open_branch_obligations(branch, None, &staged, |_| false));
+    assert!(!ledger.has_open_branch_obligations(branch, None, &[], |_| false));
 }

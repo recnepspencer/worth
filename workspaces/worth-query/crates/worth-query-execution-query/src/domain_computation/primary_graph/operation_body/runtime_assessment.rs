@@ -7,11 +7,17 @@ use worth_query_declaration::facade::{
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationMutationBinding;
 
-use crate::domain_computation::primary_graph::{
-    CandidateWriter, HandlerExecutionDenial, HandlerResult, WorthQueryAdmittedApplicationOperation,
-    WorthQueryAdvancementPhase, WorthQueryApplicationProjectionAuthority,
-    WorthQueryCurrentBodyRequirementAssessment, WorthQueryOperationBodyAssessmentDenial,
-    WorthQueryOperationBodyDenial, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::{
+        CandidateWriter, WorthQueryAdmittedApplicationOperation,
+        WorthQueryApplicationProjectionAuthority, WorthQueryCurrentBodyRequirementAssessment,
+        WorthQueryOperationBodyAssessmentDenial, WorthQueryOperationBodyDenial,
+        WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::{
+        HandlerExecutionDenial, HandlerResult,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 use super::{PreparedBodyPathWrites, PreparedBodyRetirements};

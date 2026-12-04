@@ -357,3 +357,5 @@ fn envelope_count_bound_precedes_exact_native_payload_refusal() {
     );
     assert_eq!(lease.charged_memory_bytes(), 0);
 }
+
+mod allocation;

@@ -46,7 +46,7 @@ impl WorthQueryCapabilityContextKey {
             &self.entity,
         ]
     }
-    pub fn owned_allocation_capacity_bytes(&self) -> Option<usize> {
+    pub fn owned_retained_bytes(&self) -> Option<usize> {
         [
             &self.context,
             &self.context_type,
@@ -249,7 +249,12 @@ where
             selector.field(),
             selector.value().clone(),
         )
-        .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(selector.field(), cause))
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                selector.field(),
+                cause,
+            )
+        })
 }
 
 trait WorthQueryCapabilityEntitySelector {

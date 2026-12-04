@@ -35,10 +35,10 @@ impl ContractValidationInput {
         }
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         match self {
-            Self::Scalar(value) => value.owned_allocation_capacity_bytes(),
-            Self::Struct(value) => value.owned_allocation_capacity_bytes(),
+            Self::Scalar(value) => value.owned_retained_bytes(),
+            Self::Struct(value) => value.owned_retained_bytes(),
         }
     }
 }

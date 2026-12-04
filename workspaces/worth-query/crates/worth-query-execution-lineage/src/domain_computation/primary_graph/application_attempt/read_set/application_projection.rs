@@ -44,7 +44,8 @@ impl CompletedFactProjection {
             .checked_mul(768)
             .and_then(|n| {
                 n.checked_add(
-                    (std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>()) as u64,
+                    (worth_foundational::allocation_layout::arc_bytes::<Self>()
+                        .expect("sized Arc layout")) as u64,
                 )
             })
             .ok_or(StoreDenial::Representability)?;

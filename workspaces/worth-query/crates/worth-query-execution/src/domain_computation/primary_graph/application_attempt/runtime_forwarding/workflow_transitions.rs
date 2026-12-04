@@ -27,7 +27,7 @@ mod domain_computation_primary_graph_application_attempt_read_set_admission {
         }
         pub fn begin_projected_application_read_attempt<'scope, Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'scope>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'scope>,
             admission: WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
             projection: WorthQueryApplicationOperationInvariantProjectionSnapshot<
                 Schema,

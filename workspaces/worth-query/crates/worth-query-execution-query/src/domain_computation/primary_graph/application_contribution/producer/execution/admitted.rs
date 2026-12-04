@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 pub fn execute_fresh<Schema, Binding>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -34,7 +34,9 @@ where
             stopped @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_) => {
                 WorthQueryOutputDemandDenial::product_selection(stopped, Binding::IDENTITY)
             }
-            refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
+            refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+            | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+            | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
                 failed(Binding::IDENTITY, refused)
             }
         })?;

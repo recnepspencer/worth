@@ -1,5 +1,6 @@
 //! Changed decision facts or consumed outputs permit another authoritative attempt.
 use super::*;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 
 impl AcceptedCurrentCandidate {
     pub fn decision_input_changed_at(

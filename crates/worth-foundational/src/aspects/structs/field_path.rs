@@ -43,21 +43,16 @@ impl CanonicalFieldPath {
 
     /// The component slice allocation (none for a one-field path) plus each
     /// component key's text.
-    pub fn owned_allocation_capacity_bytes(&self) -> usize {
+    pub fn owned_retained_bytes(&self) -> usize {
         let components = match &self.0 {
             PathComponents::Single(_) => 0,
             PathComponents::Nested(fields) => {
-                crate::aspects::allocation_visitor::arc_slice_allocation_bytes::<FieldKey>(
-                    fields.len(),
-                )
+                crate::allocation_layout::live_arc_slice_bytes::<FieldKey>(fields.len())
             }
         };
-        components.saturating_add(
-            self.fields()
-                .iter()
-                .map(FieldKey::owned_allocation_capacity_bytes)
-                .sum(),
-        )
+        self.fields().iter().fold(components, |bytes, field| {
+            bytes.saturating_add(field.owned_retained_bytes())
+        })
     }
 }
 

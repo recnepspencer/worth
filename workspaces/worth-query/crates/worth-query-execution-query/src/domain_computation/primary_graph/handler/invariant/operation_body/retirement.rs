@@ -1,17 +1,22 @@
 //! Reuse admitted source inputs, retaining each complete retirement batch on the request.
-use super::{
-    ApplicationMutationBinding, ApplicationSchema, DecisionReader, HandlerExecutionDenial,
-};
-use crate::domain_computation::primary_graph::{
-    operation_body::{
-        BodyFieldExpectation, PreparedBodyInputs, PreparedBodyRetirements, PreparedRetirementBatch,
-    },
-    HandlerResult, WorthQueryAdvancementDenial, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryManagedComputationResourceDenial,
-    WorthQueryOperationBodyDenial,
-};
 use worth_query_declaration::facade::application_schema::ApplicationOperationBodyProgram;
 use worth_query_execution_lineage::facade::ports::InvariantMutationTargetInternalPort as _;
+use {
+    super::{ApplicationMutationBinding, ApplicationSchema, DecisionReader},
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        operation_body::{
+            BodyFieldExpectation, PreparedBodyInputs, PreparedBodyRetirements,
+            PreparedRetirementBatch,
+        },
+        WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
+        WorthQueryManagedComputationResourceDenial, WorthQueryOperationBodyDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+    worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
+};
 impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> DecisionReader<'_, '_, '_, S, B> {
     pub(crate) fn body_retirements(
         &mut self,

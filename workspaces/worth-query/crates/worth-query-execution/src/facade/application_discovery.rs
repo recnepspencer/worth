@@ -8,10 +8,13 @@ pub use crate::domain_computation::primary_graph::application_discovery::{
     WorthQueryWorkflowHistoryEntry, WorthQueryWorkflowHistoryMark, WorthQueryWorkflowHistoryPage,
     WorthQueryWorkflowHistorySubscription, WorthQueryWorkflowIndexRead,
     WorthQueryWorkflowInstancePage, WorthQueryWorkflowInstanceRead, WorthQueryWorkflowObservation,
-    WorthQueryWorkflowObservedState, WorthQueryWorkflowReadBasis, WorthQueryWorkflowReadDenial,
-    WorthQueryWorkflowReadExtent, WorthQueryWorkflowReadTarget, WorthQueryWorkflowRecordedActor,
-    WorthQueryWorkflowTransitionActors,
+    WorthQueryWorkflowReadBasis, WorthQueryWorkflowReadExtent, WorthQueryWorkflowReadTarget,
+    WorthQueryWorkflowRecordedActor, WorthQueryWorkflowTransitionActors,
 };
 pub use worth_foundational::facade::{
     WorkflowEndingActorDecodeDenial, WorkflowEndingActorProvenance,
 };
+
+pub use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial;
+
+pub use worth_query_execution_query::facade::observed_state::WorthQueryWorkflowObservedState;

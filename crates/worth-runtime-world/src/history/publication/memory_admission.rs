@@ -5,13 +5,14 @@ use super::memory_observation::{MemoryPublicationMeaning, MemoryPublicationRecor
 use super::CanonicalPublicationEnvelope;
 use std::sync::{atomic::AtomicBool, Arc};
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_foundational::facade::MemoryProductBranchReference;
+use worth_foundational::{allocation_layout::arc_bytes, facade::MemoryProductBranchReference};
 use worth_relational::facade::branch::{
     AdmittedRelationalBranchBasis, AdmittedRelationalMemoryComponent,
     ObservedRelationalMemoryComponent, RelationalBranchBasisPort,
     RelationalRecordedComponentRefusal as Refusal,
 };
 use worth_relational::facade::mvcc::PreparedRelationalCommitCandidate;
+use worth_relational::facade::transactions::RelationalExecutionDenialCause;
 
 /// Where an original's successor component comes from.
 pub(crate) enum MemoryOriginalSuccessor<'a> {
@@ -107,21 +108,25 @@ impl CanonicalPublicationEnvelope {
         expected: &crate::branch::ProductBranchObservation,
         successor: MemoryOriginalSuccessor<'_>,
     ) -> Result<AdmittedMemoryOriginal, Refusal> {
-        let bytes =
-            std::mem::size_of::<MemoryPublicationRecord>() + 2 * std::mem::size_of::<usize>();
+        let overflow = || Refusal::Request(RelationalExecutionDenialCause::ChargedBytesOverflow);
+        let bytes = arc_bytes::<MemoryPublicationRecord>().ok_or_else(overflow)?;
         let funding = execution
             .reserve_retained_memory(bytes as u64)
             .map_err(|cause| Refusal::Request(cause.into()))?;
-        let meaning_bytes = std::mem::size_of::<MemoryPublicationMeaning>()
-            + 2 * expected.branch_identity().name().as_str().len()
-            + 2 * std::mem::size_of::<usize>();
+        let branch = worth_foundational::allocation_layout::copied_str_bytes(
+            expected.branch_identity().name().as_str(),
+        );
+        let meaning_bytes = arc_bytes::<MemoryPublicationMeaning>()
+            .and_then(|bytes| bytes.checked_add(branch.checked_mul(2)?))
+            .ok_or_else(overflow)?;
+        let total_bytes = bytes.checked_add(meaning_bytes).ok_or_else(overflow)?;
         let meaning_funding = execution
             .reserve_retained_memory(meaning_bytes as u64)
             .map_err(|cause| Refusal::Request(cause.into()))?;
         let mut charged = None;
         let scope = execution.run_native_with_checkpoint(|context| {
             charged = Some(if context.has_accounting() {
-                context.checkpoint((bytes + meaning_bytes) as u64)
+                context.checkpoint(total_bytes as u64)
             } else {
                 context.poll()
             });

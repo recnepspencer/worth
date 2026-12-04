@@ -137,7 +137,7 @@ fn reopened(execution: &ExecutionRequest<'_, '_>) -> Reopened {
     let manifest = rmp_serde::from_slice::<Checkpoint>(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK28\n")
+            .strip_prefix(b"WORTH-REL-CHK30\n")
             .unwrap(),
     )
     .unwrap()

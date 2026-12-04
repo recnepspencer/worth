@@ -1,14 +1,16 @@
 //! Bounded read-only artifact handle cache owned beside the append handle cache.
 //!
 //! Invalidated on every non-append mutation, lost ownership, and owner close
-//! through `ArtifactAppendHandleCache`, and disabled whenever a fault schedule
+//! through `ArtifactHandleCaches`, and disabled whenever a fault schedule
 //! is installed so fault courts observe exact open-per-operation sequences.
 use std::sync::{Mutex, MutexGuard};
+
+use super::append_handle::{AppendHandleLease, ArtifactAppendHandleCache, CachedArtifactAppend};
 
 const MAX_CACHED_READ_HANDLES: usize = 8;
 
 #[derive(Debug, Default)]
-pub(in crate::filesystem_media) struct ArtifactReadHandleCache {
+struct ArtifactReadHandleCache {
     slot: Mutex<ReadHandleSlot>,
 }
 
@@ -37,10 +39,7 @@ impl CachedArtifactRead {
 }
 
 impl ArtifactReadHandleCache {
-    pub(in crate::filesystem_media) fn take(
-        &self,
-        key: &str,
-    ) -> (ReadHandleLease, Option<CachedArtifactRead>) {
+    fn take(&self, key: &str) -> (ReadHandleLease, Option<CachedArtifactRead>) {
         let mut slot = self.slot();
         let epoch = slot.epoch;
         if slot.sealed {
@@ -54,18 +53,14 @@ impl ArtifactReadHandleCache {
         (ReadHandleLease { epoch }, taken)
     }
 
-    pub(in crate::filesystem_media) fn restore(
-        &self,
-        lease: ReadHandleLease,
-        handle: CachedArtifactRead,
-    ) {
+    fn restore(&self, lease: ReadHandleLease, handle: CachedArtifactRead) {
         let mut slot = self.slot();
         let evicted = if !slot.sealed && slot.epoch == lease.epoch {
             if let Some(pos) = slot.entries.iter().position(|e| e.key == handle.key) {
                 Some(std::mem::replace(&mut slot.entries[pos], handle))
             } else {
-                let evicted = (slot.entries.len() >= MAX_CACHED_READ_HANDLES)
-                    .then(|| slot.entries.remove(0));
+                let evicted =
+                    (slot.entries.len() >= MAX_CACHED_READ_HANDLES).then(|| slot.entries.remove(0));
                 slot.entries.push(handle);
                 evicted
             }
@@ -76,7 +71,7 @@ impl ArtifactReadHandleCache {
         drop(evicted);
     }
 
-    pub(in crate::filesystem_media) fn invalidate(&self) {
+    fn invalidate(&self) {
         let mut slot = self.slot();
         slot.epoch = slot.epoch.wrapping_add(1);
         let closed = std::mem::take(&mut slot.entries);
@@ -84,7 +79,7 @@ impl ArtifactReadHandleCache {
         drop(closed);
     }
 
-    pub(in crate::filesystem_media) fn seal(&self) {
+    fn seal(&self) {
         let mut slot = self.slot();
         slot.sealed = true;
         slot.epoch = slot.epoch.wrapping_add(1);
@@ -103,20 +98,44 @@ impl ArtifactReadHandleCache {
 /// Coordinates invalidation and sealing across the append and read handle caches.
 #[derive(Debug, Default)]
 pub(in crate::filesystem_media) struct ArtifactHandleCaches {
-    append: super::append_handle::ArtifactAppendHandleCache,
+    append: ArtifactAppendHandleCache,
     read: ArtifactReadHandleCache,
 }
 
-impl std::ops::Deref for ArtifactHandleCaches {
-    type Target = super::append_handle::ArtifactAppendHandleCache;
-    fn deref(&self) -> &Self::Target {
-        &self.append
-    }
-}
-
 impl ArtifactHandleCaches {
-    pub(in crate::filesystem_media) fn read(&self) -> &ArtifactReadHandleCache {
-        &self.read
+    pub(in crate::filesystem_media) fn take_append(
+        &self,
+        key: &str,
+    ) -> (AppendHandleLease<'_>, Option<CachedArtifactAppend>) {
+        self.append.take(key)
+    }
+
+    pub(in crate::filesystem_media) fn restore_append(
+        &self,
+        lease: AppendHandleLease<'_>,
+        handle: CachedArtifactAppend,
+    ) {
+        self.append.restore(lease, handle);
+    }
+
+    pub(in crate::filesystem_media) fn take_read(
+        &self,
+        key: &str,
+    ) -> (ReadHandleLease, Option<CachedArtifactRead>) {
+        self.read.take(key)
+    }
+
+    pub(in crate::filesystem_media) fn restore_read(
+        &self,
+        lease: ReadHandleLease,
+        handle: CachedArtifactRead,
+    ) {
+        self.read.restore(lease, handle);
+    }
+
+    #[cfg(test)]
+    pub(in crate::filesystem_media) fn cached_append_key(&self) -> Option<String> {
+        self.append.cached_key()
     }
 
     pub(in crate::filesystem_media) fn invalidate(&self) {
@@ -135,3 +154,17 @@ impl ArtifactHandleCaches {
         self.append.seal();
     }
 }
+
+// A Deref implementation makes the second candidate applicable and this
+// expression ambiguous. Check the actual private cache type at compile time.
+#[cfg(test)]
+const _: fn() = || {
+    trait NoDeref<Witness> {
+        fn check() {}
+    }
+    struct DerefPresent;
+    impl<T> NoDeref<()> for T {}
+    impl<T: std::ops::Deref> NoDeref<DerefPresent> for T {}
+
+    <ArtifactHandleCaches as NoDeref<_>>::check()
+};

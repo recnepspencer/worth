@@ -82,7 +82,7 @@ impl AuthoritativeFieldComparisonKey {
         Ok(value)
     }
 
-    pub fn owned_allocation_capacity_bytes(&self) -> u64 {
+    pub fn owned_retained_bytes(&self) -> u64 {
         self.canonical_value_bytes.capacity() as u64
     }
 }
@@ -141,7 +141,7 @@ mod tests {
             let required = AuthoritativeFieldComparisonKey::required_encoded_capacity_bytes(&value)
                 .expect("canonical value has an exact encoded bound");
             let key = AuthoritativeFieldComparisonKey::from_aspect_value(&value);
-            assert_eq!(key.owned_allocation_capacity_bytes(), required);
+            assert_eq!(key.owned_retained_bytes(), required);
             assert_eq!(
                 AuthoritativeFieldComparisonKey::value_from_canonical_bytes(
                     key.canonical_value_bytes()

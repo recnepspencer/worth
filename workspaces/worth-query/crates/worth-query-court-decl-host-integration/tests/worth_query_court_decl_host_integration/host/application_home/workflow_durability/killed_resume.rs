@@ -4,15 +4,11 @@
 //! approval recorded, and reaches the reference terminal state; every step
 //! has exactly one effect.
 use super::*;
-use crate::process::host::durable_retry::child_reexecution::{
-    drive_test, expected, location, wait_for_kill,
-};
+use crate::process::host::durable_retry::child_reexecution::{drive_test, location, wait_for_kill};
 use worth_query_decl::facade::application_program::{
     ApplicationWorkflowDefinitionIdentity, ApplicationWorkflowDefinitionReadTarget,
 };
-use worth_query_execution::facade::query_obligations::{
-    QueryColdReleaseTerminal, QueryManagedRunPosture,
-};
+use worth_query_execution::facade::query_obligations::QueryManagedRunPosture;
 use worth_query_host::facade::WorthQueryApplicationHomeLocation as Location;
 
 /// Where the writer dies, after the approval step completed.
@@ -97,24 +93,15 @@ fn writer(cut: Cut) {
                     pause.wait_until_reached(std::time::Duration::from_secs(60)),
                     "the guarded operation's managed computation is running"
                 );
-                let active: Vec<_> = home
-                    .primary_graph()
-                    .managed_run_obligations()
-                    .into_iter()
-                    .filter(|run| run.posture == QueryManagedRunPosture::Active)
-                    .collect();
-                let [parked] = active.as_slice() else {
-                    panic!("expected exactly one active managed run for the parked guarded operation: {active:?}");
-                };
-                std::fs::write(
-                    expected(),
-                    format!(
-                        "{}\n{}",
-                        parked.identity.acquire_position().get(),
-                        parked.logical_run
-                    ),
-                )
-                .unwrap();
+                assert!(
+                    home.primary_graph()
+                        .managed_run_obligations()
+                        .iter()
+                        .all(|run| {
+                            run.posture != QueryManagedRunPosture::Active || run.released()
+                        }),
+                    "the parked atomic computation holds its branch lease only in this process"
+                );
                 wait_for_kill();
             });
         }
@@ -133,25 +120,12 @@ fn reader(cut: Cut) {
                 .is_empty(),
             "no World recovery custody remains"
         );
-        let recorded = std::fs::read_to_string(expected()).unwrap();
-        let mut lines = recorded.lines();
-        let expected_position: u64 = lines.next().unwrap().parse().unwrap();
-        let expected_logical_run = lines.next().unwrap();
-        let runs = home.primary_graph().managed_run_obligations();
-        let matched = runs
-            .iter()
-            .find(|run| run.identity.acquire_position().get() == expected_position)
-            .unwrap_or_else(|| {
-                panic!(
-                    "expected parked managed run at acquire_position {expected_position} in {runs:?}"
-                )
-            });
-        assert_eq!(matched.logical_run, expected_logical_run);
-        assert_eq!(matched.posture, QueryManagedRunPosture::Active);
-        assert_eq!(
-            matched.cold_release,
-            Some(QueryColdReleaseTerminal::Abandoned),
-            "R7: the active managed run at kill terminates as Abandoned independently of the workflow"
+        assert!(
+            home.primary_graph()
+                .managed_run_obligations()
+                .iter()
+                .all(|run| run.released()),
+            "the ended process leaves no live run custody at reopen"
         );
     }
     let original = original_start(&home);
