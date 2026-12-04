@@ -1,12 +1,12 @@
-//! A coded frame stores each repeated authored value of a commit once. The
-//! logical payload, its digest and every readmitted owner stay identical to
-//! the logical carriage of the same commit.
+//! V14 normalizes the authored values repeated within one canonical commit.
 use super::branch_history_publications::{
     create_entity_outcome_on_branch, delete_entity, update_entity,
 };
 use super::checkpoint_schema_versions::transition_main;
 use super::*;
-use crate::canonical_commit_frame::{is_coded, logical_frame, logical_payload};
+use crate::canonical_commit_frame::{
+    is_normalized_smaller, logical_frame, logical_payload, reseal,
+};
 use worth_foundational::facade::{AspectKey, FieldKey};
 use worth_relational::facade::{
     history::BranchId,
@@ -82,20 +82,18 @@ pub(super) fn exported(
         .unwrap()
 }
 
-/// Every exported frame re-exports identically, keeps its logical digest in
-/// the logical carriage, and readmits to identical owners.
-fn assert_carriage_parity(request: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime) {
+/// Repeated exports, independent normalized emission and readmission agree.
+fn assert_canonical_parity(request: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime) {
     let first = exported(request, runtime);
-    assert_eq!(first.len(), exported(request, runtime).len());
     for (artifact, again) in first.iter().zip(exported(request, runtime)) {
         assert_eq!(artifact.as_bytes(), again.as_bytes());
-        let coded = Artifact::readmit(artifact.as_bytes(), request).unwrap();
-        let carriage = logical_frame(artifact.as_bytes());
-        let framed = Artifact::from_untrusted_bytes(carriage.clone()).unwrap();
-        assert_eq!(framed.payload_digest(), artifact.payload_digest());
-        let readmitted = Artifact::readmit(&carriage, request).unwrap();
-        assert_eq!(readmitted.position(), coded.position());
-        assert_eq!(readmitted.envelope(), coded.envelope());
+        let original = Artifact::readmit(artifact.as_bytes(), request).unwrap();
+        let mut independent = logical_frame(artifact.as_bytes());
+        reseal(&mut independent);
+        assert_eq!(artifact.as_bytes(), independent);
+        let readmitted = Artifact::readmit(&independent, request).unwrap();
+        assert_eq!(readmitted.position(), original.position());
+        assert_eq!(readmitted.envelope(), original.envelope());
     }
 }
 
@@ -116,15 +114,12 @@ fn an_indexed_value_write_stores_its_value_once() {
         small.as_bytes().len(),
         large.as_bytes().len()
     );
-    // A write without repeated large runs keeps its exact logical carriage.
-    assert!(!is_coded(small.as_bytes()));
-    assert_eq!(small.as_bytes().len(), small_logical);
     // The logical commit repeats the value across plan, patch and index lanes.
     assert!(large_logical > 3 * 64 * KIB);
-    assert!(is_coded(large.as_bytes()));
+    assert!(is_normalized_smaller(large.as_bytes()));
     assert!(large.as_bytes().len() < 64 * KIB + small.as_bytes().len() + 4 * KIB);
     assert!(large.as_bytes().len() < 85_000);
-    assert_carriage_parity(request, &runtime);
+    assert_canonical_parity(request, &runtime);
 }
 
 #[test]
@@ -143,11 +138,11 @@ fn replacing_a_large_indexed_value_stores_old_and_new_once_each() {
     );
     assert!(logical > 3 * KIB * KIB);
     assert!(replaced.as_bytes().len() < 2 * KIB * KIB + 16 * KIB);
-    assert_carriage_parity(request, &runtime);
+    assert_canonical_parity(request, &runtime);
 }
 
 #[test]
-fn large_creates_deletes_and_schema_transitions_keep_carriage_parity() {
+fn large_creates_deletes_and_schema_transitions_keep_canonical_parity() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
     let runtime = memory_runtime();
@@ -159,15 +154,15 @@ fn large_creates_deletes_and_schema_transitions_keep_carriage_parity() {
     assert!(
         artifacts
             .iter()
-            .filter(|artifact| is_coded(artifact.as_bytes()))
+            .filter(|artifact| is_normalized_smaller(artifact.as_bytes()))
             .count()
             >= 2
     );
-    assert_carriage_parity(request, &runtime);
+    assert_canonical_parity(request, &runtime);
 }
 
 #[test]
-fn reopened_homes_restore_checkpointed_and_tail_coded_replacements() {
+fn reopened_homes_restore_checkpointed_and_tail_value_table_replacements() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
     let medium = TestDurableMedium::new();
@@ -181,7 +176,7 @@ fn reopened_homes_restore_checkpointed_and_tail_coded_replacements() {
     assert!(
         published
             .iter()
-            .filter(|artifact| is_coded(artifact.as_bytes()))
+            .filter(|artifact| is_normalized_smaller(artifact.as_bytes()))
             .count()
             >= 3
     );
@@ -191,12 +186,12 @@ fn reopened_homes_restore_checkpointed_and_tail_coded_replacements() {
             .map(Artifact::payload_digest)
             .collect::<Vec<_>>()
     };
-    // The reopen restores the checkpoint and replays a coded tail; the
+    // The reopen restores the checkpoint and replays a normalized tail; the
     // reopened Home keeps replacing the large indexed value.
     let (reopened, _) = recover(request, &medium);
     assert_eq!(digests(&exported(request, &reopened)), digests(&published));
     write(request, &reopened, entity, &authored_text(11, KIB * KIB));
     let continued = medium.committed_artifacts().unwrap().pop().unwrap();
-    assert!(is_coded(continued.as_bytes()));
+    assert!(is_normalized_smaller(continued.as_bytes()));
     Artifact::readmit(continued.as_bytes(), request).unwrap();
 }

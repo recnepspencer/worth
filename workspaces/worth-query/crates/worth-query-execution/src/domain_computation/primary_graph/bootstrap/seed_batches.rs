@@ -42,7 +42,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
         result
     }
 
-    fn commit_seed_batch_once(
+    pub(super) fn commit_seed_batch_once(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         initialization: Option<

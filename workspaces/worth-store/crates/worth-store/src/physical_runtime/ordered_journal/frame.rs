@@ -60,6 +60,7 @@ pub(super) struct JournalRecordHeader {
     pub(super) position: u64,
     pub(super) payload_sha256: CanonicalDigestId,
     pub(super) payload_bytes: u64,
+    pub(super) chunk_count: u32,
     /// Strictly descending positions, each below `position`.
     pub(super) spine: Vec<SpineEntry>,
     // Last: the actual spine storage retires before its original reservation.
@@ -72,6 +73,7 @@ impl PartialEq for JournalRecordHeader {
             && self.position == other.position
             && self.payload_sha256 == other.payload_sha256
             && self.payload_bytes == other.payload_bytes
+            && self.chunk_count == other.chunk_count
             && self.spine == other.spine
     }
 }
@@ -83,6 +85,7 @@ pub(super) enum JournalFrameDenial {
     WrongMagic,
     WrongJournal,
     Malformed,
+    #[cfg(test)]
     PayloadDigestMismatch,
 }
 
@@ -114,7 +117,8 @@ impl JournalRecordHeader {
         bytes.extend_from_slice(self.payload_sha256.bytes());
         bytes.extend_from_slice(&self.payload_bytes.to_le_bytes());
         bytes.push(self.spine.len() as u8);
-        bytes.extend_from_slice(&[0; 7]);
+        bytes.extend_from_slice(&[0; 3]);
+        bytes.extend_from_slice(&self.chunk_count.to_le_bytes());
         for entry in &self.spine {
             bytes.extend_from_slice(&entry.position.to_le_bytes());
             let (epoch, ordinal) = match entry.record {
@@ -185,14 +189,23 @@ impl JournalRecordHeader {
         let payload_sha256 = bytes[48..80].try_into().expect("fixed field");
         let payload_bytes = u64::from_le_bytes(bytes[80..88].try_into().expect("fixed field"));
         let count = usize::from(bytes[88]);
-        if position == 0 || count > MAXIMUM_SPINE_ENTRIES || bytes[89..96] != [0; 7] {
+        let chunk_count = u32::from_le_bytes(bytes[92..96].try_into().expect("fixed field"));
+        if position == 0 || count > MAXIMUM_SPINE_ENTRIES || bytes[89..92] != [0; 3] {
             return Err(JournalFrameDenial::Malformed);
         }
         let header_bytes = FIXED_HEADER_BYTES + count * SPINE_ENTRY_BYTES;
         if bytes.len() < header_bytes {
             return Err(JournalFrameDenial::Truncated);
         }
-        let total = (header_bytes as u64).checked_add(payload_bytes);
+        let stored_bytes = if chunk_count == 0 {
+            payload_bytes
+        } else {
+            if u64::from(chunk_count) > payload_bytes {
+                return Err(JournalFrameDenial::Malformed);
+            }
+            u64::from(chunk_count) * super::chunks::LOCATOR_BYTES as u64
+        };
+        let total = (header_bytes as u64).checked_add(stored_bytes);
         if total.is_none() || record_bytes.is_some_and(|bytes| total != Some(bytes)) {
             return Err(JournalFrameDenial::Malformed);
         }
@@ -238,6 +251,7 @@ impl JournalRecordHeader {
             position,
             payload_sha256: CanonicalDigestId::new(payload_sha256),
             payload_bytes,
+            chunk_count,
             spine,
         })
     }
@@ -268,6 +282,7 @@ impl JournalRecordHeader {
             position,
             payload_sha256: CanonicalDigestId::new(Sha256::digest(payload).into()),
             payload_bytes: payload.len() as u64,
+            chunk_count: 0,
             spine,
         })
     }
@@ -282,6 +297,7 @@ impl JournalRecordHeader {
             .copied()
     }
 
+    #[cfg(test)]
     pub(super) fn verify_payload(&self, payload: &[u8]) -> Result<(), JournalFrameDenial> {
         if payload.len() as u64 != self.payload_bytes
             || <[u8; 32]>::from(Sha256::digest(payload)) != *self.payload_sha256.bytes()

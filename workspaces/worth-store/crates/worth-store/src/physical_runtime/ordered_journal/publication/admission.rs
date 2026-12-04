@@ -151,7 +151,11 @@ impl OrderedJournal<'_> {
             {
                 return Err(Failure::StagedPredecessor.into());
             }
-            if let Some(position) = self.runtime.ordered_journal_state().unresolved_first(self.name) {
+            if let Some(position) = self
+                .runtime
+                .ordered_journal_state()
+                .unresolved_first(self.name)
+            {
                 return Err(Failure::Unresolved { position }.into());
             }
         }
@@ -170,7 +174,8 @@ impl OrderedJournal<'_> {
             digest,
             bytes: publication.payload.len() as u64,
         };
-        let planned = self.plan_successor(publication.position, &publication.payload, digest)?;
+        let planned =
+            self.plan_successor(publication.position, &publication.payload, digest, None)?;
         let (record, expected_generation) = match planned.successor {
             JournalSuccessor::AlreadyCommitted(entry) => {
                 return Ok(OrderedJournalPublicationStart::AlreadyCommitted(

@@ -1,7 +1,6 @@
 //! Native-section and journal-adapter audience. Home lifecycle belongs to Application.
 pub use crate::cold_source::RelationalStoreColdReadCounters;
 pub use crate::cold_source::RelationalStoreMemberSelectionDenial;
-pub use crate::journal_medium::MAXIMUM_CANONICAL_COMMIT_BYTES;
 #[cfg(debug_assertions)]
 pub use crate::physical_owner_labels::relational_physical_owner_labels;
 pub use crate::recovered_history::RelationalStoreJournalRefusal;

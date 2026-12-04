@@ -24,20 +24,19 @@ pub fn readmit_journal_commit(
         subject: RelationalStorageSubject::Envelope(entry.position),
         cause,
     };
-    let read_limit = limit.min(
-        contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_ARTIFACT_BYTES
-            as u64,
-    );
     if let Some(protection) = protection {
         // The protected owned read charges the actual record bytes, never the
         // complete bounded temporary a provider without length proof needs.
         let bytes = protection
-            .read_commit_owned_at(source, execution, entry.position, read_limit)
-            .map_err(|cause| owned_stop(cause, RelationalStorageSubject::Envelope(entry.position)))?;
+            .read_commit_owned_at(source, execution, entry.position, limit)
+            .map_err(|cause| {
+                owned_stop(cause, RelationalStorageSubject::Envelope(entry.position))
+            })?;
         let artifact = VerifiedCanonicalCommitFrame::from_owned_original(bytes, execution)
             .map_err(original_frame_stop)?;
         return artifact.readmit_indexed(entry, execution);
     }
+    let read_limit = limit.min(contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_UNDECLARED_FRAME_READ_BYTES);
     let reservation = execution
         .reserve_retained_memory(read_limit)
         .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;

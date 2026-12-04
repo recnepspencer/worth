@@ -5,7 +5,6 @@ use crate::facade::durability::{
 };
 use crate::facade::history::CommitId;
 use crate::facade::publication::PatchStreamPosition;
-use sha2::{Digest as _, Sha256};
 
 // The frame layout is the artifact's published contract, so these offsets
 // are stated independently of the encoder's own constants.
@@ -13,7 +12,6 @@ const MAGIC: std::ops::Range<usize> = 0..8;
 const VERSION: std::ops::Range<usize> = 8..10;
 const POSITION: std::ops::Range<usize> = 10..18;
 const COMMIT: std::ops::Range<usize> = 18..26;
-const DIGEST: std::ops::Range<usize> = 26..58;
 const LENGTH: std::ops::Range<usize> = 58..66;
 const PAYLOAD_START: usize = 66;
 
@@ -43,52 +41,21 @@ fn write_u64(bytes: &mut [u8], field: std::ops::Range<usize>, value: u64) {
     bytes[field].copy_from_slice(&value.to_le_bytes());
 }
 
-/// Rewrite the declared length and digest so only the intended defect
-/// remains for readmission to find.
-fn reseal(bytes: &mut [u8]) {
-    let payload_len = (bytes.len() - PAYLOAD_START) as u64;
-    write_u64(bytes, LENGTH, payload_len);
-    let mut leaves = [[0; 32]; 3];
-    crate::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(
-        &bytes[PAYLOAD_START..],
-    )
-    .frame_fields(|name, raw| {
-        let index = match name {
-            "position" => 0,
-            "canonical" => 1,
-            "original_inputs" => 2,
-            _ => panic!("fixture emits only the three v8 commitment fields"),
-        };
-        leaves[index] = <[u8; 32]>::from(Sha256::digest(raw.0));
-        Ok(())
-    })
-    .unwrap();
-    let mut digest = Sha256::new();
-    digest.update(b"worth.relational.canonical.v8\0");
-    digest.update(&bytes[POSITION]);
-    digest.update(&bytes[COMMIT]);
-    for leaf in leaves {
-        digest.update(leaf);
-    }
-    bytes[DIGEST].copy_from_slice(&digest.finalize());
-}
-
 fn rewrite_payload(frame: &[u8], fields: &[&str], nil_canonical: bool) -> Vec<u8> {
     let mut original = [None; 3];
-    crate::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(
-        &frame[PAYLOAD_START..],
-    )
-    .frame_fields(|name, raw| {
-        let index = match name {
-            "position" => 0,
-            "canonical" => 1,
-            "original_inputs" => 2,
-            _ => panic!("fixture requires the v8 source map"),
-        };
-        original[index] = Some(raw.0);
-        Ok(())
-    })
-    .unwrap();
+    let logical = logical_canonical_payload(frame);
+    crate::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(&logical)
+        .frame_fields(|name, raw| {
+            let index = match name {
+                "position" => 0,
+                "canonical" => 1,
+                "original_inputs" => 2,
+                _ => panic!("fixture requires the v8 source map"),
+            };
+            original[index] = Some(raw.0);
+            Ok(())
+        })
+        .unwrap();
     let mut output = frame[..PAYLOAD_START].to_vec();
     output.push(0x83);
     for name in fields {
@@ -106,7 +73,7 @@ fn rewrite_payload(frame: &[u8], fields: &[&str], nil_canonical: bool) -> Vec<u8
             original[index].unwrap()
         });
     }
-    reseal(&mut output);
+    reseal_canonical_commit_frame(&mut output);
     output
 }
 
@@ -125,11 +92,11 @@ fn frame_defects_refuse_before_decoding_each_with_its_own_refusal() {
     *flipped.last_mut().unwrap() ^= 0x01;
     assert!(matches!(
         refusal(&flipped, execution),
-        Refusal::Frame(FrameRefusal::DigestMismatch { .. })
+        Refusal::Frame(FrameRefusal::SealMismatch)
     ));
     assert!(matches!(
         Artifact::from_untrusted_bytes(flipped),
-        Err(FrameRefusal::DigestMismatch { .. })
+        Err(FrameRefusal::SealMismatch)
     ));
 
     let mut wrong_magic = frame.bytes.clone();
@@ -139,7 +106,7 @@ fn frame_defects_refuse_before_decoding_each_with_its_own_refusal() {
         Refusal::Frame(FrameRefusal::UnrecognizedMagic)
     ));
 
-    for unsupported_version in [1_u16, 2, 3, 4, 5, 6, 7, 9] {
+    for unsupported_version in [1_u16, 2, 3, 4, 5, 6, 7, 9, 12, 13] {
         let mut old = frame.bytes.clone();
         old[VERSION].copy_from_slice(&unsupported_version.to_le_bytes());
         assert!(matches!(
@@ -160,15 +127,14 @@ fn frame_defects_refuse_before_decoding_each_with_its_own_refusal() {
         Refusal::Frame(FrameRefusal::TruncatedHeader { available }) if available == COMMIT.end
     ));
 
-    // A MessagePack value inside the declared payload is a different defect
-    // from extra bytes outside the frame. The three original value commitments
-    // stay intact; the v8 grammar refuses the fourth value before decoding.
+    // Bytes outside the stored seal fail integrity even if claimed by the
+    // enclosing frame. Bytes past the declared length fail framing first.
     let mut payload_tail = frame.bytes.clone();
     payload_tail.push(0xc0);
     write_u64(&mut payload_tail, LENGTH, payload_len + 1);
     assert!(matches!(
         refusal(&payload_tail, execution),
-        Refusal::Frame(FrameRefusal::InvalidPayloadShape)
+        Refusal::Frame(FrameRefusal::SealMismatch)
     ));
 
     let mut trailing = frame.bytes.clone();
@@ -185,18 +151,18 @@ fn header_rewritten_with_a_recomputed_digest_disagrees_with_the_payload() {
     let execution = &ExecutionRequest::serial(&host_request);
     let frame = exported_frame(execution);
 
-    let mut moved = frame.bytes.clone();
+    let mut moved = logical_canonical_frame(&frame.bytes);
     write_u64(&mut moved, POSITION, frame.position.0 + 1);
-    reseal(&mut moved);
+    reseal_canonical_commit_frame(&mut moved);
     assert!(matches!(
         refusal(&moved, execution),
         Refusal::PositionDisagreement { header, payload }
             if header.0 == frame.position.0 + 1 && payload == frame.position
     ));
 
-    let mut renamed = frame.bytes.clone();
+    let mut renamed = logical_canonical_frame(&frame.bytes);
     write_u64(&mut renamed, COMMIT, frame.commit_id.0 + 1);
-    reseal(&mut renamed);
+    reseal_canonical_commit_frame(&mut renamed);
     assert!(matches!(
         refusal(&renamed, execution),
         Refusal::CommitIdDisagreement { header, envelope }

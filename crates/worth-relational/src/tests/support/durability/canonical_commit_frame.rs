@@ -1,78 +1,111 @@
-//! Deliberately resealed hostile frames, independently composing the current commitment.
+//! Deliberately resealed hostile v14 frames using the published table grammar.
 use sha2::{Digest, Sha256};
 
-pub(crate) fn reseal_canonical_commit_frame(bytes: &mut [u8]) {
-    assert_eq!(&bytes[..8], b"WRTHRCCA");
-    assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 14);
-    assert_ne!(bytes[66], 0xc1, "hostile fixtures reseal logical payloads");
+const POSITION: std::ops::Range<usize> = 10..18;
+const COMMIT: std::ops::Range<usize> = 18..26;
+const DIGEST: std::ops::Range<usize> = 26..58;
+const LENGTH: std::ops::Range<usize> = 58..66;
+const PAYLOAD_START: usize = 66;
+
+/// Rewrite the declared length and digest so only the intended defect
+/// remains for readmission to find.
+pub(crate) fn reseal_canonical_commit_frame(bytes: &mut Vec<u8>) {
+    let mut logical = bytes.split_off(PAYLOAD_START);
     let mut leaves = [[0; 32]; 3];
-    let mut seen = 0u8;
-    crate::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(&bytes[66..])
-        .frame_fields(|name, value| {
+    crate::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(&logical)
+        .frame_fields(|name, raw| {
             let index = match name {
                 "position" => 0,
                 "canonical" => 1,
                 "original_inputs" => 2,
-                unexpected => panic!("unexpected canonical frame field {unexpected}"),
+                _ => panic!("fixture emits only the three v8 commitment fields"),
             };
-            assert_eq!(seen & (1 << index), 0);
-            seen |= 1 << index;
-            leaves[index] = Sha256::digest(value.0).into();
+            leaves[index] = <[u8; 32]>::from(Sha256::digest(raw.0));
             Ok(())
         })
         .unwrap();
-    assert_eq!(seen, 7);
     let mut digest = Sha256::new();
     digest.update(b"worth.relational.canonical.v8\0");
-    digest.update(&bytes[10..26]);
+    digest.update(&bytes[POSITION]);
+    digest.update(&bytes[COMMIT]);
     for leaf in leaves {
         digest.update(leaf);
     }
-    bytes[26..58].copy_from_slice(&digest.finalize());
-    let length = (bytes.len() - 66) as u64;
-    bytes[58..66].copy_from_slice(&length.to_le_bytes());
+    bytes[DIGEST].copy_from_slice(&digest.finalize());
+    let tokens = table_tokens(&logical, false);
+    let logical_len = logical.len() as u64;
+    logical.clear();
+    logical.extend_from_slice(&logical_len.to_le_bytes());
+    logical.extend_from_slice(&tokens);
+    let mut seal = Sha256::new_with_prefix(b"worth.relational.canonical.value-table.v14\0");
+    seal.update(&bytes[POSITION]);
+    seal.update(&bytes[COMMIT]);
+    seal.update(&bytes[DIGEST]);
+    seal.update(&logical);
+    bytes.extend_from_slice(&seal.finalize());
+    bytes.append(&mut logical);
+    let payload_len = (bytes.len() - PAYLOAD_START) as u64;
+    bytes[LENGTH].copy_from_slice(&payload_len.to_le_bytes());
 }
 
-/// The same frame re-carried as its logical payload, ready for hostile edits.
 pub(crate) fn logical_canonical_frame(frame: &[u8]) -> Vec<u8> {
-    let mut logical = frame[..66].to_vec();
+    let mut logical = frame[..PAYLOAD_START].to_vec();
     logical.extend(logical_canonical_payload(frame));
-    reseal_canonical_commit_frame(&mut logical);
     logical
 }
 
-/// The logical payload a frame carries, expanding a coded carriage with an
-/// independent reader of its published operations grammar.
-pub(crate) fn logical_canonical_payload(frame: &[u8]) -> Vec<u8> {
-    let stored = &frame[66..];
-    if stored[0] != 0xc1 {
-        return stored.to_vec();
-    }
-    let mut rest = &stored[33..];
-    let mut logical = Vec::new();
-    loop {
-        let literal = leb128(&mut rest);
-        logical.extend_from_slice(&rest[..literal]);
-        rest = &rest[literal..];
-        let copy = leb128(&mut rest);
-        if copy == 0 {
-            assert!(rest.is_empty());
-            return logical;
+/// Prepare fixture bytes from the published table grammar. A linear search
+/// makes this independent of the production index used for declarations.
+fn table_tokens(input: &[u8], expand: bool) -> Vec<u8> {
+    use crate::durability::canonical_commit_artifact::borrowed_payload::Cursor;
+
+    let mut cursor = Cursor::for_frame(input);
+    let mut literals = Vec::<&[u8]>::new();
+    let mut output = Vec::new();
+    let mut pending = 1;
+    while pending > 0 {
+        let (token, children) = cursor.token(expand).unwrap();
+        pending = pending - 1 + children;
+        if expand && token[0] == 0xc1 {
+            let index = token[1..]
+                .iter()
+                .enumerate()
+                .map(|(group, byte)| usize::from(byte & 0x7f) << (group * 7))
+                .sum::<usize>();
+            output.extend_from_slice(literals[index]);
+        } else if children == 0 && token.len() > 6 {
+            if let Some(index) = literals.iter().position(|literal| *literal == token) {
+                assert!(!expand);
+                output.push(0xc1);
+                let mut index = index;
+                while index >= 128 {
+                    output.push((index as u8 & 0x7f) | 0x80);
+                    index >>= 7;
+                }
+                output.push(index as u8);
+            } else {
+                literals.push(token);
+                output.extend_from_slice(token);
+            }
+        } else {
+            output.extend_from_slice(token);
         }
-        let start = logical.len() - leb128(&mut rest);
-        logical.extend_from_within(start..start + copy);
     }
+    cursor.finish().unwrap();
+    output
 }
 
-fn leb128(rest: &mut &[u8]) -> usize {
-    let (mut value, mut shift) = (0usize, 0);
-    loop {
-        let byte = rest[0];
-        *rest = &rest[1..];
-        value |= usize::from(byte & 0x7f) << shift;
-        shift += 7;
-        if byte & 0x80 == 0 {
-            return value;
-        }
-    }
+pub(crate) fn logical_canonical_payload(frame: &[u8]) -> Vec<u8> {
+    assert_eq!(&frame[..8], b"WRTHRCCA");
+    assert_eq!(u16::from_le_bytes(frame[8..10].try_into().unwrap()), 14);
+    let payload = table_tokens(&frame[PAYLOAD_START + 40..], true);
+    assert_eq!(
+        u64::from_le_bytes(
+            frame[PAYLOAD_START + 32..PAYLOAD_START + 40]
+                .try_into()
+                .unwrap()
+        ),
+        payload.len() as u64
+    );
+    payload
 }

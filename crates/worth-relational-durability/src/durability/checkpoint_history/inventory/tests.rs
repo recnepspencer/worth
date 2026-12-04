@@ -13,6 +13,8 @@ fn rows() -> Vec<CanonicalCheckpointMember> {
     vec![
         CanonicalCheckpointMember {
             position: PatchStreamPosition(1),
+            parts: None,
+            parts_memory: None,
             member: RelationalDurableMemberLocator {
                 sha256: [3; 32],
                 length: 123,
@@ -20,6 +22,8 @@ fn rows() -> Vec<CanonicalCheckpointMember> {
         },
         CanonicalCheckpointMember {
             position: PatchStreamPosition(2),
+            parts: None,
+            parts_memory: None,
             member: RelationalDurableMemberLocator {
                 sha256: [4; 32],
                 length: 127,
@@ -76,10 +80,7 @@ fn canonical_inventory_clone_keeps_only_original_roster_allocation() {
         host.memory().unwrap().charged_memory_bytes(),
         bill(original.len())
     );
-    assert_eq!(
-        clone.member(PatchStreamPosition(2)),
-        Some(original[1].member)
-    );
+    assert_eq!(clone.member(PatchStreamPosition(2)), Some(&original[1]));
     drop(clone);
     assert_eq!(host.memory().unwrap().charged_memory_bytes(), 0);
 }

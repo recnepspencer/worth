@@ -160,7 +160,10 @@ fn retained_artifacts_follow_strictly_increasing_positions() {
 
 fn commitment_value_bytes(frame: &[u8]) -> u64 {
     let payload = &logical_canonical_payload(frame);
-    assert_eq!(payload[0], 0x83, "v5 has exactly three named fields");
+    assert_eq!(
+        payload[0], 0x83,
+        "the logical payload has three named fields"
+    );
     let mut cursor = std::io::Cursor::new(payload);
     cursor.set_position(1);
     let mut bytes = 0;

@@ -7,7 +7,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
     /// The phase witnesses the caller's scope around inline Relational publication.
     pub(in crate::domain_computation::primary_graph) fn publish_with_resource_support(
         mut self,
-
         phase: &super::super::WorthQueryBootstrapAdvancementPhase<'_>,
         runtime: &mut WorthQueryExecutionRuntime,
         authority: &WorthQueryExecutionInstallationAuthority,
@@ -48,11 +47,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
             ));
         }
         let selected_sources = self.take_selected_sources();
-        if selected_sources.is_some()
-            && self.rows.is_empty()
-            && self.typed_rows.entity_rows.is_empty()
-            && self.typed_rows.relation_rows.is_empty()
-        {
+        let has_pending_seed = !self.rows.is_empty()
+            || !self.typed_rows.entity_rows.is_empty()
+            || !self.typed_rows.relation_rows.is_empty();
+        if selected_sources.is_some() && !has_pending_seed {
             return Err(primary_graph_denial(
                 WorthQueryPrimaryGraphInstallationDenialKind::EmptyBootstrap,
                 "initial Source construction requires a nonempty next seed batch",
@@ -80,11 +78,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
             .primary_index_ids_ref()
             .to_vec();
         self.seed_batch_failed = true;
-        if let Some(seed) = self.program_activation_seed.take() {
+        if has_pending_seed {
+            let initialization = selected_sources
+                .as_ref()
+                .map(|selected| self.source_initialization_for(selected));
+            self.commit_seed_batch_once(execution, initialization)?;
+        } else if let Some(seed) = self.program_activation_seed.take() {
             commit_initial_program_activation(execution, &self.graph, seed)?;
         }
-        let commit_id = self.commit_final_seed_batches(execution, selected_sources.as_ref())?;
-        self.last_seed_commit_id = Some(commit_id);
+        let commit_id = self
+            .last_seed_commit_id
+            .expect("a principal seed batch was committed");
         build_identity_indexes(execution, &self.graph, commit_id, &index_ids)?;
         let binding_identity = self.graph.binding_identity().clone();
         let publication = <WorthQueryPrimaryGraphPublication as worth_query_execution_lineage::facade::ports::PrimaryGraphPublicationInternalPort>::from_parts(

@@ -55,14 +55,12 @@ pub(crate) fn placement() -> AdmittedRecordPlacementPolicy {
         .expect("the home placement admits under the default format")
 }
 
-/// The default append limit (1,024 pages, 16 MiB) would cap one canonical
-/// commit below what one Home WAL segment carries; the Home admits the
-/// Relational journal's declared commit size instead.
+/// The append budget applies to one physical batch. Large journal entries
+/// are written in several batches before their manifest is published.
 pub(crate) fn access() -> worth_store::physical_runtime::AdmittedRecordAccessPolicy {
     PhysicalRecordAccessPolicy::builder()
         .append_byte_limit(
-            RecordByteLimit::new(worth_store_relational::MAXIMUM_CANONICAL_COMMIT_BYTES)
-                .expect("nonzero canonical commit limit"),
+            RecordByteLimit::new((WAL_SEGMENT_BYTES / 2) as u32).expect("nonzero append limit"),
         )
         .admit(record_format())
         .expect("the default access policy admits")

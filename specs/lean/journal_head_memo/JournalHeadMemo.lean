@@ -1,3 +1,5 @@
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/successor.rs:62-75 sha256:e5b9eca626a4abf4278d9ca131b0bf5fbd5fca0c9f01b073757ab84533221b32
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/frame.rs:106-133 sha256:9d2a0d2c917c2205ae1ae18c68dbcd95d197d44418d4508759ae6130497f8a98
 /-
 Remembered journal head headers in ordered-journal bundle planning.
 
@@ -35,11 +37,6 @@ the court `a_bundle_framed_on_a_chained_bundle_head_keeps_every_jump_pointer`
 checks it against media.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/head_memo.rs:27-88 sha256:4d52be856474ab3bb25342657d052f79645fdc32a37f1b83b156137a529691e0
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/successor.rs:61-74 sha256:e5b9eca626a4abf4278d9ca131b0bf5fbd5fca0c9f01b073757ab84533221b32
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/publish.rs:247-265 sha256:bb39ea0bf87df82d9b3b2db937513df727cea1a8f874fad244afe258c60d5120
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/publish.rs:370-373 sha256:92aa4608f11d99cc181553db4e63ef5f438763bd7fcebda32043686ae1b0071d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/frame.rs:95-128 sha256:4b84421486c8a67806b19549b15190313a511ba7c578947a93dc65b12bc97189
 namespace JournalHeadMemo
 
 /-- Header decoded from record bytes as record `own`. -/
