@@ -32,7 +32,7 @@ unchanged, and liveness (`live`) is the same predicate in both.
     retained root below the published one, the lazy checkpoint writes exactly
     the eager checkpoint's artifacts, bytes and order;
   * `lazy_checkpoint_refuses_unlinkable_retained`: a retained generation that
-    is zero or not below the published root writes nothing (fail closed);
+    is zero or not below the published root prevents publication;
   * `stage_steps_independent_of_chain`: a commit's staging work counts its
     own data and reader frames and digests only its data frames, whatever
     the chain, roots or catalog below it;
@@ -47,7 +47,7 @@ unchanged, and liveness (`live`) is the same predicate in both.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/rebased_root/assembly.rs:41-56 sha256:616b979524b191d3b63996d4f0fcdd637a556f73939ca32a22cd511a25df7496
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/plan.rs:59-124 sha256:a41b079be333f6fcc3ce23db7698fe2028be6d0b5e43808f81b97c0862553011
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:159-233 sha256:7802aeba6640edf142e0276e8501e73827da2e7a679fe5ba5bcf56102e76294c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:195-252 sha256:f9ce4abf9370a42ad6c7882031869cc896f5db441f1cebf8e919e06f0a823547
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:199-256 sha256:f9ce4abf9370a42ad6c7882031869cc896f5db441f1cebf8e919e06f0a823547
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication/frame_writes.rs:22-48 sha256:58ce70cf566642b2fc3a98e0eee8210f7193c73127b1cda73ea9ada203e9b188
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:34-66 sha256:2d29fb66582aa8c8b829e8e531cf57d66a8860d5d2fcbdf45f358b926176f03b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:97-101 sha256:9dc0ecdc44354f791e56ec8d8f2b69fff797cd980f66a18cd707553436b9bb9e
@@ -173,6 +173,8 @@ def eagerCheckpoint (live : Nat → Bool) (retained : Nat) (chain : List Delta) 
 /-- A WAL-first commit stages only reader frames (`committed_root_frame_set`). -/
 def lazyStage (d : Delta) : List Staged := d.frames.map .reader
 
+/-- The write sequence for a completed checkpoint. Rust may already have
+written reader frames when it encounters a tail-link refusal. -/
 def lazyCheckpoint (live : Nat → Bool) (retained : Nat) (chain : List Delta) :
     Option (List Write) :=
   match chain.getLast? with
@@ -276,8 +278,8 @@ theorem checkpoint_writes_match_eager (live : Nat → Bool) (durable retained : 
       congr 1; funext d; exact flatMap_mid live d
     rw [mid, List.append_assoc]
 
-/-- Fail closed: a retained generation that is zero or not below the published
-root links nothing, and the checkpoint writes nothing. -/
+/-- A retained generation that is zero or not below the published root
+prevents the checkpoint from completing publication. -/
 theorem lazy_checkpoint_refuses_unlinkable_retained (live : Nat → Bool) (retained : Nat)
     (chain : List Delta) (last : Delta) (hl : chain.getLast? = some last)
     (hbad : retained = 0 ∨ last.gen ≤ retained) :
