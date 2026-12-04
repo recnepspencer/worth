@@ -74,7 +74,7 @@ impl SelectionReplay {
             .collect::<Vec<_>>();
         let current = result == FullVerificationDecision::Current;
         let events = &self.events;
-        println!("example : let before := replayReadmissions [] {key} {events:?}; let after := retireFamily before [⟨[({lifecycle}, {ordinal})], [{row}]⟩] {lifecycle} {entity}; after.currentEntities = {surviving:?} ∧ after.image.marks.settlements.contains ({row}, {ordinal}) = {marked} ∧ compareFamily before after {key} = {current} := by decide");
+        println!("example : let before := replayReadmissions [] {key} {events:?}; let after := retireFamily before [⟨[({lifecycle}, {ordinal})], [{row}]⟩] {lifecycle} {entity}; distinctMembers after.currentEntities = {surviving:?} ∧ after.image.marks.settlements.contains ({row}, {ordinal}) = {marked} ∧ compareFamily before after {key} = {current} := by decide");
     }
 }
 
