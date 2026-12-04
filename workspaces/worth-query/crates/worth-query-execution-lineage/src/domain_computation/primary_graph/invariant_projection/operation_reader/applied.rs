@@ -20,7 +20,7 @@ pub struct AppliedOperationProjection<Schema, Operation> {
     pub facts: DecisionReads,
     pub source_facts: RetainedSourceFacts,
     pub applied_consumptions:
-        Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+        Vec<crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     pub consumed_outputs: std::collections::BTreeMap<
         Arc<super::super::super::output_lineage::RecordedSettlementIdentity>,
         super::super::ConsumedOutputEvidence,

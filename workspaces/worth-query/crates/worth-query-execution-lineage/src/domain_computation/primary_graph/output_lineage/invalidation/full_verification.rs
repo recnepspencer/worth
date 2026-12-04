@@ -23,7 +23,7 @@ pub mod equality;
 pub mod image_fence;
 pub mod native_evidence;
 pub mod root_source;
-use crate::domain_computation::primary_graph::invariant_projection::EvidenceView;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::EvidenceView;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FullVerificationDecision {

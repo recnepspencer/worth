@@ -80,7 +80,7 @@ pub trait GraphIntegrationPort: Any + Send + Sync {
 pub struct AppliedOutputsSelection {
     pub replaced: Vec<(Option<crate::equality_type_id::EqualityTypeId>, [u8; 32])>,
     pub outputs:
-        Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+        Vec<crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
 }
 
 /// Lower lineage-side port for source-query reader access inside operation projection.

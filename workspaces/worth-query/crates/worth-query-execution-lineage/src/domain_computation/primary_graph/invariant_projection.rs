@@ -1,10 +1,9 @@
+use super::output_lineage::consumed_output::ConsumedOutputEvidence;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
+pub mod admission_denial;
 pub mod home_retirement;
 pub(crate) mod internal_port;
-pub mod output_availability_candidate;
 pub mod retention;
-pub use output_availability_candidate::ObservedOutputCandidate;
-pub mod admission_denial;
 pub use admission_denial::WorthQueryInvariantProjectionDenialKind;
 pub mod aggregate;
 pub mod aggregate_read;
@@ -12,7 +11,6 @@ pub mod component;
 pub mod graph_member;
 pub mod logical_projection;
 pub use component::WorthQueryInvariantProjectionComponent;
-pub mod consumed_output;
 pub mod entity_resident;
 #[path = "invariant_projection/field_projection.rs"]
 pub mod field_projection;
@@ -44,7 +42,6 @@ pub use relation_identity::WorthQueryInvariantRelation;
 pub mod traversal;
 pub mod walk;
 pub mod work;
-pub use consumed_output::EvidenceView;
 pub use walk::{
     WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter,
     WorthQueryInvariantProjectionWalkStep, WorthQueryRelationWalkLimit,
@@ -72,9 +69,6 @@ pub use aggregate::{
     WorthQueryInvariantAggregate, WorthQueryInvariantAggregateDenial,
     WorthQueryInvariantAggregateDenialKind,
 };
-pub use consumed_output::ConsumedOutputEvidence;
-pub use consumed_output::SelectedPendingConsumedOutput;
-pub use consumed_output::VerificationCapacityStop;
 pub use field_projection::WorthQueryRetainedSnapshotRead;
 pub use locked_reader::{
     WorthQueryApplicationInvariantProjectionReader, WorthQueryCompletedInvariantProjection,

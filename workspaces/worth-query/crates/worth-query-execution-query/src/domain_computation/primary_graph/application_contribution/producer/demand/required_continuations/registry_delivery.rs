@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::application_output_demand::HeldRequiredSuccessor;
 use crate::domain_computation::primary_graph::application_output_demand::PendingUpstream;
-use crate::domain_computation::primary_graph::invariant_projection::SelectedPendingConsumedOutput;
+use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::SelectedPendingConsumedOutput;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 /// The actual moved successor. Neither a row key nor a foreign interest grants it.

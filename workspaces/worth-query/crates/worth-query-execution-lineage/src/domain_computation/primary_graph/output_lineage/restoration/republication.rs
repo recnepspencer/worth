@@ -18,7 +18,7 @@ use super::super::SealedNativeOutputWitness;
 use super::super::WorthQueryApplicationOutputCorrespondence;
 use super::super::WorthQueryApplicationOutputLineage;
 use crate::domain_computation::primary_graph::application_attempt::CompletedHandlerFactBoundary;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 
 /// What a restoration carries over from the retained performed record it
 /// republishes. Restoring a generated output re-creates that record's exact

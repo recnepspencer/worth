@@ -1,6 +1,6 @@
 //! A prepared operation's realized upstreams, sealed by native current reads.
 use super::WorthQueryApplicationOperationInvariantProjectionSnapshot;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use worth_query_installation::facade::ApplicationSchema;
 
 /// Only an operation projection can lend these already verified inputs. The

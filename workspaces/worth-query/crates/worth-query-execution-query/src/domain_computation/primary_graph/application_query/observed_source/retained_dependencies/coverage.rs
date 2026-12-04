@@ -29,10 +29,13 @@ impl RetainedQuerySource {
 pub fn coverage_stop(stop: QueryCoverageStop) -> WorthQueryRequiredSetCurrentnessDenial {
     match stop {
         QueryCoverageStop::Allocation(cause) => storage(cause),
-        QueryCoverageStop::Verification(stop) => crate::domain_computation::primary_graph::output_reuse::verification_denial(
-            crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_verification_stop(stop),
-            "original query read registration",
-        ).into(),
+        QueryCoverageStop::Verification(stop) => {
+            crate::domain_computation::primary_graph::output_reuse::verification_denial(
+                worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop),
+                "original query read registration",
+            )
+            .into()
+        }
         QueryCoverageStop::Native(stop) => retained_fact_denial(
             preflight_stop(stop),
             "original query continuity unavailable",

@@ -31,6 +31,23 @@ pub struct WorthQueryDecisionScopeWitness {
     scope: WorthQueryOperationScopeEntityBinding,
 }
 
+/// Describes the scope carried by an admitted operation.
+pub fn describe_admitted_scope(
+    runtime_authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
+    binding_identity: &ApplicationSchemaBindingIdentity,
+    operation_authority_identity: &str,
+    principal: worth_relational::facade::identity::EntityId,
+    scope: worth_relational::facade::identity::EntityId,
+) -> WorthQueryOperationScopeBinding {
+    WorthQueryOperationScopeBinding {
+        runtime_authority: runtime_authority.as_u64(),
+        binding_identity: binding_identity.clone(),
+        operation_authority_identity: Arc::from(operation_authority_identity),
+        principal: WorthQueryOperationScopeEntityBinding::from_entity(principal),
+        scope: WorthQueryOperationScopeEntityBinding::from_entity(scope),
+    }
+}
+
 impl WorthQueryOperationScopeBinding {
     pub fn decision_reuse_witness(
         &self,
@@ -42,22 +59,6 @@ impl WorthQueryOperationScopeBinding {
             operation_authority_identity,
             principal: self.principal,
             scope: self.scope,
-        }
-    }
-
-    pub(crate) fn mint(
-        runtime_authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
-        binding_identity: &ApplicationSchemaBindingIdentity,
-        operation_authority_identity: &str,
-        principal: worth_relational::facade::identity::EntityId,
-        scope: worth_relational::facade::identity::EntityId,
-    ) -> Self {
-        Self {
-            runtime_authority: runtime_authority.as_u64(),
-            binding_identity: binding_identity.clone(),
-            operation_authority_identity: Arc::from(operation_authority_identity),
-            principal: WorthQueryOperationScopeEntityBinding::from_entity(principal),
-            scope: WorthQueryOperationScopeEntityBinding::from_entity(scope),
         }
     }
 
@@ -114,4 +115,4 @@ impl WorthQueryOperationScopeBinding {
 mod court_doors_for_test;
 #[cfg(test)]
 #[path = "operation_scope_binding_inline_type_budget.rs"]
-pub mod inline_type_budget;
+pub(crate) mod inline_type_budget;

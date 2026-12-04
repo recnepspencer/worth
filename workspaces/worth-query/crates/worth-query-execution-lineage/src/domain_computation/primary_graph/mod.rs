@@ -174,7 +174,7 @@ pub use worth_query_execution_foundation::facade::primary_graph::{
 pub use worth_query_execution_layout::facade::schema_layout;
 pub use worth_query_execution_runtime::facade::basis_identities::WorthQueryApplicationBasisIdentity;
 
-pub use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+pub use request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 
 pub use aggregate_identity::*;
 pub use application_attempt::*;

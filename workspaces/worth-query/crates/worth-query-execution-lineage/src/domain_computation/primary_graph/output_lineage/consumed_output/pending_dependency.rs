@@ -6,7 +6,6 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
-use super::verification::map_admission_stop as admission_stop;
 use super::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::ConsumedOutputCurrentness;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
@@ -26,7 +25,7 @@ pub struct SelectedPendingConsumedOutput<'selected> {
 }
 
 impl<'selected> SelectedPendingConsumedOutput<'selected> {
-    pub fn matches_output_witness(
+    pub(crate) fn matches_output_witness(
         &self,
         witness: &crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness,
     ) -> Result<bool, worth_relational::facade::mvcc::CompanionPreflightStop> {
@@ -95,7 +94,7 @@ impl ConsumedOutputEvidence {
     /// Select one immediate consumed edge whose actor mark requires its own
     /// progression. Its own Ready proof may then select a further upstream
     /// edge; skipping that intermediate record would miss its output cutoff.
-    pub fn select_exact_pending_dependency<'selected>(
+    pub(crate) fn select_exact_pending_dependency<'selected>(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         roots: &Arc<[Self]>,
         owner: &SourceInvalidationOwner,
@@ -129,7 +128,9 @@ impl ConsumedOutputEvidence {
             }
             let current = owner
                 .consumed_output_currentness(selected, evidence.identity())
-                .map_err(admission_stop)?;
+                .map_err(
+                    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from,
+                )?;
             let pending = match current {
                 ConsumedOutputCurrentness::Direct(
                     SourceSettlementCurrentness::Dirty(_)

@@ -42,15 +42,15 @@ pub struct CompletedPublication {
 pub(super) trait ObservedOutputCandidateBacking: Send + Sync {
     fn as_candidate(
         &self,
-    ) -> &crate::domain_computation::primary_graph::invariant_projection::ObservedOutputCandidate;
+    ) -> &crate::domain_computation::primary_graph::output_lineage::output_availability_candidate::ObservedOutputCandidate;
 }
 
 impl ObservedOutputCandidateBacking
-    for crate::domain_computation::primary_graph::invariant_projection::ObservedOutputCandidate
+    for crate::domain_computation::primary_graph::output_lineage::output_availability_candidate::ObservedOutputCandidate
 {
     fn as_candidate(
         &self,
-    ) -> &crate::domain_computation::primary_graph::invariant_projection::ObservedOutputCandidate
+    ) -> &crate::domain_computation::primary_graph::output_lineage::output_availability_candidate::ObservedOutputCandidate
     {
         self
     }

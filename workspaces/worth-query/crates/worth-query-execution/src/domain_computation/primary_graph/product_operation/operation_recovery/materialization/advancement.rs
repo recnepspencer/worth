@@ -4,13 +4,12 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationDenial as PublicationDenial,
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
-use crate::domain_computation::execution_runtime::product_world::{
-    OwnerCleanupRetirements, ProductPublicationBindingPrimaryExt,
-};
+use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
 use crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_lineage::facade::domain_computation::product_publication::settled_adoption::prepare_settled_adoption;
 
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
@@ -159,7 +158,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             };
             return Err(failure(stage, operation, world));
         }
-        let prepared = match binding.prepare_settled_relational_adoption(&unpublished, request) {
+        let prepared = match prepare_settled_adoption(&unpublished, &binding, request) {
             Ok(prepared) => prepared,
             Err(denial) => {
                 return Err(failure(

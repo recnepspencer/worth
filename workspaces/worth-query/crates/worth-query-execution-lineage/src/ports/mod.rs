@@ -11,8 +11,8 @@ mod reader_and_decision_internal_port;
 pub use commit_receipt_internal_port::{
     CleanupRequiredInternalPort, CommitAuthorityMintInternalPort,
     CommitOutcomeIdentityInternalPort, CommitReceiptInternalPort, IdempotencyBindingInternalPort,
-    OperationScopeBindingInternalPort, PrimaryGraphCommitEvidenceInternalPort,
-    PrimaryGraphCommitEvidenceParts, RecoveredCommitReceiptInternalPort,
+    PrimaryGraphCommitEvidenceInternalPort, PrimaryGraphCommitEvidenceParts,
+    RecoveredCommitReceiptInternalPort,
 };
 pub use invariant_and_source_internal_port::{
     BoundSourceExpectationInternalPort, InvariantMutationTargetInternalPort,

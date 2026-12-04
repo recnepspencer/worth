@@ -1,5 +1,5 @@
 //! A freshly performed consumer restores missing derived upstream rows.
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ enum Visit<'a> {
 }
 
 impl ConsumedOutputEvidence {
-    pub fn establish_missing(
+    pub(crate) fn establish_missing(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         owner: &SourceInvalidationOwner,
         roots: &[ConsumedOutputEvidence],
@@ -28,7 +28,7 @@ impl ConsumedOutputEvidence {
             .map_err(PublicationRecoveryStop::reason)
     }
 
-    pub fn recover_missing(
+    pub(crate) fn recover_missing(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         owner: &SourceInvalidationOwner,
         roots: &[ConsumedOutputEvidence],

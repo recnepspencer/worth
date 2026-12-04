@@ -62,7 +62,7 @@ pub fn prepared_context(
     contract: Option<worth_query_execution_contracts::facade::WorthQueryProducerInputReuseContract>,
     key: [u8; 32],
     principal: impl FnOnce() -> crate::domain_computation::primary_graph::freshness::WorthQueryPrincipalReuseWitness,
-    scope: impl FnOnce() -> crate::domain_computation::authorization::WorthQueryDecisionScopeWitness,
+    scope: impl FnOnce() -> worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryDecisionScopeWitness,
 ) -> Option<crate::domain_computation::primary_graph::output_lineage::PreparedDecisionReuseContext>
 {
     let contract = contract.filter(|contract| {

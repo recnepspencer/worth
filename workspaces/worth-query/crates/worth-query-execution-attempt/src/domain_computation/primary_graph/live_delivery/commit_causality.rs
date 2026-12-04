@@ -1,4 +1,4 @@
-use super::WorthQueryPrimaryGraphProvider;
+use super::super::provider::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch;
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 
@@ -53,4 +53,4 @@ impl WorthQueryPrimaryGraphProvider {
     }
 }
 
-pub mod court_doors_for_test;
+mod court_doors_for_test;

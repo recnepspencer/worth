@@ -1,7 +1,6 @@
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::provider::session_commit::provider_failure;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphApplicationAttempt;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
@@ -9,6 +8,7 @@ use crate::domain_computation::WorthQueryProviderSessionCommitStop;
 use crate::domain_computation::WorthQueryProviderSessionProtocolStage;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
+use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 
 pub(super) struct VerifiedConsumedOutputPublication {
     pub(super) required_prerequisites:

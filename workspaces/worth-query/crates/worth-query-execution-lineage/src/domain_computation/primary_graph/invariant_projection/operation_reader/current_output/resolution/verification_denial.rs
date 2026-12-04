@@ -44,13 +44,16 @@ pub fn from_stop(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop;
+
     use worth_relational::facade::mvcc::CompanionPreflightStop;
 
     #[test]
     fn a_full_ledger_reports_capacity_to_the_handler_not_output_unavailable() {
         let stop = CompanionPreflightStop::PreparationMemoryCounterOverflow;
-        let denied = from_stop(map_admission_stop(stop), "consumed-family");
+        let denied = from_stop(
+            worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from(stop),
+            "consumed-family",
+        );
         assert_eq!(
             denied.kind(),
             WorthQueryCurrentOutputDenialKind::RetentionCapacityExhausted

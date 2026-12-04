@@ -1,13 +1,12 @@
 //! Exact per-cue result for a required-work wave on one selected Product.
 
+use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::SelectedPendingConsumedOutput;
+
 use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use std::sync::Arc;
 use worth_query_installation::facade::ApplicationSchema;
 
-use crate::domain_computation::primary_graph::{
-    application_output_demand::WorthQueryOutputDemandSettlement,
-    invariant_projection::SelectedPendingConsumedOutput,
-};
+use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandSettlement;
 
 /// The exact Ready cue may be certified or may publish a real required
 /// successor. Fresh carries its move-only typed demand/interest custody.

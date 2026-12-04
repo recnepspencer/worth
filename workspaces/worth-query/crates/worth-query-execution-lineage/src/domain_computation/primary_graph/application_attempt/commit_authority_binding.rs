@@ -7,8 +7,8 @@ use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::any::Any;
 use std::sync::Arc;
 
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use worth_query_installation::facade::WorthQueryInstalledAftermathContract;
 
 use super::WorthQueryApplicationIdempotencyBinding;

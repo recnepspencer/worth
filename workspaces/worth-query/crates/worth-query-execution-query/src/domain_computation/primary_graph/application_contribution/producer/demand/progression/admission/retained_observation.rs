@@ -23,7 +23,6 @@ use super::*;
 use crate::basis::WorthQueryProductBranchReadIdentity;
 use crate::domain_computation::execution_runtime::WorthQueryOutputDemandLimits;
 use crate::domain_computation::primary_graph::application_output_demand::DemandAdmissionKind;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSourceIdentity;
 use crate::domain_computation::primary_graph::output_reuse::require_installed_output_dependencies;
 use crate::domain_computation::primary_graph::{
@@ -34,6 +33,7 @@ use crate::domain_computation::primary_graph::{
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding;
+use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where

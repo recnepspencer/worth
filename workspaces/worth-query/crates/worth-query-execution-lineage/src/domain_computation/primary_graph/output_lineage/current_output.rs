@@ -2,7 +2,7 @@ pub mod observation_reader;
 
 pub mod retained_candidates;
 
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -34,7 +34,7 @@ pub struct RetainedOutputCurrentnessRead {
 impl WorthQueryApplicationOutputLineage {
     pub fn producer_head<Binding: 'static>(
         &self,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         source_partition_identity: [u8; 32],
         execution: &worth_execution::ExecutionRequest<'_, '_>,

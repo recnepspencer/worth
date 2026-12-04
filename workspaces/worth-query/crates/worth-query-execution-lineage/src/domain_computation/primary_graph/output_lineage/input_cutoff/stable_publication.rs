@@ -20,7 +20,7 @@ use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::RetainedInputCutoffCandidate;
 use super::VerifiedInputCutoff;
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 
 use crate::domain_computation::primary_graph::output_lineage::prepared_slot::denial;
 use crate::domain_computation::primary_graph::output_lineage::ProductCoordinate;
@@ -74,8 +74,8 @@ impl PreparedStableLineagePublication<'_, '_> {
 
     pub fn consumed_outputs(
         &self,
-    ) -> &[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]
-    {
+    ) -> &[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]
+{
         &self.recorded.consumed_outputs
     }
 }

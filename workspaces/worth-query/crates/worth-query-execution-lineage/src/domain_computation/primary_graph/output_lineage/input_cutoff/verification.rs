@@ -23,7 +23,7 @@ use crate::domain_computation::primary_graph::application_attempt::PreparedDecis
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
 use crate::domain_computation::primary_graph::application_contribution::MatchedRequiredPredecessors;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;

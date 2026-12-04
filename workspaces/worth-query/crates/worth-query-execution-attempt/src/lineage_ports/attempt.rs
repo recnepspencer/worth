@@ -29,7 +29,7 @@ impl ApplicationAttemptPort for WorthQueryPrimaryGraphApplicationAttempt {
 
     fn operation_scope(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding {
+    ) -> &worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding{
         self.affinity().operation_scope()
     }
 
@@ -66,8 +66,8 @@ impl ApplicationAttemptPort for WorthQueryPrimaryGraphApplicationAttempt {
 
     fn retain_consumed_outputs(
         &self,
-    ) -> Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>
-    {
+    ) -> Arc<[worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>
+{
         self.retain_consumed_outputs()
     }
 
@@ -224,7 +224,7 @@ impl<Schema, Operation, Input, Scope> AdmittedOperationPort
 
     fn operation_scope_binding(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding {
+    ) -> &worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding{
         self.operation_scope_binding()
     }
 

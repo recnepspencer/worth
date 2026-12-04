@@ -191,3 +191,31 @@ impl SourceInvalidationOwner {
 }
 
 mod court_doors_for_test;
+
+impl From<SettlementVerificationStop>
+    for worth_query_execution_contracts::facade::ConsumedOutputVerificationStop
+{
+    fn from(stop: SettlementVerificationStop) -> Self {
+        match stop {
+            SettlementVerificationStop::SourceRead(
+                WorthQuerySourceCurrentnessFailure::ManagedIndex(cause),
+            ) => Self::ManagedIndex(cause),
+            SettlementVerificationStop::SourceRead(
+                WorthQuerySourceCurrentnessFailure::OutputObservation(stop),
+            ) => stop,
+            SettlementVerificationStop::SourceRead(
+                WorthQuerySourceCurrentnessFailure::Execution(cause),
+            ) => Self::Execution(cause),
+            SettlementVerificationStop::Admission(stop) => Self::from(stop),
+            SettlementVerificationStop::SourceRead(
+                WorthQuerySourceCurrentnessFailure::WorkBudgetExceeded,
+            ) => Self::WorkExhausted,
+            SettlementVerificationStop::SourceRead(
+                WorthQuerySourceCurrentnessFailure::Unavailable,
+            )
+            | SettlementVerificationStop::Alignment => Self::Unavailable,
+            SettlementVerificationStop::PendingUpstream => Self::PendingUpstream,
+            SettlementVerificationStop::Edit(stop) => Self::RetryCurrentness(stop),
+        }
+    }
+}

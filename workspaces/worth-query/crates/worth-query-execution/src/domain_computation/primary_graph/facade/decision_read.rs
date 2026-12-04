@@ -4,8 +4,7 @@ pub use super::super::aggregate_identity::{
 };
 pub use super::super::invariant_projection::{
     BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation, NameOwnerOf,
-    PersistentNameReadVeto, VerificationCapacityStop,
-    WorthQueryApplicationInvariantProjectionAuthority,
+    PersistentNameReadVeto, WorthQueryApplicationInvariantProjectionAuthority,
     WorthQueryApplicationInvariantProjectionReader,
     WorthQueryApplicationInvariantProjectionSnapshot,
     WorthQueryApplicationOperationInvariantProjectionReader,
@@ -33,3 +32,4 @@ pub use super::super::invariant_projection::{
     WorthQueryObservedOutputAvailability, WorthQueryOutputAvailabilityDenial,
     WorthQueryOutputAvailabilityState,
 };
+pub use worth_query_execution_contracts::facade::VerificationCapacityStop;

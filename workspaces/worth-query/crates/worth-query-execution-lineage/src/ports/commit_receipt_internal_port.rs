@@ -8,7 +8,7 @@ use std::sync::Arc;
 use worth_proof::QueryReadmitted;
 
 use crate::domain_computation::application_aftermath::WorthQueryExternalEffectDispatch;
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::application_attempt::compare_and_commit::cleanup_required::WorthQueryApplicationCleanupRequired;
 use crate::domain_computation::primary_graph::application_attempt::{
@@ -261,34 +261,6 @@ pub trait IdempotencyBindingInternalPort: Sized {
 impl IdempotencyBindingInternalPort for WorthQueryApplicationIdempotencyBinding {
     fn from_identities(key_identity: [u8; 32], intent_identity: [u8; 32]) -> Self {
         Self::new(key_identity, intent_identity)
-    }
-}
-
-pub trait OperationScopeBindingInternalPort: Sized {
-    fn mint(
-        runtime_authority: WorthQueryRuntimeAuthorityIdentity,
-        binding_identity: &worth_query_installation::facade::ApplicationSchemaBindingIdentity,
-        operation_authority_identity: &str,
-        principal: worth_relational::facade::identity::EntityId,
-        scope: worth_relational::facade::identity::EntityId,
-    ) -> Self;
-}
-
-impl OperationScopeBindingInternalPort for WorthQueryOperationScopeBinding {
-    fn mint(
-        runtime_authority: WorthQueryRuntimeAuthorityIdentity,
-        binding_identity: &worth_query_installation::facade::ApplicationSchemaBindingIdentity,
-        operation_authority_identity: &str,
-        principal: worth_relational::facade::identity::EntityId,
-        scope: worth_relational::facade::identity::EntityId,
-    ) -> Self {
-        Self::mint(
-            runtime_authority,
-            binding_identity,
-            operation_authority_identity,
-            principal,
-            scope,
-        )
     }
 }
 

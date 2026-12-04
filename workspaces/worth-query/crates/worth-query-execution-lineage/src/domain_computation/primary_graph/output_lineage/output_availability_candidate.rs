@@ -1,11 +1,11 @@
 //! Native non-driving assessment of one actual selected publication.
-use super::consumed_output::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::WorthQueryCurrentOutputCandidate;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 use std::sync::Arc;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification as ResultMeaning;
 use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
-pub mod dependencies;
+mod dependencies;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
@@ -57,7 +57,7 @@ impl ObservedOutputCandidate {
             dependencies,
         }))
     }
-    pub fn posting_facts(
+    pub(crate) fn posting_facts(
         &self,
     ) -> impl Iterator<Item = &crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact>
     {
@@ -67,7 +67,7 @@ impl ObservedOutputCandidate {
     pub fn expected(&self) -> ObservedOutputPosture {
         self.expected
     }
-    pub fn remains_in(
+    pub(crate) fn remains_in(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         owner: &SourceInvalidationOwner,
@@ -105,7 +105,9 @@ impl ObservedOutputCandidate {
             .get()
             .expect("checked sealed witness")
             .roles_remain_present_in(runtime, snapshot, execution)
-            .map_err(super::consumed_output::map_admission_stop)?
+            .map_err(
+                worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::from,
+            )?
         {
             return Err(Stop::Unavailable);
         }

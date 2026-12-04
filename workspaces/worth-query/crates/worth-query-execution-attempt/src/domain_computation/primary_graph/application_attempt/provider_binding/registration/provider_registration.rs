@@ -57,7 +57,7 @@ pub struct WorthQueryPrimaryGraphApplicationAttempt {
     producer_required_invariants:
         &'static [crate::domain_computation::primary_graph::WorthQueryProducerInvariantRequirement],
     source_fact_rebase: Option<crate::domain_computation::primary_graph::provider::PreparedSourceFactRebase>,
-    consumed_outputs: std::sync::Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>,
+    consumed_outputs: std::sync::Arc<[worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
 }
 
 impl WorthQueryPrimaryGraphApplicationAttempt {
@@ -113,16 +113,16 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
     }
     pub fn consumed_outputs(
         &self,
-    ) -> &[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]
-    {
+    ) -> &[worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]
+{
         &self.consumed_outputs
     }
 
     pub fn retain_consumed_outputs(
         &self,
     ) -> std::sync::Arc<
-        [crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence],
-    > {
+        [worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence],
+    >{
         std::sync::Arc::clone(&self.consumed_outputs)
     }
 

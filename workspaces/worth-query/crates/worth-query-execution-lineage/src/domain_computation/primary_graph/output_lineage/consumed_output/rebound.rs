@@ -3,7 +3,7 @@ use super::*;
 use crate::domain_computation::primary_graph::output_lineage::BoundCurrentAcceptedOutput;
 
 impl ConsumedOutputEvidence {
-    pub fn retain_bound(
+    pub(crate) fn retain_bound(
         bound: BoundCurrentAcceptedOutput<'_>,
     ) -> Result<Self, ConsumedOutputVerificationStop> {
         let facts = bound.consumed_facts();
@@ -23,7 +23,7 @@ impl ConsumedOutputEvidence {
         ))
     }
 
-    pub fn matches_output_witness(
+    pub(crate) fn matches_output_witness(
         &self,
         witness: &SealedNativeOutputWitness,
     ) -> Result<bool, worth_relational::facade::mvcc::CompanionPreflightStop> {

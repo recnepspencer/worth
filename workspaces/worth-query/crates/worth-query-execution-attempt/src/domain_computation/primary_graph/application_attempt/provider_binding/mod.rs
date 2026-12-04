@@ -30,7 +30,7 @@ pub struct WorthQueryPreparedApplicationProviderAttempt {
     facts: FactPayload,
     application_projection: Option<std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::CompletedFactProjection>>,
     original_read: Option<std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::CompletedOriginalRead>>,
-    consumed_outputs: Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+    consumed_outputs: Vec<worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     effects: effect_accumulator::WorthQueryRegisteredProviderEffects,
     preimage_demand: Option<InstalledPreImageDemand>,
     conditional_definition:
@@ -177,7 +177,7 @@ pub fn prepare_provider_attempt<'layout>(
         >,
     >,
     consumed_outputs: Vec<
-        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence,
+        worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence,
     >,
     effects: Vec<WorthQueryApplicationRealizedEffect>,
     preimage_demand: Option<InstalledPreImageDemand>,

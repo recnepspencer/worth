@@ -1,13 +1,13 @@
 //! One retained correspondence; later restoration facts share its stable cell.
 
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
+
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{
     RecordedSettlementIdentity, RecordedSourceIdentity, WorthQueryApplicationOutputCorrespondence,
 };
-use crate::domain_computation::primary_graph::{
-    application_attempt::CompletedHandlerFactBoundary, invariant_projection::ConsumedOutputEvidence,
-};
+use crate::domain_computation::primary_graph::application_attempt::CompletedHandlerFactBoundary;
 use worth_query_execution_contracts::facade::FullVerificationReason;
 
 pub struct RecordedOutput {

@@ -3,7 +3,7 @@ use super::super::certified_correspondence::{
     CertifiedFamilySelection, CertifiedOutputCorrespondence,
 };
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::ProductCoordinate;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;

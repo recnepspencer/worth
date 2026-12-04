@@ -14,7 +14,6 @@ pub mod decision_facts {
 pub use decision_facts::SourceReadSupportCurrentnessStop;
 pub mod home_incarnation;
 pub mod lowering;
-pub mod operation_scope_binding;
 pub mod subject_reach_cache;
 
 pub use crate::domain_computation::runtime_time::{
@@ -23,9 +22,6 @@ pub use crate::domain_computation::runtime_time::{
 pub use bridge_binding::bridge_authorization_binding_identity;
 pub use capability_registry::WorthQueryCapabilityPlanCompilationEvidence;
 pub use home_incarnation::refuse_stale_home_authority;
-pub use operation_scope_binding::{
-    WorthQueryDecisionScopeWitness, WorthQueryOperationScopeBinding,
-};
 pub use worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity;
 
 pub fn authorization_denial(

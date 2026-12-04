@@ -57,7 +57,7 @@ struct DemandDenialEvidence {
     requested_output:
         Option<crate::domain_computation::primary_graph::output_lineage::pending_output_read::RequestedOutputRead>,
     capacity_stop: Option<
-        crate::domain_computation::primary_graph::invariant_projection::VerificationCapacityStop,
+        worth_query_execution_contracts::facade::VerificationCapacityStop,
     >,
     retirement: Option<std::sync::Arc<worth_relational::facade::publication::PublicationError>>,
 }
@@ -180,9 +180,7 @@ impl WorthQueryOutputDemandDenial {
     /// that owner's typed amounts. The denial kind and posture are unchanged.
     pub fn with_capacity_stop(
         mut self,
-        stop: Option<
-            crate::domain_computation::primary_graph::invariant_projection::VerificationCapacityStop,
-        >,
+        stop: Option<worth_query_execution_contracts::facade::VerificationCapacityStop>,
     ) -> Self {
         if let Some(stop) = stop {
             self.evidence_mut().capacity_stop = Some(stop);
@@ -201,7 +199,7 @@ impl WorthQueryOutputDemandDenial {
     /// Diagnostic data grants no admission, currentness, retry or cleanup.
     pub fn output_verification_capacity_stop(
         &self,
-    ) -> Option<crate::domain_computation::primary_graph::VerificationCapacityStop> {
+    ) -> Option<worth_query_execution_contracts::facade::VerificationCapacityStop> {
         self.evidence
             .as_ref()
             .and_then(|evidence| evidence.capacity_stop)

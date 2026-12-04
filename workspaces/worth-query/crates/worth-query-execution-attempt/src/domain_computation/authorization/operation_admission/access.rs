@@ -1,5 +1,6 @@
 //! Accessors and current-authority revalidation for admitted operations.
 
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use std::sync::Arc;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
@@ -11,8 +12,7 @@ use worth_relational::facade::authorization::RelationalAuthorizationObservationC
 
 use super::WorthQueryAdmittedOperation;
 use crate::domain_computation::authorization::{
-    WorthQueryOperationScopeBinding, WorthQueryRetainedAuthorizationDecisionFacts,
-    WorthQueryRetainedCapabilityAuthorization,
+    WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryRetainedCapabilityAuthorization,
 };
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;

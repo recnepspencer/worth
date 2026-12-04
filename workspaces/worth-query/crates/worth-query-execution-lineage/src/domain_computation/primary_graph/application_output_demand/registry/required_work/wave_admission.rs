@@ -32,7 +32,7 @@ impl WorthQueryOutputDemandRegistry {
     pub fn admit_current_outputs<'a>(
         &self,
         (runtime, root): (u64, u64),
-        consumed: impl Iterator<Item = &'a crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+        consumed: impl Iterator<Item = &'a crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     ) -> Result<PreparedRequiredInputs, WorthQueryOutputDemandDenial> {
         let state = self
             .state

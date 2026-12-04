@@ -17,7 +17,7 @@ pub(crate) struct CompleteReadSetCore {
         crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry,
     >,
     pub(crate) consumed_outputs:
-        Vec<super::super::super::invariant_projection::ConsumedOutputEvidence>,
+        Vec<worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     /// The facts the owner calls read, when the handler ran one partitioned
     /// computation.
     pub(crate) computation_facts: Option<SealedComputationFacts>,

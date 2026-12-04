@@ -1,9 +1,10 @@
 //! Fresh authority for a completed native chain, not a birth or revived instance.
+
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use super::super::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::{
     domain_computation::{
-        authorization::WorthQueryOperationScopeBinding,
         primary_graph::workflow::{
             definition::CompiledWorkflowDefinition, instance::WorkflowLineageCarry,
         },

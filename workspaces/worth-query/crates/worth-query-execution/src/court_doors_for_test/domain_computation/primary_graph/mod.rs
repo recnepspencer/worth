@@ -203,7 +203,7 @@ pub mod output_lineage {
 
             pub use crate::domain_computation::primary_graph::output_lineage::required_settlement::current_accepted::CurrentAcceptedOutput;
 
-            pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::SelectedPendingConsumedOutput;
+            pub use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::SelectedPendingConsumedOutput;
         }
         pub use crate::domain_computation::primary_graph::output_lineage::required_settlement::AcceptedCurrentCandidate;
         pub use crate::domain_computation::primary_graph::output_lineage::required_settlement::RequiredSettlementStop;

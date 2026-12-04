@@ -33,7 +33,7 @@ pub struct WorthQueryApplicationAttemptRegistration<'a>
     producer_required_invariants:
         &'static [crate::domain_computation::primary_graph::WorthQueryProducerInvariantRequirement],
     source_fact_rebase: crate::domain_computation::primary_graph::provider::PreparedSourceFactRebase,
-    consumed_outputs: Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+    consumed_outputs: Vec<worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
 }
 
 /// Proves that the effect owner consumed a completed provider attempt before

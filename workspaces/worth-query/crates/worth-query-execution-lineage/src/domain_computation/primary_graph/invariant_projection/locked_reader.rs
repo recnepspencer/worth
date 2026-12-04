@@ -83,7 +83,7 @@ pub struct WorthQueryApplicationInvariantProjectionReader<'runtime, Schema> {
             'runtime,
             'runtime,
         >,
-    pub(crate) applied_consumptions: Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+    pub(crate) applied_consumptions: Vec<crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     pub(crate) consumed_outputs: BTreeMap<
         Arc<super::super::output_lineage::RecordedSettlementIdentity>,
         super::ConsumedOutputEvidence,

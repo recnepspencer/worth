@@ -11,7 +11,7 @@ pub trait ApplicationAttemptPort: Any + Send {
     ) -> crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
     fn operation_scope(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+    ) -> &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
     fn product_publication(
         &self,
     ) -> &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding;
@@ -27,7 +27,7 @@ pub trait ApplicationAttemptPort: Any + Send {
     ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     fn retain_consumed_outputs(
         &self,
-    ) -> Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>;
+    ) -> Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>;
     fn runtime_authority(&self) -> u64;
     fn schema_binding(&self)
         -> &worth_query_installation::facade::ApplicationSchemaBindingIdentity;
@@ -106,7 +106,7 @@ pub trait AdmittedOperationPort {
     ) -> Option<&crate::domain_computation::primary_graph::application_query::ObservedQueryExpressionContext>;
     fn operation_scope_binding(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+    ) -> &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
     fn scope_entity_id(&self) -> worth_relational::facade::identity::EntityId;
     fn scope_entity_kind(&self) -> worth_relational::facade::identity::KindId;
     fn scope_entity_name(&self) -> &str;
@@ -191,7 +191,7 @@ impl<T: AdmittedOperationPort + ?Sized> AdmittedOperationPort for Box<T> {
     }
     fn operation_scope_binding(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding {
+    ) -> &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding{
         (**self).operation_scope_binding()
     }
     fn scope_entity_id(&self) -> worth_relational::facade::identity::EntityId {

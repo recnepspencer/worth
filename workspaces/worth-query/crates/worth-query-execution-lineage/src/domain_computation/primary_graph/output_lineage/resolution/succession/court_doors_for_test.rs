@@ -6,7 +6,7 @@ impl WorthQueryApplicationOutputLineage {
     pub fn resolve_binding_succession_for_test<Preserve: 'static, Create: 'static>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
         partition: [u8; 32],

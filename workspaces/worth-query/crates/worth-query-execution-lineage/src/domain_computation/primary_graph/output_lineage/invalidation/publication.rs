@@ -19,7 +19,7 @@ use worth_query_execution_contracts::facade::SettlementRegistrationStop;
 /// is created empty here and never shared while it grows.
 pub fn collect_consumed_output_upstream<'a>(
     consumed_outputs: impl IntoIterator<
-        Item = &'a crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence,
+        Item = &'a crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence,
     >,
 ) -> Result<im::OrdSet<Arc<RecordedSettlementIdentity>>, CompanionPreflightStop> {
     let mut upstream = im::OrdSet::new();
@@ -40,7 +40,7 @@ impl super::super::PreparedOutputLineageSlot {
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
         application: &mut WorthQueryPrimaryGraphCommittedApplication,
-        consumed: Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>,
+        consumed: Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
         prerequisites: Option<crate::domain_computation::primary_graph::application_output_demand::PreparedPrerequisiteClaims>,
     ) {
         let recorded = self.record(application, Arc::clone(&consumed));
@@ -95,7 +95,7 @@ fn register_completed(
     application: &WorthQueryPrimaryGraphCommittedApplication,
     computation_source: super::super::ComputationSourceEvidence,
     computation: Option<super::ComputationRegistration>,
-    consumed_outputs: &[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence],
+    consumed_outputs: &[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence],
     runtime: &RelationalRuntime,
     snapshot: &SnapshotHandle,
     identity: Arc<RecordedSettlementIdentity>,
@@ -120,7 +120,7 @@ fn register_completed(
     // A publication may have evicted its full index. The consumed Native
     // evidence remains authoritative: compare it after the effect, then
     // establish its missing rows upstream-first before posting this consumer.
-    crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence::establish_missing(execution, owner, consumed_outputs, runtime, snapshot, &read_basis)?;
+    crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence::establish_missing(execution, owner, consumed_outputs, runtime, snapshot, &read_basis)?;
     let stale_at_read_basis = own_effect_stale_ordinals(application).map_err(stopped)?;
     owner
         .register_completed_settlement(
@@ -155,7 +155,7 @@ pub fn register_republished(
     predecessor: &RecordedSettlementIdentity,
     identity: Arc<RecordedSettlementIdentity>,
     facts: super::super::RetainedSourceFacts,
-    consumed_outputs: &[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence],
+    consumed_outputs: &[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence],
     output_witness: &super::super::SealedNativeOutputWitness,
     read_basis: worth_relational::facade::runtime::PositionedRelationalSnapshot,
 ) -> Result<(), FullVerificationReason> {

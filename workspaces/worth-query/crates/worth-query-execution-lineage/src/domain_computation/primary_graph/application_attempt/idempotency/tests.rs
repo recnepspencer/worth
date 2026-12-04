@@ -5,7 +5,7 @@ use super::{
     WorthQueryApplicationIdempotencyBinding, WorthQueryIdempotencyEntityIdentity,
     WorthQueryIdempotencyScopeIdentity,
 };
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 
 #[test]
 fn correction_source_extends_intent_without_replacing_the_actual_inverse_input() {

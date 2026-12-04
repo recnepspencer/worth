@@ -4,6 +4,7 @@
 //! only current operation truth, so callers cannot replace the receipt or its
 //! installed aftermath with reconstructed objects.
 
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use worth_proof::Binding;
 use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
@@ -11,9 +12,7 @@ use worth_query_execution_lineage::facade::ports::{
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::history::BranchId;
 
-use crate::domain_computation::authorization::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryOperationScopeBinding,
-};
+use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 
 use super::super::recovery_handle::WorthQueryRecoveryHandleBinding;
 use worth_query_execution_runtime::facade::{

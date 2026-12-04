@@ -17,3 +17,5 @@ pub use preparation_pending::{
     WorthQueryProductPreparationPending, WorthQueryProductPreparationRefusal,
     WorthQueryProductPreparationRefused, WorthQueryProductPreparationStage,
 };
+
+pub mod settled_adoption;

@@ -1,5 +1,6 @@
 //! The non-generic admitted operation every typed admission brand carries.
 
+use worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -11,9 +12,7 @@ use worth_query_installation::facade::{
 use super::authorization_basis::ErasedAuthorizationBasis;
 use super::original_input::ErasedOriginalInput;
 use super::WorthQueryOperationAdmissionIdentity;
-use crate::domain_computation::authorization::{
-    WorthQueryOperationScopeBinding, WorthQueryRetainedAuthorizationDecisionFacts,
-};
+use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;
 
 /// One installed operation authorized for one exact current principal and

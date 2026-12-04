@@ -9,8 +9,10 @@ pub use source_facts::RetainedSourceFacts;
 pub use source_publication::CoveredSourcePublication;
 pub use source_publication::SourcePublication;
 pub mod computation_source;
+pub mod consumed_output;
 pub mod handler_preparation;
 pub mod historical_reads;
+pub mod output_availability_candidate;
 pub use handler_preparation::ProducerHandlerPreparation;
 pub mod implementation_build;
 pub use computation_source::ComputationSourceEvidence;
@@ -168,7 +170,7 @@ pub struct WorthQueryPriorOutputBindingResolution {
 }
 
 pub struct WorthQueryCurrentOutputCandidate {
-    pub consumed_outputs: Arc<[super::invariant_projection::ConsumedOutputEvidence]>,
+    pub consumed_outputs: Arc<[consumed_output::ConsumedOutputEvidence]>,
     pub verification_requirement:
         Option<worth_query_execution_contracts::facade::FullVerificationReason>,
     pub settlement_identity: Arc<RecordedSettlementIdentity>,
@@ -202,7 +204,7 @@ impl WorthQueryApplicationOutputLineage {
         &mut self,
         computation: retained_computation::RecordedComputation,
         application: &WorthQueryPrimaryGraphCommittedApplication,
-        consumed_outputs: Arc<[super::invariant_projection::ConsumedOutputEvidence]>,
+        consumed_outputs: Arc<[consumed_output::ConsumedOutputEvidence]>,
         prepared: Option<&PreparedOutputLineageSlot>,
         completed_handler_facts: Option<super::application_attempt::CompletedHandlerFactBoundary>,
         completed_decision_reuse: Option<CompletedDecisionReuseProof>,

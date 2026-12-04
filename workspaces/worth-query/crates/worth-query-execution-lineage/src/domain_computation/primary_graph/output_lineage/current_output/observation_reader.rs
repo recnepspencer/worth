@@ -1,7 +1,7 @@
 //! The outputs a reader at a retained observation selects.
 
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 
 /// One retained output as a retained observation selects it. Holding it

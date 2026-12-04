@@ -5,9 +5,7 @@ use retirement_binding::{Binding, Schema};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use worth_execution::{CancellationToken, SerialMemoryBudget, SerialRequest};
 use {
-    crate::domain_computation::primary_graph::application_entry::mutation::{
-        CandidateWriter, DecisionReader,
-    },
+    crate::domain_computation::primary_graph::handler::{CandidateWriter, DecisionReader},
     worth_query_execution_lineage::facade::handler_outcome::HandlerFailure,
 };
 type Input = <Binding as ApplicationMutationBinding<Schema>>::Input;

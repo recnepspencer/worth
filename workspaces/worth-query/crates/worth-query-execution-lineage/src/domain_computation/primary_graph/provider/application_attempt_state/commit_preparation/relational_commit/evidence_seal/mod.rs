@@ -31,7 +31,7 @@ pub struct WorthQueryPrimaryGraphCommitEvidence {
     pub(crate) output_correspondence: std::sync::Arc<
         crate::domain_computation::primary_graph::WorthQueryApplicationOutputCorrespondence,
     >,
-    pub(crate) operation_scope: crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+    pub(crate) operation_scope: crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
     pub(crate) observed_source_facts: RebasedSourceFacts,
     pub(crate) performed_input_facts: Option<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload>,
     pub(crate) performed_output_fields: Option<Result<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>,
@@ -127,7 +127,7 @@ impl WorthQueryPrimaryGraphCommitEvidence {
 
     pub const fn operation_scope(
         &self,
-    ) -> &crate::domain_computation::authorization::WorthQueryOperationScopeBinding {
+    ) -> &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding{
         &self.operation_scope
     }
 

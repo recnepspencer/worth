@@ -33,7 +33,7 @@ pub struct WorthQueryRetainedOutputCandidate {
 
     pub idempotency_key_identity: [u8; 32],
     /// Only a row a graph selection transported; its own coordinate, never an alias's.
-    pub consumed_outputs: Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>,
+    pub consumed_outputs: Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
 }
 
 impl WorthQueryRetainedOutputCandidate {

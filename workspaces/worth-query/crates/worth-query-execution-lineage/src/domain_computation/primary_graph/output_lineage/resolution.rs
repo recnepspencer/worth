@@ -10,7 +10,7 @@ pub mod succession;
 impl WorthQueryApplicationOutputLineage {
     pub fn resolve_binding<Binding: 'static>(
         &self,
-        scope: &crate::domain_computation::authorization::WorthQueryOperationScopeBinding,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
         source_partition_identity: [u8; 32],

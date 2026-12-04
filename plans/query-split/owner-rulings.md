@@ -122,24 +122,108 @@ Recovery and partial-publication handling keep the existing outcomes and
 marker checks. The duplicate-installation court verifies that a refused
 registration cannot replace the original mapper.
 
+## Step 4B ownership slice
+
+Request context owns the descriptive operation-scope binding and decision
+reuse witness. The authorization issuer describes the scope from the same
+runtime, schema, principal and scope inputs after admitting the operation.
+The binding creates no admission authority. The previous scope-binding
+port is removed.
+
+Output lineage owns consumed-output evidence, pending dependency selection
+and the observed availability candidate. Invariant projection consumes
+these values through the output owner. Native preflight denials convert to
+the existing consumed-output stop at its contract owner. Settlement-specific
+denials convert at the invalidation owner. The match arms and their typed
+causes stay the same. Four proof-mirror ranges record the new qualified type
+paths.
+
+Live delivery owns the provider's commit-causality methods. Product
+publication prepares settled adoption from the unpublished owner custody
+and the existing binding. Recovery callers use that operation directly.
+Contracts shed their unused diagnostics and layout dependencies, and runtime
+sheds its unused diagnostics dependency.
+
+The order assigns legacy primary-session commit and read registration to the
+kernel and keeps the physical runtime's own provider-session modules in
+substrate. Query export assembly and the remaining outer forwarding are
+composition. Other explicit assignments follow component selection, product
+retirement and output postcondition custody. The map retains old source
+prefixes for historical paths to the relocated binding, output evidence and
+commit-causality modules. These prefixes are input to replay only.
+
+The slice reduces upward coupling from 37 edges and 1,621 references to
+36 edges and 1,435 references. Type references fall from 1,466 to 1,294.
+Kernel-originating references fall from 899 to 763. Each retained edge
+is at or below its earlier ceiling.
+
+| Remaining upward edge | References |
+|---|---:|
+| aftermath → composition | 13 |
+| aftermath → product | 5 |
+| authorization → composition | 51 |
+| authorization → governance | 26 |
+| authorization → invariants | 6 |
+| authorization → product | 10 |
+| authorization → read | 9 |
+| authorization → workflow | 37 |
+| conditional → composition | 7 |
+| conditional → product | 4 |
+| governance → composition | 17 |
+| governance → product | 1 |
+| kernel → aftermath | 117 |
+| kernel → authorization | 82 |
+| kernel → composition | 119 |
+| kernel → conditional | 9 |
+| kernel → governance | 22 |
+| kernel → invariants | 62 |
+| kernel → outputs | 123 |
+| kernel → product | 72 |
+| kernel → read | 91 |
+| kernel → workflow | 66 |
+| outputs → aftermath | 2 |
+| outputs → composition | 107 |
+| outputs → conditional | 23 |
+| outputs → invariants | 21 |
+| outputs → product | 53 |
+| product → composition | 29 |
+| read → composition | 131 |
+| read → invariants | 18 |
+| read → outputs | 11 |
+| read → product | 51 |
+| substrate → composition | 1 |
+| substrate → kernel | 1 |
+| workflow → composition | 31 |
+| workflow → product | 7 |
+
 ## Churn replay
 
-The committed list contains 306 historical commits. The live horizontal
-partition reuses a median of **0 lines**, with **198/306** full recompiles
-(**64.71%**). The projected ruled partition reuses a median of **0 lines**,
-with **194/306** full recompiles (**63.40%**). The issue's acceptance requires
-more than **162,027 lines** and fewer than **47%** full recompiles. Both
-thresholds remain open.
+The same frozen 306 commits are replayed against both ruled partitions.
 
-The projection retains each existing substrate crate and its physical
-dependencies. It groups the legacy modules by the ruled destination, maps
-historical Rust paths through live ownership or location, and conservatively
-charges a retired layer manifest to all projected domains. It counts source
-lines reusable outside the reverse closure and assumes every remaining
-upward reference is removed. Kernel and runtime edits still reach all eleven
-non-substrate domains through downward dependencies. Step 4B must shrink
-that reach as it transfers ownership. A crate move that only eliminates the
-measured upward references would produce the projected miss above.
+| Partition | Median reusable production lines | Full recompiles | Full-recompile rate |
+|---|---:|---:|---:|
+| Step 4A horizontal Cargo partition | 0 | 198 / 306 | 64.71% |
+| Step 4A projected domains | 0 | 194 / 306 | 63.40% |
+| Step 4B ownership slice, projected domains | 0 | 192 / 306 | 62.75% |
+| #773 acceptance | > 162,027 | ≤ 143 / 306 | < 47% |
+
+The projection retains the surviving Cargo dependencies between substrate
+packages and all resolved downward references. Retired layer manifests
+still charge every projected domain. Reuse is conditional on removing every
+remaining upward reference. The scorer and commit list are unchanged.
+
+Kernel and runtime edits still reach all eleven non-substrate domains.
+Runtime directly needs layout for invariant validation and record selection,
+naming for typed output-name refusal, and obligations for managed-run and
+recovery custody. The runtime's concrete World and provider session paths
+still share that compile unit with phase and denial vocabulary. The kernel
+still combines fact and request contracts with attempt and commit coordination.
+The next topology cut must split those owners and preserve the direct
+dependency closure of the pieces that remain. Moving only the crates or
+only reassigning the feature-owned modules does not clear the median gate.
+
+Both churn thresholds and the zero-upward-coupling gate remain open.
+Step 5 stays blocked.
 
 ```sh
 python3 scripts/query_split/module_coupling.py domains workspaces/worth-query/crates \

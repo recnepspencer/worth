@@ -83,7 +83,7 @@ impl AppliedConsumedOutput {
     pub fn entity(&self) -> EntityId {
         self.entity
     }
-    pub fn same_selection(&self, other: &Self) -> bool {
+    pub(crate) fn same_selection(&self, other: &Self) -> bool {
         self.completion.same_writer(&other.completion)
             && self.meaning == other.meaning
             && self.role == other.role
@@ -91,18 +91,18 @@ impl AppliedConsumedOutput {
             && self.selected.candidate_identity() == other.selected.candidate_identity()
     }
     /// Whether this consumption read route `meaning` of `producer`.
-    pub fn reads_route(
-        &self,
-        producer: &str,
-        meaning: &RequiredOutputPublicationMeaning,
-    ) -> bool {
+    pub fn reads_route(&self, producer: &str, meaning: &RequiredOutputPublicationMeaning) -> bool {
         self.producer == producer && same_route(&self.meaning, meaning)
     }
     /// Whether the chain's later round in `attempt` publishes exactly what this
     /// consumption read: same producer, route, role and entity, and demand
     /// key (the Query half of R3 settlement). With `settle`, it becomes the
     /// consumption's replacement.
-    pub fn settles_to(&self, attempt: &dyn crate::ports::ApplicationAttemptPort, settle: bool) -> bool {
+    pub fn settles_to(
+        &self,
+        attempt: &dyn crate::ports::ApplicationAttemptPort,
+        settle: bool,
+    ) -> bool {
         let Some(preparation) = attempt.coupled_preparation_view() else {
             return false;
         };
@@ -197,7 +197,7 @@ impl AppliedConsumedOutput {
         }
         matches
     }
-    pub fn prerequisite_key(&self) -> Option<&Arc<WorthQueryOutputDemandKey>> {
+    pub(crate) fn prerequisite_key(&self) -> Option<&Arc<WorthQueryOutputDemandKey>> {
         self.cells[0].supported.get()?;
         self.key.as_ref()
     }

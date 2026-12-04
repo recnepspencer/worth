@@ -1,7 +1,4 @@
-use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 use worth_query_execution_runtime::facade::execution_runtime::product_world as rt_pw;
-use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
 mod maintenance;
 pub use maintenance::{HomeMaintenanceAdapter, WorthQueryHomeMaintenance};
@@ -32,36 +29,6 @@ pub use rt_pw::{
     WorthQueryRelationalSourceInstallationDenial, WorthQueryRelationalSourceOwner,
     WorthQueryReservedProductPublicationReceipt, WorthQueryRetiredProductOccurrence,
 };
-
-pub trait ProductPublicationBindingPrimaryExt {
-    fn prepare_settled_relational_adoption(
-        &self,
-        unpublished: &crate::domain_computation::WorthQueryProductUnpublishedApplication,
-        request: &WorthQueryRequestScope,
-    ) -> Result<
-        WorthQueryPreparedProductPublication,
-        publication_denial::WorthQueryProductPublicationDenial<
-            worth_runtime_world::facade::RuntimeWorldSettledRelationalAdoptionDenial,
-        >,
-    >;
-}
-
-impl ProductPublicationBindingPrimaryExt for WorthQueryProductPublicationBinding {
-    fn prepare_settled_relational_adoption(
-        &self,
-        unpublished: &crate::domain_computation::WorthQueryProductUnpublishedApplication,
-        request: &WorthQueryRequestScope,
-    ) -> Result<
-        WorthQueryPreparedProductPublication,
-        publication_denial::WorthQueryProductPublicationDenial<
-            worth_runtime_world::facade::RuntimeWorldSettledRelationalAdoptionDenial,
-        >,
-    > {
-        self.prepare_settled_relational_adoption_with(request, |cancellation, deadline| {
-            unpublished.prepare_settled_relational_adoption(cancellation, deadline)
-        })
-    }
-}
 
 pub(crate) mod internal_port;
 

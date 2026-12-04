@@ -179,7 +179,7 @@ impl PreparedOutputLineageSlot {
     pub(super) fn record(
         mut self,
         application: &WorthQueryPrimaryGraphCommittedApplication,
-        consumed_outputs: Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>,
+        consumed_outputs: Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
     ) -> RecordedLineageSlot {
         if let Some(completion) = &self.coupled_completion {
             completion.bind_lineage(&self);
@@ -261,7 +261,7 @@ impl WorthQueryApplicationOutputLineage {
     pub fn record_prepared(
         &mut self,
         application: &WorthQueryPrimaryGraphCommittedApplication,
-        consumed_outputs: Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>,
+        consumed_outputs: Arc<[crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence]>,
         prepared: &PreparedOutputLineageSlot,
         completed_handler_facts: Option<crate::domain_computation::primary_graph::application_attempt::CompletedHandlerFactBoundary>,
         completed_decision_reuse: Option<super::CompletedDecisionReuseProof>,

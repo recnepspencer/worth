@@ -8,7 +8,7 @@ pub struct ProjectionExecution<Output> {
     pub work: WorthQueryInvariantProjectionWork,
     pub realized_scope: WorthQueryRealizedProjectionScope,
     pub applied_consumptions:
-        Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+        Vec<crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     pub consumed_outputs: BTreeMap<
         Arc<super::super::super::output_lineage::RecordedSettlementIdentity>,
         super::super::ConsumedOutputEvidence,

@@ -1,9 +1,11 @@
 //! Select only actually appended registered writers on the exact admitted applied prefix.
 use crate::domain_computation::primary_graph::invariant_projection::{
-    consumed_output::{AppliedConsumedOutput, ConsumedOutputEvidence},
     WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind as Kind,
 };
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::{
+    AppliedConsumedOutput, ConsumedOutputEvidence,
+};
 /// Borrow the actual assembly roster; descriptors never admit a provider attempt.
 pub trait AppliedOutputParticipants {
     fn visit(

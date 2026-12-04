@@ -4,7 +4,7 @@ use crate::equality_type_id::EqualityTypeId as TypeId;
 use worth_runtime_world::facade::PlannedProductReferenceSuccessor;
 
 use super::PreparedOutputLineageSlot;
-use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
 
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 

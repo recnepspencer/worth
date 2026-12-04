@@ -1,7 +1,8 @@
 # worth-query-execution split: measures, audit and stop rulings
 
 The domain split starts from the [execution domain measurements](execution-domains/README.md).
-[Step 4 owner rulings](owner-rulings.md) record the post-K1–K6 boundaries.
+[Step 4 owner rulings](owner-rulings.md) record the post-K1–K6 boundaries and
+the remaining churn and coupling gates before Step 5.
 
 Produced by the scripts in `scripts/test_topology/src_*.py` and `scripts/query_split/`.
 Measured on master `038ff2869d`. Every number here is deterministic for that tree and the

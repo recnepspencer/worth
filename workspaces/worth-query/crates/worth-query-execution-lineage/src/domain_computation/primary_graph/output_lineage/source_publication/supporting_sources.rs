@@ -1,6 +1,6 @@
 //! Completion aliases from the actual retained consumed-output closure.
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::EvidenceView;
+use crate::domain_computation::primary_graph::output_lineage::consumed_output::EvidenceView;
 use im::OrdSet;
 use std::sync::Arc;
 
@@ -52,7 +52,7 @@ impl WorthQueryApplicationOutputLineage {
             }
             let family = family.ok_or_else(|| stop(Kind::ProducerUnavailable))?;
             for (binding, _) in family {
-                crate::domain_computation::primary_graph::invariant_projection::consumed_output::reserve_pending(aliases, 1)
+                crate::domain_computation::primary_graph::output_lineage::consumed_output::reserve_pending(aliases, 1)
                     .map_err(|stop| crate::domain_computation::primary_graph::output_reuse::verification_denial(stop, "availability completion aliases"))?;
                 let mut alias = source.clone();
                 alias.output_binding = self
@@ -66,11 +66,19 @@ impl WorthQueryApplicationOutputLineage {
     }
     fn push_supports<'a>(
         &self,
-        values: &'a [crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence],
+        values: &'a [crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence],
         pending: &mut Vec<EvidenceView<'a>>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
-        crate::domain_computation::primary_graph::invariant_projection::consumed_output::reserve_pending(pending, values.len())
-            .map_err(|stop| crate::domain_computation::primary_graph::output_reuse::verification_denial(stop, "availability support closure"))?;
+        crate::domain_computation::primary_graph::output_lineage::consumed_output::reserve_pending(
+            pending,
+            values.len(),
+        )
+        .map_err(|stop| {
+            crate::domain_computation::primary_graph::output_reuse::verification_denial(
+                stop,
+                "availability support closure",
+            )
+        })?;
         pending.extend(values.iter().map(EvidenceView::from));
         Ok(())
     }

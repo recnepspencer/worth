@@ -47,8 +47,8 @@ impl CoupledOutputCompletion {
         selected: worth_relational::facade::runtime::PositionedRelationalSnapshot,
         role: &str,
         entity: worth_relational::facade::identity::EntityId,
-    ) -> crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence
-    {
+    ) -> crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence
+{
         let cell = self.cells()[0]
             .lineage
             .get()
@@ -61,7 +61,7 @@ impl CoupledOutputCompletion {
             record.correspondence.active_entity_for_role(role),
             Some(entity)
         );
-        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence::settled(
+        crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence::settled(
             record.computation_source, Arc::clone(&record.settlement_identity),
             record.observed_source_facts().and_then(|facts| facts.for_comparison()),
             std::sync::Arc::clone(&record.consumed_outputs), record.verification_requirement(),

@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 pub fn validate_predecessors<'a>(
     state: &DemandRegistryState,
     predecessors: &[Arc<WorthQueryOutputDemandKey>],
-    inputs: impl Iterator<Item = &'a crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence> + Clone,
+    inputs: impl Iterator<Item = &'a crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence> + Clone,
 ) -> Result<(), WorthQueryOutputDemandDenial> {
     for key in predecessors {
         let record = state

@@ -8,7 +8,7 @@ impl SourceInvalidationOwner {
         self: &Arc<Self>,
         source: &CoveredSourcePublication<'_>,
         selected: &PositionedRelationalSnapshot,
-        candidate: Option<Arc<crate::domain_computation::primary_graph::invariant_projection::ObservedOutputCandidate>>,
+        candidate: Option<Arc<crate::domain_computation::primary_graph::output_lineage::output_availability_candidate::ObservedOutputCandidate>>,
     ) -> Result<ObservedSourcePublication, SettlementRegistrationStop> {
         let address = source.source().address();
         if selected.runtime_instance_id() != self.runtime_instance_id {

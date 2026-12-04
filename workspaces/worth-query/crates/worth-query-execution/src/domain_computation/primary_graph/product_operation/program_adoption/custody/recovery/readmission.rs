@@ -5,8 +5,8 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
 use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
-use crate::domain_computation::execution_runtime::product_world::ProductPublicationBindingPrimaryExt;
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
+use worth_query_execution_lineage::facade::domain_computation::product_publication::settled_adoption::prepare_settled_adoption;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -65,11 +65,11 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             Ok(unpublished) => unpublished,
             Err(denial) => return Err(failure(BranchAdoptionDenial::Inspection(denial), recovery)),
         };
-        let prepared = match self
-            .product()
-            .publication_binding()
-            .prepare_settled_relational_adoption(&unpublished, request)
-        {
+        let prepared = match prepare_settled_adoption(
+            &unpublished,
+            &self.product().publication_binding(),
+            request,
+        ) {
             Ok(prepared) => prepared,
             Err(PublicationDenial::ClockMismatch) => {
                 drop(unpublished);

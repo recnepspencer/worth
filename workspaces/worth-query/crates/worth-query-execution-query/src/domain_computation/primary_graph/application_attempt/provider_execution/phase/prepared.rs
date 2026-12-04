@@ -149,7 +149,7 @@ struct WorthQueryProviderAttemptPreparation {
     effect_routes: super::super::super::CompletedFactRoutes,
     application_projection: Option<std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::CompletedFactProjection>>,
     original_read: Option<std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::CompletedOriginalRead>>,
-    consumed_outputs: Vec<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence>,
+    consumed_outputs: Vec<worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     effects: Vec<WorthQueryApplicationRealizedEffect>,
     content_attachments: worth_relational::facade::content::RelationalContentAttachments,
     application_effect_count: usize,

@@ -38,7 +38,7 @@ pub struct PreparedPrerequisiteClaims {
 impl RequiredOutputDemandContext {
     pub fn prepare_prerequisites<'a>(
         self,
-        inputs: impl ExactSizeIterator<Item = &'a crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence> + Clone,
+        inputs: impl ExactSizeIterator<Item = &'a crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence> + Clone,
         source_owner: &crate::domain_computation::primary_graph::SourceInvalidationOwner,
     ) -> Result<PreparedPrerequisiteClaims, WorthQueryOutputDemandDenial> {
         let count = inputs.len();

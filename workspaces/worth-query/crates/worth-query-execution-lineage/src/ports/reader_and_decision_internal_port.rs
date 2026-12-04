@@ -2,6 +2,8 @@
 //! managed cleanup receipts, and operation body decisions. Never exported on
 //! `worth-query-execution::facade` or Host.
 
+use crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding;
+
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -12,7 +14,7 @@ use worth_relational::facade::identity::{EntityId, RelationId};
 use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::application_aftermath::WorthQueryExternalEffectDispatch;
 use crate::domain_computation::authorization::{
-    WorthQueryOperationAdmissionIdentity, WorthQueryOperationScopeBinding,
+    WorthQueryOperationAdmissionIdentity,
 };
 use crate::domain_computation::primary_graph::application_attempt::compare_and_commit::cleanup_receipt::{
     RetainedOriginalCleanupCommit, WorthQueryApplicationManagedCleanupReceipt,
