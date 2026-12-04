@@ -1,4 +1,5 @@
 //! A previously Published observation grants no take after the row moves.
+use super::protocol_trace::ProtocolTrace;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::row_stage::OutputRowStage;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::advance_admission::WorthQueryOutputDemandAdvanceAdmission as Admission;
 use crate::domain_computation::primary_graph::application_output_demand::registry::tests::published_retirement::admit;
@@ -13,9 +14,13 @@ fn a_take_checks_the_live_stage_under_its_own_lock() {
         for stopped in [false, true] {
             let registry = WorthQueryOutputDemandRegistry::default();
             let row = key("checked-take", 1, 1);
+            let mut trace = ProtocolTrace::new(&registry, &row);
             let first = admit(&registry, &row);
+            trace.observe(&registry, &row, Some(&first), "Admit", 1);
             let _peer = admit(&registry, &row);
+            trace.observe(&registry, &row, Some(&first), "Join", 2);
             publish(&registry, &first, receipt.clone());
+            trace.observe(&registry, &row, Some(&first), "Publish", 1);
             let held: worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::held_successor::HeldRequiredSuccessor = Box::new(row.clone());
             assert!(registry
                 .hold_required_successor_for_test(held, |held| held
@@ -42,6 +47,7 @@ fn a_take_checks_the_live_stage_under_its_own_lock() {
                 else {
                     panic!("the intervening call claims delivery")
                 };
+                trace.observe(&registry, &row, Some(&first), "Begin", 1);
                 Some((claim, checkpoint))
             };
             let count = (*(*registry
@@ -72,6 +78,8 @@ fn a_take_checks_the_live_stage_under_its_own_lock() {
                 registry
                     .finish_checkpoint_for_test(&first, claim, checkpoint, None)
                     .unwrap();
+                trace.observe(&registry, &row, Some(&first), "ReleaseDriver", 1);
+                trace.write("published_claim");
                 assert!(registry
                     .take_published_held_successor_for_test(&row)
                     .unwrap()
