@@ -180,8 +180,15 @@ fn transport_backing(source: &WorthQueryReviewArchiveSource) -> Result<u64, Bran
     let rows = source.commits.len() * size_of::<WorthQueryArchiveCommit<'_>>()
         + source.frontiers.len() * size_of::<WorthQueryArchiveFrontier>()
         + source.content.len() * size_of::<WorthQueryArchiveContent<'_>>();
-    let bytes = source.commits.iter().try_fold(rows, |bytes, commit| {
-        bytes.checked_add(commit.artifacts.len().checked_mul(size_of::<&[u8]>())?)
+    // Encoding verifies parent closure with a temporary B-tree. The quote
+    // includes node links and unused slots on sparsely occupied nodes.
+    let closure = (source.commits.len() + source.frontiers.len())
+        .checked_mul(16 * size_of::<(WorthQueryArchiveCommitOrigin, (bool, u32))>());
+    let rows = closure.and_then(|closure| rows.checked_add(closure));
+    let bytes = rows.and_then(|rows| {
+        source.commits.iter().try_fold(rows, |bytes, commit| {
+            bytes.checked_add(commit.artifacts.len().checked_mul(size_of::<&[u8]>())?)
+        })
     });
     bytes
         .map(|bytes| bytes as u64)

@@ -3,7 +3,7 @@ import SemanticGit.CommitDag
 /-!
 # Exact maximal common ancestors (`MergeBaseExact`)
 
-proof-mirror: crates/worth-runtime-world/src/history/dag/mod.rs:49-56 sha256:ddda87f07cc57e99496b82402ee724568ccba58abaa454f7c85b5a57d6f6a191
+proof-mirror: crates/worth-runtime-world/src/history/dag/mod.rs:50-57 sha256:ddda87f07cc57e99496b82402ee724568ccba58abaa454f7c85b5a57d6f6a191
 proof-mirror: crates/worth-runtime-world/src/history/dag/frontier.rs:11-20 sha256:ceab235c769e46e84bbb8eaf1a51e76184a3c1159110ce78220314ebc325b406
 proof-mirror: crates/worth-runtime-world/src/history/dag/frontier.rs:183-218 sha256:5eb6543e9fdee5f2a8aa1f95e36f258a2085eda75c88e5f5b3fb926276cd4c72
 proof-mirror: crates/worth-runtime-world/src/history/dag/frontier.rs:220-278 sha256:ccf80ecf0b2c0806314803b9ad76d1a2884cc04e6a5c8e8e01588ce679f25b48

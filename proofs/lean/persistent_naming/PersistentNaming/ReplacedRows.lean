@@ -1,7 +1,7 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:129-210 sha256:05afd46fb1c3cfbf72743742b33be84ce7bf43376c355abf7a92d821c5a587af
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table.rs:229-248 sha256:7348de4b9d3629acb1773198fe5cb6e0478b12085d0c9d28fb168bd2f9807cba
--- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table_capture.rs:21-81 sha256:21242633a91d42805b8ad80d3a3819338f428c58c4d76c42603d28579d084dcb
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/groups/group_table_capture.rs:22-82 sha256:21242633a91d42805b8ad80d3a3819338f428c58c4d76c42603d28579d084dcb
 
 /-!
 # Group rows across historical forks

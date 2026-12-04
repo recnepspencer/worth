@@ -7,6 +7,8 @@
 use super::vocabulary::{HomeCommitProvenance, HomeCommitProvenanceKind as Kind};
 use std::collections::{BTreeMap, HashMap};
 
+mod checkpoint;
+
 /// Where one merge into a branch stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HomeMergeOccurrence {
@@ -29,8 +31,8 @@ enum Standing {
 
 #[derive(Default)]
 pub(super) struct MergeOccurrences {
-    provenance: HashMap<(u64, u64), HomeCommitProvenance>,
-    standing: HashMap<(u64, u64), Standing>,
+    provenance: BTreeMap<(u64, u64), HomeCommitProvenance>,
+    standing: BTreeMap<(u64, u64), Standing>,
     /// The commit that carries a live merge's effects, and the merge.
     carriers: HashMap<(u64, u64), u64>,
     /// The revert that undid a merge, and the merge.
@@ -38,7 +40,7 @@ pub(super) struct MergeOccurrences {
     /// Each undone merge of a branch, by merge commit, and its undo.
     undone: BTreeMap<(u64, u64), u64>,
     /// How far each branch's history has been read for what made its commits.
-    reconciled: HashMap<u64, u64>,
+    reconciled: BTreeMap<u64, u64>,
 }
 
 impl MergeOccurrences {

@@ -1,6 +1,6 @@
 //! Cryptographic verification and deterministic hashing of Signal (`WSIGOWNR`
 //! v2 kind 5) and nested `WSIGOWNR` / `WSIGAUTH` / `WSIGCONF` frames inside
-//! `WAPHCKP1` v4 `home.checkpoint` payloads.
+//! `WAPHCKP1` v5 `home.checkpoint` payloads.
 
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::{OrderedJournalName, ServingPhysicalRuntime};

@@ -27,6 +27,17 @@ impl CapturedCompleteComponents {
             .iter()
             .map(|(descriptor, root)| (descriptor, root))
     }
+    /// Exact positions selected by the current and externally held roots.
+    pub fn selected_commits(
+        &self,
+    ) -> impl ExactSizeIterator<
+        Item = Option<
+            worth_relational_contracts::internal_port::history::data::coordinates::CommitId,
+        >,
+    > + '_ {
+        self.observations().map(|(_, root)| root.commit_id())
+    }
+
     /// Consumers first admit their independent per-root/Empty copies. Moving
     /// the same holds then explicitly reclaims only this transient DATA owner.
     pub(in crate::internal_port::durability) fn into_holds(self) -> CompleteComponentHolds {

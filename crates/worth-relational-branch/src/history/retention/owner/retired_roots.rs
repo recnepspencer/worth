@@ -94,3 +94,42 @@ impl RelationalBranchRetentionOwner {
         Ok(next.map(|(&key, entry)| (key, entry.root.clone())))
     }
 }
+
+impl RelationalBranchRetentionOwner {
+    // A retired root can still be readmitted until the owner reclaims it.
+    // Read the admitted and reacquirable roster at the checkpoint's publication cut.
+    pub fn capture_checkpoint_root_commits(
+        &self,
+        serving: impl ExactSizeIterator<Item = Option<crate::history::data::CommitId>>,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        (
+            Vec<crate::history::data::CommitId>,
+            Option<worth_execution::ExecutionMemoryReservation>,
+        ),
+        worth_execution::WorkCeilingDenial,
+    > {
+        use worth_execution::{LeaseDenial, WorkCeilingDenial};
+        let roots = self.inner.read_retired_roots();
+        let capacity = serving
+            .len()
+            .checked_add(roots.len())
+            .and_then(|count| {
+                std::alloc::Layout::array::<crate::history::data::CommitId>(count).ok()
+            })
+            .ok_or(WorkCeilingDenial::Admission(
+                LeaseDenial::ChargedBytesOverflow,
+            ))?;
+        let memory = request.reserve_retained_memory(capacity.size() as u64)?;
+        let mut commits = Vec::with_capacity(serving.len() + roots.len());
+        commits.extend(serving.flatten());
+        for root in roots.values() {
+            request.consult()?;
+            commits.extend(root.root.commit_id());
+        }
+        drop(roots);
+        commits.sort_unstable();
+        commits.dedup();
+        Ok((commits, memory))
+    }
+}

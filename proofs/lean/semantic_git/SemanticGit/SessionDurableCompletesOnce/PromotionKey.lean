@@ -8,10 +8,10 @@ A promotion key moves `Allocated → Settling → Settled` once, or is voided;
 (`CustodyLedger::promoted`). A settled or voided key admits no record, so the
 fate `recover_promotion` reads needs no fork and survives its discard.
 
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:262-287 sha256:de8cff5d2d2eaa8eae0734288acd3f382106bc8b6af519d1c0a719a0f450a15e
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:275-300 sha256:de8cff5d2d2eaa8eae0734288acd3f382106bc8b6af519d1c0a719a0f450a15e
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:117-145 sha256:c6a9e80c76d23e1719c138bf4d3a65738e3324e85792d2dbb9f7883455518440
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:195-220 sha256:f6c2c97cd9baa4fec47326e833f1ca0b0299231452f712e8adb0def0a0c68e54
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:222-296 sha256:51ad630e20c4aa9af2b3f599f3541c8b0a5e27ec2dc46901df3d2b0ef12ee266
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:222-294 sha256:dc415e98acd0b331e4fa5cb7317c8919aa14222d866b0c04dbeb11f858e4c8f0
 -/
 
 namespace SemanticGit.SessionDurableCompletesOnce

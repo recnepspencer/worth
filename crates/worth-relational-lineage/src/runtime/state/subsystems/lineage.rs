@@ -23,6 +23,7 @@ pub mod naming_capture;
 pub mod naming_fork;
 pub mod naming_navigation;
 pub mod naming_rebuild;
+pub mod pinned_naming_basis;
 pub mod recovery_token;
 pub use naming_basis::NamingBasisUnavailable;
 pub use naming_capture::FrozenLineageNaming;

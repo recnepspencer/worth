@@ -66,7 +66,7 @@ pub(super) fn read_native_checkpoint_frame_for_generation(
             }
             let version = u32::from_le_bytes(payload[8..12].try_into().expect("fixed"));
             let section_count = u16::from_le_bytes(payload[12..14].try_into().expect("fixed"));
-            if version != 4 || section_count != 4 {
+            if version != 5 || section_count != 4 {
                 continue;
             }
             let relational_tag = u16::from_le_bytes(payload[14..16].try_into().expect("fixed"));

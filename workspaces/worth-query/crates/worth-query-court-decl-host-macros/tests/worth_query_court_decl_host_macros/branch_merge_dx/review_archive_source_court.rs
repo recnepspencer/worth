@@ -150,3 +150,47 @@ fn an_unedited_branch_carries_the_commits_of_its_deleted_parent() {
     approve(&target, &imported, reviewed, at, "spliced").expect("approved");
     assert_eq!(target.on_hand(target.main(), "bolt"), 105);
 }
+
+#[test]
+fn a_picked_and_reverted_source_round_trips_through_ordinary_import() {
+    let room = Stockroom::open(Some(home_path("archive-patches")), 0);
+    room.edit(room.main(), "bolt", retitle("shared bolt"));
+    let (origin, path) = SharedOrigin::save(room);
+    let source = Stockroom::open(Some(path), 0);
+    let main = source.main();
+    let offline = source.cut(main, "offline");
+    source.cut(main, "incoming");
+    let picked = source.commit("incoming", "bolt", Edit::Receive(5));
+    source.picked("offline", &picked);
+    let temporary = source.commit("offline", "bolt", Edit::Adjust(9));
+    source.reverted("offline", &temporary);
+    let proposal = proposed(propose(&source, main, offline, "patches"));
+    let archive = exported(&source, &proposal);
+    let target = origin.restore(source);
+    let at = head(&target, target.main());
+    // The outer archive can be re-signed while the inner Native frame is
+    // invalid. Admission must refuse before opening an import branch.
+    let (packet, mut delta) = super::archive_transport::sections(&archive);
+    let last = delta.len() - 1;
+    delta[last] ^= 1;
+    let forged = super::archive_transport::resealed(&archive, None, (&packet, &delta));
+    assert!(matches!(
+        import(&target, &forged.bytes, forged.digest),
+        Err(BranchDenial::Merge(MergeDenial::ReviewArchiveForged))
+    ));
+    assert!(target
+        .session()
+        .branches()
+        .list_branches(None, std::num::NonZeroUsize::new(32).unwrap())
+        .unwrap()
+        .branches()
+        .iter()
+        .all(|branch| !branch.name().starts_with("import-")));
+    let imported =
+        import(&target, archive.bytes(), archive.digest()).expect("Patch source imports");
+    let reviewed = digest(&target, &imported);
+    approve(&target, &imported, reviewed, at, "land-patches").expect("Patch review lands");
+    let reopened = target.reopened();
+    assert_eq!(reopened.on_hand(reopened.main(), "bolt"), 105);
+    assert_eq!(reopened.balance("main", "bolt"), 0);
+}

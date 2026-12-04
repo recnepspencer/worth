@@ -14,8 +14,8 @@ verified `classify_ancestry`, the first undone merge whose origin is the source 
 and `classify` the order every merging caller follows before `decide` answers
 `AlreadyCurrent` for an equal head or a source among the merge bases.
 
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/occurrences.rs:76-94 sha256:92a4dc0314d18e473a2b4bb533e5122195705c3e1b1c18d813d9d4d6633da686
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/occurrences.rs:96-165 sha256:0fc9a177087798711f97aeae4ea4ac0d1e9631317374456fea2f8e016aebc344
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/occurrences.rs:78-96 sha256:92a4dc0314d18e473a2b4bb533e5122195705c3e1b1c18d813d9d4d6633da686
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/occurrences.rs:98-167 sha256:0fc9a177087798711f97aeae4ea4ac0d1e9631317374456fea2f8e016aebc344
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/occurrence.rs:34-71 sha256:62c94fa226cae5c75d782bd510eab588e863d406a8a8a4180043e588c4df717c
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/occurrence/ancestry/mod.rs:35-86 sha256:545f9b240bbe836745347738670d058ff93175673157fc26c1a7bc6947985f63
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/merge.rs:233-265 sha256:071825853485774042ebac0d47981c6b3ec2cd5df893c544be7874f238bd13a2

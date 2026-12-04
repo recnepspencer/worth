@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::contracts::history::data::coordinates::CommitId;
 use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 use crate::lineage::naming_pages::codec::NamingCodec;
 use crate::lineage::naming_pages::store::ColdNamingStore;
@@ -77,6 +78,28 @@ where
             }
         }
         self.current.show_every_commit();
+        Ok(())
+    }
+
+    /// Once hidden ranges have been settled, each replaced row serves the
+    /// half-open interval from its original write to its replacement.
+    pub(super) fn reclaim_unselected(
+        &mut self,
+        id: &str,
+        commits: &[CommitId],
+    ) -> Result<(), Cause> {
+        let mut obsolete = Vec::new();
+        let prefix = replaced_prefix(self.current.table(), id);
+        self.replaced.scan_recorded(&prefix, None, |key, value| {
+            let at = commits.partition_point(|commit| *commit < value.since);
+            if commits.get(at).is_none_or(|commit| *commit >= key.1 .1) {
+                obsolete.push(key);
+            }
+            Ok(true)
+        })?;
+        for key in obsolete {
+            self.replaced.remove_blind(&key);
+        }
         Ok(())
     }
 
