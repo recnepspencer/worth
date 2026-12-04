@@ -7,19 +7,39 @@
 use std::alloc::{Layout, LayoutError};
 
 /// Bytes of a single Arc holding a sized payload.
-pub fn arc_bytes<T>() -> Option<usize> {
-    arc_slice_bytes::<T>(1)
+pub const fn arc_bytes<T>() -> Option<usize> {
+    arc_payload_bytes(Layout::new::<T>())
 }
 
 /// Bytes of an Arc holding a dynamically laid-out payload.
-pub fn arc_payload_bytes(payload: Layout) -> Option<usize> {
-    Some(arc_layout(payload).ok()?.size())
+pub const fn arc_payload_bytes(payload: Layout) -> Option<usize> {
+    match arc_layout(payload) {
+        Ok(layout) => Some(layout.size()),
+        Err(_) => None,
+    }
 }
 
 /// Padded allocation layout of Arc backing.
-pub fn arc_layout(payload: Layout) -> Result<Layout, LayoutError> {
-    let (layout, _) = Layout::new::<[std::sync::atomic::AtomicUsize; 2]>().extend(payload)?;
-    Ok(layout.pad_to_align())
+pub const fn arc_layout(payload: Layout) -> Result<Layout, LayoutError> {
+    reference_counted_layout(
+        Layout::new::<[std::sync::atomic::AtomicUsize; 2]>(),
+        payload,
+    )
+}
+
+/// Bytes of an Rc with a sized payload and two non-atomic reference counts.
+pub const fn rc_bytes<T>() -> Option<usize> {
+    match reference_counted_layout(Layout::new::<[usize; 2]>(), Layout::new::<T>()) {
+        Ok(layout) => Some(layout.size()),
+        Err(_) => None,
+    }
+}
+
+const fn reference_counted_layout(header: Layout, payload: Layout) -> Result<Layout, LayoutError> {
+    match header.extend(payload) {
+        Ok((layout, _)) => Ok(layout.pad_to_align()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Bytes of an Arc slice, including reference counts and alignment padding.

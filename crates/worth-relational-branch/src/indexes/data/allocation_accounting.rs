@@ -22,8 +22,8 @@ impl DerivedIndexArtifacts {
 
 impl DerivedIndexGeneration {
     fn owned_retained_bytes(&self) -> u64 {
-        (self.source_branch_id.0.capacity() as u64)
-            .saturating_add(self.applicability.branch_id.0.capacity() as u64)
+        (self.source_branch_id.owned_retained_bytes() as u64)
+            .saturating_add(self.applicability.branch_id.owned_retained_bytes() as u64)
             .saturating_add(self.entries.owned_retained_bytes())
     }
 }
@@ -91,21 +91,23 @@ fn map_payload_bytes<Key: Ord + Clone, Value: Clone>(
     // headers and map handles. This is an estimate, not unique physical bytes:
     // im tree-node capacity and allocator overhead are not exposed here.
     let per_key = std::mem::size_of::<(std::sync::Arc<Key>, DerivedIndexRows<Value>)>()
-        .saturating_add(std::mem::size_of::<Key>())
-        .saturating_add(2 * std::mem::size_of::<usize>());
+        .saturating_add(
+            worth_foundational::allocation_layout::arc_bytes::<Key>().expect("sized Arc layout"),
+        );
     (entries.len() as u64).saturating_mul(per_key as u64)
 }
 
 fn vector_capacity_bytes<Value>(values: &Vec<Value>) -> u64 {
-    (values.capacity() as u64).saturating_mul(std::mem::size_of::<Value>() as u64)
+    worth_foundational::allocation_layout::vec_bytes::<Value>(values.capacity())
+        .expect("live Vec layout") as u64
 }
 
 fn row_payload_bytes<Value>(values: &DerivedIndexRows<Value>) -> u64 {
     // Each row has an Arc allocation plus a vector handle; im node capacity is
     // deliberately excluded from this logical reachable-payload estimate.
-    let per_row = std::mem::size_of::<Value>()
-        .saturating_add(std::mem::size_of::<std::sync::Arc<Value>>())
-        .saturating_add(2 * std::mem::size_of::<usize>());
+    let per_row = worth_foundational::allocation_layout::arc_bytes::<Value>()
+        .expect("sized Arc layout")
+        .saturating_add(std::mem::size_of::<std::sync::Arc<Value>>());
     (values.len() as u64).saturating_mul(per_row as u64)
 }
 
@@ -120,8 +122,13 @@ impl DerivedIndexArtifacts {
             .iter()
             .try_fold(u64::try_from(roster).ok()?, |total, generation| {
                 total
-                    .checked_add(u64::try_from(generation.source_branch_id.0.len()).ok()?)?
-                    .checked_add(u64::try_from(generation.applicability.branch_id.0.len()).ok()?)
+                    .checked_add(
+                        u64::try_from(generation.source_branch_id.clone_allocation_bytes()).ok()?,
+                    )?
+                    .checked_add(
+                        u64::try_from(generation.applicability.branch_id.clone_allocation_bytes())
+                            .ok()?,
+                    )
             })
     }
 }

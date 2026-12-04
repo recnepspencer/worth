@@ -28,7 +28,8 @@ pub fn fresh(
     let memory = execution
         .has_accounting()
         .then(|| {
-            let bytes = (size_of::<Node>() + 2 * size_of::<usize>()) as u64;
+            let bytes = (worth_foundational::allocation_layout::arc_bytes::<Node>()
+                .expect("sized Arc layout")) as u64;
             let bytes = bytes
                 .checked_add(
                     call.0
@@ -75,7 +76,12 @@ fn branch(
     };
     let memory = execution
         .has_accounting()
-        .then(|| execution.reserve((size_of::<Node>() + 2 * size_of::<usize>()) as u64))
+        .then(|| {
+            execution.reserve(
+                (worth_foundational::allocation_layout::arc_bytes::<Node>()
+                    .expect("sized Arc layout")) as u64,
+            )
+        })
         .transpose()?;
     let bytes = memory
         .as_ref()

@@ -43,8 +43,7 @@ impl FactPayload {
         }
         let storage_bytes = (|| {
             u64::try_from(
-                std::mem::size_of::<NativeFactChunk>()
-                    .checked_add(2 * std::mem::size_of::<usize>())?
+                worth_foundational::allocation_layout::arc_bytes::<NativeFactChunk>()?
                     .checked_add(std::mem::align_of::<NativeFactChunk>())?,
             )
             .ok()

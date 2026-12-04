@@ -282,9 +282,9 @@ pub(crate) fn prepare_decode(
                     roster = Some(value.elements(request, |row| {
                         let chunks = row.field("parts", request)?;
                         if !chunks.is_none() {
-                            let count = chunks.elements(request, |_| Ok(()))? as u64;
-                            let cost = count.checked_mul(size_of::<RelationalDurableMemberLocator>() as u64)
-                                .and_then(|bytes| bytes.checked_add(2 * size_of::<usize>() as u64))
+                            let count = chunks.elements(request, |_| Ok(()))?;
+                            let cost = worth_foundational::allocation_layout::arc_slice_bytes::<RelationalDurableMemberLocator>(count)
+                                .and_then(|bytes| u64::try_from(bytes).ok())
                                 .ok_or(Refusal::Request(contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow))?;
                             parts = parts.checked_add(cost).ok_or(Refusal::Request(
                                 contracts::execution::denial_cause::RelationalExecutionDenialCause::MemoryOverflow))?;

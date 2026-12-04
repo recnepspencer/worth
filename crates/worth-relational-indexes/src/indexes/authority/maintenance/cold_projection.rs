@@ -143,9 +143,11 @@ fn seal<K: Ord + Clone, R: Clone>(
             .checked_add(vector as u64)
             .and_then(|n| {
                 n.checked_add(
-                    (bucket.len() * (std::mem::size_of::<R>() + 2 * std::mem::size_of::<usize>())
-                        + std::mem::size_of::<K>()
-                        + 2 * std::mem::size_of::<usize>()) as u64,
+                    (bucket.len()
+                        * (worth_foundational::allocation_layout::arc_bytes::<R>()
+                            .expect("sized Arc layout"))
+                        + worth_foundational::allocation_layout::arc_bytes::<K>()
+                            .expect("sized Arc layout")) as u64,
                 )
             })
             .ok_or(Denial::WorkBudgetExceeded)?;
@@ -224,7 +226,8 @@ fn collect_join(
     funding::legs(&right, work)?;
     work.prepare(
         1,
-        (std::mem::size_of::<JoinLegsState>() + 2 * std::mem::size_of::<usize>()) as u64,
+        (worth_foundational::allocation_layout::arc_bytes::<JoinLegsState>()
+            .expect("sized Arc layout")) as u64,
     )?;
     Ok(RelationJoinIndex::maintained(
         seal(rows, |_| 1, work)?,

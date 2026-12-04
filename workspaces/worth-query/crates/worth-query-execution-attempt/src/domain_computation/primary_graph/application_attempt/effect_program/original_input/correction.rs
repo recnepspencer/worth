@@ -102,8 +102,8 @@ impl<Schema: ApplicationSchema> ApplicationCorrectionVisitor<Schema>
             >(
                 self.execution,
                 self.installed_schema,
-                std::mem::size_of::<OriginalCorrectionDisclosure>()
-                    + 2 * std::mem::size_of::<usize>(),
+                worth_foundational::allocation_layout::arc_bytes::<OriginalCorrectionDisclosure>()
+                    .expect("sized Arc layout"),
                 || {
                     Correction::disclosure_parameters(original)
                         .map_err(|_| denied("original disclosure parameter projection was refused"))

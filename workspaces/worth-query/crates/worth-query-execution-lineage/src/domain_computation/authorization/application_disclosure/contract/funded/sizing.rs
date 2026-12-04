@@ -8,7 +8,7 @@ use super::{Failure, StageError};
 use crate::domain_computation::primary_graph::admitted_capture::{
     checkpoint, storage::tree_clone_bytes,
 };
-use std::{alloc::Layout, sync::atomic::AtomicUsize};
+use std::alloc::Layout;
 use worth_execution::{MapKernelContext, MapKernelFailure};
 use worth_query_declaration::facade::application_query::ApplicationQueryObservableInfluence;
 
@@ -114,12 +114,12 @@ pub(super) fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
                 .and_then(|n| n.checked_mul(4))
                 .ok_or_else(ovf)?;
             bytes = add(bytes, names)?;
-            if let Some(mask) = rule.selector().projection_mask() {
-                bytes = add(bytes, mask.owned_retained_bytes())?;
-            }
-            if let Some(mask) = rule.selector().diagnostic_mask() {
-                bytes = add(bytes, mask.owned_retained_bytes())?;
-            }
+            bytes = add(
+                bytes,
+                rule.selector()
+                    .field_mask_retained_bytes()
+                    .ok_or_else(ovf)?,
+            )?;
         }
         if let ApplicationQueryDisclosureSelector::InternalRelation {
             relation, from, to, ..

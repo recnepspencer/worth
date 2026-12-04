@@ -139,9 +139,10 @@ impl WorthQueryApplicationSnapshotLease {
         mut self,
         control: super::retained_decision_facts::StorageControl<'_, '_>,
     ) -> Result<(Self, Self), super::retained_decision_facts::StoreDenial> {
-        let memory = control
-            .policy()
-            .reserve_memory((size_of::<SharedOriginalSnapshot>() + 2 * size_of::<usize>()) as u64);
+        let memory = control.policy().reserve_memory(
+            (worth_foundational::allocation_layout::arc_bytes::<SharedOriginalSnapshot>()
+                .expect("sized Arc layout")) as u64,
+        );
         control.check_live()?;
         let memory = memory?;
         let custody = self.custody.take().expect("live snapshot custody");

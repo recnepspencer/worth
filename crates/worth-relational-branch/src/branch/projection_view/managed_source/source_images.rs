@@ -145,7 +145,10 @@ fn attach_branch(
         return Ok(());
     }
     let memory = execution
-        .reserve_retained_memory((size_of::<BranchImages>() + 2 * size_of::<usize>()) as u64)
+        .reserve_retained_memory(
+            (worth_foundational::allocation_layout::arc_bytes::<BranchImages>()
+                .expect("sized Arc layout")) as u64,
+        )
         .map_err(|cause| Stop::Execution(cause.into()))?;
     let mut entries = ExecutionOrderedMap::default();
     insert(execution, &mut entries, branch, image)?;

@@ -101,7 +101,8 @@ impl<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<Schema>>
     }
 
     fn owner_bytes() -> usize {
-        size_of::<HistorySubjectSource<Schema, History>>() + 2 * size_of::<usize>()
+        worth_foundational::allocation_layout::arc_bytes::<HistorySubjectSource<Schema, History>>()
+            .expect("sized Arc layout")
     }
 
     fn identity(

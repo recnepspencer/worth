@@ -26,8 +26,7 @@ impl PartialEq for ReleaseMeaning {
 }
 impl Eq for ReleaseMeaning {}
 fn fixed_bytes() -> Result<u64, Denial> {
-    std::mem::size_of::<ReleaseMeaning>()
-        .checked_add(2 * std::mem::size_of::<usize>())
+    worth_foundational::allocation_layout::arc_bytes::<ReleaseMeaning>()
         .and_then(|bytes| u64::try_from(bytes).ok())
         .ok_or(Denial::Frame(Frame::SizeLimit))
 }
@@ -43,7 +42,7 @@ impl WorldRelationalReleaseEvidence {
             .parents
             .len()
             .checked_mul(std::mem::size_of::<CommitId>())
-            .and_then(|bytes| bytes.checked_add(receipt.branch_id.0.len()))
+            .and_then(|bytes| bytes.checked_add(receipt.branch_id.clone_allocation_bytes()))
             .and_then(|bytes| u64::try_from(bytes).ok())
             .and_then(|bytes| bytes.checked_add(fixed))
             .ok_or(Denial::Frame(Frame::SizeLimit))?;

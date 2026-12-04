@@ -24,13 +24,7 @@ impl WorthQueryManagedGraphWorkSession {
             .checked_add(provider.len())?
             .checked_add("original-query-observation-metadata-v1".len())?;
         // Each actual branch affinity owns one String and one flat Arc<str>.
-        let arc_string = |length| {
-            worth_foundational::allocation_layout::arc_layout(
-                std::alloc::Layout::array::<u8>(length).ok()?,
-            )
-            .ok()
-            .map(|layout| layout.size())
-        };
+        use worth_foundational::allocation_layout::arc_str_bytes as arc_string;
         let arcs = arc_string(read_branch)?.checked_add(arc_string(security_branch)?)?;
         basis
             .retained_clone_heap_bytes()?

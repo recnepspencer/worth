@@ -50,7 +50,7 @@ impl RetainedCanonicalIndex {
         let control = worth_foundational::allocation_layout::arc_layout(Layout::new::<Backing>())
             .ok()?
             .size();
-        u64::try_from(control.checked_add(receipt.branch_id.0.len())?).ok()
+        u64::try_from(control.checked_add(receipt.branch_id.clone_allocation_bytes())?).ok()
     }
     pub fn from_publication(
         commit: &PositionedCanonicalCommit,

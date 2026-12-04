@@ -1,7 +1,7 @@
 //! Quote the existing compiler's rule, mask, key and simultaneous tree copies.
 use super::*;
 use crate::domain_computation::primary_graph::admitted_capture::storage::tree_clone_bytes;
-use std::{alloc::Layout, sync::atomic::AtomicUsize};
+use std::alloc::Layout;
 use worth_execution::MapKernelContext;
 use worth_query_declaration::facade::application_query::ApplicationQueryObservableInfluence;
 
@@ -155,17 +155,7 @@ pub fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
             bytes = add(bytes, names.checked_mul(4).ok_or_else(overflow)?)?;
             bytes = add(
                 bytes,
-                selector
-                    .projection_mask()
-                    .ok_or_else(overflow)?
-                    .owned_retained_bytes(),
-            )?;
-            bytes = add(
-                bytes,
-                selector
-                    .diagnostic_mask()
-                    .ok_or_else(overflow)?
-                    .owned_retained_bytes(),
+                selector.field_mask_retained_bytes().ok_or_else(overflow)?,
             )?;
         }
     }

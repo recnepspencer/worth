@@ -130,7 +130,8 @@ impl RelationalContentSchemaSnapshotOwnerPort for RelationalContentSchemaSnapsho
     fn owned_bytes(&self) -> u64 {
         (self.formats.capacity() * size_of::<RelationalContentFormatDeclaration>()
             + self.fields.capacity() * size_of::<RelationalContentFieldBinding>()
-            + 2 * (size_of::<Vec<()>>() + 2 * size_of::<usize>())
+            + 2 * (worth_foundational::allocation_layout::arc_bytes::<Vec<()>>()
+                .expect("sized Arc layout"))
             + self
                 .formats
                 .iter()

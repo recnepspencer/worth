@@ -163,6 +163,6 @@ fn branch_identity_charge(branch: &crate::facade::TruthBranchIdentity) -> Result
     };
     sum(&[
         arc_charge::<worth_relational::facade::history::BranchId>()?,
-        payload::bytes(branch.0.capacity())?,
+        payload::bytes(branch.owned_retained_bytes())?,
     ])
 }

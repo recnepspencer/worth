@@ -72,7 +72,6 @@ fn backing(
     >())
     .map_err(|_| Denial::Unavailable)?;
     let bytes = layout
-        .pad_to_align()
         .size()
         .checked_add(label_bytes)
         .ok_or(Denial::Unavailable)?;

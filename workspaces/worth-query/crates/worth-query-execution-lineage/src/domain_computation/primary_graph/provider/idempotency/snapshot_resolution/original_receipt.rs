@@ -59,7 +59,8 @@ pub struct RecordedOriginalBinding {
 
 impl WorthQueryRecoveredApplicationCommitReceipt {
     pub(crate) const fn retained_backing_bytes() -> usize {
-        std::mem::size_of::<RecordedReceipt>() + 2 * std::mem::size_of::<usize>()
+        worth_foundational::allocation_layout::arc_bytes::<RecordedReceipt>()
+            .expect("sized Arc layout")
     }
     pub fn commit_reference(&self) -> &RelationalCommitReceipt {
         self.original.semantic.semantic().receipt()

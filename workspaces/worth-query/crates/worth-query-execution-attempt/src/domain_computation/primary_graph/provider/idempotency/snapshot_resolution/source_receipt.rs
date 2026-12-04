@@ -59,8 +59,11 @@ pub(super) fn read_original(
         }
     }
     bytes = bytes
-        .checked_add(publication.branch_name_bytes() as u64)
-        .and_then(|bytes| bytes.checked_add(2 * std::mem::size_of::<usize>() as u64))
+        .checked_add(
+            publication
+                .cloned_branch_name_bytes()
+                .ok_or(Denial::Unavailable)? as u64,
+        )
         .ok_or(Denial::Unavailable)?;
     let funding = execution
         .reserve_retained_memory(bytes)

@@ -1,7 +1,7 @@
 //! Quote actual copied rule backing and both coexisting governance trees.
 use super::*;
 use crate::domain_computation::primary_graph::admitted_capture::storage::tree_clone_bytes;
-use std::{alloc::Layout, sync::atomic::AtomicUsize};
+use std::alloc::Layout;
 use worth_query_declaration::facade::application_query::ApplicationQueryObservableInfluence;
 
 pub fn inspection_disclosure_backing_bytes(

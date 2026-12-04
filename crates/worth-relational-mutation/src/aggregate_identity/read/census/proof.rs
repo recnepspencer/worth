@@ -177,7 +177,7 @@ impl AggregateReadPort<'_, '_> {
         self.view
             .read_budget()
             .claim_retained(
-                (size_of::<AggregateReadCollection<Member>>() + 2 * size_of::<usize>()) as u64,
+                (worth_foundational::allocation_layout::arc_bytes::<AggregateReadCollection<Member>>().expect("sized Arc layout")) as u64,
             )
             .map_err(AggregateReadDenial::Budget)?;
         self.view

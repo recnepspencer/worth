@@ -63,7 +63,12 @@ impl DerivedSourceObservation {
             .len()
             .checked_add(id.schema.0.len())
             .and_then(|n| n.checked_add(id.name.len()))
-            .and_then(|n| n.checked_add(size_of::<key::Parameters>() + 2 * size_of::<usize>()))
+            .and_then(|n| {
+                n.checked_add(
+                    worth_foundational::allocation_layout::arc_bytes::<key::Parameters>()
+                        .expect("sized Arc layout"),
+                )
+            })
             .and_then(|n| u64::try_from(n).ok())
             .ok_or(Cause::ChargedBytesOverflow)?;
         // Clone only after the actual widths have been admitted on the same
@@ -91,13 +96,12 @@ impl DerivedSourceObservation {
             direction: query.direction,
             _memory: key_memory,
         }));
-        let header = size_of::<Self>()
-            .checked_add(2 * size_of::<usize>())
+        let header = worth_foundational::allocation_layout::arc_bytes::<Self>()
             .and_then(|n| {
                 n.checked_add(
                     origin
                         .committed_snapshot()
-                        .map_or(0, |snapshot| snapshot.branch_id().0.len()),
+                        .map_or(0, |snapshot| snapshot.branch_id().owned_retained_bytes()),
                 )
             })
             .and_then(|n| u64::try_from(n).ok())

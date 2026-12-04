@@ -81,16 +81,23 @@ fn prepare_cell(
     generation: u64,
 ) -> Result<(PreparedManagedSourceCell, ManagedSourceRootImage), Stop> {
     let bytes = [
-        size_of::<CompanionBranchCellCore>(),
-        size_of::<CompanionRootImage>(),
+        worth_foundational::allocation_layout::arc_bytes::<CompanionBranchCellCore>(),
+        worth_foundational::allocation_layout::arc_bytes::<CompanionRootImage>(),
+        worth_foundational::allocation_layout::arc_bytes::<
+            worth_execution::ExecutionMemoryReservation,
+        >(),
         PreparedManagedSourceCell::metadata_bytes(),
-        size_of::<worth_execution::ExecutionMemoryReservation>(),
     ]
     .into_iter()
-    .try_fold(0usize, |total, bytes| {
-        total.checked_add(bytes.checked_add(2 * size_of::<usize>())?)
+    .try_fold(0usize, |total, bytes| total.checked_add(bytes?))
+    .and_then(|bytes| {
+        bytes.checked_add(
+            selected
+                .branch_id()
+                .clone_allocation_bytes()
+                .checked_mul(2)?,
+        )
     })
-    .and_then(|bytes| bytes.checked_add(selected.branch_id().0.len().checked_mul(2)?))
     .and_then(|bytes| u64::try_from(bytes).ok())
     .ok_or(Stop::PreparationMemoryCounterOverflow)?;
     let memory = execution

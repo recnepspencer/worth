@@ -9,11 +9,7 @@ use crate::domain_computation::{
     provider_session::WorthQueryManagedGraphWorkSession,
 };
 pub(super) use evaluation::producer_explanation_identity;
-use std::{
-    alloc::Layout,
-    fmt::Write,
-    sync::{atomic::AtomicUsize, Arc},
-};
+use std::{alloc::Layout, fmt::Write, sync::Arc};
 use worth_foundational::facade::{
     prepare_owned_canonical_basis_sequence_admitted, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisPreparationStop,

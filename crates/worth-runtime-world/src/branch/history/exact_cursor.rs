@@ -89,7 +89,8 @@ impl ProductExactHistoryCursor {
     }
 
     const fn source_backing_bytes() -> usize {
-        std::mem::size_of::<ExactHistorySource>() + 2 * std::mem::size_of::<usize>()
+        worth_foundational::allocation_layout::arc_bytes::<ExactHistorySource>()
+            .expect("sized Arc layout")
     }
 
     pub(crate) fn owner_issued(

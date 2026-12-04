@@ -112,7 +112,10 @@ fn selection_bytes(
         .checked_mul(size_of::<RelationalRecordHistorySubject>())
         .and_then(|bytes| bytes.checked_add(aspects.len().checked_mul(size_of::<AspectKey>())?))
         .and_then(|bytes| {
-            bytes.checked_add(size_of::<RetainedSelection>() + 2 * size_of::<usize>())
+            bytes.checked_add(
+                worth_foundational::allocation_layout::arc_bytes::<RetainedSelection>()
+                    .expect("sized Arc layout"),
+            )
         })
         .ok_or(Denial::SizeOverflow)?;
     let bytes = aspects.iter().try_fold(bytes, |bytes, aspect| {

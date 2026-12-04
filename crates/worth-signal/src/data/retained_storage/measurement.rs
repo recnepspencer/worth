@@ -88,24 +88,24 @@ impl<A: RetainedStorageMeasurement, B: RetainedStorageMeasurement> RetainedStora
     }
 }
 
-/// Arc stores two reference counters and an aligned payload. Two alignment
-/// allowances conservatively cover header-to-payload and trailing padding.
+/// Shared backing with both reference counts and the payload's alignment.
 pub(crate) fn arc_allocation_charge<T>() -> Result<Charge, Denial> {
-    Charge::capacity::<usize>(2)?
-        .checked_add(Charge::capacity::<T>(1)?)?
-        .checked_add(
-            Charge::capacity::<u8>(std::mem::align_of::<T>().max(std::mem::align_of::<usize>()))?
-                .checked_mul(2)?,
-        )
+    arc_charge(worth_foundational::allocation_layout::arc_bytes::<T>())
+}
+
+pub(crate) fn arc_charge(bytes: Option<usize>) -> Result<Charge, Denial> {
+    let bytes = bytes
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or(Denial::ChargeOverflow)?;
+    Ok(Charge::from_bytes(bytes))
 }
 
 impl<T: RetainedStorageMeasurement> RetainedStorageMeasurement for Arc<[T]> {
     fn retained_heap_charge(&self, work: &mut Preparation) -> Result<Charge, Denial> {
         work.visit()?;
-        let alignment = std::mem::align_of::<T>().max(std::mem::align_of::<usize>());
-        let mut charge = Charge::capacity::<usize>(2)?
-            .checked_add(Charge::capacity::<T>(self.len())?)?
-            .checked_add(Charge::capacity::<u8>(alignment)?.checked_mul(2)?)?;
+        let mut charge = arc_charge(worth_foundational::allocation_layout::arc_slice_bytes::<T>(
+            self.len(),
+        ))?;
         for value in self.iter() {
             charge = charge.checked_add(value.retained_heap_charge(work)?)?;
         }

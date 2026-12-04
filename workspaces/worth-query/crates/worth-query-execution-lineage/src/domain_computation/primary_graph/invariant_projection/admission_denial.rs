@@ -37,9 +37,10 @@ pub struct WorthQueryInvariantProjectionDenial {
     retention_denial: Option<Box<crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StoreDenial>>,
 }
 
-const PROJECTION_DENIAL_STACK_BOUND: usize = std::mem::size_of::<
+const PROJECTION_DENIAL_STACK_BOUND: usize = worth_foundational::allocation_layout::arc_bytes::<
     Option<super::WorthQueryInvariantProjectionWork>,
->() + 2 * std::mem::size_of::<usize>();
+>()
+.expect("sized Arc layout");
 const _: () = assert!(
     std::mem::size_of::<WorthQueryInvariantProjectionDenial>() <= PROJECTION_DENIAL_STACK_BOUND
 );

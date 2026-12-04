@@ -15,8 +15,7 @@ struct Fields<'a> {
     graph_role: &'a RawValue,
 }
 pub(super) fn fixed_bytes() -> Result<usize, Denial> {
-    std::mem::size_of::<RecordedBaselineMeaning>()
-        .checked_add(2 * std::mem::size_of::<usize>())
+    worth_foundational::allocation_layout::arc_bytes::<RecordedBaselineMeaning>()
         .ok_or(Denial::Description)
 }
 pub(super) fn reserve(

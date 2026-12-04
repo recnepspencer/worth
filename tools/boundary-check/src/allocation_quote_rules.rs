@@ -36,6 +36,8 @@ fn check_file(path: &str, source: &str) -> Vec<Diagnostic> {
             .is_some_and(|leaf| leaf.ends_with("_work.rs"));
     if !(source.contains("ArcInner")
         || source.contains("Layout")
+        || source.contains("size_of")
+        || source.contains("capacity")
         || funding && source.contains("as_str"))
     {
         return Vec::new();
@@ -77,11 +79,20 @@ fn check_file(path: &str, source: &str) -> Vec<Diagnostic> {
 
 fn is_funding_component(component: &str) -> bool {
     let stem = component.strip_suffix(".rs").unwrap_or(component);
-    stem == "quote"
-        || stem == "memory"
-        || stem == "retained_bytes"
-        || stem.ends_with("_quote")
-        || stem.ends_with("_funding")
+    matches!(
+        stem,
+        "quote"
+            | "memory"
+            | "funding"
+            | "allocation"
+            | "sizing"
+            | "retained_bytes"
+            | "retained_size"
+            | "retained_charge"
+            | "retention_budget"
+    ) || ["_quote", "_funding", "_memory", "_backing", "_construction"]
+        .iter()
+        .any(|suffix| stem.ends_with(suffix))
 }
 
 fn matches_tokens(input: &[Token<'_>], expected: &[&str]) -> bool {
@@ -94,33 +105,81 @@ fn matches_tokens(input: &[Token<'_>], expected: &[&str]) -> bool {
 }
 
 fn manual_arc_header(tokens: &[Token<'_>]) -> bool {
-    if !matches_tokens(tokens, &["Layout", ":", ":", "new", ":", ":", "<"]) {
-        return false;
+    const WORD_SIZE: &[&str] = &["size_of", ":", ":", "<", "usize", ">", "(", ")"];
+    let word_size = |input: &[Token<'_>]| {
+        let prefix = if input
+            .first()
+            .is_some_and(|t| matches!(t.text, "std" | "core"))
+            && matches_tokens(&input[1..], &[":", ":", "mem", ":", ":"])
+        {
+            6
+        } else {
+            0
+        };
+        matches_tokens(&input[prefix..], WORD_SIZE).then_some(prefix + WORD_SIZE.len())
+    };
+    if matches_tokens(tokens, &["2", "*"]) && word_size(&tokens[2..]).is_some()
+        || word_size(tokens).is_some_and(|end| matches_tokens(&tokens[end..], &["*", "2"]))
+        || matches_tokens(
+            tokens,
+            &[
+                "Layout", ":", ":", "array", ":", ":", "<", "usize", ">", "(", "2", ")",
+            ],
+        )
+        || matches_tokens(
+            tokens,
+            &[
+                "Charge", ":", ":", "capacity", ":", ":", "<", "usize", ">", "(", "2", ")",
+            ],
+        )
+    {
+        return true;
     }
-    let payload = &tokens[7..];
-    const HEADERS: &[&[&str]] = &[
-        &["(", "usize", ",", "usize", ")", ">"],
-        &["[", "usize", ";", "2", "]", ">"],
-        &["[", "AtomicUsize", ";", "2", "]", ">"],
-        &[
-            "[",
-            "std",
-            ":",
-            ":",
-            "sync",
-            ":",
-            ":",
-            "atomic",
-            ":",
-            ":",
-            "AtomicUsize",
-            ";",
-            "2",
-            "]",
-            ">",
-        ],
-    ];
-    HEADERS.iter().any(|header| matches_tokens(payload, header))
+    let header = if matches_tokens(tokens, &["Layout", ":", ":", "new", ":", ":", "<"]) {
+        &tokens[7..]
+    } else if matches_tokens(tokens, &["size_of", ":", ":", "<"]) {
+        &tokens[4..]
+    } else {
+        return false;
+    };
+    let ty = |input: &[Token<'_>]| -> Option<usize> {
+        if input
+            .first()
+            .is_some_and(|t| matches!(t.text, "usize" | "AtomicUsize"))
+        {
+            return Some(1);
+        }
+        (input
+            .first()
+            .is_some_and(|t| matches!(t.text, "std" | "core"))
+            && matches_tokens(
+                &input[1..],
+                &[
+                    ":",
+                    ":",
+                    "sync",
+                    ":",
+                    ":",
+                    "atomic",
+                    ":",
+                    ":",
+                    "AtomicUsize",
+                ],
+            ))
+        .then_some(10)
+    };
+    let Some(first) = header.get(1..).and_then(ty) else {
+        return false;
+    };
+    let tail = &header[1 + first..];
+    match header[0].text {
+        "[" => matches_tokens(tail, &[";", "2", "]", ">"]),
+        "(" if matches_tokens(tail, &[","]) => ty(&tail[1..]).is_some_and(|second| {
+            matches_tokens(&tail[1 + second..], &[")", ">"])
+                || matches_tokens(&tail[1 + second..], &[",", ")", ">"])
+        }),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +198,45 @@ mod tests {
         assert!(diagnostics
             .iter()
             .all(|finding| finding.code == Code::AllocationQuote));
+    }
+
+    #[test]
+    fn funding_module_spellings_reject_raw_key_lengths() {
+        for stem in [
+            "funding",
+            "allocation",
+            "sizing",
+            "retained_size",
+            "retained_charge",
+            "retention_budget",
+            "read_memory",
+            "shared_backing",
+            "backfill_construction",
+        ] {
+            let path = format!("crates/worth-example/src/{stem}.rs");
+            assert_eq!(check_file(&path, "key.as_str().len()").len(), 1, "{stem}");
+        }
+    }
+
+    #[test]
+    fn alternative_arc_headers_are_rejected() {
+        for source in [
+            "2 * size_of::<usize>()",
+            "size_of::<usize>() * 2",
+            "2 * core::mem::size_of::<usize>()",
+            "size_of::<[usize; 2]>()",
+            "Layout::array::<usize>(2)",
+            "Charge::capacity::<usize>(2)",
+            "Layout::new::<[core::sync::atomic::AtomicUsize; 2]>()",
+            "Layout::new::<(AtomicUsize, AtomicUsize)>()",
+        ] {
+            let violations = check_file("crates/worth-example/src/funding.rs", source);
+            assert_eq!(
+                crate::Outcome::Checked(violations).report().1,
+                1,
+                "{source}"
+            );
+        }
     }
 
     #[test]

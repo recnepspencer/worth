@@ -86,7 +86,8 @@ impl PreparedIndexBasisSelection {
         let (units, bytes) = inner(self.state.exact.len().saturating_add(additional))
             .ok_or(super::Denial::WorkBudgetExceeded)?;
         let state_bytes = if Arc::strong_count(&self.state) > 1 {
-            std::mem::size_of::<super::super::IndexSelectionState>() + 2 * std::mem::size_of::<usize>()
+            worth_foundational::allocation_layout::arc_bytes::<super::super::IndexSelectionState>()
+                .expect("sized Arc layout")
         } else {
             0
         };

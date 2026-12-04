@@ -104,7 +104,7 @@ pub(super) fn seed_domain(
                         .checked_add(case.len())
                         .and_then(|n| {
                             n.checked_add(
-                                size_of::<ProjectedMemberCoordinate>() + 2 * size_of::<usize>(),
+                                worth_foundational::allocation_layout::arc_bytes::<ProjectedMemberCoordinate>().expect("sized Arc layout"),
                             )
                         })
                         .and_then(|bytes| {

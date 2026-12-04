@@ -9,6 +9,11 @@ pub struct CommitId(pub u64);
 pub struct BranchId(pub String);
 
 impl BranchId {
+    /// New backing acquired by cloning this branch name.
+    pub fn clone_allocation_bytes(&self) -> usize {
+        worth_foundational::allocation_layout::copied_str_bytes(&self.0)
+    }
+
     pub fn owned_retained_bytes(&self) -> usize {
         worth_foundational::allocation_layout::vec_bytes::<u8>(self.0.capacity())
             .expect("live branch name layout")

@@ -95,7 +95,7 @@ impl<Port: SourceRead> Evaluation<'_, Port> {
                 .name_bytes()
                 .and_then(|n| n.checked_add(case.len()))
                 .and_then(|n| {
-                    n.checked_add(size_of::<ProjectedMemberCoordinate>() + 2 * size_of::<usize>())
+                    n.checked_add(worth_foundational::allocation_layout::arc_bytes::<ProjectedMemberCoordinate>().expect("sized Arc layout"))
                 })
                 .and_then(|bytes| {
                     bytes.checked_add(

@@ -70,7 +70,8 @@ impl OriginalCompletionPublisher {
     ) -> Result<(Self, OriginalCompletionReceiver), worth_execution::ExecutionAllocationDenial>
     {
         let funding = policy.reserve_memory(
-            (std::mem::size_of::<PendingOriginalSlot>() + 2 * std::mem::size_of::<usize>()) as u64,
+            (worth_foundational::allocation_layout::arc_bytes::<PendingOriginalSlot>()
+                .expect("sized Arc layout")) as u64,
         )?;
         let envelope = CleanupRequired::reserve(policy)?;
         policy.check_live()?;

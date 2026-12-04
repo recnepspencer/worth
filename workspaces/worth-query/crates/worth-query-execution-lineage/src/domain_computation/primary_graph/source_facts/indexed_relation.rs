@@ -34,7 +34,8 @@ impl IndexedRelationObservation {
         let payment = SourceFactsAllocation::open(execution)?;
         payment.claim(
             execution,
-            (size_of::<Self>() + 2 * size_of::<usize>()) as u64,
+            (worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout"))
+                as u64,
         )?;
         let scope = native.lookup();
         let key = scope.key.canonical_value_bytes();

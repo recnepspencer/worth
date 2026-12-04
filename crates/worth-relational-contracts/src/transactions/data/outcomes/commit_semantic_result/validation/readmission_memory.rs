@@ -83,9 +83,10 @@ fn install_rule<'a>(
     memory
         .next()
         .ok_or("missing custom rule admission")?
-        .install(actual.as_str().len(), |grant| {
-            actual.retain_decoded_memory(grant)
-        })
+        .install(
+            worth_foundational::allocation_layout::copied_str_bytes(actual.as_str()),
+            |grant| actual.retain_decoded_memory(grant),
+        )
 }
 fn member<'a>(
     memory: &mut impl Iterator<Item = &'a mut ValidationLeafMemory>,

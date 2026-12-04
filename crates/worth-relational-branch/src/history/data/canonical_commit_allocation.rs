@@ -56,7 +56,7 @@ impl CanonicalCommitEnvelopeBody {
                     .saturating_add(patch.detail.owned_retained_bytes())
             })
             .sum::<u64>();
-        let authoritative_nested_bytes = (self.commit.branch_id.0.capacity() as u64)
+        let authoritative_nested_bytes = (self.commit.branch_id.owned_retained_bytes() as u64)
             .saturating_add(
                 self.caller_association
                     .as_ref()

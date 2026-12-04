@@ -48,8 +48,7 @@ impl ManagedSourceRootImage {
             .retained_image()
             .retain_payload::<ManagedIndexBranchImage>()
             .ok_or(Denial::ForeignSource)?;
-        let bytes = size_of::<CacheCustody>()
-            .checked_add(2 * size_of::<usize>())
+        let bytes = worth_foundational::allocation_layout::arc_bytes::<CacheCustody>()
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or(Denial::Publication(
                 CompanionPreflightStop::PreparationMemoryCounterOverflow,

@@ -218,6 +218,13 @@ impl ApplicationQueryDisclosureSelector {
         }
     }
 
+    /// Owned storage retained by a field selector's two disclosure masks.
+    pub fn field_mask_retained_bytes(&self) -> Option<usize> {
+        self.projection_mask()?
+            .owned_retained_bytes()
+            .checked_add(self.diagnostic_mask()?.owned_retained_bytes())
+    }
+
     pub fn field_contract(&self) -> Option<(&str, &str, &str)> {
         match self {
             Self::InternalField {

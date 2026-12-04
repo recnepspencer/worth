@@ -46,8 +46,9 @@ impl PreparedManagedSourceCell {
     pub(in crate::internal_port::mvcc::publication::companion) fn installed(&self) {
         self.admission.installed(&self.cell.core);
     }
-    pub(in crate::internal_port::mvcc::publication::companion) fn metadata_bytes() -> usize {
-        std::mem::size_of::<PublicationCellAdmission>()
+    pub(in crate::internal_port::mvcc::publication::companion) fn metadata_bytes() -> Option<usize>
+    {
+        worth_foundational::allocation_layout::arc_bytes::<PublicationCellAdmission>()
     }
 }
 

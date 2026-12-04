@@ -31,7 +31,8 @@ pub(super) fn claim_restricted_clones(
     ]
     .into_iter()
     .fold(
-        (std::mem::size_of::<TouchedStructuralSet>() + 2 * std::mem::size_of::<usize>()) as u64,
+        (worth_foundational::allocation_layout::arc_bytes::<TouchedStructuralSet>()
+            .expect("sized Arc layout")) as u64,
         u64::saturating_add,
     );
     if !work.try_claim_bytes(arrays) {
@@ -63,10 +64,11 @@ pub(super) fn claim_restricted_clones(
 }
 
 fn array_bytes<T>(rows: &[T]) -> u64 {
-    (rows.len() as u64)
-        .saturating_mul(std::mem::size_of::<T>() as u64)
-        .saturating_mul(2)
-        .saturating_add((2 * std::mem::size_of::<usize>()) as u64)
+    (worth_foundational::allocation_layout::vec_bytes::<T>(rows.len()).unwrap_or(usize::MAX) as u64)
+        .saturating_add(
+            worth_foundational::allocation_layout::arc_slice_bytes::<T>(rows.len())
+                .unwrap_or(usize::MAX) as u64,
+        )
 }
 
 pub(super) fn retain_rows<T>(rows: impl Iterator<Item = T>) -> std::sync::Arc<[T]> {

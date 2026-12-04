@@ -61,8 +61,7 @@ impl WorthQueryObservedScopeSelector {
         subject: EntityId,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Arc<Self>, worth_execution::WorkCeilingDenial> {
-        let bytes = std::mem::size_of::<Self>()
-            .checked_add(2 * std::mem::size_of::<usize>())
+        let bytes = worth_foundational::allocation_layout::arc_bytes::<Self>()
             .and_then(|bytes| bytes.checked_add(locator.owned_retained_bytes()))
             .and_then(|bytes| bytes.checked_add(value.owned_retained_bytes()))
             .and_then(|bytes| u64::try_from(bytes).ok())

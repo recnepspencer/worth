@@ -1750,6 +1750,7 @@ dependencies = [
 name = "worth-query-court-execution-convergence-epoch-fixture"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "serde_json",
  "stats_alloc",
  "worth-execution",

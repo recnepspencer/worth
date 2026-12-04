@@ -8,7 +8,7 @@
 -- proof-mirror: crates/worth-relational-indexes/src/runtime/state/subsystems/indexing/catalog_publication.rs:105-129 sha256:96fffefb28e8f3ed59ee2d2803b7c4f53542e8d1ad3ed09b872a0b382afbf237
 -- proof-mirror: crates/worth-relational-publication/src/authority/commit/pipeline/artifact_execution/authored_index_writes.rs:22-88 sha256:1b595631b231928db314206acce5f266266e3eada3bf19bdab30550ba0a72df6
 -- proof-mirror: crates/worth-relational-publication/src/runtime/state/subsystems/canonical_publication_routes/authored_writes/indexed.rs:12-85 sha256:e8f1eeeff2f2ddd25aaaf47a1cea3aa7d2643c7eac6962de6835dee7444f4bda
--- proof-mirror: crates/worth-relational-branch/src/history/access/relevant_writes/cursor/admission.rs:75-249 sha256:92e04c15b717f08fae5f5d7e1f8b224d25e0b16745d63d92b9aa4107b3f0b573
+-- proof-mirror: crates/worth-relational-branch/src/history/access/relevant_writes/cursor/admission.rs:75-252 sha256:24332ab3ca29e75ba93af644c28e7939c71c603da9df82bf0417dc7803de5bf8
 /-
 Authored index-write coverage across checkpoint restore and WAL replay, unbounded
 (public #384).

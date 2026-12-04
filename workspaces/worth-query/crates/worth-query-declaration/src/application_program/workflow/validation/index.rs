@@ -83,9 +83,12 @@ impl<'a> ValidationGraph<'a> {
             control_predecessors,
         };
         work.observe_index_bytes(
-            graph
-                .retained_bytes()
-                .saturating_add(control_edges.capacity() * size_of::<(usize, usize)>()),
+            graph.retained_bytes().saturating_add(
+                worth_foundational::allocation_layout::vec_bytes::<(usize, usize)>(
+                    control_edges.capacity(),
+                )
+                .expect("live edge Vec"),
+            ),
         );
         Ok(graph)
     }

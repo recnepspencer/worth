@@ -102,8 +102,8 @@ fn insert(
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<Arc<PositionNode>, TransactionCommitError> {
     let Some(previous) = previous else {
-        let bytes = (std::mem::size_of::<PublicationRoute>()
-            + 2 * std::mem::size_of::<usize>()
+        let bytes = (worth_foundational::allocation_layout::arc_bytes::<PublicationRoute>()
+            .expect("sized Arc layout")
             + meaning.family.len()) as u64;
         checkpoint(context, bytes).map_err(request)?;
         let funding = reserve(lease, bytes)?;
@@ -193,7 +193,8 @@ fn node(
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<Arc<PositionNode>, TransactionCommitError> {
     checkpoint(context, 6).map_err(request)?;
-    let bytes = (std::mem::size_of::<PositionNode>() + 2 * std::mem::size_of::<usize>()) as u64;
+    let bytes = (worth_foundational::allocation_layout::arc_bytes::<PositionNode>()
+        .expect("sized Arc layout")) as u64;
     let funding = reserve(lease, bytes)?;
     let height = height(&left)
         .max(height(&right))

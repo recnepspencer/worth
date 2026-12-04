@@ -63,7 +63,8 @@ impl SourceFactsAllocation {
     }
 
     pub fn open(execution: &ExecutionRequest<'_, '_>) -> Result<Arc<Self>, Cause> {
-        let bytes = (size_of::<Self>() + 2 * size_of::<usize>()) as u64;
+        let bytes = (worth_foundational::allocation_layout::arc_bytes::<Self>()
+            .expect("sized Arc layout")) as u64;
         let result = execution.run_native_with_checkpoint(|context| {
             memory::reserve(execution, context.has_accounting(), bytes)
         });

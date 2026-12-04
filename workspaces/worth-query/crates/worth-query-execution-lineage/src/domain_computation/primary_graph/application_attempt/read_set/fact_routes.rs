@@ -3,7 +3,7 @@ use super::super::retained_decision_facts::{StorageControl, StoreDenial};
 use super::super::WorthQueryApplicationObservedFact as Fact;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use std::collections::BTreeMap;
-use std::{mem::size_of, sync::Arc};
+use std::sync::Arc;
 use worth_execution::ExecutionMemoryReservation;
 use worth_foundational::facade::{
     prepare_aspect_value_identity_basis, AspectFieldLocator, AspectKey,
@@ -48,7 +48,10 @@ impl FactRoutes {
             .and_then(|bytes| bytes.checked_mul(16))
             .and_then(|bytes| bytes.checked_add(u64::try_from(body.len()).ok()?.checked_mul(1024)?))
             .and_then(|bytes| {
-                bytes.checked_add((size_of::<Self>() + 2 * size_of::<usize>()) as u64)
+                bytes.checked_add(
+                    (worth_foundational::allocation_layout::arc_bytes::<Self>()
+                        .expect("sized Arc layout")) as u64,
+                )
             })
             .ok_or(StoreDenial::Representability)?;
         for fact in body.iter() {

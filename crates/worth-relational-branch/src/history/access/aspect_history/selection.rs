@@ -26,7 +26,8 @@ struct RetainedSubject {
 impl RelationalRecordHistorySubject {
     /// New fixed subject backing only; the admitted observation/root stays shared.
     pub const fn owned_backing_bytes() -> usize {
-        size_of::<RetainedSubject>() + 2 * size_of::<usize>()
+        worth_foundational::allocation_layout::arc_bytes::<RetainedSubject>()
+            .expect("sized Arc layout")
     }
 
     pub fn record(&self) -> &RecordRef {

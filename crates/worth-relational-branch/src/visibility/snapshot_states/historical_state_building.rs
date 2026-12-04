@@ -24,7 +24,7 @@ pub fn build_historical_visibility_state(
         /* Proof: Historical basis admission rejects a requested version beyond its selected source before constructing this private basis; both versions remain immutable afterwards. */
         basis.source_version().as_u64() >= basis.version_id().as_u64()
     );
-    record_memory::claim(memory, basis.branch_id().0.len() as u64)?;
+    record_memory::claim(memory, basis.branch_id().owned_retained_bytes() as u64)?;
     let handle = SnapshotHandle {
         runtime_instance_id,
         branch_id: std::sync::Arc::clone(basis.shared_branch_id()),

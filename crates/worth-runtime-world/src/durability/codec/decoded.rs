@@ -65,8 +65,7 @@ pub(in crate::durability) fn admit(
         }
         _ => return Err(Denial::Malformed.into()),
     };
-    let quote = std::mem::size_of::<DecodedWorldRecord>()
-        .checked_add(2 * std::mem::size_of::<usize>())
+    let quote = worth_foundational::allocation_layout::arc_bytes::<DecodedWorldRecord>()
         .and_then(|bytes| bytes.checked_add(strings))
         .and_then(|bytes| u64::try_from(bytes).ok())
         .ok_or(Denial::SizeLimit)?;

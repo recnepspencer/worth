@@ -17,7 +17,10 @@ impl ExecutionKernelReceiptStorage {
     /// Take over a genuine reservation for this storage. Its lineage is held until
     /// the final receipt/capture drops; failed admission retains no storage.
     pub fn new(mut memory: ExecutionMemoryReservation) -> Result<Self, MemoryLimitDenial> {
-        memory.resize((size_of::<Budget>() + 2 * size_of::<usize>()) as u64)?;
+        memory.resize(
+            (worth_foundational::allocation_layout::arc_bytes::<Budget>()
+                .expect("sized Arc layout")) as u64,
+        )?;
         Ok(Self(Arc::new(Budget {
             memory: Mutex::new(memory),
         })))
@@ -44,7 +47,9 @@ pub(super) struct ReceiptMemory {
 
 impl ReceiptMemory {
     pub(super) fn bytes(&self) -> u64 {
-        self.bytes + (size_of::<Budget>() + 2 * size_of::<usize>()) as u64
+        self.bytes
+            + (worth_foundational::allocation_layout::arc_bytes::<Budget>()
+                .expect("sized Arc layout")) as u64
     }
 
     fn release(&mut self, bytes: u64) {
@@ -176,9 +181,10 @@ impl Capture {
         if !self.valid
             || after.0.checked_sub(before.0) != Some(self.work)
             || after.1.checked_sub(before.1) != Some(self.work)
-            || !self
-                .memory
-                .grow((size_of::<Receipt>() + 2 * size_of::<usize>()) as u64)
+            || !self.memory.grow(
+                (worth_foundational::allocation_layout::arc_bytes::<Receipt>()
+                    .expect("sized Arc layout")) as u64,
+            )
         {
             return None;
         }

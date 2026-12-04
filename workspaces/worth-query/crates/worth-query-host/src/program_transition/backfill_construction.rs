@@ -1,5 +1,5 @@
 //! Pre-allocation quotes for the backfill planner's construction scratch.
-use std::alloc::Layout;
+use worth_foundational::allocation_layout::vec_bytes;
 use worth_foundational::facade::{
     AspectContract, AspectFieldLocator, AspectKey, AspectShape, AspectValue,
     AuthoritativeRecordAspectState, FieldKey, PortableAspectPatchOperation, StructAspectValue,
@@ -15,20 +15,18 @@ type FieldEntry = (AspectFieldLocator, AspectValue);
 pub(super) fn vec_backing_bytes<T>(
     count: usize,
 ) -> Result<u64, WorthQueryPrimaryGraphInstallationDenial> {
-    admitted_bytes(array_bytes::<T>(count))
+    admitted_bytes(vec_bytes::<T>(count))
 }
 
 pub(super) fn batch_allocation_bytes(
     name_len: usize,
     intent_count: usize,
 ) -> Result<u64, WorthQueryPrimaryGraphInstallationDenial> {
-    admitted_bytes(
-        array_bytes::<MutationIntent>(intent_count).and_then(|bytes| {
-            bytes
-                .checked_add(name_len)?
-                .checked_add(size_of::<WorkerIntentBatch>())
-        }),
-    )
+    admitted_bytes(vec_bytes::<MutationIntent>(intent_count).and_then(|bytes| {
+        bytes
+            .checked_add(name_len)?
+            .checked_add(size_of::<WorkerIntentBatch>())
+    }))
 }
 
 pub(super) fn contract_group_retained_bytes(
@@ -36,9 +34,9 @@ pub(super) fn contract_group_retained_bytes(
     contract: &AspectContract,
     locator_count: usize,
 ) -> Result<u64, WorthQueryPrimaryGraphInstallationDenial> {
-    admitted_bytes(array_bytes::<FieldEntry>(locator_count).and_then(|bytes| {
+    admitted_bytes(vec_bytes::<FieldEntry>(locator_count).and_then(|bytes| {
         bytes
-            .checked_add(aspect_key.as_str().len())?
+            .checked_add(aspect_key.owned_retained_bytes())?
             .checked_add(contract.owned_retained_bytes())
     }))
 }
@@ -49,10 +47,9 @@ pub(super) fn planned_locator_and_value_bytes(
     value: &AspectValue,
 ) -> Result<u64, WorthQueryPrimaryGraphInstallationDenial> {
     let quote = || {
-        aspect
-            .len()
-            .checked_add(field.len())?
-            .checked_add(size_of::<FieldKey>())?
+        // A one-field locator stores the path component inline.
+        AspectKey::decoded_retained_bytes(aspect.len())?
+            .checked_add(FieldKey::decoded_retained_bytes(field.len())?)?
             .checked_add(value.clone_retained_storage_bytes()?)
     };
     admitted_bytes(quote())
@@ -84,7 +81,7 @@ fn row_construction_quote(
             }
         } else {
             attachments = attachments.checked_add(1)?;
-            bytes = bytes.checked_add(group.contract.key().as_str().len())?;
+            bytes = bytes.checked_add(group.contract.key().owned_retained_bytes())?;
             let values = match group.contract.shape() {
                 AspectShape::Struct(_) => struct_attachment_quote(
                     group
@@ -106,9 +103,9 @@ fn row_construction_quote(
     }
     // AspectFieldPatch drains the staging map into a boxed entry array.
     bytes
-        .checked_add(array_bytes::<PortableAspectPatchOperation>(attachments)?)?
+        .checked_add(vec_bytes::<PortableAspectPatchOperation>(attachments)?)?
         .checked_add(btree_map_quote::<AspectFieldLocator, AspectValue>(updates)?)?
-        .checked_add(array_bytes::<FieldEntry>(updates)?)
+        .checked_add(vec_bytes::<FieldEntry>(updates)?)
 }
 
 fn struct_attachment_quote<'a>(
@@ -116,7 +113,7 @@ fn struct_attachment_quote<'a>(
 ) -> Option<usize> {
     let field_count = fields.len();
     let tree = StructAspectValue::sorted_construction_storage_bytes(field_count)?;
-    let staging = array_bytes::<(FieldKey, AspectValue)>(field_count)?;
+    let staging = vec_bytes::<(FieldKey, AspectValue)>(field_count)?;
     fields
         .into_iter()
         .try_fold(tree.checked_add(staging)?, |bytes, (key, value)| {
@@ -139,10 +136,6 @@ fn btree_map_quote<K, V>(count: usize) -> Option<usize> {
     }
     let internal = leaf.checked_add(12 * size_of::<usize>())?;
     (count / 5).checked_add(2)?.checked_mul(internal)
-}
-
-fn array_bytes<T>(count: usize) -> Option<usize> {
-    Some(Layout::array::<T>(count).ok()?.size())
 }
 
 fn admitted_bytes(quote: Option<usize>) -> Result<u64, WorthQueryPrimaryGraphInstallationDenial> {

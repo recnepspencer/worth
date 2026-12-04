@@ -46,7 +46,7 @@ impl RelationalCoupledAuthoredSourceEffects {
                 let mut bytes = (count as u64)
                     .checked_mul(size_of::<PublishedAuthoritativeRecordPatch>() as u64)
                     .and_then(|n| {
-                        n.checked_add((size_of::<Backing>() + 2 * size_of::<usize>()) as u64)
+                        n.checked_add((worth_foundational::allocation_layout::arc_bytes::<Backing>().expect("sized Arc layout")) as u64)
                     })
                     .ok_or_else(overflow)?;
                 for fragment in selected() {

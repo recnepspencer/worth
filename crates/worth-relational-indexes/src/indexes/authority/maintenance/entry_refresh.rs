@@ -45,9 +45,10 @@ pub fn empty_entries(
             work.prepare(
                 4,
                 bytes * 2
-                    + (std::mem::size_of::<
+                    + (worth_foundational::allocation_layout::arc_bytes::<
                         crate::branch::indexes::data::join_leg_state::JoinLegsState,
-                    >() + 2 * std::mem::size_of::<usize>()) as u64,
+                    >()
+                    .expect("sized Arc layout")) as u64,
             )?;
             Ok(DerivedIndexEntries::RelationJoin(
                 crate::branch::indexes::data::relation_join_index::RelationJoinIndex::maintained(

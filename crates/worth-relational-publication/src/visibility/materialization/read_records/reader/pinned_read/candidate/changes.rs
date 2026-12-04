@@ -59,7 +59,8 @@ pub(super) fn capture(
     }
     let memory = ExecutionMemoryReservation::reserve_in_scope(
         contracts::execution::request_custody::request_lease(execution),
-        (std::mem::size_of::<AppliedReadChanges>() + 2 * std::mem::size_of::<usize>()) as u64,
+        (worth_foundational::allocation_layout::arc_bytes::<AppliedReadChanges>()
+            .expect("sized Arc layout")) as u64,
     )
     .map_err(|cause| request_stop(contracts::execution::denial::lease_denial(cause)))?;
     Ok(SharedAppliedReadChanges(Arc::new(AppliedReadChanges {

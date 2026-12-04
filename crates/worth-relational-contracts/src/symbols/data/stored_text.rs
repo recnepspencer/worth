@@ -25,7 +25,8 @@ pub struct StoredSymbolText {
     bytes: ExecutionImmutableBytes,
 }
 // A shared handle like SymbolTextLookupKey, never an inline owned String.
-const _: () = assert!(std::mem::size_of::<StoredSymbolText>() <= 2 * std::mem::size_of::<usize>());
+const _: () =
+    assert!(std::mem::size_of::<StoredSymbolText>().div_ceil(std::mem::size_of::<usize>()) <= 2);
 
 impl StoredSymbolText {
     pub fn byte_len(&self) -> usize {

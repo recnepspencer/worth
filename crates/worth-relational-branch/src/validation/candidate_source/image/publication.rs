@@ -68,8 +68,7 @@ impl ManagedIndexBranchImage {
         image: Self,
     ) -> Result<Arc<Self>, Stop> {
         // The directory's ordered cells retain their own original grants.
-        let bytes = std::mem::size_of::<Self>()
-            .checked_add(2 * std::mem::size_of::<usize>())
+        let bytes = worth_foundational::allocation_layout::arc_bytes::<Self>()
             .and_then(|n| u64::try_from(n).ok())
             .ok_or(Stop::PreparationMemoryCounterOverflow)?;
         let memory = execution

@@ -66,10 +66,10 @@ impl RelationalRegionResidency {
             &**state,
             ResidencyState::Head { .. } | ResidencyState::Full(_)
         );
-        (std::mem::size_of::<Self>()
-            + 2 * std::mem::size_of::<usize>()
+        (worth_foundational::allocation_layout::arc_bytes::<Self>().expect("sized Arc layout")
             + if resident {
-                std::mem::size_of::<ResidentRegion>() + 2 * std::mem::size_of::<usize>()
+                worth_foundational::allocation_layout::arc_bytes::<ResidentRegion>()
+                    .expect("sized Arc layout")
             } else {
                 0
             }) as u64

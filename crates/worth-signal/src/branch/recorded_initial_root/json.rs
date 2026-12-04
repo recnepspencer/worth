@@ -18,8 +18,7 @@ struct Fields<'a> {
     definition_commitment: &'a RawValue,
 }
 pub(super) fn fixed_bytes() -> Result<usize, Denial> {
-    std::mem::size_of::<RecordedInitialEmptyMeaning>()
-        .checked_add(2 * std::mem::size_of::<usize>())
+    worth_foundational::allocation_layout::arc_bytes::<RecordedInitialEmptyMeaning>()
         .ok_or(Denial::Description)
 }
 pub(super) fn reserve(

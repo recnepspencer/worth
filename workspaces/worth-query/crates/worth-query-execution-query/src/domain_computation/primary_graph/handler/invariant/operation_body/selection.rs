@@ -39,8 +39,11 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
                     // The native identity and mutation target share this Arc name.
                     // Admit conversion's temporary String plus the Arc counters/name.
                     .and_then(|bytes| bytes.checked_add(to.len()))
-                    .and_then(|bytes| bytes.checked_add(to.len()))
-                    .and_then(|bytes| bytes.checked_add(2 * size_of::<usize>()))
+                    .and_then(|bytes| {
+                        bytes.checked_add(worth_foundational::allocation_layout::arc_str_bytes(
+                            to.len(),
+                        )?)
+                    })
             })
             .and_then(|bytes| u64::try_from(bytes).ok())
             .ok_or_else(|| {

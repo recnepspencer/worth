@@ -3,10 +3,7 @@ use super::super::application_observation::WorthQueryApplicationQueryObservation
 use crate::domain_computation::primary_graph::admitted_capture::{
     checkpoint, run_retained_stage, CaptureStop, RetainedStorageDenial,
 };
-use std::{
-    alloc::Layout,
-    sync::{atomic::AtomicUsize, Arc},
-};
+use std::{alloc::Layout, sync::Arc};
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, MapKernelFailure};
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationInspectionContract;

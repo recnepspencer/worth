@@ -2,7 +2,7 @@
 use super::WorthQueryApplicationHistoryDenial as Denial;
 
 pub const fn arc_bytes<T>() -> usize {
-    size_of::<T>() + 2 * size_of::<usize>()
+    worth_foundational::allocation_layout::arc_bytes::<T>().expect("sized Arc layout")
 }
 
 pub fn add(parts: &[usize]) -> Result<usize, Denial> {

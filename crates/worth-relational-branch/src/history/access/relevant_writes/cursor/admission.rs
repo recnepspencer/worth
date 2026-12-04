@@ -198,12 +198,15 @@ where
                 return Err(Denial::IncompleteIndexHistory);
             }
         }
-        let memory = execution
-            .reserve_retained_memory(
-                (std::mem::size_of::<RetainedAuthoredWriteSelection>()
-                    + 2 * std::mem::size_of::<usize>()) as u64,
-            )
-            .map_err(Denial::Request)?;
+        let memory =
+            execution
+                .reserve_retained_memory(
+                    (worth_foundational::allocation_layout::arc_bytes::<
+                        RetainedAuthoredWriteSelection,
+                    >()
+                    .expect("sized Arc layout")) as u64,
+                )
+                .map_err(Denial::Request)?;
         let bytes = selectors.iter().try_fold(0u64, |bytes, key| {
             super::super::visit(context)?;
             bytes

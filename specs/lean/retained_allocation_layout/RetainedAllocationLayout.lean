@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-foundational/src/allocation_layout.rs:9-42 sha256:f70d1bdf3ed10d5bc89ace45faf09f8f528f40ad52c9b0c1e8f63d4d9427de80
+-- proof-mirror: crates/worth-foundational/src/allocation_layout.rs:9-72 sha256:e980412962eb3566c8eab30ca1829f346cdd87a694607f123e2f95cd0daa6c33
 import Lean
 
 namespace RetainedAllocationLayout

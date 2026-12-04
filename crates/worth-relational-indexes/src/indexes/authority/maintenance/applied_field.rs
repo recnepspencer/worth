@@ -69,7 +69,10 @@ impl AppliedFieldImage {
         let bytes = count
             .checked_mul(std::mem::size_of::<EntityId>())
             .and_then(|bytes| {
-                bytes.checked_add(std::mem::size_of::<Self>() + 2 * std::mem::size_of::<usize>())
+                bytes.checked_add(
+                    worth_foundational::allocation_layout::arc_bytes::<Self>()
+                        .expect("sized Arc layout"),
+                )
             })
             .ok_or(Cause::ChargedBytesOverflow)?;
         let memory = ExecutionMemoryReservation::reserve_in_scope(
@@ -164,8 +167,8 @@ impl AppliedFieldImage {
             }
             work.prepare(
                 1,
-                (std::mem::size_of::<AppliedFieldEntries>() + 2 * std::mem::size_of::<usize>())
-                    as u64,
+                (worth_foundational::allocation_layout::arc_bytes::<AppliedFieldEntries>()
+                    .expect("sized Arc layout")) as u64,
             )?;
             Ok(Ok(entries))
         })?;
