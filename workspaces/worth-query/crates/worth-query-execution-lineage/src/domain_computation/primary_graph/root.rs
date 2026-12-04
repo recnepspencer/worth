@@ -32,7 +32,10 @@ pub struct WorthQueryPrimaryGraph {
         crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
     relational_runtime_instance_id: u64,
     binding_identity: ApplicationSchemaBindingIdentity,
-    pub(crate) layout: Arc<WorthQueryPrimaryGraphLayout>,
+    /// Fixed at construction together with `primary_index_ids`, which is
+    /// derived from it once instead of on every integration handle.
+    layout: Arc<WorthQueryPrimaryGraphLayout>,
+    primary_index_ids: Arc<[worth_relational::facade::indexes::DerivedIndexId]>,
     source_owner: home_retirement::PrimaryGraphSourceCustody,
     output_lineage: super::output_lineage::SharedOutputLineage,
     managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
@@ -91,6 +94,7 @@ impl WorthQueryPrimaryGraph {
                     None,
                 ),
             binding_identity,
+            primary_index_ids: primary_index_inventory(&layout),
             layout,
             source_owner: home_retirement::PrimaryGraphSourceCustody::new(source_owner),
             output_lineage: super::output_lineage::SharedOutputLineage::default(),
@@ -150,12 +154,11 @@ impl WorthQueryPrimaryGraph {
     }
 
     pub(crate) fn integration_handle(&self) -> WorthQueryPrimaryGraphIntegrationHandle {
-        let primary_index_ids = primary_index_inventory(&self.layout);
         WorthQueryPrimaryGraphIntegrationHandle {
             application_publication: self.application_publication.clone(),
             source_owner: self.source_owner.clone(),
             layout: Arc::clone(&self.layout),
-            primary_index_ids,
+            primary_index_ids: Arc::clone(&self.primary_index_ids),
             output_lineage: self.output_lineage.clone(),
             managed_derived_views: Arc::clone(&self.managed_derived_views),
             workflow_retention: Arc::clone(&self.workflow_retention),
