@@ -159,24 +159,23 @@ fn parked_dispatch_joins_every_worker_that_exited_after_a_spike() {
     }
 }
 
-fn pool_state(
-    event: &str,
-    pool: &MutationWorkerPool,
-    workers: &[MutationWorker],
-) -> serde_json::Value {
-    serde_json::json!({
-        "event": event, "parked": pool.parked(), "handles": workers.len(),
-        "exited": workers.iter().filter(|worker| worker.has_exited()).count(),
-        "failed": 0, "occupied": -1, "extents": 0, "tails": 0, "growth": 0, "accepted": false,
-    })
+fn pool_state(event: &str, pool: &MutationWorkerPool, workers: &[MutationWorker]) -> String {
+    let parked = pool.parked();
+    let handles = workers.len();
+    let exited = workers.iter().filter(|worker| worker.has_exited()).count();
+    format!(
+        r#"{{"event":"{event}","parked":{parked},"handles":{handles},"exited":{exited},"failed":0,"occupied":-1,"extents":0,"tails":0,"growth":0,"accepted":false}}"#
+    )
 }
 
-fn save_trace(name: &str, states: Vec<serde_json::Value>) {
+fn save_trace(name: &str, states: Vec<String>) {
     if let Some(directory) = std::env::var_os("WORTH_STORE_WORKER_ITF_DIR") {
-        let trace = serde_json::json!({ "vars": ["event", "parked", "handles", "exited", "failed",
-            "occupied", "extents", "tails", "growth", "accepted"], "states": states });
+        let states = states.join(",");
+        let trace = format!(
+            r#"{{"vars":["event","parked","handles","exited","failed","occupied","extents","tails","growth","accepted"],"states":[{states}]}}"#
+        );
         let path = std::path::PathBuf::from(directory).join(format!("{name}.itf.json"));
-        std::fs::write(path, trace.to_string()).unwrap();
+        std::fs::write(path, trace).unwrap();
     }
 }
 

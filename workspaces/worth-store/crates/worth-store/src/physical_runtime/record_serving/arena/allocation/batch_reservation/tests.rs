@@ -89,10 +89,12 @@ fn seeded_batches_never_admit_extents_beyond_live_headroom() {
             admitted,
         ));
         if let Some(directory) = std::env::var_os("WORTH_STORE_WORKER_ITF_DIR") {
-            let trace = serde_json::json!({ "vars": ["event", "parked", "handles", "exited", "failed",
-                "occupied", "extents", "tails", "growth", "accepted"], "states": trace });
+            let states = trace.join(",");
+            let trace = format!(
+                r#"{{"vars":["event","parked","handles","exited","failed","occupied","extents","tails","growth","accepted"],"states":[{states}]}}"#
+            );
             let path = std::path::PathBuf::from(directory).join(format!("ranges_{seed}.itf.json"));
-            std::fs::write(path, trace.to_string()).unwrap();
+            std::fs::write(path, trace).unwrap();
         }
     }
 }
@@ -104,12 +106,10 @@ fn range_state(
     tails: usize,
     growth: usize,
     accepted: bool,
-) -> serde_json::Value {
-    serde_json::json!({
-        "event": event, "parked": -1, "handles": -1, "exited": -1,
-        "failed": 0, "occupied": occupied, "extents": extents, "tails": tails,
-        "growth": growth, "accepted": accepted,
-    })
+) -> String {
+    format!(
+        r#"{{"event":"{event}","parked":-1,"handles":-1,"exited":-1,"failed":0,"occupied":{occupied},"extents":{extents},"tails":{tails},"growth":{growth},"accepted":{accepted}}}"#
+    )
 }
 
 #[test]
