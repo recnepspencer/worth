@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use worth_execution::ExecutionMemoryReservation;
+use worth_execution::{ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionOrderedMapDenial};
 use worth_query_execution::facade::application_home_integration::{
     capture_review_archive_source, WorthQueryReviewArchiveFrontier, WorthQueryReviewArchiveSource,
 };
@@ -108,10 +108,22 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let imported = self
             .custody()
-            .imported_reviews(self.execution)?
-            .into_iter()
-            .flat_map(|prior| prior.import.commits)
-            .collect();
+            .with_imported_reviews(self.execution, |imports| {
+                let mut imported = ExecutionOrderedMap::default();
+                for prior in imports {
+                    for ordinal in &prior.import.commits {
+                        if !imported.contains_key(ordinal) {
+                            imported.insert_cloned_native_for_request(
+                                ordinal,
+                                &(),
+                                *self.execution,
+                            )?;
+                        }
+                    }
+                }
+                Ok(imported)
+            })?;
+        let imported = imported.map_err(archive_map_denial)?;
         let source = capture_review_archive_source(
             self.graph,
             self.phase,
@@ -234,5 +246,19 @@ pub(super) fn archive_array_denial(
                 RelationalExecutionDenialCause::AllocationFailed,
             )),
         },
+    }
+}
+
+fn archive_map_denial(cause: ExecutionOrderedMapDenial) -> BranchDenial {
+    use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as Merge;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause as Read;
+    match cause {
+        ExecutionOrderedMapDenial::Request(cause) => archive_memory_denial(cause),
+        ExecutionOrderedMapDenial::CapacityOverflow => {
+            BranchDenial::Merge(Merge::Read(Read::MemoryOverflow))
+        }
+        ExecutionOrderedMapDenial::Allocation(cause) => archive_array_denial(
+            worth_execution::ExecutionRequestArrayDenial::Allocation(cause),
+        ),
     }
 }

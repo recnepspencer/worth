@@ -1,6 +1,5 @@
 //! Exact performed native artifacts for the retained source of a merge review.
 
-use std::collections::BTreeSet;
 use std::mem::size_of;
 
 use worth_execution::{
@@ -76,7 +75,7 @@ pub fn capture_review_archive_source<Schema: ApplicationSchema>(
     phase: &WorthQueryAdvancementPhase<'_>,
     disclosure: &WorthQueryAdmittedDisclosure,
     (target, source): (&ProductBranchObservation, &ProductBranchObservation),
-    imported: &BTreeSet<u64>,
+    imported: &ExecutionOrderedMap<u64, ()>,
 ) -> Result<WorthQueryReviewArchiveSource, Denial> {
     if !disclosure.0.is_whole() {
         return Err(Denial::DisclosureInsufficient);
@@ -190,7 +189,7 @@ impl<'range> Closure<'range> {
 struct Portable<'a> {
     layout: &'a WorthQueryPrimaryGraphLayout,
     elevation: &'a ElevationKinds,
-    imported: &'a BTreeSet<u64>,
+    imported: &'a ExecutionOrderedMap<u64, ()>,
 }
 
 impl Portable<'_> {
@@ -287,7 +286,7 @@ impl Portable<'_> {
         execution: &ExecutionRequest<'_, '_>,
         id: CommitId,
     ) -> Result<RelationalCanonicalCommitArtifact, Denial> {
-        if self.imported.contains(&id.0) {
+        if self.imported.contains_key(&id.0) {
             return Err(unportable(Unportable::Imported));
         }
         let artifact = runtime

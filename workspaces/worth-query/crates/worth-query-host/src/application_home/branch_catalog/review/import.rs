@@ -28,8 +28,7 @@ use worth_query_package_archive::facade::{
 };
 use worth_runtime_world::facade::ProductBranchObservation;
 use worth_store_application::{
-    HomeBranchAudit, HomeBranchCustodyDenial, HomeImportedReview, HomeReviewImport,
-    HomeReviewOpening, HomeReviewPhase,
+    HomeBranchAudit, HomeBranchCustodyDenial, HomeReviewImport, HomeReviewOpening, HomeReviewPhase,
 };
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
@@ -115,7 +114,8 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         // answers it, until its bytes are the ones the caller trusts.
         require_review_archive_address(&archive, authenticated.bytes())
             .map_err(BranchDenial::ReviewArchive)?;
-        let imports = self.custody().imported_reviews(self.execution)?;
+        self.custody()
+            .with_imported_reviews(self.execution, |_| ())?;
         let key = import_key(&authenticated);
         if let Some(entry) = self.custody().requested_review(&key)? {
             return match entry.phase {
@@ -145,7 +145,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let delta = decode_review_branch_delta(archive.sections().branch_delta, limits)
             .map_err(BranchDenial::ReviewArchive)?;
         let frontiers = self.admit_frontiers(&target, &packet, &delta)?;
-        let source = self.admit_source(&delta, &imports)?;
+        let source = self.admit_source(&delta)?;
         if self.installed(name)?.is_some() {
             return Err(BranchDenial::BranchAlreadyExists);
         }
@@ -221,7 +221,6 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     fn admit_source(
         &self,
         delta: &WorthQueryArchiveBranchDelta<'_>,
-        imports: &[HomeImportedReview],
     ) -> Result<WorthQueryAdmittedArchiveSource, BranchDenial> {
         use worth_execution::ExecutionRequestArrayBuilder;
         let mut transported =
@@ -247,11 +246,26 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         .map_err(merge)?;
         // Two archives that begin at one commit carry it twice. Its events are
         // counted once here, so only one of them is imported.
-        for prior in imports
-            .iter()
-            .filter(|prior| &prior.import.root == source.root())
+        let prior = self
+            .custody()
+            .with_imported_reviews(self.execution, |imports| {
+                let matching = || {
+                    imports
+                        .iter()
+                        .filter(|entry| &entry.import.root == source.root())
+                };
+                let mut ids =
+                    ExecutionRequestArrayBuilder::allocate(*self.execution, matching().count())?;
+                for entry in matching() {
+                    ids.push(entry.review)?;
+                }
+                ids.seal()
+            })?;
+        for &id in prior
+            .map_err(super::archive::archive_array_denial)?
+            .as_ref()
         {
-            let entry = self.custody().review(prior.review)?;
+            let entry = self.custody().review(id)?;
             let abandoned = entry.phase == HomeReviewPhase::Cancelled
                 && self.occurrence_of(entry.opening.source_branch).is_err();
             if !abandoned {

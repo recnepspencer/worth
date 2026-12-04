@@ -244,3 +244,47 @@ fn an_unfunded_archive_leaves_no_imported_branch() {
         .all(|entry| !entry.name().starts_with("import-")));
     assert!(import(&room, archive.bytes(), archive.digest()).is_ok());
 }
+
+#[test]
+fn an_unfunded_export_preserves_the_sealed_review_for_retry() {
+    use std::num::NonZeroUsize;
+    use worth_foundational::facade::ExecutionBudget;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause as Execution;
+
+    let room = Stockroom::open(None, 0);
+    let (archive, review) = offline_review(&room);
+    let before = head(&room, room.main());
+    let session = room.session();
+    let work = session
+        .policy()
+        .accounting()
+        .and_then(|budget| budget.work_ceiling());
+    let capped = session.with_budget(ExecutionBudget::new(
+        NonZeroUsize::MIN,
+        Some(archive.bytes().len() as u64),
+        work,
+    ));
+    let denied = capped
+        .branches()
+        .export_review_archive(review.id())
+        .unwrap_err();
+    assert!(
+        matches!(
+            denied,
+            BranchDenial::Merge(MergeDenial::Read(
+                Execution::DeclaredMemoryExhausted { .. }
+                    | Execution::PolicyMemoryExhausted { .. }
+                    | Execution::ProcessMemoryExhausted { .. }
+            ))
+        ),
+        "{denied:?}"
+    );
+    assert_eq!(head(&room, room.main()), before);
+    assert_eq!(
+        room.session()
+            .branches()
+            .export_review_archive(review.id())
+            .unwrap(),
+        archive
+    );
+}
