@@ -14,6 +14,7 @@ mod linear_court;
 mod shared_court;
 mod signal_court;
 mod snapshot_head_court;
+mod tap_trace;
 mod trace;
 mod transaction_tap_court;
 

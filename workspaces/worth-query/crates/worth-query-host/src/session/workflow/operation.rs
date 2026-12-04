@@ -14,6 +14,10 @@ use worth_query_declaration::facade::{
     },
     application_schema::ApplicationSchema,
 };
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementPhase,
+    primary_graph::WorthQueryApplicationCommitReceipt,
+};
 use worth_query_publication::facade::application_entry::{
     advanced::WorthQueryApplicationMutationRequestWithIdempotency, RequiredWorkflowOperation,
     WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestMutationDenial,
@@ -67,9 +71,20 @@ where
                 <Binding<S, I> as ApplicationMutationBinding<S>>::PrincipalIdentity,
             >,
     {
-        self.execute_bound_operation::<Spec, I>(required, intent, key, |allocation, bound| {
-            bound.execute_in_program(self.session.home.runtime(), allocation)
-        })
+        self.execute_bound_operation::<Spec, I>(
+            required,
+            intent,
+            key,
+            |allocation, bound, settled| {
+                bound
+                    .execute_in_program_with_settlement(
+                        self.session.home.runtime(),
+                        allocation,
+                        settled,
+                    )
+                    .into_outcome()
+            },
+        )
     }
 
     /// Execute a capability-bound mutation, including its installed
@@ -96,9 +111,18 @@ where
         <Binding<S, I> as ApplicationMutationBinding<S>>::ScopeBinding:
             ApplicationMutationScopeResolution<S, <Binding<S, I> as ApplicationMutationBinding<S>>::PrincipalIdentity>,
 {
-        self.execute_bound_operation::<Spec, I>(required, intent, key, |allocation, bound| {
-            bound.execute_capability_in_program(self.session.home.runtime(), allocation)
-        })
+        self.execute_bound_operation::<Spec, I>(
+            required,
+            intent,
+            key,
+            |allocation, bound, settled| {
+                bound.execute_capability_in_program_with_settlement(
+                    self.session.home.runtime(),
+                    allocation,
+                    settled,
+                )
+            },
+        )
     }
 
     fn execute_bound_operation<Spec, I>(
@@ -117,6 +141,7 @@ where
                 I,
                 WorthQueryMutationSourcePrepared,
             >,
+            &dyn Fn(&WorthQueryAdvancementPhase<'_>, &WorthQueryApplicationCommitReceipt),
         ) -> Result<
             WorthQueryApplicationMutationOutcome<DomainDenial<S, I>, OperationResult<S, I>>,
             WorthQueryApplicationRequestMutationDenial,
@@ -136,25 +161,33 @@ where
         let vocabulary = self
             .vocabulary::<Spec>()
             .ok_or(Denial::WorkflowNotRetained)?;
-        let session = self.session;
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        let bound = session
-            .request_as(&principal, &scope)
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(key)
-            .for_workflow_operation(vocabulary, required)
-            .map_err(Denial::Binding)?;
-        let lease = session.open_lease(&scope).map_err(|cause| {
-            Denial::Binding(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest(
-                cause,
-            ))
-        })?;
-        let outcome = execute(ExecutionAllocationPolicy::Execution(&lease), bound)
-            .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
-        map_mutation_outcome(outcome).map_err(Denial::Run)
+        self.session.observe_mutation::<Binding<S, I>, _>(
+            crate::application_home::diagnostics::TransactionKind::Workflow,
+            |session| {
+                let scope = session.fresh_scope();
+                let principal = session.call_principal();
+                let bound = session
+                    .request_as(&principal, &scope)
+                    .advanced()
+                    .mutate(intent)
+                    .without_source()
+                    .idempotency(key)
+                    .for_workflow_operation(vocabulary, required)
+                    .map_err(Denial::Binding)?;
+                let lease = session.open_lease(&scope).map_err(|cause| {
+                    Denial::Binding(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest(
+                        cause,
+                    ))
+                })?;
+                let outcome = execute(
+                    ExecutionAllocationPolicy::Execution(&lease),
+                    bound,
+                    &|phase, receipt| session.settle_commit(phase, receipt),
+                )
+                .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
+                map_mutation_outcome(outcome).map_err(Denial::Run)
+            },
+        )
     }
 
     /// Select the declared source-only owner for an already bound workflow

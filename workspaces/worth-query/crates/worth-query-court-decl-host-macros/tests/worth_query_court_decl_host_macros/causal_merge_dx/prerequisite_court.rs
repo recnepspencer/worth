@@ -28,9 +28,12 @@ fn coupled_prerequisite_selection_follows_derived_child_frames_and_refuses_a_cyc
         let session = workshop.session();
         let outcome = session
             .batch()
-            .ordered_runtime_stages(1_u64, |draft| {
+            .ordered()
+            .run(1_u64, |draft| {
                 draft.push_stage::<FootprintGraph, _>(WidenAndMeasure { part: 1, width: 4 });
+                Ok::<(), std::convert::Infallible>(())
             })
+            .map(Result::unwrap)
             .unwrap();
         assert!(matches!(outcome, Outcome::Committed(_)), "{outcome:?}");
         assert_eq!(
@@ -49,9 +52,12 @@ fn coupled_prerequisite_selection_follows_derived_child_frames_and_refuses_a_cyc
 
         let refreshed = session
             .batch()
-            .ordered_runtime_stages(2_u64, |draft| {
+            .ordered()
+            .run(2_u64, |draft| {
                 draft.push_stage::<FootprintGraph, _>(WidenAndMeasure { part: 1, width: 5 });
+                Ok::<(), std::convert::Infallible>(())
             })
+            .map(Result::unwrap)
             .unwrap();
         assert!(matches!(refreshed, Outcome::Committed(_)), "{refreshed:?}");
         let refreshed_parts: Vec<_> = trace
@@ -72,9 +78,12 @@ fn coupled_prerequisite_selection_follows_derived_child_frames_and_refuses_a_cyc
         let before = branches.observe(session.branch()).unwrap().revision();
         let cycle = session
             .batch()
-            .ordered_runtime_stages(3_u64, |draft| {
+            .ordered()
+            .run(3_u64, |draft| {
                 draft.push_stage::<FootprintGraph, _>(Place { part: 3, frame: 2 });
+                Ok::<(), std::convert::Infallible>(())
             })
+            .map(Result::unwrap)
             .unwrap();
         let Outcome::Uncommitted(WorthQueryApplicationUncommitted::Denied(denial)) = &cycle else {
             panic!("the cycle must refuse publication: {cycle:?}");

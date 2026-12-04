@@ -1,6 +1,5 @@
 //! A creator mutation that enrolls its workflow instance, funded by the
 //! Session's own lease, principal, branch and installed workflow vocabulary.
-use worth_execution::ExecutionAllocationPolicy;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_operation::{
@@ -112,43 +111,49 @@ where
             >,
 {
         use WorthQuerySessionWorkflowBirthDenial as Denial;
-        let session = self.session;
-        let vocabulary = || self.vocabulary::<Spec>().ok_or(Denial::WorkflowNotRetained);
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        // Preparation opens its own unfunded advancement; only the creator's
-        // execution below consumes the Session's lease.
-        let required = session
-            .request_as(&principal, &scope)
-            .advanced()
-            .mutate(intent.clone())
-            .without_source()
-            .idempotency(idempotency_key)
-            .prepare_workflow_birth::<Spec, Role>(vocabulary()?, definition)
-            .map_err(Denial::Preparation)?;
-        let lease = session.open_lease(&scope).map_err(|cause| {
-            Denial::Run(WorthQuerySessionRunDenial::Request(
-                WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-            ))
-        })?;
-        let outcome = session
-            .request_as(&principal, &scope)
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(idempotency_key)
-            .for_workflow_birth::<Spec, Role>(vocabulary()?, &required)
-            .map_err(Denial::Binding)?
-            .execute_capability_in_program(
-                session.home.runtime(),
-                ExecutionAllocationPolicy::Execution(&lease),
-            )
-            .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
-        let commit = map_mutation_outcome(outcome).map_err(Denial::Run)?;
-        let instance = required
-            .instance_in(commit.receipt())
-            .map_err(Denial::Instance)?;
-        Ok(WorthQuerySessionWorkflowBirth { instance, commit })
+        self.session.observe_mutation::<Binding<Schema, Intent>, _>(
+            crate::application_home::diagnostics::TransactionKind::Workflow,
+            |session| {
+                let vocabulary = || self.vocabulary::<Spec>().ok_or(Denial::WorkflowNotRetained);
+                let scope = session.fresh_scope();
+                let principal = session.call_principal();
+                // Preparation opens its own unfunded advancement; only the creator's
+                // execution below consumes the Session's lease.
+                let required = session
+                    .request_as(&principal, &scope)
+                    .advanced()
+                    .mutate(intent.clone())
+                    .without_source()
+                    .idempotency(idempotency_key)
+                    .prepare_workflow_birth::<Spec, Role>(vocabulary()?, definition)
+                    .map_err(Denial::Preparation)?;
+                let bound = session
+                    .request_as(&principal, &scope)
+                    .advanced()
+                    .mutate(intent)
+                    .without_source()
+                    .idempotency(idempotency_key)
+                    .for_workflow_birth::<Spec, Role>(vocabulary()?, &required)
+                    .map_err(Denial::Binding)?;
+                let lease = session.open_lease(&scope).map_err(|cause| {
+                    Denial::Run(WorthQuerySessionRunDenial::Request(
+                        WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+                    ))
+                })?;
+                let outcome = bound
+                    .execute_capability_in_program_with_settlement(
+                        session.home.runtime(),
+                        worth_execution::ExecutionAllocationPolicy::Execution(&lease),
+                        |phase, receipt| session.settle_commit(phase, receipt),
+                    )
+                    .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
+                let commit = map_mutation_outcome(outcome).map_err(Denial::Run)?;
+                let instance = required
+                    .instance_in(commit.receipt())
+                    .map_err(Denial::Instance)?;
+                Ok(WorthQuerySessionWorkflowBirth { instance, commit })
+            },
+        )
     }
 }
 

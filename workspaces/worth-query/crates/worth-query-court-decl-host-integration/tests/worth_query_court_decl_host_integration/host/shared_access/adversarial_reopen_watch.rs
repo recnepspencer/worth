@@ -35,6 +35,7 @@ fn adversarial_reopen_watch_id_never_aliases_replacement_watch() {
     )
     .unwrap();
     home1
+        .shared_access()
         .grant_scope_access(
             ProjectId::project1(),
             alice_identity(),
@@ -43,6 +44,7 @@ fn adversarial_reopen_watch_id_never_aliases_replacement_watch() {
         .unwrap();
     let unpinned_tok = issue_alice_tok(&cfg, home1.home_identity().unwrap(), 0x7A);
     let mut s1 = home1
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg.clone())
         .unwrap();
     let mut c1 = WorthQueryRemoteClient::connect(s1.local_addr(), unpinned_tok.clone()).unwrap();
@@ -79,6 +81,7 @@ fn assert_replacement_watch_does_not_alias_stale(
     stale_id: RemoteWatchId,
 ) {
     let mut s2 = home2
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg.clone())
         .unwrap();
     let mut c2 = WorthQueryRemoteClient::connect(s2.local_addr(), unpinned_tok.clone()).unwrap();

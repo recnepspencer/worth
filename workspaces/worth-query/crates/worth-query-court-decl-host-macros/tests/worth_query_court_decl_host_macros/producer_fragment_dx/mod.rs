@@ -109,7 +109,14 @@ impl Sketches {
     fn edit(&self, author: impl FnOnce(&mut Stages<'_, '_>)) -> Ended {
         let key = self.edits.get() + 1;
         self.edits.set(key);
-        self.session().batch().ordered_runtime_stages(key, author)
+        self.session()
+            .batch()
+            .ordered()
+            .run(key, |draft| {
+                author(draft);
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .map(Result::unwrap)
     }
 
     fn draw(&self, keys: &[&str]) {

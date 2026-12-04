@@ -62,6 +62,7 @@ fn dx10_shared_project_grant_query_watch_revoke_and_reopen_over_loopback() {
     )
     .expect("fresh Directory Home opens");
     let alice_grant = home
+        .shared_access()
         .grant_scope_access(
             ProjectId::project1(),
             alice_identity(),
@@ -69,6 +70,7 @@ fn dx10_shared_project_grant_query_watch_revoke_and_reopen_over_loopback() {
         )
         .expect("owner grants Alice read+watch on Project1");
     let _bob_grant = home
+        .shared_access()
         .grant_scope_access(
             ProjectId::project1(),
             bob_identity(),
@@ -82,6 +84,7 @@ fn dx10_shared_project_grant_query_watch_revoke_and_reopen_over_loopback() {
     let bob_token = issue_principal_token(&auth_config, &home, 1, 2);
     let pinned_token = issue_pinned_bob_token(&auth_config, &home);
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth_config.clone())
         .expect("single-owner remote server binds loopback");
     run_live_collaborator_phases(
@@ -102,6 +105,7 @@ fn dx10_shared_project_grant_query_watch_revoke_and_reopen_over_loopback() {
     )
     .expect("Directory Home reopens cleanly");
     let mut server2 = reopened
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth_config)
         .expect("reopened Home serves remote");
     assert_post_reopen_state(&mut server2, alice_token, bob_token, pinned_token);
@@ -176,7 +180,8 @@ fn run_live_collaborator_phases(
             std::thread::yield_now();
         }
         owner_write_project(home, "Project1", 12);
-        home.revoke_scope_access(alice_grant_id)
+        home.shared_access()
+            .revoke_scope_access(alice_grant_id)
             .expect("owner revokes Alice's grant");
         barrier.phase3_ready.store(true, Ordering::SeqCst);
         while !barrier.client_done.load(Ordering::SeqCst) {

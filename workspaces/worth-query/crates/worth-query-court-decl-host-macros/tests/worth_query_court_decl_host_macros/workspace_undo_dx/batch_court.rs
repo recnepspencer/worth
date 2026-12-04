@@ -21,10 +21,15 @@ fn labeled_ordered_batches_undo_and_redo_on_both_media() {
         let base = desk.cursor();
         let session = desk.session();
         let created = session
-            .with_step_label("Create Wall")
-            .unwrap()
             .batch()
-            .ordered_runtime_stages(1, |draft| receive(draft, 1, 2));
+            .ordered()
+            .label("Create Wall")
+            .unwrap()
+            .run(1, |draft| {
+                receive(draft, 1, 2);
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .map(Result::unwrap);
         let Ok(Outcome::Committed(receipt)) = created else {
             panic!("the borrowed batch commits: {created:?}");
         };
@@ -36,11 +41,18 @@ fn labeled_ordered_batches_undo_and_redo_on_both_media() {
 
         let owned = session.into_owned();
         let mut watch = owned.undo().watch().unwrap();
-        let edited = owned
-            .with_step_label("Edit Wall")
-            .unwrap()
-            .batch()
-            .ordered_runtime_stages(2, |draft| receive(draft, 4, 8));
+        let edited = owned.try_with_session(|session| {
+            session
+                .batch()
+                .ordered()
+                .label("Edit Wall")
+                .unwrap()
+                .run(2, |draft| {
+                    receive(draft, 4, 8);
+                    Ok::<(), std::convert::Infallible>(())
+                })
+                .map(Result::unwrap)
+        });
         let Ok(Outcome::Committed(receipt)) = edited else {
             panic!("the owned batch commits: {edited:?}");
         };
@@ -79,10 +91,15 @@ fn refused_and_empty_labeled_batches_preserve_the_prior_step_on_both_media() {
         let prior = desk.cursor();
         let session = desk.session();
         let refused = session
-            .with_step_label("Refused")
-            .unwrap()
             .batch()
-            .ordered_runtime_stages(1, |draft| receive(draft, 2, -200));
+            .ordered()
+            .label("Refused")
+            .unwrap()
+            .run(1, |draft| {
+                receive(draft, 2, -200);
+                Ok::<(), std::convert::Infallible>(())
+            })
+            .map(Result::unwrap);
         assert!(
             matches!(refused, Ok(Outcome::Uncommitted(_))),
             "{refused:?}"
@@ -90,20 +107,31 @@ fn refused_and_empty_labeled_batches_preserve_the_prior_step_on_both_media() {
         assert_eq!(desk.cursor(), prior);
 
         let owned = session.into_owned();
-        let refused = owned
-            .with_step_label("Also refused")
-            .unwrap()
-            .batch()
-            .ordered_runtime_stages(2, |draft| receive(draft, 2, -200));
+        let refused = owned.try_with_session(|session| {
+            session
+                .batch()
+                .ordered()
+                .label("Also refused")
+                .unwrap()
+                .run(2, |draft| {
+                    receive(draft, 2, -200);
+                    Ok::<(), std::convert::Infallible>(())
+                })
+                .map(Result::unwrap)
+        });
         assert!(
             matches!(refused, Ok(Outcome::Uncommitted(_))),
             "{refused:?}"
         );
-        let empty = owned
-            .with_step_label("Empty")
-            .unwrap()
-            .batch()
-            .ordered_runtime_stages(3_u64, |_| {});
+        let empty = owned.try_with_session(|session| {
+            session
+                .batch()
+                .ordered()
+                .label("Empty")
+                .unwrap()
+                .run(3_u64, |_| Ok::<(), std::convert::Infallible>(()))
+                .map(Result::unwrap)
+        });
         assert!(matches!(empty, Ok(Outcome::Empty)), "{empty:?}");
         assert_eq!(owned.undo().cursor().unwrap(), prior);
         drop(owned);
@@ -137,12 +165,16 @@ fn fallible_ordered_batch_discards_partial_draft_and_retries_on_both_media() {
         let key = 1_u64;
 
         let refused = owned
-            .with_step_label("Bad Wall")
-            .unwrap()
-            .batch()
-            .try_ordered_runtime_stages(key, |draft| {
-                draft.push_stage::<ApplicationNoOutputGraph, _>(stage.clone());
-                Err(MyRefusal::BadAnchor)
+            .try_with_session(|session| {
+                session
+                    .batch()
+                    .ordered()
+                    .label("Bad Wall")
+                    .unwrap()
+                    .run(key, |draft| {
+                        draft.push_stage::<ApplicationNoOutputGraph, _>(stage.clone());
+                        Err(MyRefusal::BadAnchor)
+                    })
             })
             .expect("the Home lends the batch");
         assert!(matches!(refused, Err(MyRefusal::BadAnchor)), "{refused:?}");
@@ -163,16 +195,20 @@ fn fallible_ordered_batch_discards_partial_draft_and_retries_on_both_media() {
         let owned = desk.session().into_owned();
         let mut watch = owned.undo().watch().unwrap();
         let committed = owned
-            .with_step_label("Add Stud Wall")
-            .unwrap()
-            .batch()
-            .try_ordered_runtime_stages(key, |draft| {
-                draft.push_stage::<ApplicationNoOutputGraph, _>(stage);
-                draft.push_stage::<ApplicationNoOutputGraph, _>(stock_edit(
-                    "bolt",
-                    Edit::Receive(2),
-                ));
-                Ok::<(), MyRefusal>(())
+            .try_with_session(|session| {
+                session
+                    .batch()
+                    .ordered()
+                    .label("Add Stud Wall")
+                    .unwrap()
+                    .run(key, |draft| {
+                        draft.push_stage::<ApplicationNoOutputGraph, _>(stage);
+                        draft.push_stage::<ApplicationNoOutputGraph, _>(stock_edit(
+                            "bolt",
+                            Edit::Receive(2),
+                        ));
+                        Ok::<(), MyRefusal>(())
+                    })
             })
             .expect("the batch executes")
             .expect("the author accepts");

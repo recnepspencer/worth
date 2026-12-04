@@ -134,6 +134,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                         operation.close_unwanted(branch)?;
                         return Err(BranchDenial::Moved);
                     }
+                    operation
+                        .settled_reference(BranchAuditOperation::CreateBranch.code(), &observed);
                     Ok(operation.entry(&observed))
                 },
             )

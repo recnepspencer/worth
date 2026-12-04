@@ -244,21 +244,24 @@ fn assert_mismatched_watch_scope_denied(
     execution: worth_execution::ExecutionRequest<'_, '_>,
 ) {
     let home = open_custom_home::<MismatchedWatchScopeProgram>(dir, execution);
-    home.grant_scope_access(
-        ProjectId::project1(),
-        alice_identity(),
-        ScopeAccess::read_and_watch(),
-    )
-    .unwrap();
-    home.grant_scope_access(
-        ProjectId::project2(),
-        alice_identity(),
-        ScopeAccess::read_only(),
-    )
-    .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project1(),
+            alice_identity(),
+            ScopeAccess::read_and_watch(),
+        )
+        .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project2(),
+            alice_identity(),
+            ScopeAccess::read_only(),
+        )
+        .unwrap();
     let cfg = make_auth_config();
     let tok = issue_alice_tok(&cfg, home.home_identity().unwrap(), 0x66);
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg)
         .unwrap();
     let mut alice = WorthQueryRemoteClient::connect(server.local_addr(), tok).unwrap();
@@ -288,18 +291,20 @@ fn assert_oversized_watch_open_rolls_back(
     execution: worth_execution::ExecutionRequest<'_, '_>,
 ) {
     let home = open_custom_home::<OversizedRowProgram>(dir, execution);
-    home.grant_scope_access(
-        ProjectId::project1(),
-        alice_identity(),
-        ScopeAccess::read_and_watch(),
-    )
-    .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project1(),
+            alice_identity(),
+            ScopeAccess::read_and_watch(),
+        )
+        .unwrap();
     let limits = RemoteServerLimits::default()
         .with_max_frame_bytes(300)
         .unwrap();
     let cfg = make_auth_config().with_limits(limits);
     let tok = issue_alice_tok(&cfg, home.home_identity().unwrap(), 0x67);
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), cfg)
         .unwrap();
     let mut alice = WorthQueryRemoteClient::connect(server.local_addr(), tok).unwrap();

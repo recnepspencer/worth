@@ -101,6 +101,44 @@ fn admit<P: InstallableProgram>(
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    pub(super) fn settled_branch_write(
+        &self,
+        operation: &str,
+        branch: WorthQueryProductBranch,
+        revision: super::ProductRevision,
+    ) {
+        use worth_query_execution::facade::application_home_integration::observe_branch_revision;
+
+        if let Ok(moved) =
+            observe_branch_revision(self.graph, self.execution, branch, revision.get())
+        {
+            let _ = self.custody().release_superseded_redo_tip(
+                self.execution,
+                moved.lifecycle_incarnation().ordinal(),
+                moved.selected_commit().ordinal(),
+            );
+            self.settled_reference(operation, &moved);
+        }
+    }
+
+    pub(super) fn settled_reference(&self, operation: &str, moved: &ProductBranchObservation) {
+        use crate::application_home::{
+            diagnostics::{SettledHead, TransactionKind},
+            WorthQueryApplicationHome,
+        };
+
+        if let Some(mark) = self.work_mark {
+            WorthQueryApplicationHome::<P::Schema, P>::record_head_transition(
+                self.session.home.transaction_taps(),
+                self.graph,
+                TransactionKind::BranchOperation,
+                operation,
+                SettledHead::Reference(moved),
+                self.session.take_work_since(&mut mark.borrow_mut()),
+            );
+        }
+    }
+
     pub(super) fn after_settlement<T>(
         &self,
         (outcome, wakes): (T, BridgeLivePublicationWakes),

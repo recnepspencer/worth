@@ -148,6 +148,9 @@ impl WorthQueryUserFacingRefusal for WorthQuerySessionSnapshotDenial {
 impl WorthQueryUserFacingRefusal for WorthQuerySnapshotAtHeadDenial {
     fn user_summary(&self) -> Summary {
         match self {
+            Self::Disclosure(crate::session::UndoDenial::Unauthorized) => {
+                PERMISSION.with_report(self)
+            }
             Self::Disclosure(cause) => cause.user_summary().with_report(self),
             Self::Snapshot(cause) => cause.user_summary().with_report(self),
             Self::HeadMoved { .. } => STALE.with_report(self),

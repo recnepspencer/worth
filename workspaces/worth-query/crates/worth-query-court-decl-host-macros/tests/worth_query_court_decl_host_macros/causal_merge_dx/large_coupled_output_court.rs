@@ -19,12 +19,15 @@ fn a_large_coupled_output_survives_a_crash_and_directory_reopen() {
         assert_eq!(footprint(&session, 2), None);
         let outcome = session
             .batch()
-            .ordered_runtime_stages(1_u64, |draft| {
+            .ordered()
+            .run(1_u64, |draft| {
                 draft.push_stage::<program::FootprintGraph, _>(WidenAndMeasure {
                     part: 2,
                     width: 4,
                 });
+                Ok::<(), std::convert::Infallible>(())
             })
+            .map(Result::unwrap)
             .expect("a coupled edit and footprint publish");
         assert!(
             matches!(outcome, WorthQueryEditEnvelopeOutcome::Committed(_)),

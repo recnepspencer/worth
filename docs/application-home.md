@@ -698,7 +698,7 @@ opening a second writer on the Directory:
   the macro's explicit `read`/`watch`/`grant`/`revoke` form.
 - **Native commit-backed grants and revocations:**
   On an owner Home, including the program-typed `Home<P>`,
-  `home.grant_scope_access(..)` and `home.revoke_scope_access(..)` execute your
+  `home.shared_access().grant_scope_access(..)` and `home.shared_access().revoke_scope_access(..)` execute your
   declared mutation intents through WORTH's mutation runtime and refuse unless a
   published commit receipt with non-zero durable record changes is produced.
   Grants and revocations survive graceful close and reopen. On reopen, every
@@ -710,7 +710,7 @@ opening a second writer on the Directory:
   authenticate, and once authenticated, prior incarnation-bound `RemoteWatchId`
   handles always fail closed with `WatchNotFound` even after replacement watches
   are opened.
-- **Loopback-only TCP trust boundary:** `home.serve_remote(bind_addr, auth_config)?`
+- **Loopback-only TCP trust boundary:** `home.shared_access().serve_remote(bind_addr, auth_config)?`
   and `WorthQueryRemoteClient::connect(addr, token)?` both fail closed with
   `SharedAccessDenial::NonLoopbackAddressRefused` for any non-loopback address,
   because direct frames carry reusable HMAC-SHA256 bearer tokens and row

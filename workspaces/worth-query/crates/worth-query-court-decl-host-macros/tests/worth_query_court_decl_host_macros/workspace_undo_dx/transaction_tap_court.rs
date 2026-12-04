@@ -39,12 +39,14 @@ fn a_transaction_tap_reports_batch_undo_redo_and_adoption_only_when_settled() {
         let base = desk.cursor().head;
         let outcome = session
             .batch()
-            .runtime_stages(1_u64, |stages| {
+            .run(1_u64, |stages| {
                 stages.push_stage::<ApplicationNoOutputGraph, _>(stock_edit(
                     "bolt",
                     Edit::Receive(5),
                 ));
+                Ok::<(), std::convert::Infallible>(())
             })
+            .map(Result::unwrap)
             .unwrap();
         let WorthQueryEditEnvelopeOutcome::Committed(receipt) = outcome else {
             panic!("batch failed: {outcome:?}");
@@ -85,9 +87,22 @@ fn a_transaction_tap_reports_batch_undo_redo_and_adoption_only_when_settled() {
             .snapshot(|snapshot| snapshot.branch_identity().name().as_str().to_owned())
             .unwrap();
 
+        let preview = desk
+            .session()
+            .fork_preview(
+                "Inspect",
+                worth_query_host::facade::PreviewMode::RelationalOnly,
+            )
+            .unwrap();
+        desk.home.adopt_preview(preview).unwrap();
+        let preview_head = desk.cursor().head;
+        let preview_branch = owned
+            .snapshot(|snapshot| snapshot.branch_identity().name().as_str().to_owned())
+            .unwrap();
+
         let events = tap.drain_since(0).events;
-        assert_eq!(events.len(), 5, "{events:#?}");
-        assert!(events.iter().map(|event| event.seq).eq(1..=5));
+        assert_eq!(events.len(), 6, "{events:#?}");
+        assert!(events.iter().map(|event| event.seq).eq(1..=6));
         let batch = &events[0];
         assert_eq!(batch.kind, TransactionKind::Batch);
         assert_eq!(batch.operation_id, "edit_envelope");
@@ -98,6 +113,7 @@ fn a_transaction_tap_reports_batch_undo_redo_and_adoption_only_when_settled() {
                 revision: Some(revision)
             }
         );
+        assert_eq!(batch.resulting_head, Some(changed));
         assert!(batch.changed_record_count > 0);
         assert!(batch
             .work_ledger
@@ -109,10 +125,11 @@ fn a_transaction_tap_reports_batch_undo_redo_and_adoption_only_when_settled() {
         assert_eq!(events[3].branch_name, adopted_branch);
         assert!(events[3].work_ledger.invariant_evals_total() > 0);
         assert_move(&events[4], "adopt_gesture", cursor.head, &adopted_branch);
+        assert_move(&events[5], "adopt_preview", preview_head, &preview_branch);
 
         drop(tap);
         assert_eq!(diagnostics.active_transaction_taps(), 0);
-        owned.undo().undo(cursor.head).unwrap();
+        owned.undo().undo(preview_head).unwrap();
         let subsequent = diagnostics
             .subscribe_transactions(TransactionTapConfig::bounded(1).unwrap(), || {})
             .unwrap();

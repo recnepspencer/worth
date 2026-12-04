@@ -31,18 +31,20 @@ fn adversarial_framing_auth_budget_and_single_owner_boundaries() {
     let execution = worth_execution::ExecutionRequest::leased(&lease);
 
     let home = open_exclusive_directory_home(&dir, execution);
-    home.grant_scope_access(
-        ProjectId::project1(),
-        alice_identity(),
-        ScopeAccess::read_and_watch(),
-    )
-    .unwrap();
-    home.grant_scope_access(
-        ProjectId::project1(),
-        bob_identity(),
-        ScopeAccess::read_and_watch(),
-    )
-    .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project1(),
+            alice_identity(),
+            ScopeAccess::read_and_watch(),
+        )
+        .unwrap();
+    home.shared_access()
+        .grant_scope_access(
+            ProjectId::project1(),
+            bob_identity(),
+            ScopeAccess::read_and_watch(),
+        )
+        .unwrap();
 
     let limits = RemoteServerLimits::default()
         .with_max_frame_bytes(2048)
@@ -51,6 +53,7 @@ fn adversarial_framing_auth_budget_and_single_owner_boundaries() {
         .unwrap();
     let auth_config = make_auth_config().with_limits(limits);
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth_config.clone())
         .unwrap();
 
@@ -76,6 +79,7 @@ fn open_exclusive_directory_home(
     .expect("memory home opens");
     assert!(matches!(
         mem_home
+            .shared_access()
             .serve_remote("127.0.0.1:0".parse().unwrap(), make_auth_config())
             .err(),
         Some(SharedAccessDenial::DirectoryHomeRequired)

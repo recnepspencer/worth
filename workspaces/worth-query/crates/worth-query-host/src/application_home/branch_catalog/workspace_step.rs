@@ -27,7 +27,6 @@ use crate::session::{
 mod audit;
 mod cursor;
 pub(super) mod labels;
-pub(crate) use labels::{record_step_label, release_adopted_redo_tip, HomeUndoStepLabel};
 
 /// Which way a step moves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -155,6 +154,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let current_head = UndoHeadToken::of(&moved);
         cursor.head = current_head;
+        self.settled_reference(way.audited().code(), &moved);
         let audit_refusal = self.audit_moved_step(way, &moved);
         Ok(UndoMoveOutcome {
             previous_head: actual,

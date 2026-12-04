@@ -95,6 +95,7 @@ impl OpenSession<'_> {
                     .as_ref()
                     .ok_or_else(|| "revoke without grant id".to_owned())?;
                 self.home
+                    .shared_access()
                     .revoke_scope_access(id)
                     .map_err(|e| format!("revoke_scope_access failed: {e:?}"))?;
                 Ok(("Ok", Vec::new()))
@@ -135,6 +136,7 @@ impl OpenSession<'_> {
         };
         let grant = self
             .home
+            .shared_access()
             .grant_scope_access(ProjectId(SCOPES[scope].to_owned()), ext, access)
             .map_err(|e| format!("grant_scope_access failed: {e:?}"))?;
         if grant.committed_record_changes() == 0 {

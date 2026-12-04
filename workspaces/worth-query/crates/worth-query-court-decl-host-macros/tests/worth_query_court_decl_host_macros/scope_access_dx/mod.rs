@@ -90,6 +90,7 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
 
     let home = open(&path);
     let watch_grant = home
+        .shared_access()
         .grant_scope_access(
             PROJECT.to_owned(),
             identity(ALICE),
@@ -97,6 +98,7 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
         )
         .expect("owner grants read and watch");
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth.clone())
         .unwrap();
     let mut client = WorthQueryRemoteClient::connect(
@@ -124,7 +126,8 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     );
     drop(watch);
 
-    home.revoke_scope_access(watch_grant.id())
+    home.shared_access()
+        .revoke_scope_access(watch_grant.id())
         .expect("owner revokes");
     assert!(matches!(
         read(&mut server, &mut client),
@@ -138,9 +141,11 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     // A restarted owner reissues grants: keys derive from grant identity, not
     // the reset process-local sequence, so no durable key is reused.
     let home = open(&path);
-    home.grant_scope_access(PROJECT.to_owned(), identity(ALICE), ScopeAccess::ReadOnly)
+    home.shared_access()
+        .grant_scope_access(PROJECT.to_owned(), identity(ALICE), ScopeAccess::ReadOnly)
         .expect("restarted owner grants read only");
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth.clone())
         .unwrap();
     let mut client = WorthQueryRemoteClient::connect(
@@ -171,7 +176,8 @@ fn memory_home_grant_sequences_have_distinct_home_namespaces() {
     let one = program::open_memory();
     let two = program::open_memory();
     let grant = |home: &BoardHome| {
-        home.grant_scope_access(PROJECT.to_owned(), identity(ALICE), ScopeAccess::ReadOnly)
+        home.shared_access()
+            .grant_scope_access(PROJECT.to_owned(), identity(ALICE), ScopeAccess::ReadOnly)
             .expect("each Home owns the same logical grant input")
     };
     let first = grant(&one);
@@ -196,17 +202,20 @@ fn program_typed_home_grants_serves_and_revokes_across_reopen() {
 
     let home = Home::<BoardProgram>::open_directory(&path, program::config()).unwrap();
     let grant = home
+        .shared_access()
         .grant_scope_access(PROJECT.to_owned(), identity(ALICE), ScopeAccess::ReadOnly)
         .expect("typed Home grants Alice read access");
     let credential = token(grant.home_identity().unwrap(), &auth, identity(ALICE));
     let mut server = home
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth.clone())
         .unwrap();
     let mut client =
         WorthQueryRemoteClient::connect(server.local_addr(), credential.clone()).unwrap();
     assert_eq!(read(&mut server, &mut client).unwrap(), project("Launch"));
 
-    home.revoke_scope_access(grant.id())
+    home.shared_access()
+        .revoke_scope_access(grant.id())
         .expect("typed Home revokes the grant");
     assert!(matches!(
         read(&mut server, &mut client),
@@ -221,6 +230,7 @@ fn program_typed_home_grants_serves_and_revokes_across_reopen() {
 
     let reopened = Home::<BoardProgram>::open_directory(&path, program::config()).unwrap();
     let mut server = reopened
+        .shared_access()
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth)
         .unwrap();
     let mut client = WorthQueryRemoteClient::connect(server.local_addr(), credential).unwrap();

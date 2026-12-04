@@ -128,6 +128,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         .map_err(BranchDenial::from)?;
         // The serving head moved past the replaced branch: its redo is gone.
         self.release_redo_tip(root.lifecycle_incarnation().ordinal())?;
+        self.settled_reference(BranchAuditOperation::FastForward.code(), &target);
         Ok(replaced)
     }
 }

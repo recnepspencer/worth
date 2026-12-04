@@ -68,7 +68,22 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     }
 }
 
+/// Grants, revokes and serves the Home's installed shared access contract.
+pub struct HomeSharedAccess<'home, Schema, Program> {
+    home: &'home WorthQueryApplicationHome<Schema, Program>,
+}
+
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program>
+where
+    Schema: ApplicationSchemaComposition + 'static,
+    Program: WorthQuerySharedAccessProgram<Schema>,
+{
+    pub fn shared_access(&self) -> HomeSharedAccess<'_, Schema, Program> {
+        HomeSharedAccess { home: self }
+    }
+}
+
+impl<'home, Schema, Program> HomeSharedAccess<'home, Schema, Program>
 where
     Schema: ApplicationSchemaComposition + 'static,
     Program: WorthQuerySharedAccessProgram<Schema>,
@@ -99,14 +114,16 @@ where
             >,
 {
         let scope_key = Program::scope_key(&scope);
-        let home_identity = self.home_identity();
-        let home_incarnation = self.home_incarnation();
-        let (namespace, incarnation, seq) = self.next_scope_access_occurrence()?;
+        let home_identity = self.home.home_identity();
+        let home_incarnation = self.home.home_incarnation();
+        let (namespace, incarnation, seq) = self.home.next_scope_access_occurrence()?;
         let grant_id = derive_grant_id(namespace, incarnation, seq, &scope_key, &principal)?;
         let (_cancel, request_scope) =
-            owner_request_scope(self.graph_runtime().runtime_clock().admission_clock());
-        let owner =
-            Program::authenticate_owner(self.graph_runtime().installed_schema(), &request_scope)?;
+            owner_request_scope(self.home.graph_runtime().runtime_clock().admission_clock());
+        let owner = Program::authenticate_owner(
+            self.home.graph_runtime().installed_schema(),
+            &request_scope,
+        )?;
         let watch_ctx = RemoteWatchContext {
             grant_id: &grant_id,
             scope: &scope,
@@ -149,19 +166,23 @@ where
                 SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
             >,
 {
-        let graph = self.graph_runtime();
+        let graph = self.home.graph_runtime();
         let policy =
             crate::session::lease::default_session_policy(graph.installed_execution_policy());
         let lease = crate::session::lease::open_policy_lease(graph, policy, request_scope)
             .map_err(SharedAccessDenial::GrantMutationStopped)?;
         let outcome = self
+            .home
             .runtime()
             .request(owner, request_scope)
             .advanced()
             .mutate(intent)
             .without_source()
             .idempotency(key)
-            .execute_in_program(self.runtime(), ExecutionAllocationPolicy::Execution(&lease))
+            .execute_in_program(
+                self.home.runtime(),
+                ExecutionAllocationPolicy::Execution(&lease),
+            )
             .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
         require_committed_changes(outcome)
     }
@@ -186,7 +207,7 @@ where
                 SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
             >,
 {
-        let (namespace, incarnation, seq) = self.next_scope_access_occurrence()?;
+        let (namespace, incarnation, seq) = self.home.next_scope_access_occurrence()?;
         let mut operation = Sha256::new();
         operation.update(b"worth.shared_access.revoke.v1\0");
         operation.update(namespace);
@@ -195,24 +216,30 @@ where
         let digest: [u8; 32] = operation.finalize().into();
         let seq = u64::from_be_bytes(std::array::from_fn(|index| digest[index]));
         let (_cancel, request_scope) =
-            owner_request_scope(self.graph_runtime().runtime_clock().admission_clock());
-        let owner =
-            Program::authenticate_owner(self.graph_runtime().installed_schema(), &request_scope)?;
+            owner_request_scope(self.home.graph_runtime().runtime_clock().admission_clock());
+        let owner = Program::authenticate_owner(
+            self.home.graph_runtime().installed_schema(),
+            &request_scope,
+        )?;
         let intent = Program::build_revoke_mutation_intent(grant_id)?;
         let key = Program::revoke_idempotency_key(grant_id, seq);
-        let graph = self.graph_runtime();
+        let graph = self.home.graph_runtime();
         let policy =
             crate::session::lease::default_session_policy(graph.installed_execution_policy());
         let lease = crate::session::lease::open_policy_lease(graph, policy, &request_scope)
             .map_err(SharedAccessDenial::GrantMutationStopped)?;
         let outcome = self
+            .home
             .runtime()
             .request(&owner, &request_scope)
             .advanced()
             .mutate(intent)
             .without_source()
             .idempotency(&key)
-            .execute_in_program(self.runtime(), ExecutionAllocationPolicy::Execution(&lease))
+            .execute_in_program(
+                self.home.runtime(),
+                ExecutionAllocationPolicy::Execution(&lease),
+            )
             .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
         let _ = require_committed_changes(outcome)?;
         Ok(())
@@ -228,7 +255,7 @@ where
         &self,
         bind_addr: SocketAddr,
         auth_config: RemoteAuthConfig,
-    ) -> Result<WorthQueryRemoteServer<'_, Schema, Program>, SharedAccessDenial>
+    ) -> Result<WorthQueryRemoteServer<'home, Schema, Program>, SharedAccessDenial>
     where
         <<Program::QueryIntent as ApplicationQueryIntent<Schema>>::Binding as ApplicationQueryBinding<Schema>>::ScopeBinding:
             ApplicationQueryScopeResolution<
@@ -245,7 +272,7 @@ where
         <Program::WatchOperation as ApplicationOperationMarkerIdentity<Schema>>::InputBinding:
             ApplicationStructuredValueBinding<Value = Program::WatchCapabilityInput>,
 {
-        WorthQueryRemoteServer::bind(self, bind_addr, auth_config)
+        WorthQueryRemoteServer::bind(self.home, bind_addr, auth_config)
     }
 }
 

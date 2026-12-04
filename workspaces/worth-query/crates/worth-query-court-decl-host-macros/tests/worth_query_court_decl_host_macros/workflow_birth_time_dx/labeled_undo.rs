@@ -70,8 +70,11 @@ fn labeled_birth_redoes_after_a_cold_reopen_without_ghost_instances() {
     let refused = owned
         .with_step_label("Replace existing label")
         .unwrap()
-        .workflows()
-        .enroll_birth::<RequestWorkflow, CreatedRequest, _>(definition.clone(), intent.clone(), &2);
+        .enroll_workflow_birth::<RequestWorkflow, CreatedRequest, _>(
+            definition.clone(),
+            intent.clone(),
+            &2,
+        );
     assert!(
         matches!(
             refused,
@@ -110,8 +113,7 @@ fn labeled_birth_redoes_after_a_cold_reopen_without_ghost_instances() {
         owned
             .with_step_label("Closed Home")
             .unwrap()
-            .workflows()
-            .enroll_birth::<RequestWorkflow, CreatedRequest, _>(definition, intent, &3),
+            .enroll_workflow_birth::<RequestWorkflow, CreatedRequest, _>(definition, intent, &3),
         Err(WorthQueryOwnedSessionDenial::HomeClosed),
     ));
 
@@ -160,8 +162,11 @@ fn owned_labeled_capability_operation_restores_the_approval_on_redo() {
     approver
         .with_step_label("Advance Stage")
         .unwrap()
-        .workflows()
-        .execute_capability_operation::<RequestWorkflow, _>(&required, subject, &5)
+        .try_with_session(|session| {
+            session
+                .workflows()
+                .execute_capability_operation::<RequestWorkflow, _>(&required, subject, &5)
+        })
         .unwrap();
     assert!(approved());
     let cursor = author.undo().cursor().unwrap();

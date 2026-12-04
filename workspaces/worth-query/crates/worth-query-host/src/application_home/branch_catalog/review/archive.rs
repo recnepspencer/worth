@@ -84,7 +84,6 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 refusal: None,
             };
             (operation.custody()).record_audit(operation.execution, audit.clone())?;
-            operation.tap(&audit, None, true);
             Ok(archive)
         })
     }

@@ -1,4 +1,11 @@
-use std::{num::NonZeroUsize, time::Instant};
+use crate::application_home::branch_catalog::HomeUndoStepLabel;
+use std::{
+    num::NonZeroUsize,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+
+use super::UndoDenial;
 
 use worth_foundational::facade::ExecutionRequestPolicy;
 use worth_query_admission::facade::authenticated_principal::{
@@ -9,6 +16,8 @@ use worth_query_execution::facade::product::WorthQueryProductBranch;
 /// Everything a session decides besides the Home it reaches: shared verbatim
 /// by a borrowed session and the per-call sessions of an owned one.
 pub(super) struct SessionSettings<Schema> {
+    pub(super) observed_write: Option<super::transaction_tap::ObservedWrite>,
+    pub(super) step_label: Option<Arc<Mutex<Option<HomeUndoStepLabel>>>>,
     pub(super) principal: WorthQueryAuthenticatedExternalPrincipal<Schema>,
     pub(super) renewal: Option<std::sync::Arc<super::renewal::RenewingPrincipal<Schema>>>,
     pub(super) branch: WorthQueryProductBranch,
@@ -30,12 +39,28 @@ pub(super) struct SessionSettings<Schema> {
 }
 
 impl<Schema> SessionSettings<Schema> {
+    pub(super) fn set_step_label(&mut self, label: String) -> Result<(), UndoDenial> {
+        let label = HomeUndoStepLabel::new(label).map_err(|_| UndoDenial::InvalidLabel)?;
+        self.step_label = Some(Arc::new(Mutex::new(Some(label))));
+        Ok(())
+    }
+
+    pub(super) fn take_step_label(&self) -> Option<HomeUndoStepLabel> {
+        self.step_label
+            .as_ref()?
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
     pub(super) fn new(
         principal: WorthQueryAuthenticatedExternalPrincipal<Schema>,
         branch: WorthQueryProductBranch,
         policy: ExecutionRequestPolicy,
     ) -> Self {
         Self {
+            observed_write: None,
+            step_label: None,
             clock: principal.clock().clone(),
             principal,
             renewal: None,
@@ -57,6 +82,8 @@ impl<Schema> SessionSettings<Schema> {
 impl<Schema> Clone for SessionSettings<Schema> {
     fn clone(&self) -> Self {
         Self {
+            observed_write: self.observed_write.clone(),
+            step_label: self.step_label.clone(),
             principal: self.principal.clone(),
             renewal: self.renewal.clone(),
             branch: self.branch,
@@ -72,5 +99,30 @@ impl<Schema> Clone for SessionSettings<Schema> {
             query_result_limit: self.query_result_limit,
             work_ledger: self.work_ledger.clone(),
         }
+    }
+}
+
+impl<Schema: worth_query_declaration::facade::application_schema::ApplicationSchema, Program>
+    super::WorthQueryHostSession<'_, Schema, Program>
+{
+    /// Names the next new commit made through this session or its clones.
+    /// Refused and already committed attempts leave the label available.
+    ///
+    /// ```compile_fail,E0432
+    /// use worth_query_host::facade::undo::LabeledSession;
+    /// ```
+    /// ```compile_fail,E0432
+    /// use worth_query_host::facade::undo::OwnedLabeledSession;
+    /// ```
+    /// ```compile_fail,E0432
+    /// use worth_query_host::facade::undo::LabeledSessionWorkflows;
+    /// ```
+    /// ```compile_fail,E0432
+    /// use worth_query_host::facade::undo::OwnedLabeledSessionWorkflows;
+    /// ```
+    pub fn with_step_label(&self, label: impl Into<String>) -> Result<Self, UndoDenial> {
+        let mut session = self.clone();
+        session.settings.set_step_label(label.into())?;
+        Ok(session)
     }
 }

@@ -61,14 +61,3 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .ok_or(BranchDenial::BranchIncarnationMismatch)
     }
 }
-
-pub(crate) fn release_superseded_redo_tip(
-    environments: &crate::application_home::environment_fork::EnvironmentForks,
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    branch: u64,
-    committed: u64,
-) {
-    let _ = environments
-        .branch_custody()
-        .release_superseded_redo_tip(execution, branch, committed);
-}
