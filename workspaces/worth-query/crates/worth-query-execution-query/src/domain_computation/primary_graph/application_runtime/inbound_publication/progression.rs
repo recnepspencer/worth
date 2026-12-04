@@ -6,7 +6,6 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
 };
 use crate::domain_computation::primary_graph::application_contribution::advancement_denial;
 use crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial as Preparation;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use worth_query_execution_lineage::facade::ports::ProductUnpublishedApplicationInternalPort as _;
@@ -15,6 +14,7 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_relational::facade::mvcc::ValidatedRelationalProposal;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -37,10 +37,15 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_runtime_world::facade::ProductBranchIncarnation;
 
-pub(in crate::domain_computation::primary_graph::application_runtime) use super::pending::{PendingCompletion, RetryCompletion};
+pub(in crate::domain_computation::primary_graph::application_runtime) use super::pending::{
+    PendingCompletion, RetryCompletion,
+};
 
 pub(super) enum CompletionEvidence<'a> {
-    Signed(&'a Arc<WorthQueryAcceptedInboundOccurrence>, Option<&'a InboundApplication>),
+    Signed(
+        &'a Arc<WorthQueryAcceptedInboundOccurrence>,
+        Option<&'a InboundApplication>,
+    ),
     Transport(
         &'a InstalledTransportCompletion,
         &'a WorthQueryInstalledTransportCompletionBinding,
@@ -110,10 +115,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 )),
                 Some(guard),
             ),
-            CompletionProgress::AtomicUnresolved(unresolved, guard) => (
-                Outcome::AtomicUnresolved(unresolved),
-                Some(guard),
-            ),
+            CompletionProgress::AtomicUnresolved(unresolved, guard) => {
+                (Outcome::AtomicUnresolved(unresolved), Some(guard))
+            }
             CompletionProgress::NoEffect => (Outcome::NoEffect, None),
             CompletionProgress::Rejected(guard) => (Outcome::Rejected, Some(guard)),
             CompletionProgress::Denied(denial) => (Outcome::Denied(denial), None),
@@ -182,7 +186,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                             && terminal.matches_original_dispatch(
                                 accepted.owner().record(),
                                 accepted.owner().commit_reference(),
-                                accepted.owner().committed_product_publication().composite_commit(),
+                                accepted
+                                    .owner()
+                                    .committed_product_publication()
+                                    .composite_commit(),
                                 incarnation,
                             )
                     }
@@ -230,7 +237,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             && accepted.completion_operation().is_some()
         {
             let Some(outer) = outer else {
-                return Progress::Denied(Denial::CompletionPreparation(Preparation::DomainOperationRequired));
+                return Progress::Denied(Denial::CompletionPreparation(
+                    Preparation::DomainOperationRequired,
+                ));
             };
             let Some(pending) = PendingCompletion::claim(provider, correlation) else {
                 return Progress::Denied(Denial::PublicationPermit);
@@ -239,14 +248,22 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             drop(selected);
             // The normal mutation pipeline acquires this lane for its own commit.
             drop(coordination);
-            return self.publish_atomic((publication_execution, phase), request, outer, lease_incarnation, accepted, pending);
+            return self.publish_atomic(
+                (publication_execution, phase),
+                request,
+                outer,
+                lease_incarnation,
+                accepted,
+                pending,
+            );
         }
         let candidate = match evidence {
-            CompletionEvidence::Signed(accepted, _) => provider.validate_inbound_completion_proposal(
-                execution,
-                lease.relational_basis(),
-                accepted,
-            ),
+            CompletionEvidence::Signed(accepted, _) => provider
+                .validate_inbound_completion_proposal(
+                    execution,
+                    lease.relational_basis(),
+                    accepted,
+                ),
             CompletionEvidence::Transport(evidence, binding) => provider
                 .validate_installed_transport_completion_proposal(
                     execution,
@@ -297,7 +314,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .world_publication_attempts
                 .fetch_add(1, Ordering::Relaxed);
         }
-        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prepared.execute(publication_execution))) {
+        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prepared.execute(publication_execution)
+        })) {
             Ok(outcome) => outcome,
             Err(unwind) => match recovery.inspect_effects(&original) {
                 // World owns any effect that escaped. Preserve that exact original
@@ -333,7 +352,7 @@ fn publication_denial(
 ) -> CompletionProgress<'static> {
     match cause {
         PublicationDenial::ClockMismatch => CompletionProgress::Denied(Denial::ExecutionDenied(
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
                 crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock,
             ),
         )),

@@ -24,7 +24,7 @@ where
     /// it neither duplicates the prepared token nor recovers roots from a receipt.
     pub fn validate_required_program_source<Root>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         prepared: &WorthQueryPreparedRequiredOutputSource,
         receipt: &crate::domain_computation::primary_graph::WorthQueryOutputSourceEvidence,
@@ -124,7 +124,7 @@ where
     /// Validates an initial read-origin continuation without inventing a source receipt.
     pub fn validate_initial_program_source<Root>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         observation: &crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation,
         branch: crate::basis::WorthQueryProductBranch,

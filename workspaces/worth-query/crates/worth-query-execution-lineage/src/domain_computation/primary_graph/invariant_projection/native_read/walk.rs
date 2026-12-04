@@ -1,12 +1,10 @@
 //! Structural walk execution consumes borrowed root facts without schema instantiation.
-use super::super::{
-    WorthQueryInvariantProjectionTraversalDenial as Denial,
-    WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use super::*;
 use crate::domain_computation::primary_graph::structural_walk::{
     memory, BoundedWalkStop, StructuralWalkObservation, StructuralWalkQuery,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind;
 use worth_execution::{MapKernelContext, WorkCeilingDenial};
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_relational::facade::{

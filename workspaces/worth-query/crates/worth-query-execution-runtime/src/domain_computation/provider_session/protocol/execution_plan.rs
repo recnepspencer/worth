@@ -268,7 +268,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
     /// The separate receiver owns the run, product and provider ports.
     pub fn admit_session(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'run>,
     ) -> Result<
         (
             super::WorthQueryProviderSessionGrant,

@@ -8,11 +8,11 @@ use super::super::super::content::ContentFieldSelection;
 use super::super::super::fragment_view::{
     ErasedObserved, FragmentDenial, Inspecting, ReadPort, View,
 };
-use super::super::operation_reader::{
-    decision_plan::owned_children::{OwnedChildKey, OwnedRelationNames},
-    fragment::inspection_view,
-};
+use super::super::operation_reader::fragment::inspection_view;
 use super::WorthQueryApplicationInvariantProjectionReader as Reader;
+use crate::domain_computation::primary_graph::fragment_view::owned_relation_request::{
+    OwnedChildKey, OwnedRelationNames,
+};
 use std::collections::BTreeMap;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::{

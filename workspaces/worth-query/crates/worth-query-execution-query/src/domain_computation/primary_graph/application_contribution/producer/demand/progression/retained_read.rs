@@ -13,7 +13,6 @@ use super::FamilySourceValue;
 use super::WorthQueryOutputDemandDenial;
 use super::WorthQueryOutputDemandDenialKind;
 use super::WorthQueryProducerOutputFamily;
-use crate::domain_computation::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource;
 use crate::domain_computation::primary_graph::WorthQueryApplicationProjection;
 use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial;
@@ -27,6 +26,7 @@ use worth_query_declaration::facade::{
     application_query::{ApplicationQueryBinding, ApplicationQueryScopeBinding},
     application_schema::ApplicationStructuredValueBinding,
 };
+use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
 
 type Source<S, F> = <F as WorthQueryProducerOutputFamily<S>>::Source;
 type Parameters<S, F> = <<Source<S, F> as ApplicationQueryBinding<S>>::ParameterBinding as ApplicationStructuredValueBinding>::Value;
@@ -45,8 +45,6 @@ type Permission<'a, S, F> =
         <Source<S, F> as ApplicationQueryBinding<S>>::PrincipalIdentity,
         Scope<S, F>,
     >;
-
-
 
 pub fn read_retained_source<Schema, Family>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -97,9 +95,14 @@ fn with_retained_source_permission<Schema, Family, R>(
     principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &WorthQueryRequestScope,
     branch: crate::basis::WorthQueryProductBranch,
-    inspect: impl for<'prepared> FnOnce(Permission<'prepared, Schema, Family>,
+    inspect: impl for<'prepared> FnOnce(
+        Permission<'prepared, Schema, Family>,
         &worth_runtime_world::facade::CompositeCommitIdentity,
-        &crate::domain_computation::primary_graph::application_query::SourceQueryReaderAccess<'_, Schema>) -> Result<R, WorthQueryOutputDemandDenial>,
+        &crate::domain_computation::primary_graph::application_query::SourceQueryReaderAccess<
+            '_,
+            Schema,
+        >,
+    ) -> Result<R, WorthQueryOutputDemandDenial>,
 ) -> Result<R, WorthQueryOutputDemandDenial>
 where
     Schema: ApplicationSchema + 'static,
@@ -139,12 +142,12 @@ where
         })?;
     let read_commit = product.selected_commit().clone();
     let controls = WorthQueryApplicationQueryControls::selected_read_one_shot(
-            product,
-            basis,
-            installed_limits.maximum_results(),
-            request,
-        )
-        .map_err(resource_denial)?
+        product,
+        basis,
+        installed_limits.maximum_results(),
+        request,
+    )
+    .map_err(resource_denial)?
     .with_selection_origin(shared.selected().selection_origin())
     .with_original_settled_producer(shared.selected().original_settled_producer().cloned());
     let source_reader =

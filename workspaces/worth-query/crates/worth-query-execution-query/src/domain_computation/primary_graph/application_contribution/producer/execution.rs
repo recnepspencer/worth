@@ -1,6 +1,6 @@
 use crate::domain_computation::primary_graph::InstalledProducerEditionExt;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 pub mod contact_observation;
 use std::sync::Arc;
 

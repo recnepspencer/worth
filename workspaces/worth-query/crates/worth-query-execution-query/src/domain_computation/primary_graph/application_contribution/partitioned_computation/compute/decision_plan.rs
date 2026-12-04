@@ -1,8 +1,11 @@
 //! Prepare on the owner, compute through its sealed request, complete on the owner.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    application_contribution::computation::prepared_request::PreparedCompute,
-    application_entry::mutation::{HandlerResult, WorthQueryDecisionPlan},
+use {
+    crate::domain_computation::primary_graph::{
+        application_contribution::computation::prepared_request::PreparedCompute,
+        application_entry::mutation::WorthQueryDecisionPlan,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
 };
 
 impl<Schema, Feature, Computation, Owner>
@@ -47,14 +50,25 @@ where
     /// Gather through the original decision reader and complete on its owner.
     pub fn decision_plan<Binding, Value: 'static, Domain: 'static>(
         &self,
-        reader: &mut crate::domain_computation::primary_graph::DecisionReader<'_, '_, '_, Schema, Binding>,
+        reader: &mut crate::domain_computation::primary_graph::DecisionReader<
+            '_,
+            '_,
+            '_,
+            Schema,
+            Binding,
+        >,
         input: &super::super::InputValue<Schema, Feature, Computation>,
         complete: impl FnOnce(Owner::Output) -> HandlerResult<Value, Domain> + 'static,
     ) -> WorthQueryDecisionPlan<Value, Domain>
     where
-        Binding: worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema, Operation = Owner::Operation>,
-        Owner::Stopped: Into<crate::domain_computation::primary_graph::application_entry::mutation::HandlerFailure<Domain>> + std::fmt::Debug + Sync,
-{
+        Binding: worth_query_declaration::facade::application_operation::ApplicationMutationBinding<
+            Schema,
+            Operation = Owner::Operation,
+        >,
+        Owner::Stopped: Into<worth_query_execution_lineage::facade::handler_outcome::HandlerFailure<Domain>>
+            + std::fmt::Debug
+            + Sync,
+    {
         match self.prepare(reader, input) {
             Ok(prepared) => prepared.into_decision_plan(move |computed| {
                 match computed.and_then(|computed| computed.complete()) {

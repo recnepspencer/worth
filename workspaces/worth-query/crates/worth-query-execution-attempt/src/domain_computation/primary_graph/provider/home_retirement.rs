@@ -1,13 +1,12 @@
 //! Retain the original provider while its live inventories and source retire.
 use super::super::{
-    WorthQueryHomeRetirementDenial as Denial, WorthQueryHomeRetirementOwner as Owner,
-    WorthQueryOperationHomeRetirementProgress as Progress,
+    WorthQueryHomeRetirementOwner as Owner, WorthQueryOperationHomeRetirementProgress as Progress,
 };
 use super::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchCloseCustody;
+use crate::domain_computation::primary_graph::provider::home_retirement_denial::WorthQueryAttemptHomeRetirementDenial as Denial;
 use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationLandedCommit,
-    output_lineage::CoupledOutputCompletion,
+    application_attempt::WorthQueryApplicationLandedCommit, output_lineage::CoupledOutputCompletion,
 };
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;

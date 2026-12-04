@@ -16,7 +16,9 @@ pub(super) fn resolve_phase_execution<
     Schema: worth_query_installation::facade::ApplicationSchema,
 >(
     caller_execution: &worth_execution::ExecutionRequest<'_, '_>,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'phase>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        'phase,
+    >,
     runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
         Schema,
     >,
@@ -94,7 +96,7 @@ impl<Binding, Reconstruction, Execution, Clock, Input>
     >(
         &mut self,
         caller_execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'phase>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'phase>,
         bridge: &BridgeConditionalExecutionView<'_>,
         runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
             Schema,

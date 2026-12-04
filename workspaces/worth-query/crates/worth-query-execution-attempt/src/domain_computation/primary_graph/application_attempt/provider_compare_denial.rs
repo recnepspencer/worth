@@ -126,7 +126,8 @@ pub fn provider_session_denied(
             Denial::provider_rejected_with_detail(Stage::ProviderCommit, detail)
         }
         Kind::AllocationDenied
-        | Kind::ProviderRejected | Kind::RelationalPreEffect(_)
+        | Kind::ProviderRejected
+        | Kind::RelationalPreEffect(_)
         | Kind::OutputCorrespondenceMismatch { .. } => {
             Denial::provider_rejected_with_detail(Stage::ProviderCommit, detail)
         }
@@ -218,10 +219,11 @@ pub fn control_stopped_outcome(
 pub fn original_custody_allocation_denied(
     cause: worth_execution::ExecutionAllocationDenial,
 ) -> super::WorthQueryApplicationCommitOutcome {
-    use crate::domain_computation::primary_graph::application_contribution::{
-        execution_denial, WorthQueryAdvancementDenial as Denial,
-    };
     use worth_execution::ExecutionAllocationDenialClass as Class;
+    use {
+        crate::domain_computation::primary_graph::application_contribution::execution_denial,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Denial,
+    };
     match cause.classify() {
         Class::Request(stop) => execution_denial::advancement_scope_stop(stop).into_commit_outcome(),
         Class::Physical(kind) => Denial::Resource(crate::domain_computation::primary_graph::application_contribution::WorthQueryManagedComputationResourceDenial::NativeAllocationRefused {

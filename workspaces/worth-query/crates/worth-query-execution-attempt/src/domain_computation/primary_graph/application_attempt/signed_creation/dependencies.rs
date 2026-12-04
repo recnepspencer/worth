@@ -107,7 +107,7 @@ fn resource(
     cause: crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial,
 ) -> Denial {
     Denial::Execution(
-        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause),
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause),
     )
 }
 fn stopped(cause: worth_execution::MapKernelStop) -> Denial {

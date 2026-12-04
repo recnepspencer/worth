@@ -1,6 +1,6 @@
 //! Explicit retirement custody outlives all transport/custody continuation guards.
-use super::*;
 use super::super::progression::RetryCompletion;
+use super::*;
 use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
 use crate::domain_computation::primary_graph::application_runtime::inbound_publication::recovered::RecordedCompletionContinuationAdvanceExt as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -16,7 +16,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
     ) -> InstalledTransportResumeOutcome {
         let mut retirements = OwnerCleanupRetirements::default();
-        use InstalledTransportPendingReason as Pending;
+        use worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason as Pending;
         use InstalledTransportResumeOutcome as Resume;
         enum Work {
             Recorded(

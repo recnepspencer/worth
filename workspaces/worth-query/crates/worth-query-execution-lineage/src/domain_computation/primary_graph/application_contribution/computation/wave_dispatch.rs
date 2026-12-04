@@ -1,10 +1,13 @@
 //! One request settles the wave; member outcomes travel to owner completion.
 use super::super::execution_denial::{checkpoint_denial, lease_denial};
-use super::super::{QueryRequestExecution, WorthQueryAdvancementDenial};
 use super::prepared_request::{ComputedSlot, PreparedCompute};
 use super::WorthQueryMemberExecution;
 use worth_execution::{ExecutionMap, MapKernelFailure, MapOutcome, MapStop};
 use worth_foundational::PartitionIdentity;
+use {
+    super::super::QueryRequestExecution,
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 
 // A member outcome cannot stop the map; only its request can.
 enum NoMemberFailure {}

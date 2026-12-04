@@ -12,12 +12,14 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryManagedIndexRefinementProvider, WorthQueryManagedIndexRefusal,
     WorthQueryManagedIndexSourceChange, WorthQueryManagedIndexSourceRow,
     WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
-    WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexTextReadDenial,
-    WorthQueryManagedIndexWatch, WorthQueryManagedIndexWatchOutcome,
-    WorthQueryManagedIndexWatchUpdate, WorthQueryManagedIndexWorkDenial,
+    WorthQueryManagedIndexSummarySources, WorthQueryManagedIndexWatch,
+    WorthQueryManagedIndexWatchOutcome, WorthQueryManagedIndexWatchUpdate,
+    WorthQueryManagedIndexWorkDenial,
 };
 
 /// Original Native Source preparation and walk refusals; these grant no authority.
 pub use worth_relational::facade::runtime::{
     DerivedRelationReadDenial, ManagedIndexSourcePreparationDenial, StructuralReadError,
 };
+
+pub use worth_query_execution_contracts::facade::WorthQueryManagedIndexTextReadDenial;

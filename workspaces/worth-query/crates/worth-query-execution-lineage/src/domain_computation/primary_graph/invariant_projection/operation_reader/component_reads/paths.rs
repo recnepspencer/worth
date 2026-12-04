@@ -1,17 +1,18 @@
 //! Component guard authority is the exact installed path closure, not Query governance.
 use super::*;
-use crate::domain_computation::primary_graph::{
-    root_path_selection::{
-        self, RootPathOrientation, RootPathReadBasis, RootPathReadDenial as PathDenial,
-        RootPathReadObservation as Observation, RootPathReadPorts, RootPathSelection,
-        RootPathSelectionRequest,
-    },
-    source_facts::SourceFactReadDenial,
-};
+use worth_query_execution_contracts::facade::RootPathOrientation;
 use worth_query_installation::facade::WorthQueryInstalledRootPathGuard;
 use worth_relational::facade::{
     runtime::{BoundedFrontierFieldEqualityTruthRead, PinnedStructuralWalkDenialKind},
     transactions::RelationalExecutionDenialCause as Cause,
+};
+use {
+    crate::domain_computation::primary_graph::root_path_selection::{
+        self, RootPathReadBasis, RootPathReadDenial as PathDenial,
+        RootPathReadObservation as Observation, RootPathReadPorts, RootPathSelection,
+        RootPathSelectionRequest,
+    },
+    worth_query_execution_contracts::facade::SourceFactReadDenial,
 };
 impl<
         Schema: ApplicationSchema,

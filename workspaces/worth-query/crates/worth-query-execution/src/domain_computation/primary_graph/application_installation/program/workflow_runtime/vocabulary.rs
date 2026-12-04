@@ -89,7 +89,7 @@ where
     /// binds before it selects. Whatever later selects rechecks the revision.
     pub fn workflow_spec_on(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         branch: crate::basis::WorthQueryProductBranch,
     ) -> Result<
         &'vocabulary WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
@@ -112,9 +112,11 @@ where
             Err(cause @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_)) => {
                 Err(cause)
             }
-            Err(crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
-                Ok(self.initial)
-            }
+            Err(
+                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_),
+            ) => Ok(self.initial),
         }
     }
 

@@ -1,6 +1,7 @@
 //! Exact lineage postings and consumption reads; never whole-history reconstruction.
 use super::*;
 use crate::domain_computation::application_aftermath::WorthQueryRecordedCorrectionSource;
+use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
 use worth_foundational::facade::AspectFieldLocator;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;

@@ -3,9 +3,10 @@
 use worth_runtime_world::facade::RuntimeWorldPerformedPublicationProtection;
 
 use super::{
-    WorthQueryCanonicalInboundCompletion, WorthQueryCompletionProvenance,
-    WorthQueryInboundTerminalIndex, WorthQueryInboundTerminalIndexDenial,
+    WorthQueryCanonicalInboundCompletion, WorthQueryInboundTerminalIndex,
+    WorthQueryInboundTerminalIndexDenial,
 };
+use crate::domain_computation::primary_graph::provider::completion_provenance::WorthQueryCompletionProvenance;
 use crate::domain_computation::primary_graph::{
     InstalledTransportCompletion, PerformedInstalledTransportCompletion,
     WorthQueryInstalledTransportCompletionBinding,

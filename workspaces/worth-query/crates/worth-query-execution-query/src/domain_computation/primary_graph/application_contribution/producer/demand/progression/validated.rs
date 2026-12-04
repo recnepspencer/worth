@@ -1,7 +1,7 @@
 use super::super::super::registry::InstalledProducerProvider;
 use super::super::disclosure::ValidatedOutputDisclosure;
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 mod entry;
 mod ready;
 use ready::ReadyCertification;

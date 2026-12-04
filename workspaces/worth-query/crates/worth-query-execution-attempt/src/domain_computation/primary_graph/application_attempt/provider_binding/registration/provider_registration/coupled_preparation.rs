@@ -138,10 +138,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
     pub fn reserve_coupled_dispatch(
         &mut self,
         provider: &crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider,
-    ) -> Result<
-        (),
-        crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial,
-    > {
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial> {
         assert!(self.outstanding_dispatch_reservation.is_none());
         self.outstanding_dispatch_reservation = provider.reserve_outstanding_dispatch(
             self.dispatch_outbox

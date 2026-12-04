@@ -23,10 +23,9 @@ pub mod verification;
 pub use verification::map_admission_stop;
 pub use verification::map_verification_stop;
 pub use verification::reserve_pending;
-pub use verification::ConsumedOutputVerification;
-pub use verification::ConsumedOutputVerificationStop;
 pub use verification::EvidenceView;
 pub use verification::VerificationCapacityStop;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 /// One output actually selected by a projected read. The lineage owner minted
 /// the identity; Arc only shares retained evidence and is not an identity.
@@ -272,7 +271,10 @@ impl ConsumedOutputEvidence {
                     | PublicationCompanionRegistrationStop::HeadUnavailable => Ok(()),
                 };
             }
-            Err(HeadCellRegistrationStop::LookupChanged | HeadCellRegistrationStop::BranchIdentity(_)) => return Ok(()),
+            Err(
+                HeadCellRegistrationStop::LookupChanged
+                | HeadCellRegistrationStop::BranchIdentity(_),
+            ) => return Ok(()),
         }
         let invalidation_owner = source_owner
             .invalidation_owner_ref()

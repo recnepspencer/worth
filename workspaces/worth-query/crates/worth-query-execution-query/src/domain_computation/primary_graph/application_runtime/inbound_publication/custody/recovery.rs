@@ -11,21 +11,24 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::{
-    InstalledTransportCompletion, InstalledTransportPendingReason,
-    PerformedInstalledTransportCompletion, RecoveryProgress, RecoveryRelease,
-};
 use crate::domain_computation::execution_runtime::product_world::OwnerCleanupRetirements;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryReservedProductPublicationReceipt;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::{
     WorthQueryProductUnpublishedApplication, WorthQueryProductUnpublishedRecovery,
     WorthQueryProductUnpublishedRecoveryReleaseFailure,
+};
+use {
+    super::{
+        InstalledTransportCompletion, PerformedInstalledTransportCompletion, RecoveryProgress,
+        RecoveryRelease,
+    },
+    worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason,
 };
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -63,7 +66,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
         retirements: &mut OwnerCleanupRetirements,
     ) -> RecoveryProgress {
-        use InstalledTransportPendingReason as Pending;
+        use worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason as Pending;
         let publication_execution = match phase.execution_request_for(&self.runtime.product_runtime)
         {
             Ok(execution) => execution,
@@ -143,7 +146,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 return RecoveryProgress::Pending(
                     prior,
                     None,
-                    Pending::ExecutionRequest(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
+                    Pending::ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
                 )
             },
 Err(PublicationDenial::Stopped(stop)) => {
@@ -189,7 +192,7 @@ Err(PublicationDenial::Stopped(stop)) => {
             Err(PublicationDenial::ClockMismatch) => RecoveryProgress::Pending(
                 prior,
                 None,
-                Pending::ExecutionRequest(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
+                Pending::ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
             ),
 Err(PublicationDenial::Stopped(stop)) => RecoveryProgress::Pending(
                 prior,

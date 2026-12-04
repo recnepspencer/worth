@@ -18,7 +18,7 @@ mod domain_computation_authorization_capability_revocation_progression {
     where
         Schema: ApplicationSchema,
     {
-        pub fn authorize_capability_revocation<Capability, Operation, Input>(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>, capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>, operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>, preconditions: TypedMutationPreconditions<
+        pub fn authorize_capability_revocation<Capability, Operation, Input>(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>, capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>, operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>, preconditions: TypedMutationPreconditions<
                 Schema,
                 Operation,
                 <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,

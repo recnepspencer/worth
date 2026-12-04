@@ -2,7 +2,7 @@
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use super::*;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use crate::domain_computation::primary_graph::application_attempt::idempotency::envelope_candidates::EnvelopeCandidates;
 use crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination;
 use worth_query_declaration::facade::application_operation::ApplicationEditIntentIdentity;
@@ -35,7 +35,7 @@ pub enum AuthoredEnvelopeResolution<'a> {
 }
 
 /// Resolution-only admission must not resume another pending publication.
-pub(in crate::domain_computation::primary_graph) use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose;
+use worth_query_execution_attempt::facade::authored_resolution_purpose::AuthoredEnvelopeResolutionPurpose;
 
 /// A resolution refusal retains the exact caller request or allocation cause.
 #[derive(Debug)]

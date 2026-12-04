@@ -32,7 +32,9 @@ impl WorthQueryRecoveryReconcileAdmission {
 /// nothing itself. Other admission refusals relinquish a live claim. A
 /// witnessed expiry records a terminal claim.
 pub fn reconcile_recovery_handle(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     handle: WorthQueryRecoveryHandle,
     authority: &WorthQueryRecoveryEffectAuthority,
 ) -> Result<
@@ -40,17 +42,18 @@ pub fn reconcile_recovery_handle(
     super::super::recovery_handle::WorthQueryRecoveryTransitionDenial,
 > {
     let handle = admit_funded_effect(phase, handle, authority, relinquish_effect_refusal)?;
-    let handle = handle.admit(|handle| {
-        match handle.binding().installed_aftermath().authority() {
-            InstalledCorrectionAuthority::RuntimeWithExternalOwner => Ok(()),
-            InstalledCorrectionAuthority::RuntimeAlone
-            | InstalledCorrectionAuthority::NotCorrectable => {
-                Err(WorthQueryRecoveryHandleDenial::new(
-                    WorthQueryRecoveryHandleDenialKind::ReconciliationNotAdmitted,
-                ))
-            }
-        }
-    })?;
+    let handle =
+        handle.admit(
+            |handle| match handle.binding().installed_aftermath().authority() {
+                InstalledCorrectionAuthority::RuntimeWithExternalOwner => Ok(()),
+                InstalledCorrectionAuthority::RuntimeAlone
+                | InstalledCorrectionAuthority::NotCorrectable => {
+                    Err(WorthQueryRecoveryHandleDenial::new(
+                        WorthQueryRecoveryHandleDenialKind::ReconciliationNotAdmitted,
+                    ))
+                }
+            },
+        )?;
     Ok(WorthQueryRecoveryReconcileAdmission {
         binding: handle.consume(phase, RecoveryClaimDisposition::Consumed)?,
     })

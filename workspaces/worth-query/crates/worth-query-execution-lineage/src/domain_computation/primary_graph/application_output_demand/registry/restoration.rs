@@ -49,8 +49,8 @@ impl WorthQueryRestoredAcceptedOutput {
     }
     pub fn settlement_posture(
         &self,
-    ) -> crate::domain_computation::primary_graph::WorthQueryOutputSettlementPosture {
-        use crate::domain_computation::primary_graph::WorthQueryOutputSettlementPosture as Posture;
+    ) -> crate::domain_computation::primary_graph::application_attempt::output_settlement_posture::WorthQueryOutputSettlementPosture{
+        use crate::domain_computation::primary_graph::application_attempt::output_settlement_posture::WorthQueryOutputSettlementPosture as Posture;
         match &self.origin {
             RestoredOutputOrigin::Checkpoint(checkpoint) => match checkpoint.posture {
                 super::WorthQueryAcceptedOutputCheckpointPosture::Performed => {

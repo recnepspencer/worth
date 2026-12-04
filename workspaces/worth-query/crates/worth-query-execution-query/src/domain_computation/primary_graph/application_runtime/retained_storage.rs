@@ -1,8 +1,5 @@
 //! Operator-only census of the installed Relational source.
 use super::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::application_contribution::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
-};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -10,6 +7,10 @@ use worth_relational::facade::inspection::{
     RelationalBranchSharingInspectionDenial, RelationalMvccCostScope,
     RelationalMvccCounterObservation, RelationalRetainedStorageInspectionDenial,
     RelationalRetainedStorageSharingObservation, ResidencyPressureSnapshot,
+};
+use {
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// Resident authoritative owner footprint at a settled publication epoch.

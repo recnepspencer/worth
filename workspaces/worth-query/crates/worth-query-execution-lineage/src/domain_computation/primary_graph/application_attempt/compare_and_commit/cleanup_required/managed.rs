@@ -1,5 +1,4 @@
 //! Actual native cleanup state stays in its originally prepaid slot.
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::{
     query_obligations::history::{
         managed_cleanup::ManagedCleanupPublication, QueryObligationHistory,
@@ -9,6 +8,7 @@ use crate::domain_computation::primary_graph::{
 use crate::domain_computation::{
     execution_runtime::product_world::WorthQueryProductRuntime, WorthQueryMutationCleanupFailure,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 trait ManagedCleanupStateBacking: Send + std::fmt::Debug {
     fn as_state(&self) -> &Option<ManagedCleanupState>;
     fn as_state_mut(&mut self) -> &mut Option<ManagedCleanupState>;
@@ -81,7 +81,9 @@ pub struct WorthQueryApplicationManagedCleanup {
 }
 pub struct ManagedCleanupState {
     pub branch: Option<worth_runtime_world::facade::ProductBranchIncarnation>,
-    pub business_original: Option<crate::domain_computation::primary_graph::query_obligations::QueryManagedCleanupOriginal>,
+    pub business_original: Option<
+        crate::domain_computation::primary_graph::query_obligations::QueryManagedCleanupOriginal,
+    >,
     pub history: Option<std::sync::Arc<QueryObligationHistory>>,
     pub publication: Option<ManagedCleanupPublication>,
     pub journal_denial: Option<QueryObligationDenial>,
@@ -89,7 +91,7 @@ pub struct ManagedCleanupState {
     pub original: Option<super::super::RetainedOriginalCleanupCommit>,
     pub runtime: WorthQueryProductRuntime,
     pub bridge: Box<dyn std::any::Any + Send + Sync>,
-    pub last_denial: Option<crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial>,
+    pub last_denial: Option<worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>,
 }
 impl std::fmt::Debug for ManagedCleanupState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -191,7 +193,9 @@ impl WorthQueryApplicationManagedCleanup {
         &self.state().failure
     }
     /// The most recent fresh issuer or execution refusal, if retry stopped before native cleanup.
-    pub fn last_retry_denial(&self) -> Option<&crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial>{
+    pub fn last_retry_denial(
+        &self,
+    ) -> Option<&worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         self.state().last_denial.as_ref()
     }
     /// Retries native cleanup under this exact runtime's fresh bounded issuer; refusal returns this owner.

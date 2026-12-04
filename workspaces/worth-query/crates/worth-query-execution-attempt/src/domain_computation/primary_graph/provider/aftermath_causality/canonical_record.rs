@@ -1,10 +1,13 @@
 //! Descriptive canonical facts survive optional source availability.
 use super::*;
-use crate::domain_computation::application_aftermath::{
-    WorthQueryAftermathCausalRole, WorthQueryCorrectionSourceCoordinates,
-    WorthQueryCorrectionSourceMember,
-};
+use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
 use worth_relational::facade::history::CommitId;
+use {
+    crate::domain_computation::application_aftermath::{
+        WorthQueryCorrectionSourceCoordinates, WorthQueryCorrectionSourceMember,
+    },
+    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
+};
 pub mod borrowed;
 pub(super) use borrowed::matches_reverse;
 
@@ -86,7 +89,10 @@ fn restores_companion(
     version: VersionId,
     entity: worth_relational::facade::identity::EntityId,
 ) -> Result<bool, WorthQueryAftermathCausalityReadDenial> {
-    let Some(commit) = runtime.history().immutable_commit_receipt_for_version(version) else {
+    let Some(commit) = runtime
+        .history()
+        .immutable_commit_receipt_for_version(version)
+    else {
         return Ok(false);
     };
     let envelope = runtime
@@ -105,7 +111,7 @@ pub(super) fn decode(
     (version, values): AftermathCausalityRecord,
     owner: worth_foundational::facade::WorldOwnerCoordinate,
 ) -> Result<WorthQueryCanonicalCorrectionFact, WorthQueryAftermathCausalityReadDenial> {
-    use WorthQueryAftermathCausalityReadDenial::Unavailable;
+    use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::Unavailable;
     let role = match number(&values, 1)? {
         3 => WorthQueryAftermathCausalRole::RecordedReverse,
         4 => WorthQueryAftermathCausalRole::RecordedReapply,
@@ -170,7 +176,7 @@ fn coordinates(
     start: usize,
     owner: worth_foundational::facade::WorldOwnerCoordinate,
 ) -> Result<Option<WorthQueryCorrectionSourceCoordinates>, WorthQueryAftermathCausalityReadDenial> {
-    use WorthQueryAftermathCausalityReadDenial::Unavailable;
+    use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial::Unavailable;
     if values[start..start + 5].iter().all(Option::is_none) {
         return Ok(None);
     }
@@ -184,8 +190,8 @@ fn coordinates(
     if relational.branch_id.0 != string(values, start + 2)? {
         return Err(Unavailable);
     }
-    let member = WorthQueryCorrectionSourceMember::parse(&string(values, start + 4)?)
-        .ok_or(Unavailable)?;
+    let member =
+        WorthQueryCorrectionSourceMember::parse(&string(values, start + 4)?).ok_or(Unavailable)?;
     Ok(Some(WorthQueryCorrectionSourceCoordinates::new(
         owner,
         number(values, start + 1)?,

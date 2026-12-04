@@ -1,9 +1,9 @@
 //! A freshly performed consumer restores missing derived upstream rows.
 use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerification;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::FullVerificationReason;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use std::sync::Arc;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
@@ -11,7 +11,7 @@ use worth_relational::facade::snapshots::SnapshotHandle;
 
 pub enum PublicationRecoveryStop {
     Reason(FullVerificationReason),
-    Closure(super::ConsumedOutputVerificationStop),
+    Closure(worth_query_execution_contracts::facade::ConsumedOutputVerificationStop),
     Registration(crate::domain_computation::primary_graph::output_lineage::invalidation::SettlementRegistrationStop),
     Admission(worth_relational::facade::mvcc::CompanionPreflightStop),
 }

@@ -79,13 +79,13 @@ use super::{
     WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryApplicationProjectionAuthority,
     WorthQueryCompletedInvariantProjection, WorthQueryInvariantAggregateDenial,
     WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
-    WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionTraversalDenial,
-    WorthQueryInvariantProjectionWork, WorthQueryInvariantRelation,
-    WorthQueryOperationProjectionDenial,
+    WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionWork,
+    WorthQueryInvariantRelation, WorthQueryOperationProjectionDenial,
 };
 use crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity;
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial;
 use crate::ports::{AdmittedOperationPort, SourceQueryReaderPort};
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 
 /// An invariant projection reader restricted to one operation's declared reads.
 ///
@@ -171,7 +171,7 @@ where
     /// The inspection result has no snapshot extraction transition:
     pub fn project_operation<Operation, Output>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<
                 '_,
@@ -237,7 +237,7 @@ where
 
     pub(crate) fn project_admitted_operation_port<Operation, Scope, Output>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &dyn AdmittedOperationPort,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
@@ -264,7 +264,7 @@ where
         let phase_request = phase.request_for_owner(owner).map_err(|_| {
             WorthQueryOperationProjectionDenial::from_invariant(
                 super::WorthQueryInvariantProjectionDenial::from_kind(
-                    super::WorthQueryInvariantProjectionDenialKind::ForeignPhase,
+                    crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::ForeignPhase,
                 ),
                 admission.operation(),
             )

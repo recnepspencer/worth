@@ -13,9 +13,9 @@ pub use workflow::{
     WorthQueryWorkflowHistoryAudit, WorthQueryWorkflowHistoryEntry, WorthQueryWorkflowHistoryMark,
     WorthQueryWorkflowHistoryPage, WorthQueryWorkflowHistorySubscription,
     WorthQueryWorkflowIndexRead, WorthQueryWorkflowInstancePage, WorthQueryWorkflowInstanceRead,
-    WorthQueryWorkflowObservation, WorthQueryWorkflowObservedState, WorthQueryWorkflowReadBasis,
-    WorthQueryWorkflowReadDenial, WorthQueryWorkflowReadExtent, WorthQueryWorkflowReadTarget,
-    WorthQueryWorkflowRecordedActor, WorthQueryWorkflowTransitionActors,
+    WorthQueryWorkflowObservation, WorthQueryWorkflowReadBasis, WorthQueryWorkflowReadExtent,
+    WorthQueryWorkflowReadTarget, WorthQueryWorkflowRecordedActor,
+    WorthQueryWorkflowTransitionActors,
 };
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaMember,

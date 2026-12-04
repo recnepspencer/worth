@@ -1,7 +1,7 @@
 //! Keep callback output custody even when the original advancement handoff stops.
 use super::super::stop::WorthQueryResourceActionDenial;
 use super::*;
-use crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_, Schema> {
@@ -11,7 +11,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
     ) -> Result<T, ResourceCause> {
         let mut completed = None;
         let run =
-            |phase: crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>| {
+            |phase: worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>| {
                 completed = Some(
                     match phase.checked_execution_request_for(
                         self.runtime.inner.runtime.product_runtime_ref(),

@@ -16,7 +16,7 @@ mod domain_computation_primary_graph_application_output_demand_completed_outputs
         #[allow(clippy::too_many_arguments)]
         pub fn qualify_completed_required_outputs<'s>(
             self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
             scope: &WorthQueryRequestScope,
             source: &WorthQueryApplicationCommitReceipt,
@@ -43,7 +43,7 @@ mod domain_computation_primary_graph_application_output_demand_completed_outputs
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_output_demand_completed_read {
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandSettlement;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;
     use crate::publication_boundary::discovery_currentness::WorthQueryRequiredSetCurrentnessDenial;
     use crate::publication_boundary::discovery_currentness::WorthQueryRetainedQueryDependencies;
@@ -90,7 +90,7 @@ mod domain_computation_primary_graph_application_output_demand_currentness {
     impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         pub fn require_current_output_settlements<'settlement>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             settlements: impl IntoIterator<Item = &'settlement WorthQueryOutputDemandSettlement>,
         ) -> Result<(), WorthQueryOutputDemandDenial> {
             self.inner
@@ -98,7 +98,7 @@ mod domain_computation_primary_graph_application_output_demand_currentness {
         }
         pub fn require_current_output_receipts<'receipt>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             receipts: impl IntoIterator<Item = &'receipt WorthQueryApplicationCommitReceipt>,
         ) -> Result<(), WorthQueryOutputDemandDenial> {
             self.inner.require_current_output_receipts(phase, receipts)
@@ -131,7 +131,7 @@ mod domain_computation_primary_graph_application_output_demand_settlement_runtim
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_output_demand_discovery_recipe_read {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource;
     use crate::domain_computation::primary_graph::WorthQueryApplicationProjection;
     use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;

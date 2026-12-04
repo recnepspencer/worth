@@ -1,4 +1,5 @@
 //! Complete retained proposal coverage and captured request DATA, with no live scope.
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial;
 use super::*;
 use crate::domain_computation::primary_graph::{
     application_attempt::workflow_instance_observation::settlement::dependency,

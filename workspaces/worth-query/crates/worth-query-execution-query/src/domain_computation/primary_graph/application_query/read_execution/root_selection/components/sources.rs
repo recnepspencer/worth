@@ -208,10 +208,14 @@ pub(super) fn make_source(
     body: Arc<ComponentSelection>,
 ) -> Result<Arc<WorthQueryObservedRootSelection>, WorthQueryApplicationReadExecutionDenial> {
     let mut facts = SourceFactsBuilder::default();
-    facts.protect(execution, body.allocation()).map_err(|cause| match cause {
-        crate::domain_computation::primary_graph::source_facts::SourceFactReadDenial::Execution(cause) => super::super::super::denial::relational_read_denial(cause, plan.name),
-        _ => path_union::traversal_denial(plan.name),
-    })?;
+    facts
+        .protect(execution, body.allocation())
+        .map_err(|cause| match cause {
+            worth_query_execution_contracts::facade::SourceFactReadDenial::Execution(cause) => {
+                super::super::super::denial::relational_read_denial(cause, plan.name)
+            }
+            _ => path_union::traversal_denial(plan.name),
+        })?;
     facts
         .observe_entity(execution, plan.root)
         .map_err(|cause| super::super::super::denial::relational_read_denial(cause, plan.name))?;

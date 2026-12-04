@@ -6,21 +6,10 @@ use crate::domain_computation::application_aftermath::{
     WorthQueryAcceptedInboundOccurrence, WorthQueryInboundOccurrenceClaims,
 };
 
-/// Owner-confirmed state safe for the transport custodian to acknowledge.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryInboundReceiptPosture {
-    AcceptedPending,
-    AlreadyAccepted,
-    Performed,
-    AlreadyCompleted,
-    /// The accepted callback was rejected before performing its completion.
-    Rejected,
-}
-
 /// Retained work preventing an accepted occurrence from finishing now.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryInboundPendingReason {
-    ExecutionRequest(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionRequest(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     PublicationAtCapacity,
     PublicationInProgress,
     RetainedUnpublished,
@@ -146,3 +135,5 @@ impl WorthQueryInboundReceipt {
         receipt
     }
 }
+
+use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;

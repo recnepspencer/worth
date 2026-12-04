@@ -1,6 +1,6 @@
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_execution_attempt::facade::ports::EffectProgramBuilderAuthoringInternalPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::{
     ApplicationReadableScalarValueBinding, ApplicationScalarValueBinding, ApplicationSchema,
     WorthQueryTemporalIntentCandidate, WorthQueryTemporalIntentRevisionValue,

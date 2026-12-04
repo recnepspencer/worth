@@ -19,13 +19,19 @@ use worth_query_installation::facade::{
 
 use super::super::application_contribution::QueryRequestExecution;
 use super::super::invariant_projection::WorthQueryPriorOutputRead;
-use super::super::{
-    HandlerExecutionDenial, WorthQueryAdvancementDenial, WorthQueryCurrentOutputSelection,
-    WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
-    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantRelation,
-    WorthQueryPriorOutputFamilyMember, WorthQueryProducerOutputFamily,
-};
 use super::invariant::DecisionReader;
+use {
+    super::super::{
+        WorthQueryCurrentOutputSelection, WorthQueryInvariantEntityIdentity,
+        WorthQueryInvariantMutationTarget, WorthQueryInvariantRelation,
+        WorthQueryPriorOutputFamilyMember, WorthQueryProducerOutputFamily,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+    worth_query_execution_lineage::facade::{
+        handler_outcome::HandlerExecutionDenial,
+        projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial,
+    },
+};
 
 mod indexed_selection;
 mod output_availability;
@@ -362,7 +368,7 @@ fn traversal_execution<'a>(
 ) -> Result<ExecutionRequest<'a, 'a>, WorthQueryInvariantProjectionTraversalDenial> {
     execution.execution_request().map_err(|cause| {
         WorthQueryInvariantProjectionTraversalDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
+            worth_query_execution_lineage::facade::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
                 WorthQueryAdvancementDenial::Resource(cause),
             ),
             subject,

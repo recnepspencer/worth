@@ -60,7 +60,9 @@ impl WorthQueryRecoveryDisposalDenial {
 /// Refusal retains the handle while it remains live. A witnessed expiry is
 /// recorded as a terminal disposition in this funded phase.
 pub fn dispose_recovery_handle(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     handle: WorthQueryRecoveryHandle,
     authority: &WorthQueryRecoveryEffectAuthority,
 ) -> Result<WorthQueryRecoveryDisposalReceipt, WorthQueryRecoveryDisposalDenial> {
@@ -96,7 +98,9 @@ fn retain_disposal_refusal(
 /// Expire after `evaluate_expiry` proves the deadline. Records the sample via
 /// the decision argument (R8.7 M3).
 pub fn expire_recovery_handle(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     handle: WorthQueryRecoveryHandle,
     decision: &super::WorthQueryRecoveryExpiryDecision,
 ) -> Result<

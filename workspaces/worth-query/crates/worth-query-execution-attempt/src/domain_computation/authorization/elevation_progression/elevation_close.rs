@@ -7,9 +7,8 @@ use worth_query_installation::facade::{
 };
 use worth_relational::facade::identity::EntityId;
 
-use crate::domain_computation::primary_graph::{
-    WorthQueryApprovedElevation, WorthQueryElevationClosureKind,
-};
+use crate::domain_computation::primary_graph::application_attempt::elevation_closure::WorthQueryElevationClosureKind;
+use crate::domain_computation::primary_graph::WorthQueryApprovedElevation;
 
 pub mod binding;
 pub use binding::WorthQueryElevationCloseBinding;

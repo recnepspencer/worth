@@ -1,5 +1,5 @@
 use crate::domain_computation::application_aftermath::ApplicationCommitCausality;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::{

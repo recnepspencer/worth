@@ -7,11 +7,11 @@
 use crate::domain_computation::application_aftermath::{
     WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
-use crate::domain_computation::primary_graph::application_runtime::WorthQueryExternalDispatchAdmissionDenial;
+use crate::domain_computation::primary_graph::application_attempt::provider_execution::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial;
 use crate::domain_computation::primary_graph::provider::WorthQueryOutstandingInFlightDenial;
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxReadDenial;
 
-use crate::domain_computation::primary_graph::application_runtime::InstalledTransportPendingReason;
+use crate::domain_computation::primary_graph::application_attempt::provider_execution::transport_dispatch_outcome::InstalledTransportPendingReason;
 use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage as Stage;
 use crate::domain_computation::{
     WorthQueryProviderSessionControlStopKind as Control,
@@ -56,7 +56,7 @@ pub enum WorthQueryExternalDispatchAttemptDenial {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryExternalDispatchPreparationDenial {
     CompletionExecutionRequest(
-        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ),
     OwnerReadDenied(WorthQueryCommittedDispatchOutboxReadDenial),
     AttemptAdmissionDenied(WorthQueryExternalDispatchAttemptDenial),
@@ -92,7 +92,7 @@ pub enum WorthQueryExternalDispatchPreparationDenial {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryExternalRedispatchDenial {
     CompletionExecutionRequest(
-        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ),
     /// Fresh effect authority for the handle failed before transport: the
     /// handle already ended, it expired, or the authority is not its own.
@@ -204,7 +204,7 @@ impl From<WorthQueryExternalRedispatchDenial> for WorthQueryRecoveryHandleDenial
 pub const fn from_attempt_admission(
     denial: WorthQueryExternalDispatchAdmissionDenial,
 ) -> WorthQueryExternalDispatchPreparationDenial {
-    use WorthQueryExternalDispatchAdmissionDenial as Admission;
+    use crate::domain_computation::primary_graph::application_attempt::provider_execution::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial as Admission;
     use WorthQueryExternalDispatchAttemptDenial as Attempt;
     use WorthQueryExternalDispatchPreparationDenial as Preparation;
     match denial {
@@ -305,7 +305,7 @@ pub fn redispatch_preparation(
 
 impl InstalledTransportPendingReason {
     pub const fn dispatch_preparation_denial(self) -> WorthQueryExternalDispatchPreparationDenial {
-        use InstalledTransportPendingReason as Pending;
+        use crate::domain_computation::primary_graph::application_attempt::provider_execution::transport_dispatch_outcome::InstalledTransportPendingReason as Pending;
         use WorthQueryExternalDispatchPreparationDenial as Preparation;
         match self {
             Pending::ExecutionRequest(cause) => Preparation::CompletionExecutionRequest(cause),
@@ -350,12 +350,12 @@ impl WorthQueryExternalDispatchPreparationDenial {
 
 impl WorthQueryExternalRedispatchDenial {
     pub fn advancement(
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ) -> Self {
         let stage = Stage::ResourceAdmission;
-        use crate::domain_computation::primary_graph::{
-            WorthQueryAdvancementDenial as Advancement,
-            WorthQueryManagedComputationInterruption as Interruption,
+        use {
+            crate::domain_computation::primary_graph::WorthQueryManagedComputationInterruption as Interruption,
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advancement,
         };
         match cause {
             Advancement::Interrupted(Interruption::Cancelled) => return Self::AdmissionCancelled,

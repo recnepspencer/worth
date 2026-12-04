@@ -26,8 +26,8 @@ pub use derivation_failure::WorthQueryAftermathDerivationFailure;
 pub use causal_fact::CommittedAftermathCausalityExt;
 pub use causal_fact::WorthQueryPendingAftermathCausality;
 pub use causal_fact::{
-    WorthQueryAftermathCausalRole, WorthQueryCommittedAftermathCausality,
-    WorthQueryCorrectionLineageBinding, WorthQueryRecordedCorrectionSource,
+    WorthQueryCommittedAftermathCausality, WorthQueryCorrectionLineageBinding,
+    WorthQueryRecordedCorrectionSource,
 };
 pub use external_effect::dispatch_external_effect;
 

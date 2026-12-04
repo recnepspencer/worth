@@ -35,9 +35,7 @@ use super::super::{
 };
 use super::{WorthQueryProductRootIdentity, WorthQueryProductRuntime};
 use crate::basis::WorthQueryProductBranchAdmissionDenial;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
-};
+use {worth_query_execution_contracts::facade::WorthQueryAdvancementDenial, crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase};
 use crate::facade::request_execution::WorthQueryBootstrapAdvancementPhase;
 use crate::ports::HomeMaintenanceAfterAdvancement;
 

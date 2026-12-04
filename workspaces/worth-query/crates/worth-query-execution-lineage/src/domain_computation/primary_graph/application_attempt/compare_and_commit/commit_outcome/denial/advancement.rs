@@ -3,10 +3,13 @@
 use super::{
     WorthQueryApplicationCommitDenial as Denial, WorthQueryApplicationCommitDenialStage as Stage,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial as Stop, WorthQueryApplicationCommitOutcome as Outcome,
-    WorthQueryApplicationUncommitted as Uncommitted,
-    WorthQueryManagedComputationInterruption as Interruption,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationCommitOutcome as Outcome,
+        WorthQueryApplicationUncommitted as Uncommitted,
+        WorthQueryManagedComputationInterruption as Interruption,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Stop,
 };
 
 pub trait WorthQueryAdvancementDenialCommitExt {

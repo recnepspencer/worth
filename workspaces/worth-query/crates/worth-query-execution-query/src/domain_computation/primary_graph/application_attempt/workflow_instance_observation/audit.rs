@@ -1,11 +1,14 @@
 //! Value handoff from the canonical actor reader, used only after the independent audit gate.
 use super::*;
-use crate::domain_computation::primary_graph::application_discovery::{
-    WorthQueryWorkflowAudit, WorthQueryWorkflowReadDenial as Denial,
-    WorthQueryWorkflowRecordedActor as Actor, WorthQueryWorkflowTransitionActors,
-};
 use worth_execution::ExecutionArrayBuilder;
 use worth_query_execution_attempt::facade::ports::WorkflowRecordedActorInternalPort as _;
+use {
+    crate::domain_computation::primary_graph::application_discovery::{
+        WorthQueryWorkflowAudit, WorthQueryWorkflowRecordedActor as Actor,
+        WorthQueryWorkflowTransitionActors,
+    },
+    worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial,
+};
 
 pub fn observe(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

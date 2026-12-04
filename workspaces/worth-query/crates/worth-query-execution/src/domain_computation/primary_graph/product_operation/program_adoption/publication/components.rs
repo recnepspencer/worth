@@ -24,11 +24,11 @@ pub enum WorthQueryBranchAdoptionPublicationOutcome {
     },
     /// Fresh execution admission refused; the reservation remains owned.
     AdmissionDenied {
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
         prepared: WorthQueryPreparedBranchAdoption,
     },
     /// Native execution stopped after publication was attempted.
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     /// The adoption is published and the product head moved.
     Performed(WorthQueryPerformedBranchAdoption),
     /// The publication had no effect: no owner and no product reference moved.
@@ -79,7 +79,7 @@ impl WorthQueryPreparedBranchAdoption {
     >(
         self,
         application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation<
             Schema,
             Operation,
@@ -120,7 +120,7 @@ impl WorthQueryPreparedBranchAdoption {
                 )
             }
             Err(PublicationDenial::ClockMismatch) => {
-                WorthQueryBranchAdoptionPublicationOutcome::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))
+                WorthQueryBranchAdoptionPublicationOutcome::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock))
             },
 Err(PublicationDenial::Stopped(stop)) => {
                 WorthQueryBranchAdoptionPublicationOutcome::ExecutionDenied(advancement_denial(

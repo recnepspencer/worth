@@ -1,7 +1,7 @@
 //! Owner-recorded advancement cost and semantic application order.
-use super::WorthQueryAdvancementDenial;
 use std::cell::RefCell;
 use worth_foundational::{ExecutionPhysicalReport, ExecutionPosture, ExecutionReport};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 /// An effect committed by the owner, or a product/stable-output publication it completed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

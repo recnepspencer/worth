@@ -1,12 +1,16 @@
 //! Allocate bounded custody before candidate-created handles exist; no authority is fabricated.
-use super::{
-    ApplicationMutationBinding, ApplicationSchema, DecisionReader, HandlerExecutionDenial,
-};
-use crate::domain_computation::primary_graph::{
-    operation_body::PreparedBodyChildren, WorthQueryAdvancementDenial,
-    WorthQueryApplicationEffectEntity, WorthQueryManagedComputationResourceDenial,
-};
 use worth_query_declaration::facade::application_schema::ApplicationOperationBodyProgram;
+use {
+    super::{ApplicationMutationBinding, ApplicationSchema, DecisionReader},
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        operation_body::PreparedBodyChildren, WorthQueryApplicationEffectEntity,
+        WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+};
 impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> DecisionReader<'_, '_, '_, S, B> {
     pub(crate) fn body_child_custody(
         &self,

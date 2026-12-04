@@ -49,7 +49,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     pub(super) fn prepare_branch_set_targets(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         branches: &[WorthQueryProductBranch],
         target: &ApplicationProgramRevision,
         maximum_selection_work_per_branch: usize,

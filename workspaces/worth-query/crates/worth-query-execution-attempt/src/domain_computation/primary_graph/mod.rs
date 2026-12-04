@@ -15,26 +15,7 @@ pub use worth_query_execution_lineage::facade::primary_graph::{
     source_facts, source_read_equivalence, source_read_verification, structural_walk,
 };
 pub mod source_disclosure;
-pub use worth_query_execution_lineage::facade::primary_graph::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationCommitDenial,
-    WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
-    WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitOutcomeIdentity,
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationManagedCleanup,
-    WorthQueryApplicationObservedFact, WorthQueryApplicationOutputCorrespondence,
-    WorthQueryApplicationOutputPosture, WorthQueryApplicationOutputProjectionDenial,
-    WorthQueryApplicationReadObservation, WorthQueryApplicationTypedOutputCorrespondence,
-    WorthQueryApplicationUncommitted, WorthQueryBootstrapAdvancementPhase,
-    WorthQueryCommittedProductPublication, WorthQueryForeignAdvancementPhase,
-    WorthQueryGeneratedOutputInvariantAdmissionDenial,     WorthQueryObservedSource, WorthQueryOperationProjectionDenial,
-    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
-    WorthQueryOutputDemandSettlement, WorthQueryOutputReadCloseDenial,
-    WorthQueryOutputSourceEvidence, WorthQueryOutputSourceReplay,
-    WorthQueryPrimaryGraph, WorthQueryPrimaryGraphInstallationDenial,
-    WorthQueryPrimaryGraphInstallationDenialKind, WorthQueryPrimaryGraphIntegrationHandle,
-    WorthQueryPrincipalResolutionMode, WorthQueryRecoveredProducerPublication,
-    WorthQuerySourceCurrentnessFailure,
-};
+pub use worth_query_execution_lineage::facade::primary_graph::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind, WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage, WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitOutcomeIdentity, WorthQueryApplicationCommitReceipt, WorthQueryApplicationManagedCleanup, WorthQueryApplicationObservedFact, WorthQueryApplicationOutputCorrespondence, WorthQueryApplicationOutputPosture, WorthQueryApplicationOutputProjectionDenial, WorthQueryApplicationReadObservation, WorthQueryApplicationTypedOutputCorrespondence, WorthQueryApplicationUncommitted, WorthQueryBootstrapAdvancementPhase, WorthQueryCommittedProductPublication, WorthQueryForeignAdvancementPhase, WorthQueryGeneratedOutputInvariantAdmissionDenial, WorthQueryObservedSource, WorthQueryOperationProjectionDenial, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind, WorthQueryOutputDemandSettlement, WorthQueryOutputReadCloseDenial, WorthQueryOutputSourceEvidence, WorthQueryOutputSourceReplay, WorthQueryPrimaryGraph, WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind, WorthQueryPrimaryGraphIntegrationHandle, WorthQueryPrincipalResolutionMode, WorthQueryRecoveredProducerPublication, WorthQuerySourceCurrentnessFailure};
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_outcome::denial::advancement::WorthQueryAdvancementDenialCommitExt;
 pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::computation::WorthQueryMemoryLimitLevel;
 #[cfg(test)]
@@ -43,10 +24,6 @@ pub(crate) use worth_query_execution_runtime::facade::request_execution::with_ad
 pub mod application_attempt;
 pub mod application_contribution {
     pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::*;
-    pub mod authored_edit {
-        pub mod purpose;
-        pub use purpose::AuthoredEnvelopeResolutionPurpose;
-    }
     pub mod producer {
         pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::producer::*;
         pub mod assessment_posture {
@@ -121,8 +98,7 @@ pub use application_attempt::read_set::{
 pub use application_attempt::WorthQueryApplicationCommitAuthorityBinding;
 pub use operation_body::WorthQueryOperationBodyDenial;
 pub use provider::{
-    WorthQueryAftermathCausalityReadDenial, WorthQueryCommittedDispatchOutboxObservation,
-    WorthQueryPrimaryMutationWorkEvidence,
+    WorthQueryCommittedDispatchOutboxObservation, WorthQueryPrimaryMutationWorkEvidence,
 };
 pub use worth_query_execution_foundation::facade::primary_graph::value_decode::WorthQueryValueDecodeDenial;
 pub use worth_query_execution_lineage::facade::primary_graph::entity_key::WorthQueryApplicationEntityKey;
@@ -148,9 +124,8 @@ pub use crate::lineage_ports::{
 };
 pub use application_attempt::{
     WorthQueryApprovedElevation, WorthQueryElevationApprovalOutcome,
-    WorthQueryElevationCloseOutcome, WorthQueryElevationClosureKind,
-    WorthQueryElevationRequestOutcome, WorthQueryMandatoryReview, WorthQueryMandatoryReviewOutcome,
-    WorthQueryRequestedElevation,
+    WorthQueryElevationCloseOutcome, WorthQueryElevationRequestOutcome, WorthQueryMandatoryReview,
+    WorthQueryMandatoryReviewOutcome, WorthQueryRequestedElevation,
 };
 pub use application_runtime::{
     InstalledTransportCloseCustody, InstalledTransportCompletion,
@@ -178,7 +153,6 @@ pub use application_attempt::WorthQueryApplicationSnapshotRelease;
 pub use application_attempt::WorthQueryPerformedExternalRedispatchSeal;
 pub use application_attempt::WorthQueryPreparedApplicationProviderAttempt;
 pub use application_attempt::WorthQueryRetainedGovernedInput;
-pub use application_runtime::WorthQueryHomeRetirementDenial;
 pub use application_runtime::WorthQueryInstalledTransportCompletionBinding;
 
 pub use worth_query_execution_contracts::facade::{
@@ -225,14 +199,10 @@ pub use application_attempt::provider_execution::outcome::{
 pub use application_attempt::provider_execution::registered::{
     WorthQueryProviderAttemptRegistrationContext, WorthQueryRegisteredProviderAttempt,
 };
-pub use product_activation_types::WorthQuerySelectedProgramInspectionDenial;
 pub mod program_occurrence;
 pub use program_occurrence::{OriginalProgramMeaning, WorthQueryProgramSupportInterpretation};
 
-pub mod product_activation_types;
-
 pub use application_attempt::provider_execution::external_dispatch::durable_attempt;
-pub use application_runtime::external_dispatch_attempt_ordinal::WorthQueryExternalDispatchAttemptOrdinal;
 pub use application_runtime::recorded_completion_denial::WorthQueryRecordedCompletionDenial;
 pub use provider::WorthQueryReleasedApplicationEffect;
 pub use worth_query_execution_lineage::facade::primary_graph::program_occurrence::program_revision_rendering;
@@ -243,5 +213,3 @@ pub mod application_installation {
     pub mod authentication;
     pub use authentication::*;
 }
-
-pub use application_runtime::WorthQueryAttemptHomeRetirementDenial;

@@ -12,10 +12,10 @@ use worth_relational::facade::indexes::{
 };
 
 use super::WorthQueryApplicationOperationInvariantProjectionReader;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationObservedFact, HandlerExecutionDenial,
-    WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
-    WorthQueryInvariantEntityIdentity,
+    application_attempt::WorthQueryApplicationObservedFact, WorthQueryEntityResolutionDenial,
+    WorthQueryEntityResolutionDenialKind, WorthQueryInvariantEntityIdentity,
 };
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>

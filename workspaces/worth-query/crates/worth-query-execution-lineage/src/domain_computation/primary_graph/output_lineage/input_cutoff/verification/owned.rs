@@ -1,6 +1,7 @@
 //! Move the verified native basis with a suspended owner publication.
 use super::*;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 
 pub enum OwnedInputCutoffDecision {
     Fresh {
@@ -108,10 +109,9 @@ impl OwnedVerifiedInputCutoff {
         observation::reach(Gate::PublicationConsumedOutputs);
         let current = ConsumedOutputEvidence::verify_many_with_admission(
             execution,
-            &self
-                .verified_consumed
-                .clone()
-                .unwrap_or_else(|| std::sync::Arc::clone(&self.candidate.recorded().consumed_outputs)),
+            &self.verified_consumed.clone().unwrap_or_else(|| {
+                std::sync::Arc::clone(&self.candidate.recorded().consumed_outputs)
+            }),
             owner,
             runtime,
             snapshot,

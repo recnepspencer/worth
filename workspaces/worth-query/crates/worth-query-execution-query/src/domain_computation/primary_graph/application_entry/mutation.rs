@@ -4,9 +4,9 @@ use worth_query_installation::facade::ApplicationSchema;
 pub use super::super::handler::{
     CandidateWriter, DecisionReader, HandlerInterruption, NamingScope, WorthQuerySavepointDenial,
 };
+use worth_query_execution_lineage::facade::handler_outcome::{HandlerFailure, HandlerResult};
 pub use worth_query_execution_lineage::facade::primary_graph::application_entry::mutation::{
-    decision_plan, durable_capability, execution_report, failure, home_retirement,
-    HandlerExecutionDenial, HandlerFailure, HandlerResult, WorthQueryDecisionPlan,
+    decision_plan, durable_capability, execution_report, home_retirement, WorthQueryDecisionPlan,
     WorthQueryMutationHandlerExecutionReport, WorthQueryMutationHandlerProjectionWork,
     WorthQueryMutationHandlerWork, WorthQueryOperationDurableCapability,
     WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,

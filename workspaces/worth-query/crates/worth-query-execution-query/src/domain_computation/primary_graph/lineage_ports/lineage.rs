@@ -123,7 +123,8 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
+    {
         self.applied_current_in(execution, runtime, before, candidate)
     }
 
@@ -148,10 +149,7 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &worth_relational::facade::runtime::RelationalRuntime,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-    ) -> Result<
-        (),
-        crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop,
-    >{
+    ) -> Result<(), worth_query_execution_contracts::facade::ConsumedOutputVerificationStop> {
         self.validate_for_publication(execution, runtime, snapshot)
     }
 

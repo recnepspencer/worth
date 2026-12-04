@@ -1,7 +1,7 @@
 //! Exact raw scalar interpretation for the Foundation operand vocabulary.
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, WorthQueryApplicationAttemptDenial,
-    WorthQueryApplicationAttemptDenialKind,
+    WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
 };
 use worth_foundational::{expression_api::ExpressionValue, facade::AspectValue};
 use worth_query_declaration::facade::application_schema::{

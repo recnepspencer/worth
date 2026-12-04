@@ -138,7 +138,7 @@ mod domain_computation_primary_graph_application_query_one_shot {
             Scope,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             plan: WorthQueryAdmittedApplicationQueryPlan<
                 '_,
                 Schema,
@@ -224,7 +224,7 @@ mod domain_computation_primary_graph_application_query_retained_read_runtime {
     {
         pub fn select_application_read_observation(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             observation: &WorthQueryApplicationReadObservation,
         ) -> Result<
             WorthQuerySelectedProductOperation<'_, Schema>,
@@ -255,7 +255,7 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver {
     use crate::domain_computation::primary_graph::application_query::WorthQueryAdmittedApplicationQueryPlan;
     use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationOneShotResult;
     use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationProjection;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
     use worth_query_declaration::facade::application_query::ApplicationQueryScopeBinding;

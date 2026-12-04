@@ -29,7 +29,7 @@ impl BeforeWorldPreparation {
         provider: &WorthQueryPrimaryGraphProvider,
     ) -> Result<
         (bool, bool, bool),
-        crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial,
+        worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial,
     > {
         self.query
             .as_mut()

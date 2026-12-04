@@ -22,7 +22,7 @@ mod domain_computation_primary_graph_product_operation_operation {
     impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         pub fn authorize_operation<Principal, PrincipalIdentity, Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
             scope: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
             operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
@@ -50,7 +50,7 @@ mod domain_computation_primary_graph_product_operation_operation {
             Scope,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
             scope: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
             operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
@@ -70,7 +70,7 @@ mod domain_computation_primary_graph_product_operation_operation {
                     request,
                 )
         }
-        pub fn admit_capability_access<Principal, PrincipalIdentity, Capability, Operation, Input>(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>, capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>, input: Input, request: &WorthQueryRequestScope) -> Result<
+        pub fn admit_capability_access<Principal, PrincipalIdentity, Capability, Operation, Input>(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>, capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>, input: Input, request: &WorthQueryRequestScope) -> Result<
             WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
             WorthQueryOperationAuthorizationDenial,
         >
@@ -94,7 +94,7 @@ mod domain_computation_primary_graph_product_operation_operation {
             Input,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             publication_access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
             principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
             capability: &WorthQueryInstalledApplicationCapability<
@@ -123,7 +123,7 @@ mod domain_computation_primary_graph_product_operation_operation {
             Capability,
             Operation,
             Input,
-        >(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, approved: &WorthQueryApprovedElevation, principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>, capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>, input: Input, request: &WorthQueryRequestScope) -> Result<
+        >(&self, phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>, approved: &WorthQueryApprovedElevation, principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>, capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>, input: Input, request: &WorthQueryRequestScope) -> Result<
             WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
             WorthQueryOperationAuthorizationDenial,
         >
@@ -152,7 +152,7 @@ mod domain_computation_primary_graph_product_operation_shared_query_basis {
     use crate::basis::WorthQueryProductObservationLease;
     use crate::domain_computation::primary_graph::application_query::resource_lifecycle::WorthQueryApplicationBasisLease;
     use worth_relational::facade::mvcc::CompanionPreflightStop;
-    use worth_query_execution_lineage::facade::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
+    use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
     use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::shared_query_basis::SharedSelectedProductOperation;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
@@ -195,7 +195,7 @@ mod domain_computation_primary_graph_product_operation_query_retained {
             Input,
         >(
             self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             retained: WorthQuerySelectedProductOperation<'runtime, Schema>,
             query: &'runtime WorthQueryInstalledApplicationQuery<
                 Schema,

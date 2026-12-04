@@ -23,23 +23,6 @@ pub use predicate::{
 };
 use subscription::LiveWindowKey;
 use worth_execution::ExecutionRequest;
-use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
-
-#[derive(Debug)]
-pub enum WorthQueryLiveAdmissionDenial {
-    Execution(Cause),
-    Unavailable(&'static str),
-}
-impl From<&'static str> for WorthQueryLiveAdmissionDenial {
-    fn from(detail: &'static str) -> Self {
-        Self::Unavailable(detail)
-    }
-}
-impl From<Cause> for WorthQueryLiveAdmissionDenial {
-    fn from(cause: Cause) -> Self {
-        Self::Execution(cause)
-    }
-}
 
 use super::super::application_attempt::WorthQueryApplicationEmission;
 use crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication;
@@ -339,3 +322,5 @@ impl WorthQueryLiveDeliverySource {
 }
 
 pub mod court_doors_for_test;
+
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;

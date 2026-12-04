@@ -35,9 +35,7 @@ use crate::domain_computation::authorization::operation_admission::capability_ad
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-};
+use {crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime, worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase};
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
 
 type Prepared<'a, 'runtime, Schema, Context, Capability, Input> = PreparedCapabilityEligibility<
@@ -185,9 +183,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let key = question.capability();
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|cause| Denial::Authorization(
-                WorthQueryOperationAuthorizationDenial::foreign_phase(key.operation(), cause),
-            ))?;
+            .map_err(|cause| {
+                Denial::Authorization(WorthQueryOperationAuthorizationDenial::foreign_phase(
+                    key.operation(),
+                    cause,
+                ))
+            })?;
         admit_request(request, key.operation()).map_err(Denial::Authorization)?;
         let (capability_ref, operation_ref) = question.references();
         let capability = self

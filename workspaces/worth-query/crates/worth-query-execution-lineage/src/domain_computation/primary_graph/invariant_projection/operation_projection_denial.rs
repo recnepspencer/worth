@@ -9,7 +9,7 @@ pub enum WorthQueryOperationProjectionDenialKind {
     /// attached.
     Authorization(WorthQueryOperationAuthorizationDenialKind),
     /// The projection snapshot could not be taken.
-    InvariantAdmission(super::WorthQueryInvariantProjectionDenialKind),
+    InvariantAdmission(crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind),
     /// The projection exceeded the operation's projection work budget.
     WorkBudgetExceeded,
 }
@@ -33,7 +33,7 @@ impl WorthQueryOperationProjectionDenial {
         subject: impl Into<String>,
     ) -> Self {
         let kind = match denial.kind() {
-            super::WorthQueryInvariantProjectionDenialKind::WorkBudgetExceeded => {
+            crate::domain_computation::primary_graph::invariant_projection::admission_denial::WorthQueryInvariantProjectionDenialKind::WorkBudgetExceeded => {
                 WorthQueryOperationProjectionDenialKind::WorkBudgetExceeded
             }
             kind => WorthQueryOperationProjectionDenialKind::InvariantAdmission(kind),

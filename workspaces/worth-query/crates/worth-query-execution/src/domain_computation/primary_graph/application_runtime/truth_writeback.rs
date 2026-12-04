@@ -1,9 +1,6 @@
 //! Bridge writeback dispatch through the installed Query composition.
 use crate::basis::{WorthQueryProductBranch, WorthQueryProductBranchAdmissionDenial};
 use crate::domain_computation::primary_graph::conditional_operation::WorthQueryConditionalWritebackSource;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-};
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
@@ -14,6 +11,10 @@ use worth_runtime_bridge::facade::{
     BridgeWritebackError, BridgeWritebackFeedbackContext, BridgeWritebackIdempotenceClass,
     PreparedBridgeConditionalWriteback, TruthBranchIdentity, TruthWritebackAuthority,
     TruthWritebackRequest,
+};
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {

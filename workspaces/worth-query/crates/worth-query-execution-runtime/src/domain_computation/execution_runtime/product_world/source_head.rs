@@ -24,7 +24,7 @@ impl WorthQueryRelationalSourceOwner {
 
     pub fn bind_current_truth_head(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
         branch: &BranchId,
     ) -> Result<TruthSnapshotIdentity, WorthQuerySourceHeadDenial> {
         let execution = phase.request_for_source(self.runtime_instance_id)?;

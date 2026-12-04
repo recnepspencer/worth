@@ -51,7 +51,7 @@ mod source_row;
 mod source_rows;
 mod source_text;
 pub use source_content::WorthQueryManagedIndexContentReadDenial;
-pub use source_row::{WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexTextReadDenial};
+pub use source_row::WorthQueryManagedIndexSourceRow;
 pub use source_rows::SourceImageView;
 pub mod source_structure;
 pub use source::{

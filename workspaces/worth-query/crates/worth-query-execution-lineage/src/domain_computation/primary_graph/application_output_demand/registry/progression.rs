@@ -268,7 +268,7 @@ pub fn execution_failure_is_retryable(denial: &WorthQueryOutputDemandDenial) -> 
         || matches!(
             denial.kind(),
             crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(_)
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(_)
             )
                 | crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::PublicationStale
                 | crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::Cancelled

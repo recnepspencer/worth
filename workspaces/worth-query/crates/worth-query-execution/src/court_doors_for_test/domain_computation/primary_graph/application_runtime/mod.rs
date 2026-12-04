@@ -1,6 +1,6 @@
 //! Doors under `domain_computation::primary_graph::application_runtime`.
 pub mod external_dispatch_attempt {
-    pub use crate::domain_computation::primary_graph::application_runtime::external_dispatch_attempt::WorthQueryExternalDispatchAdmissionDenial;
+    pub use worth_query_execution_lineage::facade::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial;
 }
 pub mod inbound_occurrence {
     pub mod receive {
@@ -9,7 +9,7 @@ pub mod inbound_occurrence {
 }
 pub mod inbound_publication {
     pub mod custody {
-        pub use crate::domain_computation::primary_graph::application_runtime::inbound_publication::custody::InstalledTransportPendingReason;
+        pub use worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason;
         pub use crate::domain_computation::primary_graph::application_runtime::inbound_publication::custody::InstalledTransportResumeOutcome;
     }
     pub mod installed_transport {

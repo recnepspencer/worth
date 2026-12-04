@@ -3,9 +3,9 @@
 use super::*;
 use crate::domain_computation::primary_graph::application_output_demand::CheckpointFinishStop;
 use crate::domain_computation::primary_graph::application_output_demand::PreparedSelectedCheckpointFinish;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where

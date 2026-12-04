@@ -1,20 +1,14 @@
 //! Native non-driving assessment of one actual selected publication.
 use super::consumed_output::ConsumedOutputEvidence;
-use super::consumed_output::ConsumedOutputVerification as ResultMeaning;
-use super::consumed_output::ConsumedOutputVerificationStop as Stop;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification as ResultMeaning;
 use crate::domain_computation::primary_graph::output_lineage::WorthQueryCurrentOutputCandidate;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
 use std::sync::Arc;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
 pub mod dependencies;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ObservedOutputPosture {
-    Current,
-    Pending,
-}
 
 pub struct ObservedOutputCandidate {
     candidate: CandidateEvidence,
@@ -130,3 +124,5 @@ impl ObservedOutputCandidate {
         }
     }
 }
+
+use crate::domain_computation::primary_graph::output_lineage::observed_output_posture::ObservedOutputPosture;

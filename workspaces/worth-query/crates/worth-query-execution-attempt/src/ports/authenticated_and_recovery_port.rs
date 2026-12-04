@@ -27,14 +27,17 @@ use crate::domain_computation::managed_run::{
 use crate::domain_computation::primary_graph::application_query::observed_source::{
     WorthQueryObservedResultSet, WorthQueryObservedSource,
 };
-use crate::domain_computation::primary_graph::application_runtime::inbound_occurrence::{
-    WorthQueryInboundPendingReason, WorthQueryInboundReceipt, WorthQueryInboundReceiptPosture,
-};
 use crate::domain_computation::primary_graph::authenticated_principal::WorthQueryResolvedPrincipalEvidence;
 use crate::domain_computation::primary_graph::workflow::WorthQueryWorkflowDispositions;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
     WorthQueryApplicationIdempotencyResolution, WorthQueryAuthenticatedPrincipal,
+};
+use {
+    crate::domain_computation::primary_graph::application_runtime::inbound_occurrence::{
+        WorthQueryInboundPendingReason, WorthQueryInboundReceipt,
+    },
+    worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture,
 };
 
 pub use crate::domain_computation::primary_graph::authenticated_principal::AuthenticatedPrincipalInternalPort;
@@ -163,7 +166,7 @@ pub trait RecoveryHandleInternalPort: Sized {
 
     fn consume(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         terminal: crate::domain_computation::managed_run::RecoveryClaimDisposition,
     ) -> Result<
         WorthQueryRecoveryHandleBinding,
@@ -211,7 +214,7 @@ impl RecoveryHandleInternalPort for WorthQueryRecoveryHandle {
 
     fn consume(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         terminal: crate::domain_computation::managed_run::RecoveryClaimDisposition,
     ) -> Result<
         WorthQueryRecoveryHandleBinding,
@@ -304,7 +307,7 @@ impl AdmittedApplicationConditionalDefinitionInternalPort
     ) -> Result<
         crate::domain_computation::primary_graph::product_operation::WorthQueryCheckedApplicationConditionalDefinition,
         worth_runtime_bridge::facade::BridgeConditionalDenial,
-    > {
+    >{
         Self::check(self)
     }
 }

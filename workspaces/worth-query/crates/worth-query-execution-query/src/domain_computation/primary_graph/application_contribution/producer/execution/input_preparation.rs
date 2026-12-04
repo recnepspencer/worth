@@ -188,16 +188,16 @@ where
                 MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
             )
         })?;
-    let execution = query_execution
-        .execution_request()
-        .map_err(|cause| {
-            denial(
-                WorthQueryOutputDemandDenialKind::ExecutionRequest(
-                    crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial::Resource(cause),
+    let execution = query_execution.execution_request().map_err(|cause| {
+        denial(
+            WorthQueryOutputDemandDenialKind::ExecutionRequest(
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
+                    cause,
                 ),
-                B::IDENTITY,
-            )
-        })?;
+            ),
+            B::IDENTITY,
+        )
+    })?;
     let selected = runtime
         .on_branch(before.product_branch())
         .select_with_request(&execution)

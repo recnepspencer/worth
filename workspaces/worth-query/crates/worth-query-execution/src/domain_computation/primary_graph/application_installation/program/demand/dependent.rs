@@ -12,7 +12,7 @@ where
 {
     pub fn admit_program_dependent_output<ParentDemand, Connection>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         parent: &WorthQuerySettledProgramOutput<Schema, Program, ParentDemand>,
         basis: &crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation,

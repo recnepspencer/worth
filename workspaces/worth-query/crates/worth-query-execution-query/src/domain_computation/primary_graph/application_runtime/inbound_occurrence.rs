@@ -36,7 +36,6 @@ pub use receive::{
     WorthQueryCorrelatedInboundOccurrence, WorthQueryInboundAdmissionDenial,
     WorthQueryInboundAuthenticatedPermanentDenial, WorthQueryInboundPendingReason,
     WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
-    WorthQueryInboundReceiptPosture,
 };
 
 pub struct WorthQueryInstalledInboundVerifier {
@@ -135,7 +134,8 @@ where
             .external_effect()
             .inbound()
             .ok_or(WorthQueryInboundVerifierInstallationDenial::NoDeclaredInbound)?;
-        if completion.as_ref().map(|binding| binding.operation()) != contract.completion_operation() {
+        if completion.as_ref().map(|binding| binding.operation()) != contract.completion_operation()
+        {
             return Err(WorthQueryInboundVerifierInstallationDenial::CompletionOperationMismatch);
         }
         if verifier.source_identity() != contract.source_identity()
@@ -190,7 +190,8 @@ where
         &self,
         operation: &str,
     ) -> Option<WorthQueryInboundSourcePosture> {
-        self.inbound_verifier_for_operation(operation).map(|installed| installed.source_posture())
+        self.inbound_verifier_for_operation(operation)
+            .map(|installed| installed.source_posture())
     }
 
     pub(super) fn inbound_verifier_for_operation(

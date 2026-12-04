@@ -87,7 +87,7 @@ pub fn prepare<Schema: worth_query_installation::facade::ApplicationSchema, Oper
     execution: &crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution<'_>,
 ) -> Result<
     BodyExternalEffectSelection,
-    crate::domain_computation::primary_graph::HandlerExecutionDenial,
+    crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial,
 > {
     let emit = recipe
         .meaning()
@@ -136,10 +136,9 @@ pub fn prepare<Schema: worth_query_installation::facade::ApplicationSchema, Oper
 fn invalid_payload(
     recipe: &Recipe,
     kind: DenialKind,
-) -> crate::domain_computation::primary_graph::HandlerExecutionDenial {
-    use crate::domain_computation::primary_graph::{
-        HandlerExecutionDenial, WorthQueryApplicationAttemptDenial,
-    };
+) -> crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial {
+    use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+    use crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial;
     HandlerExecutionDenial::new(WorthQueryApplicationAttemptDenial::new(
         kind,
         &recipe.meaning().effect,

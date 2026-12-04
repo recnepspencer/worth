@@ -23,9 +23,9 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure;
 use crate::domain_computation::primary_graph::application_contribution::MatchedRequiredPredecessors;
 use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerification;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 /// What the cutoff does not verify: a row still in its checkpoint posture,
 /// and a settlement no mark row answers for under the selected source.
@@ -187,7 +187,11 @@ impl RetainedInputCutoffCandidate {
                 return Ok(None);
             }
             observation::reach(Gate::MatchedRoots);
-            let Some(rebound) = matched_roots::rebound(&std::sync::Arc::clone(&self.recorded().consumed_outputs), matched, selected)?
+            let Some(rebound) = matched_roots::rebound(
+                &std::sync::Arc::clone(&self.recorded().consumed_outputs),
+                matched,
+                selected,
+            )?
             else {
                 return Ok(None);
             };

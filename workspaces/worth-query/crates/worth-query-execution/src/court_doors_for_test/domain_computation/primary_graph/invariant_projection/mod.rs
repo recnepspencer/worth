@@ -1,8 +1,8 @@
 //! Doors under `domain_computation::primary_graph::invariant_projection`.
 pub mod consumed_output {
     pub mod verification {
-        pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::verification::ConsumedOutputVerification;
-        pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::verification::ConsumedOutputVerificationStop;
+        pub use worth_query_execution_lineage::facade::verification_result::ConsumedOutputVerification;
+        pub use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
         pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::verification::EvidenceView;
     }
     pub use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;

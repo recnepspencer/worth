@@ -12,7 +12,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn attempt_workflow_definition_membership_cycle_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             definition: &crate::domain_computation::primary_graph::PublishedWorkflowDefinitionRef,
         ) -> Result<
             Result<(), worth_relational::facade::transactions::TransactionCommitError>,
@@ -29,8 +29,8 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
     use crate::basis::WorthQueryProductBranch;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+    use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_relational::facade::identity::EntityId;
     use worth_relational::facade::transactions::TransactionCommitError;
@@ -178,7 +178,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_prog
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::receive::WorthQueryInboundAdmissionDenial;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::receive::WorthQueryInboundReceiptPosture;
+    use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture;
     use crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
@@ -187,7 +187,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_prog
         pub fn progress_accepted_inbound_occurrence_for_test(
             &self,
             execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
             request: &WorthQueryRequestScope,
         ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {

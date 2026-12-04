@@ -141,7 +141,7 @@ fn adoption_denial(
     >,
 ) -> Denial {
     match denial {
-        PublicationDenial::ClockMismatch => Denial::ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
+        PublicationDenial::ClockMismatch => Denial::ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock)),
 PublicationDenial::Stopped(stop) => Denial::ExecutionDenied(advancement_denial(stop)),
         PublicationDenial::Refused(denial) => Denial::Adoption(Box::new(denial)),
     }

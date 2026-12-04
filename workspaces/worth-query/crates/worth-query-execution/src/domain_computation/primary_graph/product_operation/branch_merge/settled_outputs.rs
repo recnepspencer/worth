@@ -24,8 +24,9 @@ use crate::basis::WorthQueryProductBranch;
 use crate::domain_computation::primary_graph::home_branch_catalog::{
     observe_ancestor, walk_branch_history,
 };
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// The outputs the latest settlement of `branch` set aside, as drafting it again

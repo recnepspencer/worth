@@ -26,7 +26,7 @@ pub use resume::{
 pub enum WorthQueryBranchSetAdoptionPreparationDenial {
     DurableStateAdmission(crate::domain_computation::execution_runtime::product_world::WorthQueryDurableStateAdmissionDenial),
     /// The preparation call could not enter its execution request.
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     /// Memory to hold the prepared branches could not be allocated.
     RetentionAllocationRejected,
     /// A covered branch could not be selected.
@@ -87,7 +87,7 @@ pub enum WorthQueryBranchSetAdoptionAdvanceDenial {
     },
     Execution {
         branch: WorthQueryProductBranch,
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     },
     Authorization {
         branch: WorthQueryProductBranch,

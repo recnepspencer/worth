@@ -12,9 +12,6 @@ mod identity;
 mod recovery;
 mod workflow;
 use crate::basis::WorthQueryProductBranchReadIdentity;
-use crate::domain_computation::application_aftermath::{
-    WorthQueryAftermathCausalRole, WorthQueryCorrectionLineageBinding,
-};
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::workflow::correction::PreparedWorkflowCorrection;
 use custody::PreparedCorrectionCustody;
@@ -25,6 +22,10 @@ use worth_query_declaration::facade::application_operation::{
 use worth_relational::facade::{
     history::{BranchId, RelationalCommitReceipt},
     identity::EntityId,
+};
+use {
+    crate::domain_computation::application_aftermath::WorthQueryCorrectionLineageBinding,
+    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
 };
 
 /// Native correction meaning retained from derivation through ordinary publication.

@@ -18,7 +18,7 @@ use crate::domain_computation::primary_graph::{
 impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn resolve_output_source_replay(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selector: crate::domain_computation::primary_graph::WorthQueryOutputSourceReplay<'_>,
         kind: crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind,
         root_identity: &str,
@@ -101,7 +101,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
 
     pub fn ensure_recovered_output_source_bound<Query, Value>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         prepared: &WorthQueryPreparedRequiredOutputSource,
         source: &WorthQueryApplicationOutputDemandSource<Query, Value>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
@@ -196,7 +196,7 @@ fn paired_source<Query, Value>(
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     pub fn publish_output_source_bindings<Q>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         prepared: &WorthQueryPreparedRequiredOutputSource,
         sources: &[&crate::domain_computation::primary_graph::WorthQueryObservedSource<Q>],
     ) -> Result<(), WorthQueryOutputDemandDenial> {

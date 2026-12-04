@@ -1,8 +1,10 @@
 //! Lower the selected cohort's Native revision witness into Query source facts.
 use super::*;
-use crate::domain_computation::primary_graph::source_facts::{
-    SourceFactReadDenial, SourceFactsAllocation, SourceFactsBuilder,
-    WorthQueryObservedAdjacencyRevision,
+use {
+    crate::domain_computation::primary_graph::source_facts::{
+        SourceFactsAllocation, SourceFactsBuilder, WorthQueryObservedAdjacencyRevision,
+    },
+    worth_query_execution_contracts::facade::SourceFactReadDenial,
 };
 
 pub fn observe_coupling<Member>(

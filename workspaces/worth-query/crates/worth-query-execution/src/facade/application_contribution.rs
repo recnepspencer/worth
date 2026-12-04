@@ -8,9 +8,7 @@ pub use crate::domain_computation::primary_graph::{
 };
 pub use worth_foundational::facade::ProducerPublicationOwnership;
 
-pub use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
-};
+pub use crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase;
 
 /// How a partitioned computation's run ran, for the test observer only.
 pub use crate::domain_computation::primary_graph::{
@@ -74,3 +72,7 @@ pub use crate::domain_computation::primary_graph::WorthQueryMemberExecution;
 pub use crate::domain_computation::primary_graph::{AdmittedContent, ContentReadDenial};
 
 pub use worth_query_execution_query::facade::primary_graph::ErasedProducerFragmentReader;
+
+pub use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+
+pub use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;

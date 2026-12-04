@@ -66,7 +66,7 @@ fn comparison_stop(
         Stop::Execution(cause) => crate::domain_computation::primary_graph::provider::relational_execution_denial::relational_execution_stop(cause, None),
         Stop::OutputObservation(cause) => super::consumed_output::verification_stop(cause),
         Stop::WorkBudgetExceeded => super::consumed_output::verification_stop(
-            crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop::WorkExhausted),
+            worth_query_execution_contracts::facade::ConsumedOutputVerificationStop::WorkExhausted),
         Stop::Unavailable => native_output_witness_stop(worth_relational::facade::mvcc::CompanionPreflightStop::ManagedSourceNotPrepared),
     }
 }

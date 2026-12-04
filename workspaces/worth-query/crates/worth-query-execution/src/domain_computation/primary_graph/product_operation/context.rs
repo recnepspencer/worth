@@ -50,7 +50,7 @@ impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
         &self,
     ) -> Result<
         super::super::WorthQuerySelectedProgramInspection,
-        super::super::WorthQuerySelectedProgramInspectionDenial,
+        worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
     >
     where
         Schema: ApplicationSchema,
@@ -235,7 +235,7 @@ where
 
     pub fn select(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<
         WorthQuerySelectedProductOperation<'runtime, Schema>,
         WorthQueryProductBranchAdmissionDenial,

@@ -1,6 +1,6 @@
 //! The keyed-entity evidence a handler stop carries, found through its
 //! complete error chain so an application's own wrapper keeps it visible.
-use super::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use crate::domain_computation::primary_graph::{
     application_attempt::WorthQueryApplicationAttemptDenial, WorthQueryEntityResolutionDenial,
     WorthQueryKeyedEntityRefusal,
@@ -11,7 +11,7 @@ impl HandlerExecutionDenial {
     /// `resolve_entity` miss, a unique-key collision, or an application error
     /// whose `source()` chain reaches either.
     pub fn keyed_entity(&self) -> Option<&WorthQueryKeyedEntityRefusal> {
-        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(self.source.as_ref());
+        let mut cause: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(self);
         while let Some(current) = cause {
             if let Some(keyed) = current.downcast_ref::<WorthQueryKeyedEntityRefusal>() {
                 return Some(keyed);

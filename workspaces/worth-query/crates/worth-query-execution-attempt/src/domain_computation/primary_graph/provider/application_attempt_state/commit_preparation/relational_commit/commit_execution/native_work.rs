@@ -237,8 +237,8 @@ pub(super) fn memory_stop(
         Denial::ConsumedOutput(cause) => consumed_output::memory_stop(cause),
         Denial::CoupledSupport(cause) => cause.into_memory_stop(),
         Denial::Dispatch(cause) => match cause {
-            crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Execution(cause) => crate::domain_computation::primary_graph::provider::relational_execution_denial::relational_execution_stop(cause, None),
-            crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Unavailable(detail) => crate::domain_computation::WorthQueryProviderSessionCommitStop::PreEffectDenied(failure(detail)),
+            worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Execution(cause) => crate::domain_computation::primary_graph::provider::relational_execution_denial::relational_execution_stop(cause, None),
+            worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Unavailable(detail) => crate::domain_computation::WorthQueryProviderSessionCommitStop::PreEffectDenied(failure(detail)),
         },
         Denial::Correspondence(cause) => cause.into_memory_stop(),
         Denial::Native(error) => match transaction_commit_stop(error) {

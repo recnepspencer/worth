@@ -64,7 +64,7 @@ pub enum WorthQueryBranchAdoptionPreparationDenial {
         >,
     ),
     /// The preparation call could not enter its execution request.
-    ExecutionDenied(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    ExecutionDenied(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     /// The runtime has no installed program support.
     ProgramSupportUnavailable,
     /// No program activation is published.
@@ -229,7 +229,9 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
         Input,
         Scope,
     >,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     selected: &WorthQuerySelectedProductOperation<'_, Schema>,
     target: &ApplicationProgramRevision,
     expected_requirements: &WorthQueryProgramAdoptionRequirements,
@@ -274,7 +276,9 @@ mod tests {
                 PublicDenial::CapacityExhausted,
             ),
             (
-                OwnerDenial::AllocationRejected(Vec::<u8>::new().try_reserve(usize::MAX).unwrap_err()),
+                OwnerDenial::AllocationRejected(
+                    Vec::<u8>::new().try_reserve(usize::MAX).unwrap_err(),
+                ),
                 PublicDenial::AllocationRejected,
             ),
             (

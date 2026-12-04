@@ -253,9 +253,9 @@ pub(super) fn publish<Schema: ApplicationSchema>(
 }
 
 pub(super) fn clock_mismatch() -> Denial {
-    use crate::domain_computation::primary_graph::{
-        WorthQueryAdvancementDenial as Advancement,
-        WorthQueryManagedComputationResourceDenial as Resource,
+    use {
+        crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial as Resource,
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advancement,
     };
     Denial::Advancement(Advancement::Resource(Resource::ForeignAdmissionClock))
 }
@@ -286,7 +286,9 @@ pub(super) fn open_refusal(refusal: WorldOpenAttemptRefusal) -> Denial {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn publish_staged<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     scope: &WorthQueryRequestScope,
     (target, source): (
         &worth_runtime_world::facade::ProductBranchObservation,

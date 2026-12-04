@@ -7,10 +7,10 @@
 //! next wave claims that refresh again, after the entry frees its custody.
 
 use super::progression::PerformedMembers;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::any::Any;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -137,7 +137,6 @@ where
         WorthQueryApplicationProjection<Schema, FamilySourceQuery<Schema, Family>> + 'static,
     FamilySourceQuery<Schema, Family>: 'static,
 {
-
     fn close_read_request(
         &mut self,
         phase: &WorthQueryAdvancementPhase<'_>,

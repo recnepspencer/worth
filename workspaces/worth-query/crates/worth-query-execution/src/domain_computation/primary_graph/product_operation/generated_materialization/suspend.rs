@@ -76,7 +76,7 @@ where
 
     fn suspend_observed_generated_output<Producer>(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         source: crate::domain_computation::primary_graph::WorthQueryObservedSource<
             <<Producer::OutputFamily as crate::domain_computation::primary_graph::WorthQueryProducerOutputFamily<Schema>>::Source as ApplicationQueryBinding<Schema>>::Query,
@@ -111,7 +111,7 @@ where
         Producer,
     >(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         source: ExpectedSourceQualification,
     ) -> Result<WorthQuerySuspendedGeneratedOutput, WorthQueryGeneratedOutputSuspensionFailure>
@@ -312,15 +312,17 @@ where
                     proposal,
                     |candidate| pending_completion.finish(candidate),
                 ) {
-                    Ok((outcome, completion)) => super::durable_publication::finish_suspension_outcome(
-                        application,
-                        &product,
-                        outcome.map_err(PublicationDenial::Refused),
-                        branch,
-                        correspondence,
-                        producer,
-                        Some(completion),
-                    ),
+                    Ok((outcome, completion)) => {
+                        super::durable_publication::finish_suspension_outcome(
+                            application,
+                            &product,
+                            outcome.map_err(PublicationDenial::Refused),
+                            branch,
+                            correspondence,
+                            producer,
+                            Some(completion),
+                        )
+                    }
                     Err((PublicationOutcome::ProductUnpublished(effects), completion)) => {
                         super::durable_publication::finish_suspension_outcome(
                             application,
@@ -343,7 +345,9 @@ where
 #[allow(clippy::too_many_arguments)]
 fn execute_suspension_publication<Schema: ApplicationSchema>(
     application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     product: &crate::basis::WorthQueryProductBranchLease,
     prepared: crate::domain_computation::execution_runtime::product_world::WorthQueryPreparedProductPublication,
     branch: crate::basis::WorthQueryProductBranch,

@@ -1,11 +1,12 @@
 //! One classifier for caller-local native stops at source read and producer commit.
 use super::WorthQueryOutputDemandDenialKind as Demand;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementDenial as Request, WorthQueryApplicationOneShotDenialKind as Query,
-};
 use crate::domain_computation::{
     WorthQueryProviderSessionControlStopKind as Control,
     WorthQueryProviderSessionDenialKind as Native,
+};
+use {
+    crate::domain_computation::primary_graph::WorthQueryApplicationOneShotDenialKind as Query,
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Request,
 };
 
 pub fn kind(cause: Native) -> Demand {

@@ -1,7 +1,6 @@
 pub(crate) mod application_contribution {
     pub mod execution_denial;
     pub mod request_execution;
-    pub use request_execution::WorthQueryAdvancementDenial;
     pub use worth_query_execution_contracts::facade::{
         WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationInterruption,
         WorthQueryManagedComputationResourceDenial, WorthQueryMemoryLimitLevel,
@@ -14,8 +13,7 @@ pub(crate) mod output_lineage {
 }
 
 pub use application_contribution::request_execution::{
-    TestHostRequest, WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
-    WorthQueryForeignAdvancementPhase,
+    TestHostRequest, WorthQueryForeignAdvancementPhase,
 };
 pub use basis_identities::{
     WorthQueryApplicationBasisIdentity, WorthQueryApplicationBasisReleaseReceipt,

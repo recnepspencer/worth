@@ -28,7 +28,7 @@ pub enum QueryHomeCorrectionLineageDenial {
     Record {
         entity: EntityId,
         kind: worth_relational::facade::identity::KindId,
-        cause: super::WorthQueryAftermathCausalityReadDenial,
+        cause: crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial,
     },
     MissingWorldOriginal {
         record: RecordRef,
@@ -90,7 +90,9 @@ pub fn readmit_latest(
     originals: &WorldProgramActivationHistory,
     selected: &CompositeCommitIdentity,
     material: Option<&super::super::WorthQueryPrimaryGraphProvider>,
-    metadata_authority: Option<&worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
+    metadata_authority: Option<
+        &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
+    >,
 ) -> Result<Option<RecordRef>, Denial> {
     let empty_map = std::collections::BTreeMap::new();
     let empty_set = std::collections::BTreeSet::new();
@@ -119,7 +121,9 @@ pub fn readmit_latest_with_unpublished(
         >,
         &std::collections::BTreeSet<CommitId>,
     ),
-    metadata_authority: Option<&worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
+    metadata_authority: Option<
+        &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
+    >,
 ) -> Result<Option<RecordRef>, Denial> {
     let (_, basis) = native
         .observe_branch(&native.main_branch_identity())
@@ -142,7 +146,9 @@ pub fn readmit_branch(
     originals: &WorldProgramActivationHistory,
     branch: &ProductBranchObservation,
     material: Option<&super::super::WorthQueryPrimaryGraphProvider>,
-    metadata_authority: Option<&worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
+    metadata_authority: Option<
+        &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
+    >,
 ) -> Result<Option<RecordRef>, Denial> {
     readmit(
         execution,
@@ -163,7 +169,9 @@ fn readmit(
     scope: JoinScope<'_>,
     basis: &AdmittedRelationalBranchBasis,
     material: Option<&super::super::WorthQueryPrimaryGraphProvider>,
-    metadata_authority: Option<&worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
+    metadata_authority: Option<
+        &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
+    >,
 ) -> Result<Option<RecordRef>, Denial> {
     let owner = scope
         .selected()

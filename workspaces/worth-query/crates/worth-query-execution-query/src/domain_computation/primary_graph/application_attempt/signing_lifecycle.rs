@@ -76,7 +76,7 @@ pub fn expand<Schema: ApplicationSchema, Operation, Input, Scope>(
             Ok::<_, Outcome>(batch)
         })
         .map_err(|cause| {
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause)
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                 .into_commit_outcome()
         })??;
     let extra = super::read_set::admit_completed_facts(
@@ -131,7 +131,7 @@ fn attempt(cause: super::WorthQueryApplicationAttemptDenial) -> Outcome {
 fn resource(
     cause: crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial,
 ) -> Outcome {
-    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause)
         .into_commit_outcome()
 }
 fn stopped(cause: worth_execution::MapKernelStop) -> Outcome {

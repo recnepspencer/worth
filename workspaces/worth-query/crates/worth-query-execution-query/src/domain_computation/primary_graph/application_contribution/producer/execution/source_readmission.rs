@@ -1,9 +1,9 @@
-use crate::domain_computation::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
 use worth_query_declaration::facade::application_query::ApplicationQueryScopeBinding;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
 
@@ -102,7 +102,9 @@ where
             stopped @ crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(_) => {
                 WorthQueryOutputDemandDenial::product_selection(stopped, Binding::IDENTITY)
             }
-            refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
+            refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+            | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+            | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
                 failed(Binding::IDENTITY, refused)
             }
         })?;

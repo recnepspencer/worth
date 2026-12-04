@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::EqualityRecoveryRow;
+use crate::domain_computation::primary_graph::output_lineage::verification_result::ConsumedOutputVerification;
 
 enum RecoveryStep {
     Visit(Arc<RecordedSettlementIdentity>, bool),

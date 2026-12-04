@@ -52,7 +52,8 @@ impl WorthQueryRecoveryHandle {
         canonical_work: WorthQueryCanonicalWorkPhases,
     ) -> Self {
         let expiry = super::super::recovery_progression::expiry::RecoveryCustodyExpiry::bind(
-            registry.clock(), binding.expires_at_unix_ms(),
+            registry.clock(),
+            binding.expires_at_unix_ms(),
         );
         Self {
             lifecycle: Some(LinearResource::mint(
@@ -121,7 +122,9 @@ impl WorthQueryRecoveryHandle {
         self.registry.clock()
     }
 
-    pub(crate) fn custody_expiry(&self) -> &super::super::recovery_progression::expiry::RecoveryCustodyExpiry {
+    pub(crate) fn custody_expiry(
+        &self,
+    ) -> &super::super::recovery_progression::expiry::RecoveryCustodyExpiry {
         &self.expiry
     }
 
@@ -178,7 +181,7 @@ impl WorthQueryRecoveryHandle {
 
     pub(crate) fn consume(
         mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         terminal: RecoveryClaimDisposition,
     ) -> Result<WorthQueryRecoveryHandleBinding, super::WorthQueryRecoveryTransitionDenial> {
         use super::WorthQueryRecoveryTransitionDenial as Failed;

@@ -37,8 +37,9 @@ use super::emergency_elevation::ElevationKinds;
 use super::{custody, regions::WALKED_COMMITS, Denial, WorthQueryAdmittedDisclosure};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// Retained history outside an archive, as this Home sealed it.

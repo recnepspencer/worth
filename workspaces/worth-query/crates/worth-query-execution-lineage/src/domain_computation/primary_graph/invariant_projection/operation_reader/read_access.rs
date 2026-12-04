@@ -1,4 +1,5 @@
 use super::*;
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_declaration::facade::application_schema::ApplicationEntityRef;
 
 #[path = "read_access/lineage.rs"]

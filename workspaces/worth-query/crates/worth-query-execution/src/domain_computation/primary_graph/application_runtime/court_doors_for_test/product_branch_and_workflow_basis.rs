@@ -48,7 +48,7 @@ mod domain_computation_primary_graph_product_operation_shared_query_basis_court_
     use crate::basis::WorthQueryProductObservationLease;
     use crate::domain_computation::primary_graph::application_query::resource_lifecycle::WorthQueryApplicationBasisLease;
     use worth_relational::facade::mvcc::CompanionPreflightStop;
-    use worth_query_execution_lineage::facade::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
+    use worth_query_execution_lineage::facade::basis_retention_stop::SelectedQueryBasisRetentionStop;
     use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::shared_query_basis::SharedSelectedProductOperation;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;

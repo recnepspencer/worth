@@ -27,10 +27,6 @@ pub use input_preparation::{PlannedOutput, PreparedCoupledInputs};
 pub(in crate::domain_computation::primary_graph::application_contribution) use qualification::AppendedMember;
 pub use source_selection::SelectedCoupledSource;
 mod validation;
-use crate::domain_computation::primary_graph::{
-    application_attempt::coupled_outputs::DeclaredCoupledOutputDemands, WorthQueryAdvancementPhase,
-    WorthQueryPrimaryGraphApplicationRuntime,
-};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
@@ -41,6 +37,13 @@ use worth_relational::facade::mvcc::{
     RelationalAuthoredCoupledCandidate, RelationalAuthoredCoupledProducerAssembly,
     RelationalCoupledAssemblyFailure,
 };
+use {
+    crate::domain_computation::primary_graph::{
+        application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
+        WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 pub type SettlementRoute = (&'static str, worth_relational::facade::identity::EntityId);
 
@@ -48,10 +51,12 @@ type SettlementDemandPlanner<'a> = dyn Fn(
         &worth_execution::ExecutionRequest<'_, '_>,
         &RelationalAuthoredCoupledCandidate<'_>,
     ) -> Result<
-        (Vec<synchronous_outputs::CapturedSynchronousOutputs>, BTreeSet<SettlementRoute>),
+        (
+            Vec<synchronous_outputs::CapturedSynchronousOutputs>,
+            BTreeSet<SettlementRoute>,
+        ),
         CoupledSourceReadStop,
-    >
-    + 'a;
+    > + 'a;
 
 pub struct CoupledApplicationAssembly<
     'a,
@@ -156,10 +161,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
     fn applied_position(&self) -> usize {
         self.authored.borrow().len() + self.writers.borrow().len() + self.successors.get()
     }
-    pub fn with_settlement_demands(
-        mut self,
-        planner: &'a SettlementDemandPlanner<'a>,
-    ) -> Self {
+    pub fn with_settlement_demands(mut self, planner: &'a SettlementDemandPlanner<'a>) -> Self {
         assert!(self.root.settlement_root().is_some());
         self.settlement_demands = Some(planner);
         self

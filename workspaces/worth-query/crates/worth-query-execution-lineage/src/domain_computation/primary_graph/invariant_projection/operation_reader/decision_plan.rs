@@ -35,8 +35,9 @@ use crate::domain_computation::application_contract_admission::graph_reads_admit
 use crate::domain_computation::primary_graph::{
     application_attempt::{WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationFactKey},
     WorthQueryApplicationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
-    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantRelation,
+    WorthQueryInvariantRelation,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 
 impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<
@@ -258,7 +259,7 @@ fn decision_traversal_denial(
     denial: &WorthQueryInvariantDecisionPlanDenial,
 ) -> WorthQueryInvariantProjectionTraversalDenial {
     WorthQueryInvariantProjectionTraversalDenial::new(
-        super::super::WorthQueryInvariantProjectionTraversalDenialKind::UndeclaredDecisionTarget,
+        crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind::UndeclaredDecisionTarget,
         denial.subject(),
     )
 }

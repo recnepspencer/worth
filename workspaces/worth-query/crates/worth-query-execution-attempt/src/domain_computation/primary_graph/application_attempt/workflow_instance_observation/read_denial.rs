@@ -22,7 +22,7 @@ pub enum WorthQueryWorkflowReadDenial {
     UnsupportedInstanceProtocol(u64),
     Relational(worth_relational::facade::transactions::RelationalExecutionDenialCause),
     Phase(crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase),
-    Inspection(crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial),
+    Inspection(worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial),
     Execution(crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial),
     Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
     Authorization(WorthQueryOperationAuthorizationDenial),

@@ -154,7 +154,7 @@ impl WorthQueryPrimaryGraphProvider {
             execution,
             &candidates,
             product,
-            crate::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose::Execute,
+            crate::domain_computation::primary_graph::application_attempt::authored_resolution_purpose::AuthoredEnvelopeResolutionPurpose::Execute,
             retired,
         )
     }

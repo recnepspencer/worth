@@ -1,7 +1,7 @@
 //! A refused completion stays ready for the next bounded maintenance pass.
 use super::super::installed_transport::InstalledTransportPublicationDenial as Denial;
-use super::InstalledTransportPendingReason as Pending;
 use crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial as Preparation;
+use worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason as Pending;
 
 impl Denial {
     pub fn pending_reason(self) -> Pending {

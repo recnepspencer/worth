@@ -1,8 +1,8 @@
 //! Bounded runtime custody for actual completed installed transport attempts.
 
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_installation::facade::ApplicationSchema;
@@ -29,7 +29,7 @@ pub enum InstalledTransportCustodyDenial {
     AlreadyRetained,
 }
 
-pub use worth_query_execution_lineage::facade::primary_graph::application_runtime::InstalledTransportPendingReason;
+use worth_query_execution_lineage::facade::transport_dispatch_outcome::InstalledTransportPendingReason;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstalledTransportResumeOutcome {

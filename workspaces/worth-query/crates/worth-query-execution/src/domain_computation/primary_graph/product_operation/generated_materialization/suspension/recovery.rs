@@ -145,9 +145,7 @@ impl WorthQueryGeneratedOutputSuspensionRecovery {
     /// Hand back World's unpublished recovery handle when this recovery holds a
     /// single unpublished World record (`Unpublished` or `World`). States with
     /// handoff or pending cleanup custody return `Err(self)` intact.
-    pub fn into_world_recovery(
-        self,
-    ) -> Result<WorthQueryProductUnpublishedRecovery, Self> {
+    pub fn into_world_recovery(self) -> Result<WorthQueryProductUnpublishedRecovery, Self> {
         match self.state {
             RecoveryState::Unpublished { product, .. } => Ok(product.into_recovery()),
             RecoveryState::World { recovery, .. } => Ok(recovery),
@@ -226,7 +224,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         cause @ Admission::Stopped(_) => {
                             WorthQueryGeneratedOutputSuspensionRecoveryStage::SourceSelection(cause)
                         }
-                        Admission::Refused(_) | Admission::BridgeBasis(_) | Admission::Activation(_) => {
+                        Admission::Refused(_)
+                        | Admission::BridgeBasis(_)
+                        | Admission::Activation(_) => {
                             WorthQueryGeneratedOutputSuspensionRecoveryStage::StaleOccurrence
                         }
                     },
@@ -252,9 +252,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 ));
             }
         };
-        if unpublished.next_actions().contains(
-            &worth_runtime_world::facade::ProductUnpublishedNextAction::ReopenRequired,
-        ) {
+        if unpublished
+            .next_actions()
+            .contains(&worth_runtime_world::facade::ProductUnpublishedNextAction::ReopenRequired)
+        {
             return Err(failure(
                 WorthQueryGeneratedOutputSuspensionRecoveryStage::ReopenRequired,
                 RecoveryState::World { recovery, retry },
@@ -270,7 +271,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Err(PublicationDenial::ClockMismatch) => {
                 return Err(failure(
                     WorthQueryGeneratedOutputSuspensionRecoveryStage::ExecutionDenied(
-                        crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
+                        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
                     ),
                     RecoveryState::World { recovery, retry },
                 ))
@@ -315,7 +316,7 @@ Err(PublicationDenial::Stopped(stop)) => {
             }
             Err(PublicationDenial::ClockMismatch) => Err(failure(
                 WorthQueryGeneratedOutputSuspensionRecoveryStage::ExecutionDenied(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
+                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock),
                 ),
                 RecoveryState::World { recovery, retry },
             )),

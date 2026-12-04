@@ -1,12 +1,8 @@
 //! Fresh privileged historical inspection, independent of current live membership.
-use super::{
-    WorthQueryApplicationInvariantProjectionReader,
-    WorthQueryInvariantProjectionTraversalDenial as Denial,
-    WorthQueryInvariantProjectionTraversalDenialKind as Kind,
-};
 use crate::domain_computation::primary_graph::aggregate_identity::{
     WorthQueryAggregateIdentity, WorthQueryAggregateLineage,
 };
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial as Denial;
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema};
 use worth_relational::facade::{
     runtime::{
@@ -14,6 +10,10 @@ use worth_relational::facade::{
         RelationalPinnedReadAdmissionDenial,
     },
     transactions::RelationalExecutionDenialCause as Cause,
+};
+use {
+    super::WorthQueryApplicationInvariantProjectionReader,
+    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'_, Schema> {

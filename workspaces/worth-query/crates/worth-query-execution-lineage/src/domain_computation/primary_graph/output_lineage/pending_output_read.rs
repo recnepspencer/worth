@@ -1,5 +1,5 @@
 //! An actual projected read names one exact native output needing managed progress.
-use super::super::output_lineage::RecordedSettlementIdentity;
+use super::RecordedSettlementIdentity;
 use std::sync::Arc;
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 

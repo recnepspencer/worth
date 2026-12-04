@@ -133,7 +133,7 @@ where
         }
         let execution = match phase.execution_request_for(application.product_runtime()) {
             Ok(execution) => execution,
-            Err(cause) => return Ok(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(cause).into_commit_outcome()),
+            Err(cause) => return Ok(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause).into_commit_outcome()),
         };
         self.change.program.refuse_stale_home_authority(application.inner.runtime.product_runtime_ref().owner_ref().owner_identity())
             .map_err(|_| WorthQueryProductTransactionCommitError::StaleIncarnation)?;

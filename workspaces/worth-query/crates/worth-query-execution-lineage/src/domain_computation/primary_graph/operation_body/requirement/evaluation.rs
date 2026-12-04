@@ -3,16 +3,19 @@ use super::{
     WorthQueryOperationBodyRequirementFinding as Finding,
     WorthQueryOperationBodyRequirementStatus as Status,
 };
-use crate::domain_computation::primary_graph::{
-    application_contribution::QueryRequestExecution,
-    operation_body::{BodyFieldExpectation, WorthQueryCurrentBodyRequirementAssessment},
-    HandlerExecutionDenial, WorthQueryAdvancementDenial,
-    WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
-    WorthQueryManagedComputationResourceDenial,
-};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationBodyProgram, ApplicationOperationBodyRequirementExpression as Expression,
     ApplicationOperationBodyScopeField,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        application_contribution::QueryRequestExecution,
+        operation_body::{BodyFieldExpectation, WorthQueryCurrentBodyRequirementAssessment},
+        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
+        WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
 };
 
 pub fn evaluate_requirements<

@@ -80,7 +80,7 @@ impl<'a, Schema: ApplicationSchema, Program: CommitCarrier<Schema>>
     }
     pub fn refuse_advancement(
         self,
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ) -> Program::Refusal {
         self.program.refuse(crate::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryCommitEntryRefusal::from_advancement(cause))
     }

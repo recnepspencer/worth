@@ -2,7 +2,7 @@ use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
@@ -44,7 +44,9 @@ pub enum WorkflowProposalPreparationDenial {
     Binding(WorkflowProposalBindingDenial),
     Projection(WorthQueryOperationProjectionDenial),
     Attempt(WorthQueryApplicationAttemptDenial),
-    DeadlinePublication(Box<crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted>),
+    DeadlinePublication(
+        Box<crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted>,
+    ),
 }
 
 impl std::fmt::Display for WorkflowProposalBindingDenial {
@@ -70,7 +72,9 @@ impl std::fmt::Display for WorkflowProposalPreparationDenial {
             Self::Binding(denial) => denial.fmt(formatter),
             Self::Projection(denial) => denial.fmt(formatter),
             Self::Attempt(denial) => denial.fmt(formatter),
-            Self::DeadlinePublication(_) => formatter.write_str("The workflow deadline publication did not settle."),
+            Self::DeadlinePublication(_) => {
+                formatter.write_str("The workflow deadline publication did not settle.")
+            }
         }
     }
 }
@@ -181,7 +185,7 @@ pub struct WorthQueryWorkflowProposalAdapter;
 
 impl WorthQueryWorkflowProposalAdapter {
     pub fn resolve_replay<Schema, Operation, Input, Scope>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         runtime: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
@@ -231,7 +235,7 @@ impl WorthQueryWorkflowProposalAdapter {
 
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<Schema, Operation, Input, Scope, Spec>(
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         selected: &dyn crate::ports::SelectedProductOperationRef<'_, Schema>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,
@@ -298,8 +302,12 @@ impl WorthQueryWorkflowProposalAdapter {
         )? {
             WorkflowProposalPreparation::Proposal(prepared) => Ok(prepared),
             WorkflowProposalPreparation::Deadline { reads, deadline } => {
-                selected.application().commit_workflow_deadline(execution, phase, reads, deadline, *idempotency)
-                    .map_err(|cause| WorkflowProposalPreparationDenial::DeadlinePublication(Box::new(cause)))?;
+                selected
+                    .application()
+                    .commit_workflow_deadline(execution, phase, reads, deadline, *idempotency)
+                    .map_err(|cause| {
+                        WorkflowProposalPreparationDenial::DeadlinePublication(Box::new(cause))
+                    })?;
                 Err(WorkflowProposalPreparationDenial::Attempt(WorthQueryApplicationAttemptDenial::new(
                     crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
                     "workflow instance total deadline has elapsed",
@@ -322,18 +330,19 @@ impl WorthQueryWorkflowProposalAdapter {
     {
         let runtime = runtime.runtime_inner();
 
-        let phase_request =
-            match phase.execution_request_for(&runtime.runtime.product_runtime) {
-                Ok(request) => request,
-                Err(cause) => return WorkflowProposalOutcome::Application(
-                    crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(
+        let phase_request = match phase.execution_request_for(&runtime.runtime.product_runtime) {
+            Ok(request) => request,
+            Err(cause) => {
+                return WorkflowProposalOutcome::Application(
+                    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(
                         cause,
                     )
                     .into_commit_outcome()
                     .landed()
                     .expect_err("a foreign phase cannot commit"),
-                ),
-            };
+                )
+            }
+        };
         let execution = &phase_request;
 
         runtime.compare_and_commit_workflow_proposal(execution, phase, prepared, idempotency)

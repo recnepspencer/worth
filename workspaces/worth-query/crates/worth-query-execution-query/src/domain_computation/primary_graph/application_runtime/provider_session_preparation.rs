@@ -14,7 +14,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Only a current grant may construct the run, reads and product resources.
     pub fn prepare_provider_session_grant<'run>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'run>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'run>,
         grant: WorthQueryProviderSessionGrant,
         receiver: impl FnOnce() -> Result<
             WorthQueryProviderSessionReceiver<'run>,

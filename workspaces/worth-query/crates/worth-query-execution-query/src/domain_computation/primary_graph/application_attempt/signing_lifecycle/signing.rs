@@ -24,7 +24,7 @@ pub fn capture_signing<Schema, Operation, Input, Scope>(
     let lease = &candidate.read_set().lease();
     let request = execution.execution_request().map_err(|cause| {
         SigningDenial::Execution(
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause),
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(cause),
         )
     })?;
     let limit = spec.maximum_evidence;

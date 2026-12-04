@@ -54,7 +54,7 @@ pub enum WorthQueryProductBranchOwnerCleanupWork {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryProductBranchOwnerCleanupDenial {
-    Execution(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     CleanupUnavailable,
     CleanupBusy,
     WorldHistoryUnavailable,

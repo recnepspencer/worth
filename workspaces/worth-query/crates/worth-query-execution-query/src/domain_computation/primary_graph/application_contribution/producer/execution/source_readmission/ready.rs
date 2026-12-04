@@ -40,7 +40,7 @@ pub fn ready_currentness_denial(
     subject: &'static str,
     stop: CurrentAcceptedStop,
 ) -> ProducerExecutionStop {
-    use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop;
+    use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
     let native_stop = match &stop {
         CurrentAcceptedStop::Registration(SettlementRegistrationStop::Admission(stop))
         | CurrentAcceptedStop::Closure(ConsumedOutputVerificationStop::CapacityExhausted(
@@ -126,7 +126,7 @@ pub fn ready_currentness_denial(
 mod tests {
     use super::VerificationCapacityStop::{Meter, ScratchAllocationRefused};
     use super::*;
-    use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop as Verification;
+    use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Verification;
     use worth_relational::facade::mvcc::CompanionPreflightStop;
 
     /// Ready readmission keeps the verifier's capacity cause, including its

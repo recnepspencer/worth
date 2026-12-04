@@ -1,8 +1,8 @@
 //! Source control changes one Home fact before acknowledging host configuration.
 use super::*;
 use crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchJournalDenial;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use worth_foundational::facade::InboundSourceControl;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductRuntimeInternalPort as _,
 };

@@ -1,11 +1,11 @@
 //! One selected lineage exact lookup shared by metadata and instance enumeration.
-use super::admission::WorthQueryWorkflowReadDenial as Denial;
 use crate::domain_computation::primary_graph::index_currency::ensure_selected_field_indexes_admitted;
 use crate::domain_computation::primary_graph::index_currency::SelectedFieldIndexAdmissionStop;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use worth_foundational::facade::AspectValue;
 use worth_foundational::facade::InternedString;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
+use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::indexes::BoundedEntityFieldSelectedLookup;

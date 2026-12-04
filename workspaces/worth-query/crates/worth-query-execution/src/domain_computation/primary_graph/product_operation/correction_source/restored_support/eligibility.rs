@@ -6,11 +6,6 @@ use super::{cancellation, history, overlap, WorthQueryCorrectionRestoredSupportD
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use crate::domain_computation::primary_graph::fact_verification_observation::correction_rejection;
-use crate::domain_computation::primary_graph::{
-    exact_basis_access::open_exact_basis_snapshot,
-    output_reuse::{first_moved_fact, retained_fact_denial},
-    WorthQueryAdvancementPhase,
-};
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
@@ -18,6 +13,13 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::runtime::RelationalRuntime;
+use {
+    crate::domain_computation::primary_graph::{
+        exact_basis_access::open_exact_basis_snapshot,
+        output_reuse::{first_moved_fact, retained_fact_denial},
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 pub(in crate::domain_computation::primary_graph::product_operation::correction_source) fn require<
     Schema: ApplicationSchema,

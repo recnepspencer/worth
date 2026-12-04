@@ -5,9 +5,12 @@ use super::denial::{
 };
 use super::{WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind};
 use crate::domain_computation::primary_graph as graph;
-use graph::{
-    HandlerResult, WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitOutcome,
-    WorthQueryApplicationCommitReceipt, WorthQueryApplicationNoEffectCause,
+use {
+    graph::{
+        WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitOutcome,
+        WorthQueryApplicationCommitReceipt, WorthQueryApplicationNoEffectCause,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
 };
 
 /// A stable publication carries owner-issued lineage authority and cannot be

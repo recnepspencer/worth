@@ -1,10 +1,10 @@
 //! Read and write loans expose only their original Query phase's verbs.
 
-use super::super::invariant_projection::operation_reader::decision_plan::owned_children::{
-    OwnedChildKey, OwnedRelationNames,
-};
 use super::super::WorthQueryInvariantMutationTarget;
 use super::{ErasedCandidate, ErasedObserved, FragmentDenial};
+use crate::domain_computation::primary_graph::fragment_view::owned_relation_request::{
+    OwnedChildKey, OwnedRelationNames,
+};
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use worth_foundational::facade::AspectValue;

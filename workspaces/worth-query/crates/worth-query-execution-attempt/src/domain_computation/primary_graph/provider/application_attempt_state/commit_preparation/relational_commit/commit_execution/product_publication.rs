@@ -47,20 +47,16 @@ pub fn publish(
         attempt
             .reserve_successor_observations(&execution, provider)
             .map_err(|denial| match denial {
-                crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Execution(cause) => {
+                worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Execution(cause) => {
                     crate::domain_computation::primary_graph::provider::relational_execution_denial::relational_execution_stop(cause, None)
                 }
-                crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Unavailable(_) => capacity_exhausted(),
+                worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial::Unavailable(_) => capacity_exhausted(),
             })?;
     let successor_observation_requested =
         retain_live_observation || retain_output_demand_observation || retain_client_observation;
     let Some(change) = attempt.take_conditional_definition() else {
         let prepared = product
-            .prepare_relational_candidate(
-                candidate,
-                &request,
-                successor_observation_requested,
-            )
+            .prepare_relational_candidate(candidate, &request, successor_observation_requested)
             .map_err(|denial| match denial {
                 PublicationDenial::ClockMismatch => publication_clock_mismatch(),
                 PublicationDenial::Stopped(stop) => publication_request_stop(stop),

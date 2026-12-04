@@ -48,14 +48,13 @@ pub use authorization_sources::{
 pub use clock_observation::{
     WorthQueryConditionalClockObservationDenial, WorthQueryConditionalClockObservationDenialKind,
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
-    WorthQueryConditionalSignalSubscriptionDenial,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalOriginalResolution,
-    WorthQueryConditionalWritebackSource,
+    WorthQueryConditionalSignalSubscriptionDenial, WorthQueryConditionalWritebackSource,
 };
 pub use execution_provenance::{
     WorthQueryConditionalExecutionCause, WorthQueryConditionalExecutionProvenance,
-    WorthQueryConditionalExecutionTerminal, WorthQueryConditionalSignalDecision,
+    WorthQueryConditionalExecutionTerminal,
 };
 pub use inspection::WorthQueryConditionalRuntimeInspection;
 pub(in crate::domain_computation::primary_graph) use installation::WorthQueryPendingConditionalOperation;

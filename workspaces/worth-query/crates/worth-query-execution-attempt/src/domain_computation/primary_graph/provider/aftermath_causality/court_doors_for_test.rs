@@ -1,5 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
+use crate::domain_computation::primary_graph::provider::aftermath_read_denial::WorthQueryAftermathCausalityReadDenial;
 
 impl WorthQueryPrimaryGraphProvider {
     #[doc(hidden)]
@@ -96,12 +97,19 @@ impl WorthQueryPrimaryGraphProvider {
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                 )
                 .expect("the rewrite stages");
-            let committed = transaction.commit(execution, runtime).expect("the rewrite commits");
-            crate::relational_snapshot_release::release_query_snapshot(runtime, &committed.snapshot);
+            let committed = transaction
+                .commit(execution, runtime)
+                .expect("the rewrite commits");
+            crate::relational_snapshot_release::release_query_snapshot(
+                runtime,
+                &committed.snapshot,
+            );
             let identity = runtime
                 .branch_identity(&committed.commit.branch_id)
                 .expect("the rewritten branch is owner-issued");
-            runtime.admit_branch_basis(&identity).expect("the rewrite's basis admits")
+            runtime
+                .admit_branch_basis(&identity)
+                .expect("the rewrite's basis admits")
         });
         self.correction_fact_at_basis_for_test(execution, &rewritten, entity, owner)
     }

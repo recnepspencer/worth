@@ -3,8 +3,8 @@ use super::conflict::WorthQueryMergedEntity;
 use super::policies::WorthQueryCustomPolicyIdentity;
 use crate::domain_computation::primary_graph::home_branch_catalog::WorthQueryBranchCatalogDenial;
 use crate::domain_computation::primary_graph::workflow::merge::WorkflowMergeDenial;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use worth_execution::report::{Disposition, RetryHint};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause;
 use worth_runtime_world::facade::{
     CompositeMergeBaseDenial, DirectedPatchDenial, NoEffectCause, ProductBranchMergeDenial,
@@ -167,13 +167,11 @@ pub enum WorthQueryBranchMergeDenial {
     Advancement(WorthQueryAdvancementDenial),
 }
 
-impl From<crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial>
+impl From<worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial>
     for WorthQueryBranchMergeDenial
 {
-    fn from(
-        cause: crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial,
-    ) -> Self {
-        use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial;
+    fn from(cause: worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial) -> Self {
+        use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
         match cause {
             WorthQueryLiveAdmissionDenial::Execution(cause) => Self::Read(cause),
             WorthQueryLiveAdmissionDenial::Unavailable(detail) => {

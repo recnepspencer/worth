@@ -1,6 +1,6 @@
 //! Activate one original source grant at the first executed complete traversal.
 use super::*;
-use crate::domain_computation::primary_graph::source_facts::SourceFactReadDenial;
+use worth_query_execution_contracts::facade::SourceFactReadDenial;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 impl RootPathSelectionBuilder {

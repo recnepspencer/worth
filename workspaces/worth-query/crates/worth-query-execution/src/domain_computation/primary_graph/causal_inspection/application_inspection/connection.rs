@@ -129,7 +129,7 @@ impl WorthQueryApplicationProducerConnection {
     /// Current settlement's actual readiness, distinct from execution or suppression.
     pub fn readiness_decision(
         &self,
-    ) -> crate::domain_computation::primary_graph::WorthQueryConditionalSignalDecision {
+    ) -> worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision {
         crate::domain_computation::primary_graph::conditional_operation::classify_bridge_signal_observation(&self.native)
     }
     pub fn has_performed_invalidation(&self) -> bool {
@@ -231,7 +231,9 @@ pub(super) fn connect<Schema: worth_query_installation::facade::ApplicationSchem
             .map_err(MapKernelFailure::Stop)?;
         let role_funding = execution
             .reserve_retained_memory_in_stage(context, bytes)
-            .map_err(|cause| MapKernelFailure::Domain(ConnectionRefusal::StorageReservation(cause)))?;
+            .map_err(|cause| {
+                MapKernelFailure::Domain(ConnectionRefusal::StorageReservation(cause))
+            })?;
         let mut role = String::new();
         role.try_reserve_exact(role_name.len()).map_err(|cause| {
             MapKernelFailure::Domain(ConnectionRefusal::StorageAllocation(cause))

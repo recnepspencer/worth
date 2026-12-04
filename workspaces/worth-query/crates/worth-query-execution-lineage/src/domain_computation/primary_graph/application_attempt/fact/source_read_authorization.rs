@@ -1,11 +1,12 @@
 //! Original completed Source READ support, independent of structural Source data.
-use crate::domain_computation::{
-    primary_graph::{
-        invariant_projection::ConsumedOutputVerificationStop, source_facts::SourceFactsAllocation,
-    },
-    provider_session::{WorthQueryCompletedSourceRead, WorthQueryGraphWorkSessionIdentity},
-};
 use crate::ports::{SourceAuthorizationLocus, SourceReadSupportPort};
+use {
+    crate::domain_computation::{
+        primary_graph::source_facts::SourceFactsAllocation,
+        provider_session::{WorthQueryCompletedSourceRead, WorthQueryGraphWorkSessionIdentity},
+    },
+    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop,
+};
 pub mod candidate_support;
 use std::any::Any;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBindingObservation;

@@ -2,6 +2,7 @@
 //! operation's own scope under the declared governing relation.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection;
+use crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenial;
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_query_installation::facade::ApplicationOperationDecisionReadTarget;
 use worth_relational::facade::identity::{EntityId, KindId};
@@ -38,7 +39,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         };
         self.admit_decision_target(&target).map_err(|denial| {
             WorthQueryInvariantProjectionTraversalDenial::new(
-                super::super::WorthQueryInvariantProjectionTraversalDenialKind::UndeclaredDecisionTarget,
+                crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind::UndeclaredDecisionTarget,
                 denial.subject(),
             )
         })?;
@@ -49,7 +50,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             .map(|layout| layout.to)
             .ok_or_else(|| {
                 WorthQueryInvariantProjectionTraversalDenial::new(
-                    super::super::WorthQueryInvariantProjectionTraversalDenialKind::RelationNotInstalled,
+                    crate::projection_traversal_denial::WorthQueryInvariantProjectionTraversalDenialKind::RelationNotInstalled,
                     relation.relation,
                 )
             })?;

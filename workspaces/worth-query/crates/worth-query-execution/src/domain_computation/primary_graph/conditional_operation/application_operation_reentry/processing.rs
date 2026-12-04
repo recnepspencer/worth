@@ -1,7 +1,7 @@
 use super::super::canonical_identity::WorthQueryTemporalRuntimeBindingIdentity;
 use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::collections::BTreeMap;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
 
 use worth_query_installation::facade::{
@@ -147,8 +147,10 @@ where
     LifecycleValue: Clone,
     Authorization:
         super::super::WorthQueryTemporalOperationAuthorization<Schema, Operation, Input, Scope>,
-    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
-    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    RevisionField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    LifecycleField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
     DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
 {
     let mut counts = WorthQueryTemporalReentryCounts::default();

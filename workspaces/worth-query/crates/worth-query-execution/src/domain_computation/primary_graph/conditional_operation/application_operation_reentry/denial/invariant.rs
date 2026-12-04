@@ -1,6 +1,6 @@
 //! Invariant reads preserve their native stop; local work bounds are execution work.
 use super::WorthQueryTemporalReentryDenial;
-use crate::domain_computation::primary_graph::{WorthQueryInvariantProjectionDenial as Failure, WorthQueryInvariantProjectionDenialKind as Kind};
+use {crate::domain_computation::primary_graph::WorthQueryInvariantProjectionDenial as Failure, worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind as Kind};
 use crate::domain_computation::primary_graph::conditional_operation::application_operation_reentry::WorthQueryTemporalAdmissionTerminalFailure as Terminal;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Native;
 impl WorthQueryTemporalReentryDenial {

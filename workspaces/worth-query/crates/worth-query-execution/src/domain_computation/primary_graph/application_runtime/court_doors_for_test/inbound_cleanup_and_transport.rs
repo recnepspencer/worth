@@ -36,11 +36,11 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_clea
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence_recover_court_doors_for_test_doors {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::receive::WorthQueryInboundAdmissionDenial as Denial;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::receive::WorthQueryInboundReceiptPosture as Posture;
+    use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture as Posture;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -194,7 +194,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_publication_cus
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_publication_custody_resume_court_doors_for_test_doors {
     use crate::domain_computation::primary_graph::application_runtime::inbound_publication::recovered::RecordedCompletionContinuationAdvanceExt as _;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_installation::facade::ApplicationSchema;
     use crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity;

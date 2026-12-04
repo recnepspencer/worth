@@ -4,13 +4,15 @@ use worth_foundational::facade::DispatchAttemptIdentity;
 use super::denial::{
     WorthQueryExternalDispatchAttemptDenial, WorthQueryExternalDispatchPreparationDenial,
 };
-use crate::domain_computation::application_aftermath::dispatch_journal::{
-    QueryDispatchJournalDenial, QueryDispatchRecordedObservation, QueryDispatchUnresolvedCause,
-    WorthQueryDispatchJournal,
-};
 use crate::domain_computation::application_aftermath::{
     ExternalRailTransportFault, WorthQueryExternalDispatchPostureKind,
     WorthQueryExternalEffectDispatch,
+};
+use {
+    crate::domain_computation::application_aftermath::dispatch_journal::{
+        QueryDispatchJournalDenial, QueryDispatchRecordedObservation, WorthQueryDispatchJournal,
+    },
+    worth_query_execution_contracts::facade::QueryDispatchUnresolvedCause,
 };
 
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::provider_execution::external_dispatch::durable_attempt::WorthQueryDurableDispatchRecordDenial;
@@ -96,8 +98,8 @@ impl Drop for DurableDispatchContact<'_> {
 pub fn recorded_observation(
     dispatch: &WorthQueryExternalEffectDispatch,
 ) -> QueryDispatchRecordedObservation {
+    use worth_query_execution_contracts::facade::QueryDispatchUnresolvedCause as Cause;
     use QueryDispatchRecordedObservation as Observation;
-    use QueryDispatchUnresolvedCause as Cause;
     match dispatch.posture().kind() {
         WorthQueryExternalDispatchPostureKind::Completed => Observation::Completed,
         WorthQueryExternalDispatchPostureKind::Acknowledged => Observation::Acknowledged,

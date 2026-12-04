@@ -15,7 +15,9 @@ where
 }
 
 pub fn resolve_assessment_replay<Schema, Operation, Input, Scope, Query>(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     runtime: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
     prepared: &PreparedWorkflowAdvance<Schema, Operation, Input, Scope>,
     required: &super::super::RequiredWorkflowAssessment,
@@ -57,13 +59,13 @@ pub fn bind_operation_idempotency(
 }
 
 pub fn resolve_condition_replay<Schema, Operation, Input, Scope>(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     runtime: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
     prepared: &PreparedWorkflowAdvance<Schema, Operation, Input, Scope>,
     required: &super::super::RequiredWorkflowCondition,
-    sources: &crate::domain_computation::primary_graph::WorthQueryWorkflowConditionSources<
-        Schema,
-    >,
+    sources: &crate::domain_computation::primary_graph::WorthQueryWorkflowConditionSources<Schema>,
     idempotency: WorthQueryApplicationIdempotencyBinding,
 ) -> Result<
     Option<WorkflowProgressOutcome>,
@@ -83,7 +85,9 @@ where
 }
 
 pub fn resolve_operation_replay<Schema, Operation, Input, Scope, Binding>(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     runtime: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
     prepared: &PreparedWorkflowAdvance<Schema, Operation, Input, Scope>,
     required: &super::super::RequiredWorkflowOperation,
@@ -100,9 +104,8 @@ where
     Schema: ApplicationSchema,
     Operation: 'static,
     Input: Clone + Send + Sync + 'static,
-    Binding: worth_query_declaration::facade::application_operation::ApplicationMutationBinding<
-        Schema,
-    >,
+    Binding:
+        worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>,
 {
     let runtime = runtime.runtime_inner();
 

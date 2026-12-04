@@ -35,7 +35,7 @@ enum AttemptDenialCause {
     UnobservedWrite(Box<WorthQueryApplicationUnobservedWrite>),
     SourceDisclosureParameters(Box<worth_query_admission::facade::application_query::WorthQueryApplicationQueryParameterDenial>),
     IndexedLookup(Box<worth_relational::facade::indexes::BoundedEntityFieldLookupDenial>),
-    OutputObservation(Box<crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop>),
+    OutputObservation(Box<worth_query_execution_contracts::facade::ConsumedOutputVerificationStop>),
     RetainedInput(Box<worth_query_declaration::facade::application_operation::ApplicationRetainedInputDenial>),
     PersistentName(Box<worth_query_execution_naming::facade::WorthQueryOutputNameDenial>),
     KeyedEntity(Box<crate::domain_computation::primary_graph::WorthQueryKeyedEntityRefusal>),

@@ -28,11 +28,6 @@ pub struct SourceFactsBuilder {
     allocation: Option<Arc<SourceFactsAllocation>>,
 }
 
-pub enum SourceFactReadDenial {
-    Unavailable,
-    WorkLimitExceeded,
-    Execution(Cause),
-}
 impl SourceFactsBuilder {
     pub fn observe_entity(
         &mut self,
@@ -284,3 +279,5 @@ fn collect_facts<T>(values: impl ExactSizeIterator<Item = T>) -> Result<Vec<T>, 
     result.extend(values);
     Ok(result)
 }
+
+use worth_query_execution_contracts::facade::SourceFactReadDenial;

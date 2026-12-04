@@ -3,13 +3,15 @@ use super::*;
 use crate::domain_computation::primary_graph::application_contribution::{
     QueryRequestExecution, WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
 };
-use crate::domain_computation::primary_graph::{
-    HandlerExecutionDenial, WorthQueryApplicationOperationInvariantProjectionReader,
-    WorthQueryApplicationProjection, WorthQueryInvariantEntityIdentity,
-    WorthQueryPrimaryGraphApplicationRuntime,
-};
 use crate::equality_type_id::EqualityTypeId;
 use worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryApplicationProjection,
+        WorthQueryInvariantEntityIdentity, WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
+};
 
 type Scope<S, P> = <<Operation<S, P> as ApplicationMutationBinding<S>>::ScopeBinding as ApplicationMutationScopeBinding<S>>::Scope;
 type Op<S, P> = <Operation<S, P> as ApplicationMutationBinding<S>>::Operation;

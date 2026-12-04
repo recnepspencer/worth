@@ -5,8 +5,8 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
     use crate::basis::WorthQueryProductBranch;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+    use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_relational::facade::identity::EntityId;
     use worth_relational::facade::transactions::TransactionCommitError;
@@ -81,8 +81,8 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn release_primary_index_generations_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-        ) -> Result<usize, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial>
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
         {
             self.inner.release_primary_index_generations_for_test(phase)
         }
@@ -91,9 +91,9 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
             F: worth_query_declaration::facade::application_schema::fragment::RecordSelection,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             field: F,
-        ) -> Result<usize, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial>
+        ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
         {
             self.inner
                 .release_equality_index_generations_for_test::<F>(phase, field)
@@ -103,10 +103,10 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
             F: worth_query_declaration::facade::application_schema::fragment::RecordSelection,
         >(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             branch: crate::basis::WorthQueryProductBranch,
             field: F,
-        ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial>
+        ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial>
         {
             self.inner
                 .has_equality_index_generation_for_test::<F>(phase, branch, field)
@@ -204,7 +204,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn attempt_workflow_approval_field_update_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             instance: &crate::domain_computation::primary_graph::PublishedWorkflowInstanceRef,
             approval: EntityId,
         ) -> Result<
@@ -217,7 +217,7 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn attempt_workflow_approval_evidence_delete_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             instance: &crate::domain_computation::primary_graph::PublishedWorkflowInstanceRef,
             approval: EntityId,
         ) -> Result<
@@ -243,14 +243,14 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn workflow_definition_revisions_for_test(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             definition: &crate::domain_computation::primary_graph::PublishedWorkflowDefinitionRef,
         ) -> Result<
             Result<
                 (Option<AspectValue>, Option<AspectValue>),
                 worth_relational::facade::transactions::RelationalExecutionDenialCause,
             >,
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
         > {
             self.inner
                 .workflow_definition_revisions_for_test(phase, definition)

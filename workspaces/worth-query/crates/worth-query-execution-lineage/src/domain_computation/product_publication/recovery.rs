@@ -111,7 +111,7 @@ impl WorthQueryProductUnpublishedRecovery {
 pub enum WorthQueryProductUnpublishedRecoveryReleaseDenial {
     OriginalBinding(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind),
     OriginalBindingMismatch,
-    Execution(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     RecoveredPending,
     RecoveredRefused,
     RecoveredEvidenceRequired,

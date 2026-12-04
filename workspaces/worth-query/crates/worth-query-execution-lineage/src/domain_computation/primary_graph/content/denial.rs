@@ -1,6 +1,5 @@
-use super::super::{
-    HandlerExecutionDenial, WorthQueryApplicationAttemptDenial, WorthQueryValueDecodeDenial,
-};
+use super::super::{WorthQueryApplicationAttemptDenial, WorthQueryValueDecodeDenial};
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_relational::facade::content::RelationalContentDenial;
 
 #[derive(Debug)]

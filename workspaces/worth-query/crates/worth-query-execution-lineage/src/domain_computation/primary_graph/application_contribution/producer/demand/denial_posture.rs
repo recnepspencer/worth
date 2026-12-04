@@ -177,9 +177,9 @@ impl WorthQueryOutputDemandDenialKind {
 
     /// Delivery is in flight; its interruption keeps the demand owner's kind.
     pub const fn of_execution_stop(
-        cause: crate::domain_computation::primary_graph::WorthQueryAdvancementDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
     ) -> Self {
-        use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Denial;
         match cause {
             Denial::Interrupted(interruption) => Self::of_execution_interruption(interruption),
             Denial::Resource(_)

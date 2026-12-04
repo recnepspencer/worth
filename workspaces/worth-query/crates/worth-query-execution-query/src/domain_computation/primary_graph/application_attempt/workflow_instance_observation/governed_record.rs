@@ -1,8 +1,7 @@
 //! Read-only reconstruction of a located record, never a command eligibility check.
 use super::*;
-use crate::domain_computation::primary_graph::application_discovery::{
-    WorthQueryWorkflowObservedState as State, WorthQueryWorkflowReadDenial as Denial,
-};
+use crate::domain_computation::primary_graph::workflow::observed_state::WorthQueryWorkflowObservedState as State;
+use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_installation::facade::WorthQueryApplicationWorkflowResourceCeiling;
 
 pub struct WorkflowRecord {
@@ -50,7 +49,8 @@ pub fn observe<Schema>(
         &mut facts,
     )
     .map_err(Denial::Execution)?;
-    let persisted_state = WorkflowInstanceState::from_persisted_tag(state).ok_or(Denial::Corrupt)?;
+    let persisted_state =
+        WorkflowInstanceState::from_persisted_tag(state).ok_or(Denial::Corrupt)?;
     let state = match persisted_state {
         WorkflowInstanceState::Ready => State::Ready,
         WorkflowInstanceState::Completed => State::Completed,

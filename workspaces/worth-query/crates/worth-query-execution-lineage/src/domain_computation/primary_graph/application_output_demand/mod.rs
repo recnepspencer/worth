@@ -11,7 +11,6 @@ pub mod source_replay;
 pub use settlement::{
     OriginalProducingPublication, OriginalSettledProducerObservation,
     OriginalSettledProducerSource, WorthQueryOutputDemandSettlement,
-    WorthQueryOutputSettlementPosture,
 };
 
 pub use fulfilled_root::WorthQueryFulfilledRequiredRoot;

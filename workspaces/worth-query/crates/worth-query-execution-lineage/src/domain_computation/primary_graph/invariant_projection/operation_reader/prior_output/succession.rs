@@ -1,6 +1,6 @@
 //! Select publication succession before projecting a genuine live prior role.
 use super::*;
-use crate::domain_computation::primary_graph::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
 use worth_query_declaration::facade::application_operation::{
     WorthQueryCreateOutput, WorthQueryExactlyOneOutput, WorthQueryPreserveOutput,
 };

@@ -40,7 +40,7 @@ pub trait SourceReadSupportPort: Any + Send + Sync {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
-    ) -> Result<(), crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop>;
+    ) -> Result<(), worth_query_execution_contracts::facade::ConsumedOutputVerificationStop>;
 
     fn same_conventional_support_dyn(
         &self,

@@ -264,7 +264,7 @@ pub(super) fn map_suspension_denial(
     match denial {
         PublicationDenial::ClockMismatch => {
             super::WorthQueryGeneratedOutputSuspensionFailure::ExecutionDenied(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
                     crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock,
                 ),
             )
@@ -287,7 +287,7 @@ pub(super) fn map_open_suspension_denial(
     match denial {
         DurableOpenDenial::ClockMismatch => {
             super::WorthQueryGeneratedOutputSuspensionFailure::ExecutionDenied(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
+                worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::Resource(
                     crate::domain_computation::primary_graph::WorthQueryManagedComputationResourceDenial::ForeignAdmissionClock,
                 ),
             )

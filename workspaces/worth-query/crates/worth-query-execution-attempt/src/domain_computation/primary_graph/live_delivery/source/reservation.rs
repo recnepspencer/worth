@@ -1,5 +1,6 @@
 //! Original request funds publication and out-of-gate eviction custody.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 
 pub(super) fn admit_storage(
     execution: &ExecutionRequest<'_, '_>,

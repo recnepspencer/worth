@@ -1,22 +1,22 @@
 //! One current-security / exact-retained-data native governed read, with no lasting permit.
-use super::admission::WorthQueryWorkflowReadDenial as Denial;
 use super::audit;
 use super::original_intent;
 use super::view::*;
 use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::governed_record;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryWorkflowInstanceDiscoveryIntent;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryWorkflowVocabulary;
+use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowReadBinding;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowReadRoute;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use crate::domain_computation::primary_graph::application_attempt::observe_field_value_borrowed;
@@ -224,8 +224,9 @@ pub(super) fn inspect_text<R>(
                 });
                 match observed {
                     Ok(value) => Ok(value),
-                    Err(RelationalReadDenial::SymbolUnavailable(_)) =>
-                        Ok(inspect.take().expect("missing text")(None)),
+                    Err(RelationalReadDenial::SymbolUnavailable(_)) => {
+                        Ok(inspect.take().expect("missing text")(None))
+                    }
                     Err(RelationalReadDenial::Execution(cause)) => Err(Denial::Relational(cause)),
                     Err(RelationalReadDenial::StructuralWalkLimit) => Err(Denial::Corrupt),
                 }
@@ -236,3 +237,5 @@ pub(super) fn inspect_text<R>(
     .map_err(Denial::Relational)?
     .ok_or(Denial::Corrupt)?
 }
+
+use worth_query_execution_query::facade::observed_state::WorthQueryWorkflowObservedState;

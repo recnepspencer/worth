@@ -1,10 +1,12 @@
 //! The Query projection of Bridge's existing request execution carrier.
-use crate::domain_computation::primary_graph::application_contribution::{
-    WorthQueryAdvancementDenial as Denial,
-    WorthQueryManagedComputationInterruption as Interruption,
-    WorthQueryManagedComputationResourceDenial as Resource,
-};
 use worth_runtime_bridge::facade::BridgeExecutionDenial as Bridge;
+use {
+    crate::domain_computation::primary_graph::application_contribution::{
+        WorthQueryManagedComputationInterruption as Interruption,
+        WorthQueryManagedComputationResourceDenial as Resource,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Denial,
+};
 
 /// A carried Bridge denial is in flight; interruptions belong to the demand,
 /// whereas resource and custody refusals keep their typed request carrier.

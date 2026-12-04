@@ -3,7 +3,7 @@
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_provider_execution_phase_prepared_entry_custody_court_doors_for_test_doors {
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::carrier::CommitCarrier;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::CurrentCommitProgram;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::ReadmittedCommitProgram;
@@ -42,7 +42,7 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_phas
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_attempt_provider_execution_external_dispatch_court_doors_for_test_doors {
     use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::provider_execution::external_dispatch::*;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use crate::domain_computation::application_aftermath::WorthQueryExternalEffectDispatch;
     use crate::domain_computation::application_aftermath::WorthQueryExternalEffectTransport;

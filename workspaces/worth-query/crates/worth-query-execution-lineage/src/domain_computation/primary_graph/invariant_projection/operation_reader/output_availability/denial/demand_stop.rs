@@ -50,7 +50,7 @@ fn meter(
 }
 
 fn query_stop(stop: &QueryStop) -> WorthQueryOutputDemandDenial {
-    use crate::domain_computation::primary_graph::product_operation::SelectedQueryBasisRetentionStop as Basis;
+    use crate::domain_computation::primary_graph::application_query::basis_retention_stop::SelectedQueryBasisRetentionStop as Basis;
 
     let kind = match stop {
         QueryStop::CurrentControl(stop) => return stop.clone(),

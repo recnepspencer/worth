@@ -1,5 +1,6 @@
 //! Immutable relationships of one recorded correction; descriptive coordinates grant no authority.
-use super::{WorthQueryAftermathCausalRole, WorthQueryRecordedCorrectionSource};
+use super::WorthQueryRecordedCorrectionSource;
+use crate::domain_computation::primary_graph::application_attempt::aftermath_causal_role::WorthQueryAftermathCausalRole;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 /// Immutable lineage recorded by one performed reversal or reapplication.

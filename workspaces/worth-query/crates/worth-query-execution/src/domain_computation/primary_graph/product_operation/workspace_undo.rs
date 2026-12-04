@@ -20,8 +20,9 @@ use worth_runtime_world::facade::{
 
 use super::branch_merge::{custody, obligation_custody, rewind, WorthQueryBranchMergeDenial};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// Commits a step target lookup may walk: one step spans one modal group.

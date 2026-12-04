@@ -1,15 +1,13 @@
 //! Opening uses the original disclosed subject set and a separately selected history root.
 use super::super::super::admission::prepare_governed_access;
-use super::super::{
-    session, SubjectScope, WorthQueryApplicationHistoryCursor as Cursor,
-    WorthQueryApplicationHistoryPageLimits as Limits,
-};
+use super::super::{session, SubjectScope, WorthQueryApplicationHistoryCursor as Cursor};
 use super::*;
-use crate::domain_computation::{
-    authorization::WorthQueryAdmittedApplicationCapabilityAccess as CapabilityAccess,
-    primary_graph::WorthQueryAdvancementPhase,
-};
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
+use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryPageLimits as Limits;
+use {
+    crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess as CapabilityAccess,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Both authored disclosure contracts must admit Public decisions. The captured

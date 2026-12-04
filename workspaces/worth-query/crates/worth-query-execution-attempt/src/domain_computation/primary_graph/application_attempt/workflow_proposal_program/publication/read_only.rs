@@ -3,11 +3,8 @@ use super::{
     reference::{ProposalText, PublishedWorkflowProposalRef},
     *,
 };
-use crate::domain_computation::primary_graph::{
-    application_attempt::workflow_instance_observation::read_fields::{identity, ReadFields},
-    application_discovery::WorthQueryWorkflowReadDenial as Denial,
-    workflow::schema::WorthQueryWorkflowLayout,
-};
+use crate::domain_computation::primary_graph::{application_attempt::workflow_instance_observation::read_fields::{identity, ReadFields}, workflow::schema::WorthQueryWorkflowLayout};
+use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial as Denial;
 pub fn observe(
     fields: &ReadFields<'_, '_, '_>,
     layout: &WorthQueryWorkflowLayout,

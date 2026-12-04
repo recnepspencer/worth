@@ -20,7 +20,7 @@ impl WorthQueryPrimaryGraphProvider {
         product: &worth_runtime_world::facade::ProductBranchObservation,
     ) -> Result<
         crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePublicationReservation,
-        crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial,
+        worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial,
     >{
         self.live_delivery.reserve(execution, product)
     }

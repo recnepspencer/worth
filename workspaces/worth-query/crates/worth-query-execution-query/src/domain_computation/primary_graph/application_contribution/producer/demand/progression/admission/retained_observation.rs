@@ -20,20 +20,21 @@ use worth_relational::facade::{runtime::ProjectionAspectScope, storage::RecordLi
 
 use super::*;
 use crate::basis::WorthQueryProductBranchReadIdentity;
-use crate::domain_computation::primary_graph::{
-    application_output_demand::DemandAdmissionKind,
-    invariant_projection::{
-        ConsumedOutputEvidence, ConsumedOutputVerification, ConsumedOutputVerificationStop,
-    },
-    output_lineage::RecordedSourceIdentity,
-    output_reuse::require_installed_output_dependencies,
-    WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationOutputDemandSource,
-    WorthQueryApplicationReadObservation, WorthQueryOutputDemandRecoveryPosture,
-    WorthQueryOutputDemandSettlement, WorthQuerySelectedProductOperation,
-};
 use crate::domain_computation::{
     authorization::WorthQueryOperationScopeEntityBinding,
     execution_runtime::WorthQueryOutputDemandLimits,
+};
+use {
+    crate::domain_computation::primary_graph::{
+        application_output_demand::DemandAdmissionKind,
+        invariant_projection::ConsumedOutputEvidence, output_lineage::RecordedSourceIdentity,
+        output_reuse::require_installed_output_dependencies,
+        WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationOutputDemandSource,
+        WorthQueryApplicationReadObservation, WorthQueryOutputDemandRecoveryPosture,
+        WorthQueryOutputDemandSettlement, WorthQuerySelectedProductOperation,
+    },
+    worth_query_execution_contracts::facade::ConsumedOutputVerificationStop,
+    worth_query_execution_lineage::facade::verification_result::ConsumedOutputVerification,
 };
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -45,7 +46,7 @@ where
     /// demand settles on the output current there, or stops `Superseded`.
     pub fn admit_output_demand_at<Family>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         source_result: WorthQueryApplicationOutputDemandSource<
             FamilySourceQuery<Schema, Family>,
             FamilySourceValue<Schema, Family>,
@@ -71,7 +72,9 @@ where
                         "retained output basis",
                     )
                 }
-                error @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => denial(
+                error @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => denial(
                     WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
                     format!("retained output basis unavailable: {error:?}"),
                 ),

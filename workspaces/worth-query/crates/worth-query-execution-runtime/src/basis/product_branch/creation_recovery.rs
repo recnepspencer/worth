@@ -32,7 +32,7 @@ pub enum WorthQueryProductBranchRecoveryDenial {
     StaleIncarnation,
     ReopenRequired,
     RecoveredCustodyRequired,
-    Execution(crate::domain_computation::primary_graph::WorthQueryAdvancementDenial),
+    Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     OwnerUnavailable,
     ForeignRecovery,
     Missing,
@@ -124,7 +124,7 @@ impl WorthQueryProductBranchCreationRecovery {
     /// Release the original effects and cleanup within the admitted advancement.
     pub fn release_obligations_in_advancement(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
         minimum_age_ticks: u64,
     ) -> Result<
         WorthQueryProductBranchCreationRecoveryRelease,
@@ -147,7 +147,7 @@ impl WorthQueryProductBranchCreationRecovery {
 
     fn release_obligations_with(
         mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'_>,
         minimum_age_ticks: u64,
         finish_cleanup: impl FnOnce(
             WorthQueryProductBranchOwnerCleanup,

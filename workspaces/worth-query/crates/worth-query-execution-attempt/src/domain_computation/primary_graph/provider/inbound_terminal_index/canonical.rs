@@ -1,5 +1,6 @@
 //! Exact immutable terminal meaning, derived from actual completion sources.
 use super::*;
+use crate::domain_computation::primary_graph::provider::completion_provenance::WorthQueryCompletionProvenance;
 impl WorthQueryCanonicalInboundCompletion {
     pub fn matches_recorded_message(
         &self,

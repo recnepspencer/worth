@@ -6,7 +6,7 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 
 #[doc(hidden)]
 pub fn resolve_guarded_operation_custody<Schema, Operation, Input, Scope>(
-phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     runtime: &dyn crate::ports::ApplicationRuntimeRef<Schema>,
     admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
     idempotency: WorthQueryApplicationIdempotencyBinding,

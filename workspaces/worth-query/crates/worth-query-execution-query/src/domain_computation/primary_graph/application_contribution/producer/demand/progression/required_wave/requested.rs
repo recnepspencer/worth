@@ -14,7 +14,9 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 #[allow(clippy::too_many_arguments)]
 pub fn advance_requested_output<Schema, Family>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     demand: &mut WorthQueryAdmittedOutputDemand<Schema, Family>,
     principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,

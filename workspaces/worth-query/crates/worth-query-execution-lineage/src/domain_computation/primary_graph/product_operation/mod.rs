@@ -1,11 +1,5 @@
 //! Pure product-operation stop and selection-origin types.
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum SelectedQueryBasisRetentionStop {
-    Basis,
-    Admission(worth_relational::facade::mvcc::CompanionPreflightStop),
-}
-
 /// How the live selected snapshot entered this operation. This is selection
 /// provenance, not a promise that its head remains latest during execution.
 #[derive(Clone, Copy, Debug, Default)]

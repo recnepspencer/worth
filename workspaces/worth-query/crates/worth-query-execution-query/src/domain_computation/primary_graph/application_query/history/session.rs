@@ -1,7 +1,8 @@
 //! A page's real graph-session proof and both decisions close before aggregate handoff.
 use std::sync::Arc;
 use worth_query_declaration::facade::{
-    application_query::{ApplicationHistoryQueryBinding, HistoryRefValue}, application_schema::ApplicationSchema,
+    application_query::{ApplicationHistoryQueryBinding, HistoryRefValue},
+    application_schema::ApplicationSchema,
 };
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -9,7 +10,7 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as 
 use super::{
     cursor::HistoryPosition, storage, transition, HistoryMetadataAdmission, SubjectPlan,
     WorthQueryApplicationHistoryCursor as Cursor, WorthQueryApplicationHistoryDenial as Denial,
-    WorthQueryApplicationHistoryPage as Page, WorthQueryApplicationHistoryPageLimits as Limits,
+    WorthQueryApplicationHistoryPage as Page,
     WorthQueryCapturedApplicationHistorySubjects as Subjects,
 };
 use crate::domain_computation::{
@@ -28,6 +29,7 @@ use crate::domain_computation::{
     },
     provider_session::{WorthQueryObservedGraphReadWork, WorthQuerySessionGraphReadProof},
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryPageLimits as Limits;
 
 pub fn open<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<Schema>>(
     execution: worth_execution::ExecutionRequest<'_, '_>,

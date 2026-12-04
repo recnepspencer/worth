@@ -3,7 +3,6 @@
 use std::num::NonZeroUsize;
 
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -17,6 +16,7 @@ use worth_query_execution_query::facade::domain_computation::authorization::elig
     WorthQueryAccessibleScopePage, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
     WorthQueryScopeEligibilityBatch, WorthQueryScopeEligibilityQuestion,
 };
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// The asker's own verdict; see the execution-query owner.

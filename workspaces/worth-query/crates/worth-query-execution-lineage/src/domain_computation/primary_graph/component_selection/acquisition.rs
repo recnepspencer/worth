@@ -1,11 +1,10 @@
 //! One whole-cohort algorithm; each caller supplies its genuine admission boundary.
 use super::*;
-use crate::domain_computation::primary_graph::root_path_selection::{
-    RootPathOrientation, RootPathSelection,
-};
+use crate::domain_computation::primary_graph::root_path_selection::RootPathSelection;
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
 use std::collections::BTreeMap;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::RootPathOrientation;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 pub mod coupling;
 pub use coupling::observe_coupling;

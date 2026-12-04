@@ -11,13 +11,15 @@ use super::super::recovery_handle::{
     WorthQueryRecoveryTransitionDenial,
 };
 use super::expiry::deny_if_expired;
-use crate::domain_computation::{
-    execution_runtime::WorthQueryRuntimeAuthorityIdentity,
-    managed_run::RecoveryClaimDisposition,
-    primary_graph::WorthQueryAdvancementPhase,
-};
 use worth_proof::{
     Artifact, AssumptionBasis, CurrentValidity, FreshnessScopedBasis, NoProofs, PhaseMarker,
+};
+use {
+    crate::domain_computation::{
+        execution_runtime::WorthQueryRuntimeAuthorityIdentity,
+        managed_run::RecoveryClaimDisposition,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 #[derive(Debug)]

@@ -2,10 +2,11 @@
 
 use super::computation::unplaced::run_unplaced_computation;
 use super::{WorthQueryManagedComputationCheckpoint, WorthQueryManagedComputationDenial};
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
-};
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Runs `body` on caller-owned data under `phase`'s funding. No branch is

@@ -1,20 +1,10 @@
-use std::{num::NonZeroUsize, sync::Arc};
+use std::sync::Arc;
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_relational::facade::history::{
     RelationalRecordHistoryChange, RelationalRecordHistoryPage,
 };
 
 use super::cursor::RetainedWorldPage;
-
-/// Each call visits one World parent OR a finite native chunk. New page/position
-/// backing is bounded; shared captured subjects, canonical envelopes and prior
-/// continuation owners are not recopied or charged as newly owned backing.
-#[derive(Clone, Copy, Debug)]
-pub struct WorthQueryApplicationHistoryPageLimits {
-    pub maximum_entries: NonZeroUsize,
-    pub maximum_source_visits: NonZeroUsize,
-    pub maximum_owned_bytes: NonZeroUsize,
-}
 
 /// An empty page can be incomplete. Only `is_complete` ends the selected history.
 pub struct WorthQueryApplicationHistoryPage {

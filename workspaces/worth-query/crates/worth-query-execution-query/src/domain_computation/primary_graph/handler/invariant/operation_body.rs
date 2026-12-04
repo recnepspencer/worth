@@ -13,15 +13,18 @@ mod selection;
 mod source;
 mod values;
 use super::super::super::operation_body::{BodyFieldExpectation, PreparedBodySource};
-use super::super::super::{
-    application_contribution::advancement_denial, HandlerExecutionDenial,
-    WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
-};
 use super::{
     ApplicationMutationBinding, ApplicationMutationScopeBinding, ApplicationSchema, DecisionReader,
 };
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus;
+use {
+    super::super::super::{
+        application_contribution::advancement_denial, WorthQueryManagedComputationResourceDenial,
+    },
+    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
+    worth_query_execution_lineage::facade::handler_outcome::HandlerExecutionDenial,
+};
 enum BodySource<'a, Schema> {
     Scope,
     Principal,
@@ -37,7 +40,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         &self,
         body: &worth_query_declaration::facade::application_schema::ApplicationOperationBodyProgram,
         bindings: &[worth_query_installation::facade::WorthQueryInstalledApplicationValueBinding],
-    ) -> super::super::super::HandlerResult<
+    ) -> worth_query_execution_lineage::facade::handler_outcome::HandlerResult<
         Option<super::super::super::operation_body::PreparedBodyInputs>,
         super::super::super::WorthQueryOperationBodyDenial,
     > {

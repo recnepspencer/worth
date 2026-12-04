@@ -30,10 +30,9 @@ pub(super) fn permission_withheld(cause: &Denial) -> bool {
 }
 
 use super::admission::admit;
-use super::admission::WorthQueryWorkflowReadDenial as WorkflowReadAdmissionDenial;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess;
+use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as WorkflowReadAdmissionDenial;
 
-use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -41,6 +40,7 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowRea
 use worth_query_declaration::facade::application_program::ApplicationWorkflowReadRoute;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::WorthQueryInstalledWorkflowReadBinding;
 
 /// Independently admit audit before its actor reader, matched to the subject access.

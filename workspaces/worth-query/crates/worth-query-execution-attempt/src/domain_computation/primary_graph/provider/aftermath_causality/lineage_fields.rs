@@ -1,8 +1,10 @@
 //! Recorded correction relationships, plus reproducible native index selectors.
 use super::*;
-use crate::domain_computation::application_aftermath::{
-    WorthQueryAftermathCausalRole, WorthQueryCorrectionSourceCoordinates,
-    WorthQueryRecordedCorrectionSource,
+use {
+    crate::domain_computation::application_aftermath::{
+        WorthQueryCorrectionSourceCoordinates, WorthQueryRecordedCorrectionSource,
+    },
+    worth_query_execution_lineage::facade::aftermath_causal_role::WorthQueryAftermathCausalRole,
 };
 
 pub(super) fn selector(source: &WorthQueryCorrectionSourceCoordinates) -> AspectValue {

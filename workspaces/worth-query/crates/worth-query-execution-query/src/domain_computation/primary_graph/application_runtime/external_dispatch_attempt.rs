@@ -8,7 +8,7 @@ use crate::domain_computation::application_aftermath::external_effect::WorthQuer
 use crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord;
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
 
-pub use worth_query_execution_lineage::facade::primary_graph::application_runtime::WorthQueryExternalDispatchAdmissionDenial;
+use worth_query_execution_lineage::facade::transport_dispatch_outcome::WorthQueryExternalDispatchAdmissionDenial;
 
 /// The one terminal effect owner refused a new physical attempt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,7 +29,7 @@ impl From<WorthQueryTerminalEffectRefusal> for WorthQueryExternalDispatchAdmissi
 }
 
 /// Opaque, move-only ordinal minted only while the runtime admits an attempt.
-pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::external_dispatch_attempt_ordinal::WorthQueryExternalDispatchAttemptOrdinal;
+use worth_query_execution_attempt::facade::external_dispatch_attempt_ordinal::WorthQueryExternalDispatchAttemptOrdinal;
 
 /// Validated source, before journal custody has admitted a physical attempt.
 pub struct WorthQueryPreparedExternalDispatchAttempt {

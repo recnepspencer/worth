@@ -56,7 +56,7 @@ impl WorthQueryProductRuntime {
         body: impl for<'owner> FnOnce(
             worth_runtime_world::facade::RuntimeWorldExecutionPlacement<'owner>,
         ) -> R,
-    ) -> Result<R, crate::domain_computation::primary_graph::WorthQueryAdvancementDenial> {
+    ) -> Result<R, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         self.with_execution_placement(body)
     }
 }

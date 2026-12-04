@@ -32,8 +32,9 @@ use super::records::CommitRecords;
 use super::settlement::ChangeContent;
 use super::{merging_head, publish_decided, Denial};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
 };
 
 /// A commit as the Home that authored it named it.

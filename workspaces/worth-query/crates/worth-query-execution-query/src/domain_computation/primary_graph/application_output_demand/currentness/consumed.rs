@@ -1,11 +1,11 @@
 //! Project the existing native consumed-edge verifier into retained-read denials.
 use super::*;
 use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerification;
-use crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop;
 use crate::domain_computation::primary_graph::output_reuse;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+use worth_query_execution_lineage::facade::verification_result::ConsumedOutputVerification;
 
 impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     pub fn require_current_consumed(
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn consumed_stops_preserve_read_posture_without_producer_origin() {
-        use ConsumedOutputVerificationStop as Stop;
+        use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop as Stop;
         use WorthQueryOutputDemandDenialKind as Kind;
         for (stop, kind, posture) in [
             (Stop::PendingUpstream, Kind::SchedulingDeferred, Retryable),

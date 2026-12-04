@@ -1,6 +1,6 @@
 //! One original advancement owns success, refusal and every nested temporary.
 use super::*;
-use crate::domain_computation::primary_graph::application_contribution::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 pub(super) fn open<T, Schema: ApplicationSchema>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,

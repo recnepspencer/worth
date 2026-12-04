@@ -91,3 +91,5 @@ impl<'a, F: Fragment> FragmentWritingViewInternalPort<'a, F> for View<'a, F, Wri
         Self::writing(definition, access, content)
     }
 }
+
+pub(crate) mod owned_relation_request;

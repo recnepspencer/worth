@@ -1,12 +1,15 @@
 //! Local original-owner mechanics, not service or physical close authority.
 use super::*;
 mod retirement_binding;
-use crate::domain_computation::primary_graph::application_entry::mutation::{
-    CandidateWriter, DecisionReader, HandlerFailure,
-};
 use retirement_binding::{Binding, Schema};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use worth_execution::{CancellationToken, SerialMemoryBudget, SerialRequest};
+use {
+    crate::domain_computation::primary_graph::application_entry::mutation::{
+        CandidateWriter, DecisionReader,
+    },
+    worth_query_execution_lineage::facade::handler_outcome::HandlerFailure,
+};
 type Input = <Binding as ApplicationMutationBinding<Schema>>::Input;
 type Decision = <Binding as ApplicationMutationBinding<Schema>>::Decision;
 type DomainDenial = <Binding as ApplicationMutationBinding<Schema>>::Denial;

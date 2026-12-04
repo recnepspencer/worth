@@ -23,9 +23,11 @@ use super::super::{
 use super::context_identity::{selected_elevation_entity, selected_review_entity};
 use super::operation_role::installed_lifecycle_owner;
 use super::transition_contract::{review_decision_reads, review_program_targets};
-use crate::domain_computation::primary_graph::{
-    WorthQueryElevationClosureKind, WorthQueryMandatoryReview,
-    WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryMandatoryReview, WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_attempt::facade::elevation_closure::WorthQueryElevationClosureKind,
 };
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -34,7 +36,7 @@ where
 {
     pub fn authorize_mandatory_review<Capability, Operation, Input>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         mandatory: WorthQueryMandatoryReview,
         access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,

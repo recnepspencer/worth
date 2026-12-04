@@ -28,20 +28,6 @@ pub use denial::RootPathReadDenial;
 pub use ports::{RootPathReadObservation, RootPathReadPorts};
 type Frontier = BTreeMap<EntityId, SourceFactsBuilder>;
 
-#[derive(Clone, Copy)]
-pub enum RootPathOrientation {
-    ForwardCensus,
-    ReverseWitness { required_root: EntityId },
-}
-impl RootPathOrientation {
-    fn direction(&self, direction: RelationDirection) -> RelationDirection {
-        match (self, direction) {
-            (Self::ForwardCensus, direction) => direction,
-            (Self::ReverseWitness { .. }, RelationDirection::Forward) => RelationDirection::Reverse,
-            (Self::ReverseWitness { .. }, RelationDirection::Reverse) => RelationDirection::Forward,
-        }
-    }
-}
 pub struct RootPathSelectionRequest<'a> {
     pub paths: &'a [WorthQueryInstalledRootPath],
     pub start: EntityId,
@@ -201,7 +187,7 @@ fn traverse_path<E, Phase>(
             path_index,
             step_index,
             step,
-            direction: request.orientation.direction(step.direction()),
+            direction: direction(&request.orientation, step.direction()),
         };
         if frontier.is_empty() {
             ports.notify(located.completed(Default::default()))?;
@@ -236,3 +222,17 @@ fn traverse_path<E, Phase>(
     }
     Ok(frontier)
 }
+
+fn direction(orientation: &RootPathOrientation, direction: RelationDirection) -> RelationDirection {
+    match (orientation, direction) {
+        (RootPathOrientation::ForwardCensus, direction) => direction,
+        (RootPathOrientation::ReverseWitness { .. }, RelationDirection::Forward) => {
+            RelationDirection::Reverse
+        }
+        (RootPathOrientation::ReverseWitness { .. }, RelationDirection::Reverse) => {
+            RelationDirection::Forward
+        }
+    }
+}
+
+use worth_query_execution_contracts::facade::RootPathOrientation;

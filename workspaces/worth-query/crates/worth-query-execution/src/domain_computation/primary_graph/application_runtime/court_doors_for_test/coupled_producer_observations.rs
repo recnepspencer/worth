@@ -45,7 +45,7 @@ mod domain_computation_primary_graph_application_contribution_producer_execution
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_contribution_producer_demand_checkpoint_delivery_court_doors_for_test_doors {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::demand::WorthQueryOutputDemandAdvance;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::demand::WorthQueryOutputDemandDenial;
@@ -125,7 +125,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_contribution_producer_demand_progression_court_doors_for_test_doors {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
     use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
     use worth_query_installation::facade::ApplicationSchema;
@@ -176,7 +176,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_contribution_producer_demand_progression_refresh_recovery_refresh_observation_doors {
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+    use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::demand::FamilySourceQuery;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::producer::demand::FamilySourceValue;
@@ -188,7 +188,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
         #[doc(hidden)]
         pub fn attempt_recovery_refresh_for_test<Family>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             retained: crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource<
                 FamilySourceQuery<Schema, Family>,
                 FamilySourceValue<Schema, Family>,

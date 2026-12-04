@@ -91,7 +91,7 @@ where
 
     pub fn read_admitted_operation<A, Output>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admission: &A,
         projection: impl FnOnce(
             &mut InspectProjectionReader<'_, '_, Schema, A::Operation>,

@@ -26,9 +26,11 @@ use super::super::{
 use super::context_identity::selected_elevation_entity;
 use super::operation_role::installed_lifecycle_owner;
 use super::transition_contract::{close_decision_reads, close_program_targets};
-use crate::domain_computation::primary_graph::{
-    WorthQueryApprovedElevation, WorthQueryElevationClosureKind,
-    WorthQueryPrimaryGraphApplicationRuntime,
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApprovedElevation, WorthQueryPrimaryGraphApplicationRuntime,
+    },
+    worth_query_execution_attempt::facade::elevation_closure::WorthQueryElevationClosureKind,
 };
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -37,7 +39,7 @@ where
 {
     pub fn authorize_elevation_close<Capability, Operation, Input>(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         approved: WorthQueryApprovedElevation,
         access: WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,

@@ -5,11 +5,12 @@ use super::{
     registry::WorthQueryProductBranchOwnerCleanupRegistry,
 };
 use crate::domain_computation::primary_graph::{
-    application_contribution::execution_denial, WorthQueryAdvancementDenial as Advancement,
+    application_contribution::execution_denial,
     WorthQueryManagedComputationResourceDenial as Resource,
 };
 use std::sync::{Arc, Weak};
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advancement;
 use worth_relational::facade::branch::{DeletedRelationalBranch, RelationalBranchIdentity};
 
 struct Retirement {

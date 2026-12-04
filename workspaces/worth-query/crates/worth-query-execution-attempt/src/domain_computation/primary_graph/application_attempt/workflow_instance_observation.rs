@@ -140,8 +140,16 @@ pub fn observe_workflow_instance(
     )?;
     let roles = actors::observe(execution, runtime, snapshot, layout, entity, &mut facts)?;
     instance_binding::deny_ended_with_deadline(
-        execution, runtime, snapshot, layout, entity,
-        matches!(purpose, WorkflowInstanceObservationPurpose::Advance | WorkflowInstanceObservationPurpose::Cancel),
+        execution,
+        runtime,
+        snapshot,
+        layout,
+        entity,
+        matches!(
+            purpose,
+            WorkflowInstanceObservationPurpose::Advance
+                | WorkflowInstanceObservationPurpose::Cancel
+        ),
     )?;
     exact(
         execution,
@@ -243,11 +251,14 @@ pub fn observe_workflow_instance(
         WorkflowInstanceState::Ready => live_membership.is_some(),
         WorkflowInstanceState::Completed => live_membership.is_none(),
         WorkflowInstanceState::DeadlineElapsed => true,
-        WorkflowInstanceState::Cancelled | WorkflowInstanceState::Migrated
+        WorkflowInstanceState::Cancelled
+        | WorkflowInstanceState::Migrated
         | WorkflowInstanceState::Terminated => false,
     };
     if !membership_matches {
-        return Err(denial("workflow instance state and live membership disagree"));
+        return Err(denial(
+            "workflow instance state and live membership disagree",
+        ));
     }
     let progress_observation = progression::observe_progress(
         execution, handle, runtime, snapshot, layout, instance, &mut facts,
@@ -355,3 +366,5 @@ pub fn denial(subject: &str) -> WorthQueryApplicationAttemptDenial {
 }
 
 pub mod history_projection;
+
+pub(crate) mod read_denial;

@@ -24,9 +24,7 @@ pub use worth_query_execution_layout::facade::schema_layout;
 pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::{
     WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
 };
-pub use worth_query_execution_lineage::facade::primary_graph::conditional_operation::{
-    classify_bridge_signal, WorthQueryConditionalSignalDecision,
-};
+pub use worth_query_execution_lineage::facade::primary_graph::conditional_operation::classify_bridge_signal;
 pub use worth_query_execution_lineage::facade::primary_graph::entity_resolution_denial::*;
 pub use worth_query_execution_lineage::facade::primary_graph::resolution_denial::*;
 pub use worth_query_execution_lineage::facade::primary_graph::{
@@ -84,10 +82,8 @@ pub mod output_reuse;
 pub mod principal_currentness_capture;
 pub mod product_activation {
     pub mod inspection;
-    pub use inspection::{
-        inspect_selected_program, WorthQuerySelectedProgramInspection,
-        WorthQuerySelectedProgramInspectionDenial,
-    };
+    pub use inspection::{inspect_selected_program, WorthQuerySelectedProgramInspection};
+    use worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial;
 }
 pub mod product_operation;
 pub mod provider;
@@ -100,9 +96,7 @@ pub mod workflow;
 pub use original_operation::{
     WorthQueryOriginalOperationDenial, WorthQueryOriginalOperationOwner,
 };
-pub use product_activation::{
-    WorthQuerySelectedProgramInspection, WorthQuerySelectedProgramInspectionDenial,
-};
+pub use product_activation::WorthQuerySelectedProgramInspection;
 pub use product_operation::{
     WorthQueryAdmittedApplicationConditionalDefinition,
     WorthQueryApplicationConditionalDefinitionAdmissionDenial, WorthQueryCorrectionIntent,
@@ -192,11 +186,10 @@ pub use application_attempt::{
     WorthQueryDelegationActivationProgram, WorthQueryDurableDispatchRecordDenial,
     WorthQueryElevationApprovalOutcome, WorthQueryElevationApprovalProgram,
     WorthQueryElevationCloseOutcome, WorthQueryElevationCloseProgram,
-    WorthQueryElevationClosureKind, WorthQueryElevationRequestOutcome,
-    WorthQueryElevationRequestProgram, WorthQueryExternalDispatchAttemptDenial,
-    WorthQueryExternalDispatchPreparationDenial, WorthQueryExternalRedispatchDenial,
-    WorthQueryExternalTransportInstallationDenial, WorthQueryMandatoryReview,
-    WorthQueryMandatoryReviewOutcome, WorthQueryMandatoryReviewProgram,
+    WorthQueryElevationRequestOutcome, WorthQueryElevationRequestProgram,
+    WorthQueryExternalDispatchAttemptDenial, WorthQueryExternalDispatchPreparationDenial,
+    WorthQueryExternalRedispatchDenial, WorthQueryExternalTransportInstallationDenial,
+    WorthQueryMandatoryReview, WorthQueryMandatoryReviewOutcome, WorthQueryMandatoryReviewProgram,
     WorthQueryMutationPreconditionComparisonEvidence, WorthQueryObservedApplicationRelation,
     WorthQueryOrdinaryApplicationRead, WorthQueryProjectedApplicationMutation,
     WorthQueryRequestedElevation, WorthQueryReviewedElevation, WorthQueryWorkflowInstanceAdapter,
@@ -211,9 +204,8 @@ pub use application_contribution::TestHostRequest;
 pub use application_contribution::WorthQueryBootstrapAdvancementPhase;
 pub use application_contribution::{ComputationPrior, SealedComputationRetention};
 pub use application_entry::mutation::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerInterruption,
-    HandlerResult, MutationHandlerExecutionDenial, NamingScope, OperationHandler,
-    WorthQueryCompletedMutationCandidate, WorthQueryDecisionPlan,
+    CandidateWriter, DecisionReader, HandlerInterruption, MutationHandlerExecutionDenial,
+    NamingScope, OperationHandler, WorthQueryCompletedMutationCandidate, WorthQueryDecisionPlan,
     WorthQueryMutationHandlerExecutionReport, WorthQueryMutationHandlerProjectionWork,
     WorthQueryMutationHandlerWork, WorthQueryOperationDurableCapability,
     WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
@@ -229,7 +221,7 @@ pub use application_output_demand::{
 pub use application_output_demand::{
     WorthQueryDiscoveredRetentionControlDenial, WorthQueryDiscoveredRetentionReservationForTest,
     WorthQueryOutputDemandNotifications, WorthQueryOutputDemandSettlement,
-    WorthQueryOutputReadinessDeliveryEvidence, WorthQueryOutputSettlementPosture,
+    WorthQueryOutputReadinessDeliveryEvidence,
 };
 pub use application_query::observed_source::WorthQuerySourceExpectationKind;
 pub use application_query::WorthQueryApplicationQueryControls;
@@ -241,22 +233,20 @@ pub use application_runtime::{
     WorthQueryCertificationCostObservation, WorthQueryCertificationCostRuntimeExt,
     WorthQueryCertificationCostScope, WorthQueryCertificationWorldHistory,
     WorthQueryCertificationWorldRetention, WorthQueryCorrelatedInboundOccurrence,
-    WorthQueryExecutionLeaseDenial, WorthQueryExternalDispatchAttemptOrdinal,
-    WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner,
+    WorthQueryExecutionLeaseDenial, WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner,
     WorthQueryInboundAdmissionDenial, WorthQueryInboundAuthenticatedPermanentDenial,
     WorthQueryInboundCleanupReport, WorthQueryInboundCostObservation,
     WorthQueryInboundIndexRepairDenial, WorthQueryInboundMaintenanceReport,
     WorthQueryInboundPendingReason, WorthQueryInboundPermanentDenialKind, WorthQueryInboundReceipt,
-    WorthQueryInboundReceiptPosture, WorthQueryInboundSourceControlDenial,
-    WorthQueryInboundSourcePosture, WorthQueryInboundTerminalObservation,
-    WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial,
-    WorthQueryInstalledTransportCompletionBinding, WorthQueryOperationInputCaptureDenial,
-    WorthQueryOracleHistoryPageForTest, WorthQueryOracleOccurrenceForTest,
-    WorthQueryOracleSignalMovementForTest, WorthQueryPerformedInboundCompletion,
-    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrimaryGraphApplicationRuntimeInner,
-    WorthQueryRecordedCompletionDenial, WorthQueryStorageRetentionDenial,
-    WorthQueryStorageRetentionProgress, WorthQueryStorageRetentionStop,
-    WorthQueryUnpublishedInboundCompletion,
+    WorthQueryInboundSourceControlDenial, WorthQueryInboundSourcePosture,
+    WorthQueryInboundTerminalObservation, WorthQueryInboundVerifierHandle,
+    WorthQueryInboundVerifierInstallationDenial, WorthQueryInstalledTransportCompletionBinding,
+    WorthQueryOperationInputCaptureDenial, WorthQueryOracleHistoryPageForTest,
+    WorthQueryOracleOccurrenceForTest, WorthQueryOracleSignalMovementForTest,
+    WorthQueryPerformedInboundCompletion, WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryPrimaryGraphApplicationRuntimeInner, WorthQueryRecordedCompletionDenial,
+    WorthQueryStorageRetentionDenial, WorthQueryStorageRetentionProgress,
+    WorthQueryStorageRetentionStop, WorthQueryUnpublishedInboundCompletion,
 };
 pub use authenticated_principal::validate_freshness_at_snapshot;
 pub use authenticated_principal::{
@@ -300,7 +290,6 @@ pub use invariant_projection::{
     WorthQueryInvariantGraphMember, WorthQueryInvariantMutationTarget,
     WorthQueryInvariantProjectionComponent, WorthQueryInvariantProjectionDenial,
     WorthQueryInvariantProjectionDenialKind, WorthQueryInvariantProjectionOrbit,
-    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
     WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter,
     WorthQueryInvariantProjectionWalkStep, WorthQueryInvariantProjectionWork,
     WorthQueryInvariantRelation, WorthQueryObservedOutputAvailability,

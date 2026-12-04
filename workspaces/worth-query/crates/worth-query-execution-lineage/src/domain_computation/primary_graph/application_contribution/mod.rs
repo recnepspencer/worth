@@ -200,9 +200,8 @@ pub use request_execution::{
     place_managed_computations_on_this_thread_for_test, query_test_execution_authority_for_test,
     test_execution_workers_for_test, with_bootstrap_advancement,
     with_bootstrap_advancement_from_request, QueryMemoryReservation, QueryRequestExecution,
-    WorthQueryAdvancementDenial, WorthQueryAdvancementEventForTest,
-    WorthQueryAdvancementEventKindForTest, WorthQueryAdvancementIdentityForTest,
-    WorthQueryAdvancementObservationForTest, WorthQueryAdvancementPhase,
-    WorthQueryBootstrapAdvancementPhase, WorthQueryReductionCourtSchedule,
-    WorthQueryForeignAdvancementPhase,
+    WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
+    WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
+    WorthQueryBootstrapAdvancementPhase, WorthQueryForeignAdvancementPhase,
+    WorthQueryReductionCourtSchedule,
 };

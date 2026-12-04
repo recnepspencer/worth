@@ -6,7 +6,7 @@ use worth_query_declaration::facade::{
 use worth_query_installation::facade::WorthQueryInstalledApplicationHistoryQuery;
 
 use super::{
-    HistoryMetadataAdmission, SubjectPlan, SubjectScope, WorthQueryApplicationHistoryCaptureLimits,
+    HistoryMetadataAdmission, SubjectPlan, SubjectScope,
     WorthQueryApplicationHistoryDenial as Denial,
 };
 use crate::domain_computation::{
@@ -18,6 +18,7 @@ use crate::domain_computation::{
         WorthQueryPrimaryGraphApplicationRuntime,
     },
 };
+use worth_query_execution_contracts::facade::WorthQueryApplicationHistoryCaptureLimits;
 
 /// A capture can only consume the SubjectRead plan whose session admitted both decisions.
 pub struct WorthQueryAdmittedApplicationHistoryCapture<

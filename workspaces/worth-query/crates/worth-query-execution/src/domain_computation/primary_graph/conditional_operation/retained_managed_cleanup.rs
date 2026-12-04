@@ -1,11 +1,14 @@
 //! Independent native cleanup never makes a conditional operation runnable again.
 use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryApplicationCleanupRequired,
-    WorthQueryApplicationCommitOutcome, WorthQueryApplicationManagedCleanup,
-};
 use worth_query_execution_lineage::facade::ports::ManagedCleanupReceiptInternalPort as _;
 use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
+use {
+    crate::domain_computation::primary_graph::{
+        WorthQueryApplicationCleanupRequired, WorthQueryApplicationCommitOutcome,
+        WorthQueryApplicationManagedCleanup,
+    },
+    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
+};
 pub struct RetainedManagedCleanup {
     outcome: WorthQueryApplicationCommitOutcome,
     pending: Option<WorthQueryApplicationManagedCleanup>,

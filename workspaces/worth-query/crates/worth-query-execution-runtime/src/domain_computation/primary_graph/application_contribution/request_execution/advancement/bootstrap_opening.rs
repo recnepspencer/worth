@@ -1,8 +1,9 @@
 //! Bootstrap custody borrows the caller's actual request and native accounting scope.
 use super::{
     advancement_denial, ExecutionRequest, ExecutionWorkCeiling, OpeningCustody,
-    WorthQueryAdvancementDenial, WorthQueryBootstrapAdvancementPhase,
+    WorthQueryBootstrapAdvancementPhase,
 };
+use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 /// Borrow original execution for installation or recovery. Native nested scopes inherit
 /// remaining work, cancellation and deadlines; no lease or allowance is opened here.

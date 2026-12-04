@@ -42,7 +42,7 @@ pub enum WorthQueryApplicationProductBranchCloseDenial {
 impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
     pub(super) fn resume_close(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
         let runtime = self.application.inner.runtime.product_runtime_ref();
@@ -80,7 +80,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
 
     pub fn close(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
         self.close_releasing(phase, None, || {})
@@ -89,7 +89,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
     /// Close under the decision its authorization owner made for it.
     pub fn close_admitted(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admitted: &worth_proof::AdmittedReferenceMove,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
@@ -98,7 +98,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
 
     pub(super) fn close_releasing(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admitted: Option<&worth_proof::AdmittedReferenceMove>,
         release_retired_pin: impl FnOnce(),
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>

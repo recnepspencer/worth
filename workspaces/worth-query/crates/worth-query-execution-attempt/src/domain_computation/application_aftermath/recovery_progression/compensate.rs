@@ -32,7 +32,9 @@ impl WorthQueryRecoveryCompensateAdmission {
 /// compensating change itself. Other admission refusals relinquish a live
 /// claim. A witnessed expiry records a terminal claim.
 pub fn compensate_recovery_handle(
-    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<
+        '_,
+    >,
     handle: WorthQueryRecoveryHandle,
     authority: &WorthQueryRecoveryEffectAuthority,
 ) -> Result<
@@ -40,16 +42,15 @@ pub fn compensate_recovery_handle(
     super::super::recovery_handle::WorthQueryRecoveryTransitionDenial,
 > {
     let handle = admit_funded_effect(phase, handle, authority, relinquish_effect_refusal)?;
-    let handle = handle.admit(|handle| {
-        match handle.binding().installed_aftermath().mechanism() {
-            Some(InstalledCorrectionMechanism::Compensation(_)) => Ok(()),
-            None => {
-                Err(WorthQueryRecoveryHandleDenial::new(
+    let handle =
+        handle.admit(
+            |handle| match handle.binding().installed_aftermath().mechanism() {
+                Some(InstalledCorrectionMechanism::Compensation(_)) => Ok(()),
+                None => Err(WorthQueryRecoveryHandleDenial::new(
                     WorthQueryRecoveryHandleDenialKind::CompensationNotAdmitted,
-                ))
-            }
-        }
-    })?;
+                )),
+            },
+        )?;
     Ok(WorthQueryRecoveryCompensateAdmission {
         binding: handle.consume(phase, RecoveryClaimDisposition::Consumed)?,
     })

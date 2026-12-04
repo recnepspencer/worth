@@ -12,14 +12,16 @@ pub use correction::OriginalCorrectionDisclosure;
 pub use worth_query_execution_obligations::facade::aftermath::correction_material;
 pub mod causal_fact;
 pub mod correction_coordinates;
-pub use correction_coordinates::{WorthQueryCorrectionSourceCoordinates, WorthQueryCorrectionSourceMember};
+pub use correction_coordinates::{
+    WorthQueryCorrectionSourceCoordinates, WorthQueryCorrectionSourceMember,
+};
 pub use worth_query_execution_obligations::facade::aftermath::derivation_failure;
 pub mod external_effect;
 pub mod retained_preimage;
 pub mod retained_relations;
 pub use causal_fact::{
-    WorthQueryAftermathCausalRole, WorthQueryCommittedAftermathCausality,
-    WorthQueryCorrectionLineageBinding, WorthQueryRecordedCorrectionSource,
+    WorthQueryCommittedAftermathCausality, WorthQueryCorrectionLineageBinding,
+    WorthQueryRecordedCorrectionSource,
 };
 pub use derivation_failure::WorthQueryAftermathDerivationFailure;
 pub use external_effect::{

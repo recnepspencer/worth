@@ -47,7 +47,7 @@ where
     /// it grants neither dispatch nor fresh publication delivery.
     pub fn observe_committed_dispatch_outbox_by_correlation(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         correlation: &crate::domain_computation::application_aftermath::ExternalEffectCorrelationIdentity,
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
         let execution = phase
@@ -59,7 +59,7 @@ where
     /// Reads this receipt's outbox from a fresh provider-owned Relational view.
     pub fn observe_committed_dispatch_outbox(
         &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         receipt: &WorthQueryApplicationCommitReceipt,
     ) -> Result<Option<WorthQueryCommittedDispatchOutboxObservation>, Denial> {
         let phase_request = phase

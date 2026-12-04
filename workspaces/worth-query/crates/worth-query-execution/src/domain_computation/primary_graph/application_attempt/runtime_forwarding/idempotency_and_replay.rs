@@ -13,7 +13,7 @@ mod domain_computation_primary_graph_application_attempt_elevation_approval_repl
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn resolve_admitted_elevation_approval_replay<Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
             idempotency: WorthQueryApplicationIdempotencyBinding,
         ) -> Result<
@@ -49,7 +49,7 @@ mod domain_computation_primary_graph_application_attempt_elevation_close_replay 
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn resolve_admitted_elevation_close_replay<Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
             idempotency: WorthQueryApplicationIdempotencyBinding,
         ) -> Result<
@@ -112,7 +112,7 @@ mod domain_computation_primary_graph_application_attempt_idempotency_resolution 
         }
         pub fn resolve_admitted_application_idempotency<Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
             binding: WorthQueryApplicationIdempotencyBinding,
         ) -> Result<
@@ -143,7 +143,7 @@ mod domain_computation_primary_graph_application_attempt_mandatory_review_replay
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         pub fn resolve_admitted_mandatory_review_replay<Operation, Input, Scope>(
             &self,
-            phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             admission: &mut WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
             idempotency: WorthQueryApplicationIdempotencyBinding,
         ) -> Result<
@@ -182,7 +182,7 @@ mod domain_computation_primary_graph_application_attempt_retained_commit {
         #[doc(hidden)]
         pub fn compare_and_commit_application_retained_in_advancement<Operation, Input, Scope>(
             &self,
-            phase: &worth_query_execution_query::facade::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
             program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
             idempotency: WorthQueryApplicationIdempotencyBinding,
             allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
