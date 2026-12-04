@@ -38,7 +38,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
-        predecessor_access: Option<&dyn SourceQueryReaderPort>,
+        predecessor_access: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,
@@ -84,7 +84,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
-        predecessor_access: Option<&dyn SourceQueryReaderPort>,
+        predecessor_access: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,

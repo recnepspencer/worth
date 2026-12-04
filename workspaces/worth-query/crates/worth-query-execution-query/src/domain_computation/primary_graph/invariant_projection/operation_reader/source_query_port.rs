@@ -1,6 +1,5 @@
 //! `SourceQueryReaderPort` implementation for `SourceQueryReaderAccess`.
 
-use std::any::Any;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 
@@ -20,14 +19,14 @@ use worth_relational::facade::{
 use crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization;
 use crate::domain_computation::primary_graph::application_contribution::{
     producer::observation_reads::{
-        WorthQueryHistoricalProducerRead, WorthQueryProducerObservationReadDenial as Denial,
+        ObservationComponents, WorthQueryProducerObservationReadDenial as Denial,
     },
     QualifiedOutputSource,
 };
 use crate::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess;
 use crate::domain_computation::primary_graph::WorthQueryCurrentOutputDenial;
 
-impl<S: ApplicationSchema + 'static> SourceQueryReaderPort for SourceQueryReaderAccess<'_, S> {
+impl<S: ApplicationSchema + 'static> SourceQueryReaderPort<S> for SourceQueryReaderAccess<'_, S> {
     fn refuses_output_value(&self, entity: &str) -> bool {
         if !self.fresh_output_kinds.contains(entity) {
             return false;
@@ -96,10 +95,6 @@ impl<S: ApplicationSchema + 'static> SourceQueryReaderPort for SourceQueryReader
         SourceQueryReaderAccess::record_observation_failure(self, cause);
     }
 
-    fn record_predecessor_read(&self, read: WorthQueryHistoricalProducerRead) {
-        SourceQueryReaderAccess::record_predecessor_read(self, read);
-    }
-
     fn authorize_observation_view(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -154,15 +149,7 @@ impl<S: ApplicationSchema + 'static> SourceQueryReaderPort for SourceQueryReader
         true
     }
 
-    fn observation_components_any(
-        &self,
-    ) -> (
-        &dyn Any,
-        &dyn Any,
-        &dyn Any,
-        Option<&dyn Any>,
-        Option<&dyn Any>,
-    ) {
-        self.observation_components_any()
+    fn observation_components(&self) -> ObservationComponents<'_, S> {
+        self.observation_components()
     }
 }

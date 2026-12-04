@@ -148,10 +148,8 @@ where
         .ok_or(Denial::UnsupportedTargetProgram)?;
     let record = support
         .native_program(inspection.revision())
-        .map(|r| {
-            crate::domain_computation::primary_graph::attempt_ports::downcast_supported_program(
-                r.as_ref(),
-            )
+        .and_then(|r| {
+            crate::domain_computation::primary_graph::attempt_ports::supported_program(r.as_ref())
         })
         .ok_or(Denial::UnsupportedTargetProgram)?;
     if required_root.is_none()
@@ -184,10 +182,8 @@ where
         .ok_or(Denial::UnsupportedTargetProgram)?;
     let record = support
         .native_program(inspection.revision())
-        .map(|r| {
-            crate::domain_computation::primary_graph::attempt_ports::downcast_supported_program(
-                r.as_ref(),
-            )
+        .and_then(|r| {
+            crate::domain_computation::primary_graph::attempt_ports::supported_program(r.as_ref())
         })
         .ok_or(Denial::UnsupportedTargetProgram)?;
     let declared = original

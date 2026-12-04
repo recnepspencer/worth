@@ -99,7 +99,7 @@ pub struct WorthQueryApplicationOperationInvariantProjectionReader<
 > {
     pub(crate) reader:
         &'reader mut WorthQueryApplicationInvariantProjectionReader<'runtime, Schema>,
-    pub(crate) source_query: Option<&'reader dyn SourceQueryReaderPort>,
+    pub(crate) source_query: Option<&'reader dyn SourceQueryReaderPort<Schema>>,
     pub(crate) source_context_use: Option<
         &'reader std::cell::Cell<
             crate::domain_computation::primary_graph::handler::DecisionContextUse,

@@ -180,7 +180,7 @@ pub trait OperationInvariantProjectionReaderInternalPort<'reader, 'runtime, Sche
     ) -> &mut WorthQueryApplicationInvariantProjectionReader<'runtime, Schema>;
     fn decision_facts(&self) -> &DecisionReads;
     fn decision_facts_mut(&mut self) -> &mut DecisionReads;
-    fn source_query(&self) -> Option<&'reader dyn SourceQueryReaderPort>;
+    fn source_query(&self) -> Option<&'reader dyn SourceQueryReaderPort<Schema>>;
     fn source_context_use(&self) -> Option<&'reader Cell<DecisionContextUse>>;
     fn admission_identity(&self) -> Option<WorthQueryOperationAdmissionIdentity>;
     fn operation_scope(&self) -> Option<&WorthQueryOperationScopeBinding>;
@@ -216,7 +216,7 @@ impl<'reader, 'runtime, Schema, Operation>
         self.decision_facts
     }
 
-    fn source_query(&self) -> Option<&'reader dyn SourceQueryReaderPort> {
+    fn source_query(&self) -> Option<&'reader dyn SourceQueryReaderPort<Schema>> {
         self.source_query
     }
 

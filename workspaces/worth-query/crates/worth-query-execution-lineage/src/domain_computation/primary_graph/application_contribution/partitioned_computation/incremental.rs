@@ -200,9 +200,10 @@ where
             WorthQueryPartitionedComputationFullCause::ObservationOverBudget,
         );
     }
-    // The installation fixes the state's type, so its own owner's state
-    // always downcasts.
-    let prior = TypedPrior::from_state(Arc::clone(&retained));
+    let prior = match TypedPrior::from_state(Arc::clone(&retained)) {
+        Ok(prior) => prior,
+        Err(cause) => return full(basis, cause),
+    };
     let mut run = IncrementalRun {
         basis,
         prior,

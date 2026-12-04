@@ -280,8 +280,6 @@ worth_query_execution::domain_computation::primary_graph::application_runtime::W
 worth_query_execution::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime::refresh_managed_derived_collection_entry
 worth_query_execution::domain_computation::primary_graph::application_runtime::home_retirement::RetiringPrimaryGraphRuntime
 worth_query_execution::domain_computation::primary_graph::attempt_ports::correction_source
-worth_query_execution::domain_computation::primary_graph::attempt_ports::correction_source::downcast_prepared_correction_source
-worth_query_execution::domain_computation::primary_graph::attempt_ports::program_and_workflow::downcast_supported_program
 worth_query_execution::domain_computation::primary_graph::bootstrap::WorthQueryPrimaryGraphBootstrap
 worth_query_execution::domain_computation::primary_graph::bootstrap::preparation::checkpoint_recovery_denial::map_checkpoint_recovery_stop
 worth_query_execution::domain_computation::primary_graph::causal_inspection::application_inspection::admission::InspectionComparisonPreparation
@@ -4067,8 +4065,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::query_obligati
 worth_query_execution_lineage::domain_computation::primary_graph::resolution_denial::relational_read_denial
 worth_query_execution_lineage::domain_computation::primary_graph::root::application_publication
 worth_query_execution_lineage::domain_computation::primary_graph::root::application_publication::ApplicationPublication
-worth_query_execution_lineage::domain_computation::primary_graph::root::home_retirement
-worth_query_execution_lineage::domain_computation::primary_graph::root::home_retirement::PrimaryGraphSourceCustody
 worth_query_execution_lineage::domain_computation::primary_graph::root::home_retirement::PrimaryGraphSourceCustody::retain_live
 worth_query_execution_lineage::domain_computation::primary_graph::root::index_installation::primary_index_inventory
 worth_query_execution_lineage::domain_computation::primary_graph::root::runtime_access
@@ -4862,8 +4858,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_cont
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::observation_reads::access
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::observation_reads::access::ProducerPredecessorReadAccess
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::observation_reads::access::ProducerPredecessorReadAccess::prepare_coupled
-worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::observation_reads::original
-worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::observation_reads::original::ProducerOriginalReadAccess
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::output_evaluation::InstalledOutputComparison
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::output_evaluation::NativeOutputBasis
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::output_evaluation::OutputEvaluationVisit
@@ -5436,14 +5430,12 @@ worth_query_execution_query::domain_computation::primary_graph::application_quer
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::authorize_observation
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::authorize_observation_view
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::confirm_current_control
-worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::observation_components_any
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::observation_control
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::prepare_predecessor
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::read_admitted_result
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::read_control
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::record_control_refusal
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::record_observation_failure
-worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::record_predecessor_read
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::select_predecessor_input
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::take_control_failure
 worth_query_execution_query::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::with_applied_managed_sources

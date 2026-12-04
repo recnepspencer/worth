@@ -196,11 +196,9 @@ where
         required_output.retain_prepared_decision_reuse(context);
     }
     let publication_scope = admission.operation_scope_binding().clone();
-    let predecessor_reads =
-        super::super::super::observation_reads::ProducerPredecessorReadAccess::prepare::<
-            Schema,
-            Binding,
-        >(&mut required_output, edition);
+    let predecessor_reads = super::super::super::observation_reads::ProducerPredecessorReadAccess::<
+        Schema,
+    >::prepare::<Binding>(&mut required_output, edition);
     admission.bind_required_output_demand(required_output);
     let bound_source = prepared_source
         .consume_into(&mut admission)

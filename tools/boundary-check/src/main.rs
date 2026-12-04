@@ -4,6 +4,7 @@ mod clock_rules;
 mod config;
 mod document_rules;
 mod domain_values;
+mod downcast_rules;
 mod execution_boundaries;
 mod graph_rules;
 mod host_refusals;
@@ -122,11 +123,14 @@ fn main() {
             let repository = canonical_root.as_ref().expect("root admitted");
             let execution = s
                 .spawn(|| execution_boundaries::check(&input, repository, ratchet_base.as_deref()));
+            let downcasts =
+                s.spawn(|| downcast_rules::check(&input, repository, ratchet_base.as_deref()));
             let coupling = s.spawn(|| inputs::check_coupling(repository));
             handles
                 .into_iter()
                 .flat_map(|h| h.join().expect("rule panicked"))
                 .chain(execution.join().expect("execution boundary check panicked"))
+                .chain(downcasts.join().expect("downcast boundary check panicked"))
                 .chain(
                     coupling
                         .join()

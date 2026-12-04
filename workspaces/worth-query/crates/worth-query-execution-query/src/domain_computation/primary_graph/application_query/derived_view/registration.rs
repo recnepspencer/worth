@@ -124,12 +124,16 @@ where
             observation.lifecycle_incarnation(),
             observation.selected_commit().clone(),
             limits,
-            self.runtime.bridge.ordinary().scoped_recipe_owner(product.relational_basis().identity().branch_id())
+            self.runtime
+                .bridge
+                .ordinary()
+                .scoped_recipe_owner(product.relational_basis().identity().branch_id())
                 .map_err(|_| Denial::ForeignApplication)?,
         ));
-        let registry = crate::domain_computation::primary_graph::downcast_managed_views_arc(
+        let registry = crate::domain_computation::primary_graph::retain_managed_views(
             graph.managed_derived_views(),
-        );
+        )
+        .ok_or(Denial::ForeignApplication)?;
         let erased: Arc<dyn RegisteredDerivedView> = state.clone();
         let id = registry
             .register(&erased)

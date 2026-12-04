@@ -1,0 +1,1076 @@
+# Production Query runtime casts retained across erased owner boundaries.
+# Remove a record when its site is removed. The PR-base ratchet forbids additions and replacements.
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_capability/lifecycle_effect.rs"
+site = "derive_from_input::input.downcast_ref::<Input>()#1"
+owner = "worth-query-declaration"
+reason = "Lifecycle effect recipes and their inputs use one dispatch table across authored bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/content/recipe.rs"
+site = "input::value.downcast_ref()#1"
+owner = "worth-query-declaration"
+reason = "Declaration recipes and provenance store nominal authored values in a heterogeneous catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/fragment/provenance.rs"
+site = "record::value.downcast_ref::<T>()#1"
+owner = "worth-query-declaration"
+reason = "Declaration recipes and provenance store nominal authored values in a heterogeneous catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/fragment/provenance.rs"
+site = "scalar::value.downcast_ref::<T>()#1"
+owner = "worth-query-declaration"
+reason = "Declaration recipes and provenance store nominal authored values in a heterogeneous catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/operation_definition/body/effect_emission.rs"
+site = "derive::input.downcast_ref::<Input>()#1"
+owner = "worth-query-declaration"
+reason = "Lifecycle effect recipes and their inputs use one dispatch table across authored bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/operation_definition/body/emission/recipe.rs"
+site = "project::input.downcast_ref::<Binding::Value>()#1"
+owner = "worth-query-declaration"
+reason = "Declaration recipes and provenance store nominal authored values in a heterogeneous catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/value_binding/admitted.rs"
+site = "decode_erased::output.downcast_mut::<Option<Binding::Value>>()#1"
+owner = "worth-query-declaration"
+reason = "One declaration catalog stores the encoded, decoded, and validated values of many binding types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/value_binding/recipe.rs"
+site = "erased_encode::value.downcast_ref::<Binding::Value>()#1"
+owner = "worth-query-declaration"
+reason = "One declaration catalog stores the encoded, decoded, and validated values of many binding types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-declaration/src/application_schema/value_binding/recipe.rs"
+site = "erased_validate::value.downcast_ref::<Binding::Value>()#1"
+owner = "worth-query-declaration"
+reason = "One declaration catalog stores the encoded, decoded, and validated values of many binding types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/operation_admission/issuance.rs"
+site = "validate_custody::).downcast_ref::<WorthQueryApplicationSnapshotLease>()#1"
+owner = "worth-query-execution-attempt"
+reason = "The shared graph-work session carries primary-graph handler and mutation custody owned above the runtime crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/coupled_outputs/source_arguments.rs"
+site = "lower_named::demand.downcast_ref::<D>()#1"
+owner = "worth-query-execution-attempt"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/coupled_outputs/source_arguments.rs"
+site = "lower_named::principal.downcast_ref::<<DemandSource<Schema,D>asApplicationQueryBinding<Schema>>::PrincipalIdentity>()#1"
+owner = "worth-query-execution-attempt"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/effect_program/original_input/correction.rs"
+site = "declared::original.downcast_ref::<<Correction::SourceasApplicationMutationBinding<Schema>>::Input>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Correction retains the original installed operation input and source intent across authored bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/unpublished_idempotency.rs"
+site = "store_from_disposition::).downcast_ref::<UnpublishedIdempotencyStorePort>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Lineage retains the provider-owned idempotency disposition without importing the Attempt store."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/commit_deferred_primary.rs"
+site = "into_prerequisite_denial::opaque.downcast::<WorthQueryOutputDemandDenial>()#1"
+owner = "worth-query-execution-attempt"
+reason = "The provider-session substrate cannot depend on the primary-graph output demand denial owner."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/graph_work_primary.rs"
+site = "coupled_handler_typed::handler.downcast_ref()#1"
+owner = "worth-query-execution-attempt"
+reason = "The shared graph-work session carries primary-graph handler and mutation custody owned above the runtime crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/graph_work_primary.rs"
+site = "coupled_handler_typed_mut::handler.downcast_mut()#1"
+owner = "worth-query-execution-attempt"
+reason = "The shared graph-work session carries primary-graph handler and mutation custody owned above the runtime crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/graph_work_primary.rs"
+site = "mutation_lease_typed::).downcast_ref()#1"
+owner = "worth-query-execution-attempt"
+reason = "The shared graph-work session carries primary-graph handler and mutation custody owned above the runtime crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/graph_work_primary.rs"
+site = "mutation_lease_typed_mut::).downcast_mut()#1"
+owner = "worth-query-execution-attempt"
+reason = "The shared graph-work session carries primary-graph handler and mutation custody owned above the runtime crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/graph_work_primary.rs"
+site = "take_coupled_handler_typed::?.downcast()#1"
+owner = "worth-query-execution-attempt"
+reason = "The shared graph-work session carries primary-graph handler and mutation custody owned above the runtime crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/graph_work_primary.rs"
+site = "take_mutation_lease_typed::).downcast()#1"
+owner = "worth-query-execution-attempt"
+reason = "The shared graph-work session carries primary-graph handler and mutation custody owned above the runtime crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/provider_session/primary_read_capture.rs"
+site = "registered_read::).downcast_ref::<RegisteredPrimaryRead>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Runtime read-set receipts retain registration custody whose concrete fact table lives in Attempt."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/lineage_ports/commit_authority.rs"
+site = "original_program::program.downcast_ref::<OriginalProgramMeaning>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Runtime commit authority preserves original authored input and program meaning across operation bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/lineage_ports/mod.rs"
+site = "same_conventional_support_dyn::).downcast_ref::<Self>()#1"
+owner = "worth-query-execution-attempt"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/lineage_ports/workflow_retention.rs"
+site = "with_workflow_compilation_reuse_mut::).downcast_ref::<WorkflowRetentionStore>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Workflow retention is carried through the split graph handle or the heterogeneous installed workflow catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/lineage_ports/workflow_retention.rs"
+site = "with_workflow_instance_progress_mut::).downcast_ref::<WorkflowRetentionStore>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Workflow retention is carried through the split graph handle or the heterogeneous installed workflow catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/ports/mod.rs"
+site = "downcast::inner.downcast::<T>()#1"
+owner = "worth-query-execution-attempt"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/ports/mod.rs"
+site = "downcast_ref::inner.downcast_ref::<T>()#1"
+owner = "worth-query-execution-attempt"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/ports/opaque_synchronous_outputs.rs"
+site = "downcast::0.downcast::<T>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/ports/opaque_synchronous_outputs.rs"
+site = "downcast_mut::0.downcast_mut::<T>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-attempt/src/ports/opaque_synchronous_outputs.rs"
+site = "downcast_ref::0.downcast_ref::<T>()#1"
+owner = "worth-query-execution-attempt"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-contracts/src/managed_index_denial/provider_failure.rs"
+site = "downcast_ref::cause.downcast_ref::<PaidProviderDenial<D>>()#1"
+owner = "worth-query-execution-contracts"
+reason = "Managed index provider failures retain the original provider-specific cause and its paid backing."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-contracts/src/managed_index_denial/provider_failure.rs"
+site = "equal_cause::left.downcast_ref::<PaidProviderDenial<D>>()#1"
+owner = "worth-query-execution-contracts"
+reason = "Managed index provider failures retain the original provider-specific cause and its paid backing."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-contracts/src/managed_index_denial/provider_failure.rs"
+site = "equal_cause::right.downcast_ref::<PaidProviderDenial<D>>()#1"
+owner = "worth-query-execution-contracts"
+reason = "Managed index provider failures retain the original provider-specific cause and its paid backing."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/commit_authority_binding.rs"
+site = "downcast_ref::_value.downcast_ref::<ApplicationSharedInput<Input>>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Runtime commit authority preserves original authored input and program meaning across operation bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/commit_authority_binding.rs"
+site = "retained_governed_input::?.downcast_ref()#1"
+owner = "worth-query-execution-lineage"
+reason = "Runtime commit authority preserves original authored input and program meaning across operation bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/commit_authority_binding.rs"
+site = "retained_input::?.downcast_ref()#1"
+owner = "worth-query-execution-lineage"
+reason = "Runtime commit authority preserves original authored input and program meaning across operation bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/compare_and_commit/commit_deferred.rs"
+site = "from::kind.downcast::<crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind>()#1"
+owner = "worth-query-execution-lineage"
+reason = "The provider-session substrate cannot depend on the primary-graph output demand denial owner."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/compare_and_commit/commit_deferred.rs"
+site = "from_provider_session::denial.downcast::<WorthQueryOutputDemandDenial>()#1"
+owner = "worth-query-execution-lineage"
+reason = "The provider-session substrate cannot depend on the primary-graph output demand denial owner."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/effect_program/model/emission.rs"
+site = "payload::payload.downcast_ref()#1"
+owner = "worth-query-execution-lineage"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/effect_program/model/emission.rs"
+site = "payload_ref::payload.downcast_ref::<Payload>()#1"
+owner = "worth-query-execution-lineage"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_contribution/computation/prepared_request.rs"
+site = "into_value::value.downcast::<T>()#1"
+owner = "worth-query-execution-lineage"
+reason = "The computation owner retains typed state across a heterogeneous computation scheduler and prior-state catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_contribution/partitioned_computation/incremental/typed_prior.rs"
+site = "from_state::).downcast::<RetainedPartitions<Key,Item,Reduced>>()#1"
+owner = "worth-query-execution-lineage"
+reason = "The computation owner retains typed state across a heterogeneous computation scheduler and prior-state catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_entry/mutation/execution/decision_query.rs"
+site = "native_decision_cause::error.downcast_ref::<DecisionQueryPreparationStop>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Projection and decision handling recover a specific typed cause from an open boundary error chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_entry/mutation/keyed_entity.rs"
+site = "keyed_entity::current.downcast_ref::<WorthQueryApplicationAttemptDenial>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Projection and decision handling recover a specific typed cause from an open boundary error chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_entry/mutation/keyed_entity.rs"
+site = "keyed_entity::current.downcast_ref::<WorthQueryEntityResolutionDenial>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Projection and decision handling recover a specific typed cause from an open boundary error chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_entry/mutation/keyed_entity.rs"
+site = "keyed_entity::current.downcast_ref::<WorthQueryKeyedEntityRefusal>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Projection and decision handling recover a specific typed cause from an open boundary error chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/source_custody/retention.rs"
+site = "recover_discovered_source::discovery.downcast_ref::<Discovery>()#1"
+owner = "worth-query-execution-lineage"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/handler/outcome.rs"
+site = "downcast::source.downcast::<Denial>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Projection and decision handling recover a specific typed cause from an open boundary error chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/decision_plan/indexed_selection.rs"
+site = "resolution_denial::denial.downcast::<WorthQueryEntityResolutionDenial>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Projection and decision handling recover a specific typed cause from an open boundary error chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/managed_index.rs"
+site = "native_index_decision_cause::error.downcast_ref::<IndexDecisionStop>()#1"
+owner = "worth-query-execution-lineage"
+reason = "Projection and decision handling recover a specific typed cause from an open boundary error chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/ordinary_read/reading_execution.rs"
+site = "kept_answer::).downcast()#1"
+owner = "worth-query-execution-lineage"
+reason = "The reading catalog and retained answer carry different installed reading payloads through a shared execution lane."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/ordinary_read/reading_table.rs"
+site = "get::reading.downcast_ref()#1"
+owner = "worth-query-execution-lineage"
+reason = "The reading catalog and retained answer carry different installed reading payloads through a shared execution lane."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/ordinary_read/reading_table.rs"
+site = "installed::reading.downcast_ref()#1"
+owner = "worth-query-execution-lineage"
+reason = "The reading catalog and retained answer carry different installed reading payloads through a shared execution lane."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/runtime_ports.rs"
+site = "eq_port::).downcast_ref::<Self>()#1"
+owner = "worth-query-execution-lineage"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-lineage/src/runtime_ports.rs"
+site = "eq_port::).downcast_ref::<Self>()#2"
+owner = "worth-query-execution-lineage"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/admission/operation_observation.rs"
+site = "observe_operation_authorization_with_scope::).downcast_ref::<crate::domain_computation::primary_graph::WorthQueryApplicationSnapshotLease>()#1"
+owner = "worth-query-execution-query"
+reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/application_disclosure/decision/binding.rs"
+site = "from_inspection_session::).downcast_ref::<crate::domain_computation::primary_graph::causal_inspection::WorthQueryApplicationInspectionTarget>()#1"
+owner = "worth-query-execution-query"
+reason = "Runtime inspection sessions retain a higher-layer inspection target behind the substrate port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/application_disclosure/decision/binding.rs"
+site = "matches_inspection::).downcast_ref::<crate::domain_computation::primary_graph::causal_inspection::WorthQueryApplicationInspectionTarget>()#1"
+owner = "worth-query-execution-query"
+reason = "Runtime inspection sessions retain a higher-layer inspection target behind the substrate port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/application_disclosure/decision/inspection.rs"
+site = "inspection_matches::).downcast_ref::<WorthQueryApplicationInspectionTarget>()#1"
+owner = "worth-query-execution-query"
+reason = "Runtime inspection sessions retain a higher-layer inspection target behind the substrate port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/execution_runtime/mod.rs"
+site = "primary_graph::any.downcast_ref()#1"
+owner = "worth-query-execution-query"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/execution_runtime/mod.rs"
+site = "primary_graph_mut::any.downcast_mut()#1"
+owner = "worth-query-execution-query"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/preparation.rs"
+site = "prepare_application_commit::stage.downcast::<crate::domain_computation::primary_graph::application_contribution::authored_edit::CapturedAuthoredEditStage<Schema>>()#1"
+owner = "worth-query-execution-query"
+reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/running/progression/commit_resolution.rs"
+site = "finish_authorized_compare::adoption.downcast::<crate::domain_computation::primary_graph::provider::PreparedExecutedOutputAdoption>()#1"
+owner = "worth-query-execution-query"
+reason = "The lower provider protocol carries original publication custody owned by the higher execution crates."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/running/progression/commit_resolution.rs"
+site = "finish_authorized_compare::owner.downcast::<crate::domain_computation::WorthQueryProductPreparationPending>()#1"
+owner = "worth-query-execution-query"
+reason = "The lower provider protocol carries original publication custody owned by the higher execution crates."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/running/progression/commit_resolution.rs"
+site = "finish_authorized_compare::owner.downcast::<crate::domain_computation::WorthQueryProductPreparationRefused>()#1"
+owner = "worth-query-execution-query"
+reason = "The lower provider protocol carries original publication custody owned by the higher execution crates."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/running/progression/commit_resolution.rs"
+site = "finish_authorized_compare::unpublished.downcast::<crate::domain_computation::WorthQueryProductUnpublishedApplication>()#1"
+owner = "worth-query-execution-query"
+reason = "The lower provider protocol carries original publication custody owned by the higher execution crates."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/authored_edit/planning.rs"
+site = "prepare_prefix_candidate::candidate.downcast::<PrefixCandidate<S,B>>()#1"
+owner = "worth-query-execution-query"
+reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/coupled_publication.rs"
+site = "new::stages.downcast_ref::<Vec<CapturedAuthoredEditStage<S>>>()#1"
+owner = "worth-query-execution-query"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/coupled_publication/preparation.rs"
+site = "synchronous_root::captured.downcast_ref()#1"
+owner = "worth-query-execution-query"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/checkpoint_delivery/unpublished.rs"
+site = "owner::).downcast_mut::<PendingProducerPublication>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/disclosure/producer_input.rs"
+site = "take::proof.downcast_mut::<Option<ValidatedOutputDisclosure<Query,Value>>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/rejoin.rs"
+site = "rejoin_refreshed_output::).downcast::<RetainedOutputReadmissionSource<FamilySourceQuery<Schema,Family>>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/rejoin.rs"
+site = "rejoin_refreshed_output::).downcast::<super::super::super::registry::InstalledProducerProvider<Schema>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/read_close_runtime.rs"
+site = "close_read_request::).downcast_mut::<PendingProducerPublication>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/required_continuations/held.rs"
+site = "held_key::held.downcast_ref::<HeldFrameSuccessor<Schema>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/required_continuations/held.rs"
+site = "resume_registry_successor::held.downcast::<HeldFrameSuccessor<Schema>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/required_continuations/promotion.rs"
+site = "into_typed_admitted::successor.downcast_mut::<TypedRequiredSuccessor<Schema,Family>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/coupled.rs"
+site = "prepare_coupled_writer::inputs.downcast::<super::input_preparation::PreparedProducerInputs<Schema,Binding>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/coupled_preparation.rs"
+site = "prepare::source.downcast::<AppliedQuerySource<SourceQuery<Schema,Binding>,SourceValue<Schema,Binding>>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/coupled_source.rs"
+site = "read::parameters.downcast::<ApplicationQueryParameterSet<SourceQuery<Schema,Binding>>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/denial.rs"
+site = "availability_stop::error.downcast_ref::<crate::domain_computation::primary_graph::invariant_projection::WorthQueryOutputAvailabilityDenial>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/denial.rs"
+site = "handler_execution_failed::error.downcast::<crate::domain_computation::primary_graph::WorthQueryCurrentOutputDenial>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/denial.rs"
+site = "handler_execution_failed::source.downcast_ref::<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/input_preparation.rs"
+site = "capture::source.downcast::<AppliedQuerySource<SourceQuery<S,B>,SourceValue<S,B>>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/selected.rs"
+site = "advance_ready_on_selected::).downcast_ref::<RetainedOutputReadmissionSource<SourceQuery<Schema,Binding>>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/selected.rs"
+site = "inspect_frozen_ready::).downcast_ref::<RetainedOutputReadmissionSource<SourceQuery<Schema,Binding>>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/unpublished/recovery.rs"
+site = "progress::?.downcast_ref::<ApplicationEncodedInput<<Operation<S,B>asApplicationMutationBinding<S>>::InputBinding,>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/input_capture/owner.rs"
+site = "prepare::captured.downcast::<WorthQueryCapturedProducerInputs<S,C,H::Captured>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/input_capture/owner.rs"
+site = "prepare::original.downcast_ref::<H>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/output_evaluation/installation.rs"
+site = "compute::context.downcast_ref::<u64>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry.rs"
+site = "provider::).downcast::<Binding::Provider>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/scheduling.rs"
+site = "compute::context.downcast_ref::<ProducerSignalComputeContext>()#1"
+owner = "worth-query-execution-query"
+reason = "Conditional reconstruction and compute retain authored clock and input types behind runtime route dispatch."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/synchronous_outputs/capture.rs"
+site = "seed::root.downcast_ref::<root::Root<S>>()#1"
+owner = "worth-query-execution-query"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/synchronous_outputs/occurrences.rs"
+site = "outgoing::demand.downcast_ref::<Parent<S,C>>()#1"
+owner = "worth-query-execution-query"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/synchronous_outputs/occurrences/captured_prerequisites.rs"
+site = "incoming::demand.downcast_ref::<Parent<S,C>>()#1"
+owner = "worth-query-execution-query"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/synchronous_outputs/occurrences/prerequisites.rs"
+site = "incoming::demand.downcast_ref::<Child<S,C>>()#1"
+owner = "worth-query-execution-query"
+reason = "Coupled publication retains a heterogeneous set of authored capture and synchronous output plans across the split."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/derived_view/registry/managed_index.rs"
+site = "find_index::).downcast::<ManagedIndexState<S,I>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/derived_view/registry/managed_index.rs"
+site = "register_index::).downcast::<ManagedIndexState<S,I>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/derived_view/registry/predicate/preparation.rs"
+site = "mark_prepared_predicates_unavailable::child.downcast_ref::<round::Round>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/derived_view/registry/predicate/preparation.rs"
+site = "promote::receipt.downcast_ref::<round::Round>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/derived_view/registry/predicate/preparation.rs"
+site = "route_prepared_predicates::child.downcast_ref::<round::Round>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/adapter.rs"
+site = "candidates::).downcast_ref::<node_backing::ProviderNodeBacking<S,I,P>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/adapter.rs"
+site = "inspect_pages::nodes.downcast_ref::<node_backing::ProviderNodeBacking<S,I,P>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/adapter.rs"
+site = "update::nodes.downcast_ref::<node_backing::ProviderNodeBacking<S,I,P>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/adapter/checkpoint.rs"
+site = "encode_checkpoint_root::nodes.downcast_ref::<node_backing::ProviderNodeBacking<S,I,P>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/adapter/checkpoint.rs"
+site = "typed_node::erased.downcast::<Node>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/adapter/fold.rs"
+site = "admit::payload.downcast_ref::<ProviderNodeBacking<S,I,P>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/adapter/fold.rs"
+site = "read::output.downcast_mut::<Option<P::Summary>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/configuration.rs"
+site = "configured_in::adapter.downcast_ref::<Arc<dynInstalledIndexProvider<S,I>>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/configuration.rs"
+site = "get::adapter.downcast_ref::<Arc<dynInstalledIndexProvider<S,I>>>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/execution/select.rs"
+site = "select::?.downcast::<ReadyIndexMaterial>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/realized_footprint/revalidation.rs"
+site = "same_inputs::).downcast_ref::<Self>()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/source/service.rs"
+site = "from_payload::).downcast_ref()#1"
+owner = "worth-query-execution-query"
+reason = "Managed indexes share backing and prepared provider state across a heterogeneous registry of installed adapters."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/conditional_operation/predicate_admission/providers.rs"
+site = "computed_output::context.downcast_ref::<BridgeManagedConditionalComputeInput>()#1"
+owner = "worth-query-execution-query"
+reason = "Conditional reconstruction and compute retain authored clock and input types behind runtime route dispatch."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/conditional_operation/predicate_admission/providers.rs"
+site = "computed_output::context.downcast_ref::<QueryConditionalComputeContext>()#1"
+owner = "worth-query-execution-query"
+reason = "Conditional reconstruction and compute retain authored clock and input types behind runtime route dispatch."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/handler/conditional_definition.rs"
+site = "prepare_conditional_definition::value.downcast::<WorthQueryConditionalClockHandle<Schema,Node,Clock>>()#1"
+owner = "worth-query-execution-query"
+reason = "Conditional reconstruction and compute retain authored clock and input types behind runtime route dispatch."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/handler/registry.rs"
+site = "get::value.downcast_ref::<TypedHandlerSlot<Schema,Binding>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed handler registry owns each nominal schema and binding in one heterogeneous table."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/handler/registry.rs"
+site = "original_handler::handler.downcast_ref::<Handler>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed handler registry owns each nominal schema and binding in one heterogeneous table."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/handler/registry.rs"
+site = "original_handler::value.downcast_ref::<TypedHandlerSlot<Schema,Binding>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed handler registry owns each nominal schema and binding in one heterogeneous table."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/handler/registry/retirement.rs"
+site = "original_handler::erased.downcast_mut::<TypedHandlerSlot<Schema,Binding>>()#1"
+owner = "worth-query-execution-query"
+reason = "The installed handler registry owns each nominal schema and binding in one heterogeneous table."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/lineage_ports/lineage.rs"
+site = "managed_views::).downcast_ref()#1"
+owner = "worth-query-execution-query"
+reason = "The lineage graph handle retains a higher-layer managed-view registry through its source preparation port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/lineage_ports/lineage.rs"
+site = "retain_managed_views::).downcast()#1"
+owner = "worth-query-execution-query"
+reason = "The lineage graph handle retains a higher-layer managed-view registry through its source preparation port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/provider_session/graph_obligation/session/mutation.rs"
+site = "authenticating_principal::?.downcast_ref()#1"
+owner = "worth-query-execution-runtime"
+reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/provider_session/graph_provider/bounded_step/provider_home_retirement.rs"
+site = "preflight_home_retirement::).downcast_ref::<Primary<G,P>>()#1"
+owner = "worth-query-execution-runtime"
+reason = "Home retirement retains the original installed capability in runtime custody across provider types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/provider_session/graph_provider/bounded_step/provider_home_retirement.rs"
+site = "provider_matches::value.downcast_ref::<P>()#1"
+owner = "worth-query-execution-runtime"
+reason = "Home retirement retains the original installed capability in runtime custody across provider types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast::).downcast::<T>()#1"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast::).downcast::<T>()#2"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast::0.downcast::<T>()#1"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast::payload.downcast::<T>()#1"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast_arc::).downcast::<T>()#1"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast_ref::).downcast_ref::<T>()#1"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast_ref::).downcast_ref::<T>()#2"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast_ref::0.downcast_ref::<T>()#1"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast_ref::0.downcast_ref::<T>()#2"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution-runtime/src/ports.rs"
+site = "downcast_ref::payload.downcast_ref::<T>()#1"
+owner = "worth-query-execution-runtime"
+reason = "The split boundary retains original owned payloads or evidence whose concrete types live above the declaring crate."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_contribution/authored_edit.rs"
+site = "adapt_admit::any.downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<S>>()#1"
+owner = "worth-query-execution"
+reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/home_preparation/transition/target_sources.rs"
+site = "attach_home_transition_sources::).downcast::<ManagedDerivedViewRegistry>()#1"
+owner = "worth-query-execution"
+reason = "The lineage graph handle retains a higher-layer managed-view registry through its source preparation port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/program/output_source.rs"
+site = "compare_and_commit_output_source::output.downcast_ref::<CapturedSynchronousOutputs>()#1"
+owner = "worth-query-execution"
+reason = "Program roster and activation tables retain meanings and admission callbacks for multiple authored program types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/program/rostered_view.rs"
+site = "rostered_view::).downcast::<WorthQueryInstalledApplicationProgram<Schema,Rostered>>()#1"
+owner = "worth-query-execution"
+reason = "Program roster and activation tables retain meanings and admission callbacks for multiple authored program types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/program/supported_program.rs"
+site = "installed_program::).downcast_ref()#1"
+owner = "worth-query-execution"
+reason = "Program roster and activation tables retain meanings and admission callbacks for multiple authored program types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/program/workflow_runtime/retained.rs"
+site = "retained_workflow::?.downcast_ref()#1"
+owner = "worth-query-execution"
+reason = "Workflow retention is carried through the split graph handle or the heterogeneous installed workflow catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/program/workflow_runtime/retained.rs"
+site = "support_home_workflow::configuration.downcast_mut::<WorthQueryWorkflowRuntimeConfiguration<Schema,Spec>>()#1"
+owner = "worth-query-execution"
+reason = "Workflow retention is carried through the split graph handle or the heterogeneous installed workflow catalog."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_resource/installation.rs"
+site = "binding::).downcast()#1"
+owner = "worth-query-execution"
+reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_runtime.rs"
+site = "conditional::value.downcast::<Binding::Installed>()#1"
+owner = "worth-query-execution"
+reason = "The shared runtime contract retains nominally typed authored values across heterogeneous installed bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_runtime/home_retirement/maintenance.rs"
+site = "home_maintenance_mut::).downcast_mut::<HomeMaintenanceAdapter>()#1"
+owner = "worth-query-execution"
+reason = "Home retirement retains the original installed capability in runtime custody across provider types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_runtime/home_retirement/maintenance.rs"
+site = "take_home_maintenance::).downcast_ref::<HomeMaintenanceAdapter>()#1"
+owner = "worth-query-execution"
+reason = "Home retirement retains the original installed capability in runtime custody across provider types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_runtime/home_retirement/stages.rs"
+site = "preflight_provider_and_bridge::).downcast_mut::<crate::domain_computation::execution_runtime::product_world::HomeMaintenanceAdapter>()#1"
+owner = "worth-query-execution"
+reason = "Home retirement retains the original installed capability in runtime custody across provider types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/attempt_ports/correction_source.rs"
+site = "eq_source::).downcast_ref::<Self>()#1"
+owner = "worth-query-execution"
+reason = "Correction retains the original installed operation input and source intent across authored bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/attempt_ports/correction_source.rs"
+site = "prepared_correction_source::).downcast_ref()#1"
+owner = "worth-query-execution"
+reason = "Correction retains the original installed operation input and source intent across authored bindings."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/attempt_ports/program_and_workflow.rs"
+site = "supported_program::).downcast_ref()#1"
+owner = "worth-query-execution"
+reason = "Program roster and activation tables retain meanings and admission callbacks for multiple authored program types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/causal_inspection/application_inspection/identity.rs"
+site = "identities::).downcast_ref::<super::WorthQueryApplicationInspectionTarget>()#1"
+owner = "worth-query-execution"
+reason = "Runtime inspection sessions retain a higher-layer inspection target behind the substrate port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/causal_inspection/application_inspection/report.rs"
+site = "materialize::).downcast_ref::<super::WorthQueryApplicationInspectionTarget>()#1"
+owner = "worth-query-execution"
+reason = "Runtime inspection sessions retain a higher-layer inspection target behind the substrate port."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/conditional_operation/lifecycle/runtime_rebinding.rs"
+site = "apply_temporal_runtime_binding::authoritative_reconstruction.downcast::<super::super::temporal_reconstruction::WorthQueryTemporalReconstruction<Clock,Input>>()#1"
+owner = "worth-query-execution"
+reason = "Conditional reconstruction and compute retain authored clock and input types behind runtime route dispatch."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/conditional_operation/lifecycle/temporal_operation.rs"
+site = "reconcile_prepared_runtime_reinstallation::authoritative_reconstruction.downcast_mut::<super::super::temporal_reconstruction::WorthQueryTemporalReconstruction<Clock,Input>>()#1"
+owner = "worth-query-execution"
+reason = "Conditional reconstruction and compute retain authored clock and input types behind runtime route dispatch."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/program_adoption/authorization.rs"
+site = "with_program_adoption::admission.downcast_ref::<ProgramAdoptionAdmission<Schema>>()#1"
+owner = "worth-query-execution"
+reason = "Program roster and activation tables retain meanings and admission callbacks for multiple authored program types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/application_home/close/maintenance.rs"
+site = "retire::).downcast_mut::<HomeMaintenance>()#1"
+owner = "worth-query-host"
+reason = "Home retirement recovers the maintenance owner from the runtime-owned retirement envelope."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/application_home/refusal/authorization_contract.rs"
+site = "missing_authorization_contract::cause.downcast_ref::<OperationDenial>()#1"
+owner = "worth-query-host"
+reason = "Host maps heterogeneous authorization error causes to a public refusal reason."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "close_erased::owner.downcast::<Self>()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "downcast::owner.downcast::<T>()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "erase::evidence.downcast_ref::<WorthQuerySourceCompletion<T>>()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "erase::evidence.downcast_ref::<WorthQuerySourceCompletion<T>>()#2"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "erase::evidence.downcast_ref::<WorthQueryTerminalSourceEvidence<S,I>>()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "evidence::evidence.downcast_ref()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "evidence::evidence.downcast_ref()#2"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "into_evidence::evidence.downcast::<WorthQuerySourceCompletion<T>>()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "into_evidence::evidence.downcast::<WorthQueryTerminalSourceEvidence<S,I>>()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "resume_erased::owner.downcast::<Self>()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-host/src/source_custody/erasure.rs"
+site = "try_into_typed::self.downcast()#1"
+owner = "worth-query-host"
+reason = "Host transfers ownership and evidence for heterogeneous source completions through shared custody."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-installation/src/application_operation/binding/mutation_binding_reuse.rs"
+site = "reuse::).downcast()#1"
+owner = "worth-query-installation"
+reason = "The installation cache reuses compiled bindings across distinct application schemas and operations."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-installation/src/application_query/query_binding_reuse.rs"
+site = "reuse::).downcast()#1"
+owner = "worth-query-installation"
+reason = "The installation cache reuses compiled bindings across distinct application schemas and operations."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-installation/src/application_schema/value_binding/native_contract.rs"
+site = "decode::?.downcast::<Value>()#1"
+owner = "worth-query-installation"
+reason = "Native lowering uses one value-binding contract for multiple declared value types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-installation/src/installed_graph_participation.rs"
+site = "into_provider_retirement::provider_anchor.downcast::<P>()#1"
+owner = "worth-query-installation"
+reason = "The installation authority retains the original provider allocation across different graph-provider types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-installation/src/installed_graph_participation.rs"
+site = "retain_provider_anchor::).downcast::<P>()#1"
+owner = "worth-query-installation"
+reason = "The installation authority retains the original provider allocation across different graph-provider types."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-publication/src/application_entry/inbound_occurrence/completion.rs"
+site = "install_with_completion::application.downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<Schema>>()#1"
+owner = "worth-query-publication"
+reason = "An inbound completion preserves its runtime owner independently of the receiver schema."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-publication/src/application_entry/mutation/program_output_settlement.rs"
+site = "typed_for::demand.downcast_ref::<Demand<Schema,Connection>>()#1"
+owner = "worth-query-publication"
+reason = "A program settlement stores the demand and settlement types of every connection in one output tree."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-publication/src/application_entry/mutation/program_output_settlement.rs"
+site = "typed_for::settlement.downcast_ref::<crate::application_entry::WorthQueryApplicationOutputDemandSettlement<Query<Schema,Connection>,>,>()#1"
+owner = "worth-query-publication"
+reason = "A program settlement stores the demand and settlement types of every connection in one output tree."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-publication/src/domain_refusal_code.rs"
+site = "stock_domain_refusal_code::denial.downcast_ref::<WorthQueryDomainRefusal>()#1"
+owner = "worth-query-publication"
+reason = "Publication classifies application-authored domain errors from an open Error cause chain."
+
+[[sites]]
+path = "workspaces/worth-query/crates/worth-query-publication/src/domain_refusal_code.rs"
+site = "stock_domain_refusal_code::denial.downcast_ref::<WorthQueryOperationBodyDenial>()#1"
+owner = "worth-query-publication"
+reason = "Publication classifies application-authored domain errors from an open Error cause chain."

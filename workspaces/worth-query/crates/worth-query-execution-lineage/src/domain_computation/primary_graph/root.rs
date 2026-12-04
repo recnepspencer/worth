@@ -63,27 +63,25 @@ impl WorthQueryPrimaryGraph {
         let source_owner = WorthQueryRelationalSourceOwner::with_invalidation_owner(
             runtime,
             "primary",
-            invalidation_owner,
+            Arc::clone(&invalidation_owner) as _,
         )
         .expect("the installed primary graph role is canonical");
-        Self::from_installed_source(runtime_authority, binding_identity, layout, source_owner)
+        Self::from_installed_source(
+            runtime_authority,
+            binding_identity,
+            layout,
+            home_retirement::PrimaryGraphSourceCustody::new(source_owner, invalidation_owner),
+        )
     }
 
     pub(crate) fn from_installed_source(
         runtime_authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
         binding_identity: ApplicationSchemaBindingIdentity,
         layout: Arc<WorthQueryPrimaryGraphLayout>,
-        source_owner: WorthQueryRelationalSourceOwner,
+        source_owner: home_retirement::PrimaryGraphSourceCustody,
     ) -> Self {
         let relational_runtime_instance_id = source_owner.runtime_instance_id();
-        let managed_derived_views = Arc::clone(
-            &source_owner
-                .invalidation_owner_ref()
-                .as_any()
-                .downcast_ref::<super::SourceInvalidationOwner>()
-                .expect("primary graph source carries SourceInvalidationOwner")
-                .managed_views,
-        );
+        let managed_derived_views = Arc::clone(&source_owner.invalidation_owner.managed_views);
         Self {
             application_publication: None,
             runtime_authority,
@@ -96,7 +94,7 @@ impl WorthQueryPrimaryGraph {
             binding_identity,
             primary_index_ids: primary_index_inventory(&layout),
             layout,
-            source_owner: home_retirement::PrimaryGraphSourceCustody::new(source_owner),
+            source_owner,
             output_lineage: super::output_lineage::SharedOutputLineage::default(),
             managed_derived_views,
             workflow_retention: Arc::new(crate::ports::EmptyWorkflowRetentionPort),

@@ -55,7 +55,7 @@ pub trait ApplicationInvariantProjectionExecutionInternalPort<Schema: Applicatio
             &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
         ) -> Output,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        source_query: Option<&dyn SourceQueryReaderPort>,
+        source_query: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,
@@ -80,7 +80,7 @@ pub trait ApplicationInvariantProjectionExecutionInternalPort<Schema: Applicatio
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
         >,
-        predecessor_access: Option<&dyn SourceQueryReaderPort>,
+        predecessor_access: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,
@@ -206,7 +206,7 @@ impl<Schema: ApplicationSchema> ApplicationInvariantProjectionExecutionInternalP
             &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
         ) -> Output,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        source_query: Option<&dyn SourceQueryReaderPort>,
+        source_query: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,
@@ -241,7 +241,7 @@ impl<Schema: ApplicationSchema> ApplicationInvariantProjectionExecutionInternalP
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
         >,
-        predecessor_access: Option<&dyn SourceQueryReaderPort>,
+        predecessor_access: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,

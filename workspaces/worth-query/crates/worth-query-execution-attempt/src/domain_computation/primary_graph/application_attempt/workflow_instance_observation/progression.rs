@@ -143,8 +143,9 @@ pub(super) fn observe_progress(
         entity,
         instance.definition_entity_id(),
     );
-    let retained =
-        handle.with_workflow_instance_progress_mut(key, |retention| retention.reuse(key, revision));
+    let retained = handle
+        .with_workflow_instance_progress_mut(key, |retention| retention.reuse(key, revision))
+        .flatten();
     Ok(WorkflowProgressObservation {
         key,
         revision,
@@ -203,6 +204,7 @@ pub(super) fn finish_progress(
                         reconstruction_transition_visits,
                     )
                 })
+                .ok_or_else(|| denial("workflow progress retention belongs to another graph"))?
                 .map_err(retention_denial)?;
             Ok((
                 WorkflowTransitionProgressBasis::new(

@@ -18,13 +18,21 @@ pub struct Finding {
     pub roots: Vec<String>,
 }
 pub type Scopes = BTreeMap<String, Vec<(String, usize, usize)>>;
-pub fn scopes(input: &Inputs) -> Scopes {
+fn scopes(input: &Inputs) -> Scopes {
+    test_scopes(input, |p| {
+        p.contains("/src/") && governed(p) && !p.starts_with("tools/")
+    })
+}
+
+pub fn test_scopes(input: &Inputs, include: impl Fn(&str) -> bool) -> Scopes {
     let mut scopes: Scopes = BTreeMap::new();
     let mut mounted = BTreeSet::new();
     let mut pending = Vec::new();
-    for (path, text) in input.files.iter().filter(|(p, _)| {
-        p.ends_with(".rs") && p.contains("/src/") && governed(p) && !p.starts_with("tools/")
-    }) {
+    for (path, text) in input
+        .files
+        .iter()
+        .filter(|(p, _)| p.ends_with(".rs") && include(p))
+    {
         if !text.contains("cfg") || !text.contains("test") || !text.contains("mod") {
             continue;
         }

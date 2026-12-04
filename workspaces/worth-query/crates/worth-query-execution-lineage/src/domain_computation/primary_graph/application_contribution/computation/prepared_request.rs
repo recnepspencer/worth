@@ -48,11 +48,11 @@ pub struct ComputedSlot {
     value: Box<dyn Any + Send>,
 }
 impl ComputedSlot {
-    pub fn into_value<T: Any + Send>(self) -> T {
-        *self
-            .value
+    pub fn into_value<T: Any + Send>(self) -> Result<T, Self> {
+        self.value
             .downcast::<T>()
-            .unwrap_or_else(|_| unreachable!("the sealed request fixes its result type"))
+            .map(|value| *value)
+            .map_err(|value| Self { value })
     }
 }
 

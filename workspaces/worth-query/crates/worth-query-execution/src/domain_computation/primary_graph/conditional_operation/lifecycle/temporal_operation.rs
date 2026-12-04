@@ -226,13 +226,13 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
     fn apply_derived_runtime_reinstallation(
         &mut self,
         prepared: WorthQueryPreparedConditionalRuntimeBinding,
-    ) {
-        runtime_rebinding::apply_temporal_runtime_binding(self, prepared);
+    ) -> Result<(), super::super::installation::WorthQueryConditionalRuntimeInstallationDenial> {
+        runtime_rebinding::apply_temporal_runtime_binding(self, prepared)
     }
 
     #[rustfmt::skip]
     fn reconcile_prepared_runtime_reinstallation(&self, bridge: &mut worth_runtime_bridge::facade::BridgePreparedConditionalReconstitution, prepared: &mut WorthQueryPreparedConditionalRuntimeBinding) -> Result<(), super::super::installation::WorthQueryConditionalRuntimeInstallationDenial> {
-        let reconstruction = prepared.authoritative_reconstruction.downcast_mut::<super::super::temporal_reconstruction::WorthQueryTemporalReconstruction<Clock, Input>>().expect("prepared temporal reconstruction retains its installed binding type");
+        let reconstruction = prepared.authoritative_reconstruction.downcast_mut::<super::super::temporal_reconstruction::WorthQueryTemporalReconstruction<Clock, Input>>().ok_or_else(runtime_rebinding::foreign_reconstruction)?;
         super::super::temporal_reconstruction::reconcile_prepared_temporal_intents(bridge, &prepared.managed_clock, &mut reconstruction.intents)
     }
 

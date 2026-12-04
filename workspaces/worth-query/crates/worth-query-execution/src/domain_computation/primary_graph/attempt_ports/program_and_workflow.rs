@@ -19,12 +19,10 @@ use crate::domain_computation::primary_graph::application_installation::{
 };
 use crate::equality_type_id::EqualityTypeId;
 
-pub fn downcast_supported_program(
+pub(in crate::domain_computation::primary_graph) fn supported_program(
     port: &dyn SupportedProgramRecordPort,
-) -> &WorthQuerySupportedProgramRecord {
-    port.as_any()
-        .downcast_ref::<WorthQuerySupportedProgramRecord>()
-        .expect("program support carries WorthQuerySupportedProgramRecord")
+) -> Option<&WorthQuerySupportedProgramRecord> {
+    port.as_any().downcast_ref()
 }
 
 impl SupportedProgramRecordPort for WorthQuerySupportedProgramRecord {

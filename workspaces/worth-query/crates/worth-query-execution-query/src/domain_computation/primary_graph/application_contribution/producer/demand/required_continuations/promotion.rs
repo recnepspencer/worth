@@ -12,37 +12,27 @@ where
     /// A denial returns the same move-only Progress and its live Interest.
     /// The caller completes its Ready and registry joins before invoking this.
     pub fn into_typed_admitted<Family>(
-        self,
+        mut self,
     ) -> Result<WorthQueryAdmittedOutputDemand<Schema, Family>, (Self, WorthQueryOutputDemandDenial)>
     where
         Family: WorthQueryProducerOutputFamily<Schema> + 'static,
         WorthQueryAdmittedOutputDemand<Schema, Family>: Send,
     {
-        if let Err(stop) = prepare_typed_extraction::<Schema, Family>(&self) {
-            return Err((self, stop));
-        }
-        let Self {
-            outcome,
-            successor,
-            contacts: _,
-        } = self;
-        debug_assert!(outcome.is_none(), "only an installed progress is promoted");
-        // This trait has one private concrete implementer. The preceding
-        // concrete TypeId check makes this downcast infallible after custody
-        // has been moved out of Progress.
-        let mut typed = match successor
-            .into_any()
-            .downcast::<TypedRequiredSuccessor<Schema, Family>>()
-        {
-            Ok(typed) => typed,
-            Err(_) => unreachable!("checked private required successor concrete type"),
+        let demand = if self.outcome.is_none() {
+            let successor: &mut dyn Any = self.successor.as_mut();
+            successor
+                .downcast_mut::<TypedRequiredSuccessor<Schema, Family>>()
+                .and_then(|typed| typed.demand.take())
+        } else {
+            None
         };
-        let demand = typed
-            .demand
-            .take()
-            .expect("installed required successor retains its demand");
-        drop(typed);
-        Ok(demand)
+        demand.ok_or_else(|| {
+            let stop = WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignDemand,
+                FAMILY_SUBJECT,
+            );
+            (self, stop)
+        })
     }
 }
 
@@ -108,23 +98,4 @@ where
         debug_assert!(typed.required_continuations.requested.is_empty());
         Ok(Some(typed))
     }
-}
-
-fn prepare_typed_extraction<Schema, Family>(
-    progress: &RequiredFreshProgress<Schema>,
-) -> Result<(), WorthQueryOutputDemandDenial>
-where
-    Schema: ApplicationSchema + 'static,
-    Family: WorthQueryProducerOutputFamily<Schema> + 'static,
-{
-    if progress.outcome.is_some()
-        || progress.successor.concrete_type()
-            != TypeId::of::<TypedRequiredSuccessor<Schema, Family>>()
-    {
-        return Err(WorthQueryOutputDemandDenial::new(
-            WorthQueryOutputDemandDenialKind::ForeignDemand,
-            FAMILY_SUBJECT,
-        ));
-    }
-    Ok(())
 }

@@ -122,7 +122,11 @@ where
 pub(super) fn apply_temporal_runtime_binding<B, R, E, Clock: 'static, Input: 'static>(
     operation: &mut super::WorthQueryInstalledTemporalOperation<B, R, E, Clock, Input>,
     prepared: WorthQueryPreparedConditionalRuntimeBinding,
-) {
+) -> Result<(), WorthQueryConditionalRuntimeInstallationDenial> {
+    let reconstruction = prepared
+        .authoritative_reconstruction
+        .downcast::<super::super::temporal_reconstruction::WorthQueryTemporalReconstruction<Clock, Input>>()
+        .map_err(|_| foreign_reconstruction())?;
     operation.pending_invalidations = prepared.pending_invalidations;
     operation.bootstrap_route =
         super::super::installation::route_binding::InstalledConditionalRoute::Memory(
@@ -133,14 +137,17 @@ pub(super) fn apply_temporal_runtime_binding<B, R, E, Clock: 'static, Input: 'st
     operation.authoritative_commit_cursor = prepared.authoritative_commit_cursor;
     operation.bootstrap_commit_catch_up_pending = false;
     operation.commit_watch = prepared.commit_watch;
-    let reconstruction = *prepared
-            .authoritative_reconstruction
-            .downcast::<super::super::temporal_reconstruction::WorthQueryTemporalReconstruction<Clock, Input>>()
-            .expect("prepared temporal reconstruction retains its installed binding type");
     operation.reconstructed_intents = reconstruction.intents;
     operation.reconstruction_work = reconstruction.work;
     super::super::retained_managed_cleanup::retain_cleanup_wakes(&mut operation.retained_wakes);
     operation.inactive_bindings.retain(|_, binding| {
         super::super::retained_managed_cleanup::has_cleanup_wakes(&binding.retained_wakes)
     });
+    Ok(())
+}
+
+pub(super) fn foreign_reconstruction() -> WorthQueryConditionalRuntimeInstallationDenial {
+    super::super::temporal_reconstruction::denial::bridge_reconstruction_denial(
+        "conditional reconstruction belongs to another installed temporal binding",
+    )
 }

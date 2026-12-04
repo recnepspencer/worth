@@ -87,7 +87,7 @@ where
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         participants: &dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
         assembly: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
-    ) -> Result<InspectedAuthoredApplication<'run>, WorthQueryOutputDemandDenial> {
+    ) -> Result<InspectedAuthoredApplication<'run, S>, WorthQueryOutputDemandDenial> {
         // An abandoned cold candidate's successful value is provisional. Keep
         // a real refusal sticky, but never let an old success hide a later stop.
         {
@@ -227,26 +227,21 @@ where
             None,
         )
         .map_err(stopped)?;
-        let inspected = core.inspect_candidate(
+        let registered = application_attempt::register_coupled_application(
+            execution,
+            context.phase,
+            context.application,
             prepared,
-            &mut |prepared| {
-                application_attempt::register_coupled_application::<S, B>(
-                    execution,
-                    context.phase,
-                    context.application,
-                    prepared,
-                )
-            },
-            &mut |registered| {
-                application_attempt::inspect_authored_application::<S, B>(
-                    execution,
-                    context.phase,
-                    context.application,
-                    registered,
-                    candidate,
-                )
-            },
-        )?;
+        )
+        .map_err(|cause| core.stopped(cause))?;
+        let inspected = application_attempt::inspect_authored_application(
+            execution,
+            context.phase,
+            context.application,
+            registered,
+            candidate,
+        )
+        .map_err(|cause| core.stopped(cause))?;
         *self
             .result
             .lock()
@@ -260,34 +255,34 @@ where
     }
     fn prepare_commit<'run>(
         &self,
-        writer: InspectedCoupledWriter<'run>,
+        writer: InspectedCoupledWriter<'run, S>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
-    ) -> Result<CommitPreparedCoupledWriter<'run>, WorthQueryApplicationCommitOutcome> {
+    ) -> Result<CommitPreparedCoupledWriter<'run, S>, WorthQueryApplicationCommitOutcome> {
         writer
             .approve(execution, context.phase, context.application)?
-            .prepare::<S, B>(execution, context.phase, context.application, coordination)
+            .prepare(execution, context.phase, context.application, coordination)
     }
     fn authorize(
         &self,
-        writer: &CommitPreparedCoupledWriter<'_>,
+        writer: &CommitPreparedCoupledWriter<'_, S>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
-        writer.authorize::<S, B>(execution, application, coordination)
+        writer.authorize(execution, application, coordination)
     }
     fn complete(
         &self,
-        writer: CommitPreparedCoupledWriter<'_>,
+        writer: CommitPreparedCoupledWriter<'_, S>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> WorthQueryApplicationCommitOutcome {
-        let outcome = writer.complete::<S, B>(
+        let outcome = writer.complete(
             execution,
             context.phase,
             context.application,

@@ -36,12 +36,14 @@ fn check_request(
     }
 }
 
-fn downcast_read(custody: &Arc<dyn PrimaryReadCustody>) -> RegisteredPrimaryRead {
+fn registered_read(
+    custody: &Arc<dyn PrimaryReadCustody>,
+) -> Result<RegisteredPrimaryRead, WorthQueryDecisionReadSetFailure> {
     custody
         .as_any()
         .downcast_ref::<RegisteredPrimaryRead>()
-        .expect("primary read custody belongs to RegisteredPrimaryRead")
-        .clone()
+        .cloned()
+        .ok_or_else(|| denial(WorthQueryDecisionReadSetDenialKind::EvidenceSubstitution))
 }
 
 pub trait PrimaryReadSetCaptureExt {
@@ -131,10 +133,10 @@ impl PrimaryReadSetCaptureExt for WorthQuerySessionReadAuthority<'_> {
         control: StorageControl<'_, '_>,
     ) -> Result<WorthQueryDecisionReadSetFreshnessOutcome, WorthQueryDecisionReadSetFailure> {
         self.validate_decision_read_set_receipt(&receipt)?;
-        let binding = receipt.primary_custody().map(downcast_read);
+        let binding = receipt.primary_custody().map(registered_read).transpose()?;
         comparison.validate_registration(self.session(), binding.as_ref(), control)?;
         let primary = receipt.take_primary();
-        let primary_read = primary.as_ref().map(downcast_read);
+        let primary_read = primary.as_ref().map(registered_read).transpose()?;
         if let Some(table) = &primary_read
             && !comparison.closes_original(execution, self.session(), table, control)?
         {
@@ -170,7 +172,7 @@ impl PrimaryReadSetCaptureExt for WorthQuerySessionReadAuthority<'_> {
         control: StorageControl<'_, '_>,
     ) -> Result<WorthQueryDecisionReadSetFreshnessOutcome, WorthQueryDecisionReadSetFailure> {
         if !fresh.has_primary() {
-            let binding = fresh.primary_custody().map(downcast_read);
+            let binding = fresh.primary_custody().map(registered_read).transpose()?;
             comparison.validate_registration(self.session(), binding.as_ref(), control)?;
             let outcome =
                 self.recompare_fresh_decision_read_set_with(fresh, |evidence, admission| {

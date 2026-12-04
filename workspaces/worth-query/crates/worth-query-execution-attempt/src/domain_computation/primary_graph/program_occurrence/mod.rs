@@ -43,7 +43,7 @@ pub struct WorthQueryInstalledProgramSupport<Schema> {
     lifecycle: Arc<history::QueryObligationHistory>,
     pub adoption_admissions: std::collections::BTreeMap<
         ApplicationProgramRevision,
-        Box<dyn std::any::Any + Send + Sync>,
+        Arc<dyn std::any::Any + Send + Sync>,
     >,
 }
 

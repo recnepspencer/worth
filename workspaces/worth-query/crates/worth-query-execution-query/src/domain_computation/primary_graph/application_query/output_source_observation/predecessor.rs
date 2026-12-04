@@ -2,6 +2,9 @@
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use crate::domain_computation::primary_graph::SourceReadAuthorizationRuntimeExt;
 use super::*;
+use worth_query_execution_lineage::facade::primary_graph::application_contribution::producer::observation_reads::{
+    ObservationComponents, PredecessorObservation,
+};
 pub use crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial as Denial;
 use worth_query_declaration::facade::application_schema::{ApplicationOperationMarkerIdentity, ApplicationOperationRef};
 use worth_relational::facade::{runtime::RelationalRuntime, mvcc::{RelationalPredecessorInput, RelationalRequiredOutputPublication}};
@@ -60,7 +63,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
             .predecessor
             .as_ref()
             .ok_or(Denial::UndeclaredObservationRead)?;
-        access.require::<S, O>()?;
+        access.contract().require::<O>()?;
         let (prior, basis) = access.select(
             execution,
             self.application,
@@ -86,7 +89,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         self.original
             .as_ref()
             .ok_or(Denial::UndeclaredObservationRead)?
-            .require::<S, O>()?;
+            .require::<O>()?;
         self.authorize_observation(execution, native, operation)
     }
     pub fn authorize_observation<O, I>(
@@ -131,17 +134,6 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         let contracts = installed.retain_compiled_contracts_for_admission();
         Ok((contracts, authorization))
     }
-    pub fn record_predecessor_read(
-        &self,
-        read: crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryHistoricalProducerRead,
-    ) {
-        self.predecessor
-            .as_ref()
-            .expect("selection requires declared predecessor reads")
-            .state
-            .record(read);
-    }
-
     pub fn authorize_observation_view(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -205,25 +197,17 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         )
     }
 
-    pub fn observation_components_any(
-        &self,
-    ) -> (
-        &dyn std::any::Any,
-        &dyn std::any::Any,
-        &dyn std::any::Any,
-        Option<&dyn std::any::Any>,
-        Option<&dyn std::any::Any>,
-    )
-    where
-        S: 'static,
-    {
-        (
-            self.application.installed_schema(),
-            &self.application.mutation_projection,
-            self.application.runtime.installed_packages(),
-            self.predecessor.as_ref().map(|a| a as &dyn std::any::Any),
-            self.original.as_ref().map(|a| a as &dyn std::any::Any),
-        )
+    pub(crate) fn observation_components(&self) -> ObservationComponents<'_, S> {
+        ObservationComponents {
+            installed_schema: self.application.installed_schema(),
+            authority: &self.application.mutation_projection,
+            installed_packages: self.application.runtime.installed_packages(),
+            predecessor: self
+                .predecessor
+                .as_ref()
+                .map(|access| PredecessorObservation::new(access.contract(), &access.state)),
+            original: self.original.as_ref(),
+        }
     }
 }
 

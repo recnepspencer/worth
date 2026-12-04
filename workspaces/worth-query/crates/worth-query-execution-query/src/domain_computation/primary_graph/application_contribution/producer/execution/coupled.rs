@@ -9,8 +9,8 @@ use worth_relational::facade::{
     transactions::WorkerIntentBatch,
 };
 
-pub struct PreparedCoupledWriter<'run> {
-    pub writer: InspectedCoupledWriter<'run>,
+pub struct PreparedCoupledWriter<'run, Schema> {
+    pub writer: InspectedCoupledWriter<'run, Schema>,
     pub publication: RelationalCoupledProducerPosture,
     pub batch: WorkerIntentBatch,
     pub content: worth_relational::facade::content::RelationalContentAttachments,
@@ -23,11 +23,12 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run>,
+        writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run, Schema>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<
             'run,
+            Schema,
         >,
         crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome,
     >;
@@ -36,7 +37,7 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        writer: crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
+        writer: crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_, Schema>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome;
@@ -44,7 +45,7 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        writer: &crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
+        writer: &crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_, Schema>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>;
 
@@ -81,7 +82,7 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         source: ErasedAppliedProducerSource,
         edition: super::super::InstalledProducerEdition,
         captured: Option<(Box<dyn CapturedProducerInputRead>, std::any::TypeId)>,
-    ) -> Result<PreparedCoupledWriter<'run>, ProducerExecutionStop>;
+    ) -> Result<PreparedCoupledWriter<'run, Schema>, ProducerExecutionStop>;
 
     fn capture_coupled_inputs(
         &self,
@@ -118,42 +119,37 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run>,
+        writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run, Schema>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<
             'run,
+            Schema,
         >,
         crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome,
     > {
-        writer.prepare::<Schema, Binding::Operation>(execution, phase, runtime, coordination)
+        writer.prepare(execution, phase, runtime, coordination)
     }
     fn complete_coupled_writer(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        writer: crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
+        writer: crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_, Schema>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome {
-        writer.complete::<Schema, Binding::Operation>(
-            execution,
-            phase,
-            runtime,
-            coordination,
-            unpublished,
-        )
+        writer.complete(execution, phase, runtime, coordination, unpublished)
     }
     fn authorize_coupled_writer(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        writer: &crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
+        writer: &crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_, Schema>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
     {
-        writer.authorize::<Schema, Binding::Operation>(execution, runtime, coordination)
+        writer.authorize(execution, runtime, coordination)
     }
     fn read_coupled_source(
         &self,
@@ -192,7 +188,7 @@ where
         source: ErasedAppliedProducerSource,
         edition: super::super::InstalledProducerEdition,
         captured: Option<(Box<dyn CapturedProducerInputRead>, std::any::TypeId)>,
-    ) -> Result<PreparedCoupledWriter<'run>, ProducerExecutionStop> {
+    ) -> Result<PreparedCoupledWriter<'run, Schema>, ProducerExecutionStop> {
         let captured = captured
             .map(|(inputs, component)| {
                 let inputs: Box<dyn std::any::Any> = inputs;

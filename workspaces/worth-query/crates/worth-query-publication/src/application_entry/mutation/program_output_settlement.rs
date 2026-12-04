@@ -136,23 +136,7 @@ impl<RootQuery> WorthQueryApplicationProgramOutputSettlement<RootQuery> {
     {
         self.outputs
             .iter()
-            .filter(|output| output.connection_identity == Connection::IDENTITY)
-            .map(|output| {
-                (
-                    output
-                        .demand
-                        .downcast_ref::<Demand<Schema, Connection>>()
-                        .expect("a typed program output retains its declared demand"),
-                    output
-                        .settlement
-                        .downcast_ref::<
-                            crate::application_entry::WorthQueryApplicationOutputDemandSettlement<
-                                Query<Schema, Connection>,
-                            >,
-                        >()
-                        .expect("a typed program output retains its declared settlement"),
-                )
-            })
+            .filter_map(ProgramOutputRecord::typed_for::<Schema, Connection>)
     }
 }
 
@@ -193,20 +177,17 @@ impl ProgramOutputRecord {
         Demand<Schema, Connection>: 'static,
         Query<Schema, Connection>: 'static,
     {
-        (self.connection_identity == Connection::IDENTITY).then(|| {
-            (
-                self.demand
-                    .downcast_ref::<Demand<Schema, Connection>>()
-                    .expect("a typed program output retains its declared demand"),
-                self.settlement
-                    .downcast_ref::<
-                        crate::application_entry::WorthQueryApplicationOutputDemandSettlement<
-                            Query<Schema, Connection>,
-                        >,
-                    >()
-                    .expect("a typed program output retains its declared settlement"),
-            )
-        })
+        if self.connection_identity != Connection::IDENTITY {
+            return None;
+        }
+        Some((
+            self.demand.downcast_ref::<Demand<Schema, Connection>>()?,
+            self.settlement.downcast_ref::<
+                crate::application_entry::WorthQueryApplicationOutputDemandSettlement<
+                    Query<Schema, Connection>,
+                >,
+            >()?,
+        ))
     }
 
     pub(super) fn observation(

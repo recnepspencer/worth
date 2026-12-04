@@ -37,9 +37,9 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
         authorization: Option<
             crate::domain_computation::authorization::BorrowedReadOperationAdmission<'a>,
         >,
-        access: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess>,
+        access: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess<S>>,
     ) -> Self{
-        self.original = crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerOriginalReadAccess::for_binding::<S, B>();
+        self.original = B::ORIGINAL_READS;
         if access.is_some() || self.original.is_some() {
             self.read_authorization = authorization;
         }

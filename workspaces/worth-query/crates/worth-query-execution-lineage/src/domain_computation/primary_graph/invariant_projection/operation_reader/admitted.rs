@@ -5,8 +5,8 @@ pub mod root;
 pub use root::AdmittedReadRoot;
 
 /// The optional real source-query loan an admitted projection may read through.
-pub struct SourceAccess<'access> {
-    pub source_query: Option<&'access dyn SourceQueryReaderPort>,
+pub struct SourceAccess<'access, Schema> {
+    pub source_query: Option<&'access dyn SourceQueryReaderPort<Schema>>,
     pub source_context_use: Option<
         &'access std::cell::Cell<
             crate::domain_computation::primary_graph::handler::DecisionContextUse,
@@ -14,7 +14,7 @@ pub struct SourceAccess<'access> {
     >,
 }
 
-impl SourceAccess<'_> {
+impl<Schema> SourceAccess<'_, Schema> {
     pub const fn none() -> Self {
         Self {
             source_query: None,
@@ -38,7 +38,7 @@ pub fn project<Schema, Operation, Scope, Output, const MUTABLE: bool>(
         >,
         &WorthQueryInvariantEntityIdentity<Schema, Scope>,
     ) -> Output,
-    source_access: SourceAccess<'_>,
+    source_access: SourceAccess<'_, Schema>,
 ) -> (Output, DecisionReads) {
     reader.selected_product_occurrence = Some(product.observation().lifecycle_incarnation());
     reader.selected_product_generation = Some(product.observation().reference_generation().get());

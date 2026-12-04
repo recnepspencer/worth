@@ -147,7 +147,7 @@ impl<Schema> WorthQueryConditionalOperationRegistry<Schema> {
     pub(in crate::domain_computation::primary_graph) fn apply_derived_runtime_reinstallation(
         &self,
         mut prepared: BTreeMap<String, super::WorthQueryPreparedConditionalRuntimeBinding>,
-    ) {
+    ) -> Result<(), WorthQueryConditionalRuntimeInstallationDenial> {
         for (identity, operation) in self.installed.iter() {
             operation
                 .lock_operation()
@@ -155,9 +155,10 @@ impl<Schema> WorthQueryConditionalOperationRegistry<Schema> {
                     prepared
                         .remove(identity)
                         .expect("prepared conditional inventory matches installed registry"),
-                );
+                )?;
         }
         assert!(prepared.is_empty());
+        Ok(())
     }
 
     pub(in crate::domain_computation::primary_graph) fn reconcile_prepared_runtime_reinstallation(

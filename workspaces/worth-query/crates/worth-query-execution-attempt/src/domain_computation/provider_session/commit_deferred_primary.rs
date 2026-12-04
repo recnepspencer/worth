@@ -35,9 +35,13 @@ impl CommitDeferredPrimaryExt for WorthQueryProviderSessionCommitDeferred {
 
     fn into_prerequisite_denial(self) -> Option<WorthQueryOutputDemandDenial> {
         self.into_prerequisite_denial_opaque().map(|opaque| {
-            *opaque
-                .downcast::<WorthQueryOutputDemandDenial>()
-                .expect("provider session prerequisite denial is WorthQueryOutputDemandDenial")
+            opaque.downcast::<WorthQueryOutputDemandDenial>().map_or_else(
+                |_| WorthQueryOutputDemandDenial::new(
+                    crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ForeignDemand,
+                    "provider commit prerequisite",
+                ),
+                |denial| *denial,
+            )
         })
     }
 }

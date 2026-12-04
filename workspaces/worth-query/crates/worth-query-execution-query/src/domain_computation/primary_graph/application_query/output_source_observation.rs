@@ -41,7 +41,7 @@ pub type SourceReadPlan<'a, S, B> = WorthQueryAdmittedApplicationQueryPlan<
 
 /// Borrowed from the real producer execution entry. Each call freshly admits
 /// its installed query; historical truth carries no current permission.
-pub struct SourceQueryReaderAccess<'a, Schema> {
+pub struct SourceQueryReaderAccess<'a, Schema: 'static> {
     pub application:
         &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     pub shared:
@@ -59,8 +59,8 @@ pub struct SourceQueryReaderAccess<'a, Schema> {
     pub(in super::super) fresh_output_kinds: std::collections::BTreeSet<&'a str>,
     observation_refused: std::cell::RefCell<Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial>>,
     read_authorization: Option<crate::domain_computation::authorization::BorrowedReadOperationAdmission<'a>>,
-    predecessor: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess>,
-    original: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerOriginalReadAccess>,
+    predecessor: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess<Schema>>,
+    original: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadContract<Schema>>,
     current: Option<current_control::ordinary::CurrentSourceQueryControl<'a>>,
     pub(in super::super) head_security:
         Option<&'a crate::facade::product::WorthQuerySelectedProductOperation<'a, Schema>>,
