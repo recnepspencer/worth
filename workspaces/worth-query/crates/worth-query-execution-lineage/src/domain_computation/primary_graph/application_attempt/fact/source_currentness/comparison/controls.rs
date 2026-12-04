@@ -1,6 +1,4 @@
 //! Re-observe retained external authorities at the committed basis and the selected image.
-use super::super::super::super::super::output_lineage::invalidation::ObservedSourcePublication;
-use super::super::super::effect_support::source_stop;
 use super::super::super::persistent_group::{PersistentGroupAnswer, PersistentGroupRead};
 use super::super::super::{ManagedSourceRead, SourceReadAuthorization};
 use super::*;
@@ -68,28 +66,6 @@ pub(super) fn compare_managed_index(
         None => Ok(current),
     }
 }
-pub(super) fn compare_publication(
-    observation: &ObservedSourcePublication,
-    image: &FactReadImage<'_>,
-    execution: &ExecutionRequest<'_, '_>,
-) -> Result<bool, Failure> {
-    let FactReadImage {
-        runtime,
-        before: snapshot,
-        applied,
-    } = *image;
-    if !observation.remains_equal(runtime, execution, snapshot)? {
-        return Ok(false);
-    }
-    match applied {
-        Some(pin) if observation.applied_candidate().is_some() => observation
-            .applied_current_in(execution, runtime, snapshot, pin)
-            .map_err(attempt_failure),
-        Some(_) => Ok(false),
-        None => Ok(true),
-    }
-}
-
 pub(super) fn compare_group(
     read: &PersistentGroupRead,
     answer: &PersistentGroupAnswer,
@@ -168,24 +144,4 @@ pub(super) fn paired_managed_index(
                 &pair.complete.project_candidate(),
             )?,
     )
-}
-
-pub(super) fn paired_publication(
-    observation: &ObservedSourcePublication,
-    execution: &ExecutionRequest<'_, '_>,
-    runtime: &RelationalRuntime,
-    before: &SnapshotHandle,
-    pair: &CoupledImages<'_>,
-) -> Result<bool, Denial> {
-    Ok(observation.applied_candidate().is_some()
-        && observation
-            .remains_equal(runtime, execution, before)
-            .map_err(source_stop)?
-        && observation.applied_support_equal(
-            execution,
-            runtime,
-            before,
-            pair.after_own,
-            pair.complete,
-        )?)
 }

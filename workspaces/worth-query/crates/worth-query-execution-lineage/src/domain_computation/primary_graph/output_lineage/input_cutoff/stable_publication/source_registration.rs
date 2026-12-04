@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::super::super::invalidation::selection_publication::SelectionPublications;
 use super::PreparedStableLineagePublication;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::collect_consumed_output_upstream;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::PreparedCurrentSettlementRegistration;
@@ -50,6 +51,11 @@ impl<'lane, 'selected> PreparedStableLineagePublication<'lane, 'selected> {
             predecessor: Arc::clone(self.address.candidate.settlement_identity()),
             successor: Arc::clone(&self.address.identity),
             selected,
+            selection_publications: self
+                .selection_publications
+                .as_ref()
+                .zip(self.address.candidate.completed_handler_fact_count())
+                .map(|(publications, prefix)| (publications.clone(), prefix)),
         };
         let registration = SettlementRegistration {
                 computation: self.recorded.completed_handler_facts.as_ref().and_then(|_| {
@@ -86,6 +92,7 @@ pub struct StableEqualityConsequence<'selected> {
     predecessor: Arc<RecordedSettlementIdentity>,
     successor: Arc<RecordedSettlementIdentity>,
     selected: &'selected worth_relational::facade::runtime::PositionedRelationalSnapshot,
+    selection_publications: Option<(SelectionPublications, usize)>,
 }
 
 impl<'selected> StableEqualityConsequence<'selected> {
@@ -99,7 +106,14 @@ impl<'selected> StableEqualityConsequence<'selected> {
             predecessor,
             successor,
             selected,
+            selection_publications: None,
         }
+    }
+
+    pub(crate) fn selection_publications(&self) -> Option<(&SelectionPublications, usize)> {
+        self.selection_publications
+            .as_ref()
+            .map(|(publications, prefix)| (publications, *prefix))
     }
 
     pub fn predecessor(&self) -> &Arc<RecordedSettlementIdentity> {

@@ -23,6 +23,7 @@ pub(super) fn reads_source(fact: &Fact) -> bool {
     matches!(
         fact,
         Fact::SourcePublication { .. }
+            | Fact::CurrentOutput { .. }
             | Fact::ManagedIndexSource { .. }
             | Fact::SourceReadAuthorization { .. }
             | Fact::DerivedSource { .. }

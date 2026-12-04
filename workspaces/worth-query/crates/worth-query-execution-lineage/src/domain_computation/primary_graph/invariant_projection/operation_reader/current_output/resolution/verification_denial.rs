@@ -1,6 +1,7 @@
 //! One current-output denial rule for verification and evidence retention.
 
 use super::*;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 pub fn from_stop(
     stop: ConsumedOutputVerificationStop,

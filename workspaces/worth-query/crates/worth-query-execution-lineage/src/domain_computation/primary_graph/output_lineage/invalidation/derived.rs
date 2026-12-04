@@ -70,6 +70,12 @@ enum RegistrationOutputBasis<'a, 'selected> {
     ExecutedAdoption(&'a StableEqualityConsequence<'selected>),
 }
 
+enum SettlementPublication {
+    None,
+    Completed(Option<[u8; 32]>),
+    Readmitted,
+}
+
 enum RegistrationReadBasis {
     CurrentOnly,
     RetainedReadAllowed,
@@ -196,7 +202,7 @@ impl SourceInvalidationOwner {
             registration,
             RegistrationReadBasis::RetainedReadAllowed,
             RegistrationOutputBasis::Ordinary,
-            None,
+            SettlementPublication::None,
         )
     }
 
@@ -205,7 +211,7 @@ impl SourceInvalidationOwner {
         registration: SettlementRegistration,
         basis: RegistrationReadBasis,
         output_basis: RegistrationOutputBasis<'_, '_>,
-        publication_partition: Option<[u8; 32]>,
+        publication: SettlementPublication,
     ) -> Result<PreparedSettlementRegistration, SettlementRegistrationStop> {
         let selected = &registration.read_basis;
         if selected.runtime_instance_id() != self.runtime_instance_id {
@@ -273,7 +279,18 @@ impl SourceInvalidationOwner {
         } else {
             super::mark_state::OutputFactCoverage::Absent
         };
-        settlement::insert(&mut state, registration, &image, alignment, output_coverage)?;
+        let verified_selections = match &output_basis {
+            RegistrationOutputBasis::VerifiedCutoff(equality) => equality.selection_publications(),
+            _ => None,
+        };
+        settlement::insert(
+            &mut state,
+            registration,
+            &image,
+            alignment,
+            output_coverage,
+            verified_selections,
+        )?;
         super::readmission_observation::record_settlement_registration();
         match output_basis {
             RegistrationOutputBasis::Ordinary => {}
@@ -288,18 +305,7 @@ impl SourceInvalidationOwner {
                 }
             }
         }
-        let completion_cues = if let Some(partition) = publication_partition {
-            let affected = super::output_availability::record_completion(
-                &mut state,
-                &registered_identity,
-                partition,
-            )?;
-            Some(completion_cues::PreparedCompletionCues::prepare(
-                &state, &affected,
-            )?)
-        } else {
-            None
-        };
+        let completion_cues = publication.prepare_cues(&mut state, &registered_identity, stable)?;
 
         let work_cue = state.settlements.get(&registered_identity).and_then(|row| {
             (row.verification_requirement.is_some()

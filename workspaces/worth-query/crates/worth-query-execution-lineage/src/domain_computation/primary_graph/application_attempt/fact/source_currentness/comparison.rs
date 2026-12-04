@@ -118,8 +118,14 @@ impl WorthQueryApplicationObservedFact {
                 })
             }
             Self::SourcePublication { observation } => {
-                support!(pair => paired_publication(observation, execution, runtime, snapshot, pair));
-                observed(compare_publication(observation, image, execution))
+                support!(pair => observation.remains_equal_in_pair(execution, runtime, snapshot, pair.after_own, pair.complete));
+                observed(observation.remains_equal_in(image, execution))
+            }
+            Self::CurrentOutput { observation } => {
+                support!(pair => observation.remains_equal(execution, &FactReadImage {
+                    applied: Some(pair.complete), ..*image
+                }).map_err(source_stop));
+                observed(observation.remains_equal(execution, image))
             }
             Self::PersistentGroup { read, answer } => {
                 let pair = match comparison {
@@ -319,20 +325,7 @@ impl WorthQueryApplicationObservedFact {
                     instances,
                 ))
             }
-            // This is an immutable published journal prefix, independent of
-            // staged workflow links.
-            Self::WorkflowHistoryBasis {
-                requirement,
-                transition_count,
-                snapshot: origin,
-                ..
-            } => observed(Ok(super::super::workflow_history_basis::remains_equal(
-                runtime,
-                snapshot,
-                origin,
-                *requirement,
-                *transition_count,
-            ))),
+            Self::WorkflowHistoryBasis { .. } => workflow::compare_history(self, image),
             Self::Field { .. } | Self::AbsentField { .. } | Self::OptionalAspectAbsent { .. }
                 if source_currentness && applied.is_none() =>
             {
@@ -388,10 +381,7 @@ mod indexed;
 use indexed::compare_indexed_selection;
 mod physical;
 use super::super::effect_support::source_stop;
-use controls::{
-    compare_authorization, compare_group, compare_managed_index, compare_publication,
-    paired_managed_index, paired_publication,
-};
+use controls::{compare_authorization, compare_group, compare_managed_index, paired_managed_index};
 use physical::{
     adjacency_revision_equal, aspect_revision_equal, field_revision_equal, relation_equal,
     source_entity_equal,

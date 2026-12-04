@@ -12,7 +12,9 @@ use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
-use super::super::invalidation::SourceSettlementCurrentness;
+use super::super::invalidation::{
+    selection_publication::SelectionPublications, SourceSettlementCurrentness,
+};
 use super::super::PreparedInputReuseKey;
 use super::PreparedInputCutoffBasis;
 use super::RetainedInputCutoffCandidate;
@@ -49,6 +51,7 @@ pub struct VerifiedInputCutoff<'selected> {
     /// The same alias-local facts whose completed prefix passed verification.
     pub verified_facts: super::super::ComparableSourceFacts,
     pub verified_consumed: Option<std::sync::Arc<[ConsumedOutputEvidence]>>,
+    pub(super) selection_publications: Option<SelectionPublications>,
 }
 
 pub enum InputCutoffDecision<'selected> {
@@ -62,6 +65,7 @@ pub enum InputCutoffDecision<'selected> {
 pub struct VerifiedDependencies {
     facts: super::super::ComparableSourceFacts,
     consumed: Option<std::sync::Arc<[ConsumedOutputEvidence]>>,
+    selection_publications: Option<SelectionPublications>,
 }
 
 impl RetainedInputCutoffCandidate {
@@ -93,6 +97,7 @@ impl RetainedInputCutoffCandidate {
             if let Some(VerifiedDependencies {
                 facts: verified_facts,
                 consumed: verified_consumed,
+                selection_publications,
             }) = verified
             {
                 let computation = verified_facts.computation();
@@ -103,6 +108,7 @@ impl RetainedInputCutoffCandidate {
                     fresh_key: Some(fresh_key),
                     verified_facts,
                     verified_consumed,
+                    selection_publications,
                 })
             } else {
                 InputCutoffDecision::Fresh {
@@ -166,6 +172,7 @@ impl RetainedInputCutoffCandidate {
             return Ok(None);
         }
         observation::reach(Gate::SettlementCurrentness);
+        let selection_publications = owner.selection_publications(selected)?;
         let settlement = owner.currentness(selected, self.settlement_identity())?;
         if cutoff_declines(requirement, Some(&settlement)) {
             observation::settlement_decline(&settlement, selected, || {
@@ -343,6 +350,7 @@ impl RetainedInputCutoffCandidate {
         Ok(Some(VerifiedDependencies {
             facts,
             consumed: verified_consumed,
+            selection_publications,
         }))
     }
 }

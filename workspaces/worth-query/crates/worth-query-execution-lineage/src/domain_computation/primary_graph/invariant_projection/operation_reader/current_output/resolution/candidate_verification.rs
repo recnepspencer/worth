@@ -3,10 +3,17 @@
 use std::sync::Arc;
 use std::sync::OnceLock;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::*;
+use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::invalidation::{
+    full_verification::{FullVerificationDecision, FullVerificationStop},
+    output_availability::observation::publication_admission_stop,
+    SourceInvalidationOwner,
+};
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::output_lineage::WorthQueryCurrentOutputCandidate;
 use worth_query_execution_contracts::facade::FullVerificationReason;
@@ -132,5 +139,53 @@ where
             Arc::clone(&candidate.settlement_identity),
             selected.clone(),
         ))
+    }
+}
+
+impl WorthQueryCurrentOutputCandidate {
+    /// Compare changed or previously excluded family candidates independently.
+    /// This never clears marks or drives publication.
+    pub(crate) fn compare_at(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
+        owner: &SourceInvalidationOwner,
+        selected: &PositionedRelationalSnapshot,
+    ) -> Result<Option<FullVerificationDecision>, crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure>{
+        use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Stop;
+        let Some(facts) = self.observed_source_facts.for_comparison() else {
+            return Ok(Some(FullVerificationDecision::Changed));
+        };
+        let Some(witness) = self
+            .native_output_witness
+            .as_ref()
+            .filter(|witness| witness.get().is_some())
+        else {
+            // Restored support can become available without republishing the
+            // slot. Its unsealed witness establishes neither verdict.
+            return Ok(None);
+        };
+        let evidence =
+            crate::domain_computation::primary_graph::invariant_projection::EvidenceView {
+                identity: &self.settlement_identity,
+                source_facts: Some(&facts),
+                upstream: &self.consumed_outputs,
+                verification_requirement: self.verification_requirement,
+                native_output_witness: Some(witness),
+                selected_native_root: selected,
+            };
+        let comparison_stop = |stop| match stop {
+            FullVerificationStop::Admission(stop) => publication_admission_stop(stop),
+            FullVerificationStop::SourceRead(stop) => stop,
+            _ => Stop::Unavailable,
+        };
+        let verifier = owner
+            .capture_full_verification(runtime, snapshot, selected)
+            .map_err(comparison_stop)?;
+        verifier
+            .verify_source_view(execution, evidence)
+            .map(Some)
+            .map_err(comparison_stop)
     }
 }
