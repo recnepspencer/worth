@@ -77,7 +77,7 @@ fn grouped_parallel_publishes_output_commits_in_global_task_order() {
         )
     };
 
-    let serial = run(baseline.clone(), 1);
+    let serial = run(baseline.materialize_isolated(), 1);
     let parallel = run(baseline, 4);
     assert_eq!(serial.0, parallel.0);
     assert!(

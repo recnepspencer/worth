@@ -48,7 +48,10 @@ fn retiring_a_source_removes_declarations_after_evaluation_changes_the_read_set(
             .into_parts()
             .0;
         for mut actual in [graph, decoded, rebound] {
-            let mut reference = actual.clone();
+            let (mut reference, _) = actual
+                .reconstitute_for_runtime_rebind()
+                .unwrap()
+                .into_parts();
             reference
                 .set_dependencies(consumer, [DependencyEdge::new(retained, Aspect::new(0))])
                 .unwrap();

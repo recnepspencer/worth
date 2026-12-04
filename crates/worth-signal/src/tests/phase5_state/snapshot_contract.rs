@@ -84,7 +84,7 @@ fn graph_restore_uses_checkpoint_image_not_raw_snapshot_graph_bundle() {
     evaluate(&mut graph, source, &mut source_v1).unwrap();
     let mut snapshot = graph.capture_snapshot();
 
-    let mut tampered_graph = snapshot.diagnostic_graph.clone();
+    let mut tampered_graph = snapshot.diagnostic_graph.materialize_isolated();
     tampered_graph
         .get_entry_mut(source)
         .unwrap()

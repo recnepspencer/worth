@@ -27,7 +27,7 @@ use super::{
 
 impl SignalGraph {
     pub(crate) fn capture_checkpoint_authority(&self) -> SignalCheckpointAuthority {
-        let mut graph = self.clone_stateful();
+        let mut graph = self.materialize_isolated();
         graph
             .compact_cause_set_storage()
             .expect("checkpoint capture must compact valid canonical cause storage");

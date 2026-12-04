@@ -80,10 +80,10 @@ fn rewire_targets(
 #[test]
 fn leased_rewires_preserve_outputs_dependencies_and_subscribers_at_each_worker_count() {
     let (base, selector, left, right, targets) = bootstrap_graph().unwrap();
-    let mut reference = base.clone();
+    let mut reference = base.materialize_isolated();
     let reference_report = rewire_targets(&mut reference, selector, right, &targets, 1).unwrap();
     for workers in [2, 4] {
-        let mut graph = base.clone();
+        let mut graph = base.materialize_isolated();
         let report = rewire_targets(&mut graph, selector, right, &targets, workers).unwrap();
         for target in targets {
             let dependencies = graph.dependencies_of(target).unwrap();

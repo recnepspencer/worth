@@ -325,7 +325,7 @@ fn derive_dependency_snapshot_restore_batch_uses_version_only_delta_for_shared_s
     baseline.record(source_b, ASPECT_B, 7, None);
     current.set_dep_snapshot(target, baseline).unwrap();
 
-    let mut restored = current.clone();
+    let mut restored = current.materialize_isolated();
     let mut updated = crate::data::dependency::DependencySnapshot::empty();
     updated.record(source_a, ASPECT_A, 5, None);
     updated.record(source_b, ASPECT_B, 11, None);

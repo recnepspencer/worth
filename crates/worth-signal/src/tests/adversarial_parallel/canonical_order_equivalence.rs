@@ -21,7 +21,7 @@ fn logically_equivalent_region_orders_produce_identical_provenance_and_replay() 
         .append_partition_dependency(target_a, source_a, ASPECT_A, "face")
         .unwrap();
 
-    let mut graph_b = graph_a.clone();
+    let mut graph_b = graph_a.materialize_isolated();
     let bootstrap = |graph: &mut SignalGraph, source: NodeId, target: NodeId| {
         let plan = graph
             .build_evaluation_plan(&[source, target], EvaluationRequestMode::ForceOnDemand)
@@ -246,7 +246,7 @@ fn reordered_dependency_and_region_orders_stay_canonical_across_executor_matrix(
     bootstrap(&mut graph_b, source_b, shell_b, core_b, target_b);
 
     let baseline = execute(
-        graph_a.clone(),
+        graph_a.materialize_isolated(),
         source_a,
         shell_a,
         core_a,
@@ -258,7 +258,7 @@ fn reordered_dependency_and_region_orders_stay_canonical_across_executor_matrix(
         1,
     );
     let reordered = execute(
-        graph_b.clone(),
+        graph_b.materialize_isolated(),
         source_b,
         shell_b,
         core_b,
@@ -273,7 +273,7 @@ fn reordered_dependency_and_region_orders_stay_canonical_across_executor_matrix(
 
     for (label, workers) in worker_matrix() {
         let observed = execute(
-            graph_b.clone(),
+            graph_b.materialize_isolated(),
             source_b,
             shell_b,
             core_b,

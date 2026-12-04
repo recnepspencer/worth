@@ -138,7 +138,7 @@ fn execute(
 }
 
 fn probe_from(base: &Fixture) -> Fixture {
-    let mut graph = base.graph.clone();
+    let mut graph = base.graph.materialize_isolated();
     let plan = graph
         .build_evaluation_plan(&[base.target], EvaluationRequestMode::Default)
         .expect("cloned committed fixture rebuilds its target plan");

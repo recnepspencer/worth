@@ -8,7 +8,7 @@ use super::authority::SignalCheckpointImage;
 use super::diagnostics::SignalSnapshotDiagnostics;
 use super::lifecycle::{SignalBranchId, SignalSnapshotId, SignalSnapshotMeta};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 /// Versioned snapshot of `worth-signal` evaluation state.
 ///
 /// This captures graph-local evaluation state, runtime diagnostics required for
@@ -23,6 +23,20 @@ pub struct SignalSnapshotV1 {
     pub graph_telemetry: RuntimeTelemetry,
     pub runtime_telemetry: Option<RuntimeTelemetry>,
     pub reconstructability: Option<ReconstructabilityRecord>,
+}
+
+impl Clone for SignalSnapshotV1 {
+    fn clone(&self) -> Self {
+        Self {
+            meta: self.meta.clone(),
+            checkpoint_image: self.checkpoint_image.clone(),
+            diagnostic_graph: self.diagnostic_graph.materialize_isolated(),
+            diagnostics: self.diagnostics.clone(),
+            graph_telemetry: self.graph_telemetry,
+            runtime_telemetry: self.runtime_telemetry,
+            reconstructability: self.reconstructability.clone(),
+        }
+    }
 }
 
 impl SignalSnapshotV1 {

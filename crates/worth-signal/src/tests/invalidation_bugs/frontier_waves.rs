@@ -188,7 +188,7 @@ fn frontier_tracing_policy_changes_retained_richness_not_invalidation_truth() {
         .append_partition_detail_dependency(dependent, source, ASPECT_A, "wing", "rib-12")
         .unwrap();
 
-    let mut development = operational.clone();
+    let mut development = operational.materialize_isolated();
     development.set_runtime_policy(SignalRuntimePolicy::development());
 
     let changed = &[ChangedRegion::new("wing").with_detail("rib-12")];

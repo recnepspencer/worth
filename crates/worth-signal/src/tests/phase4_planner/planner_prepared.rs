@@ -55,7 +55,7 @@ fn prepared_parallel_precompute_matches_serial_results() {
         .with_contract(NodeContract::wildcard().with_bounded_inputs(BoundedSignalInputs::default()))
         .build();
 
-    let mut parallel_graph = serial_graph.clone();
+    let mut parallel_graph = serial_graph.materialize_isolated();
     let parallel_a = a;
     let parallel_b = b;
 
@@ -199,7 +199,7 @@ fn checked_wide_epoch_preserves_serial_results_and_reports_resolved_placement() 
         })
         .collect::<Vec<_>>();
 
-    let mut parallel_graph = serial_graph.clone();
+    let mut parallel_graph = serial_graph.materialize_isolated();
     let parallel_nodes = serial_nodes.clone();
 
     let plan = serial_graph

@@ -207,7 +207,7 @@ where
                         graph_telemetry,
                     },
                     diagnostic_graph: {
-                        let mut graph = state.graph().clone_stateful();
+                        let mut graph = state.graph().materialize_isolated();
                         graph.clear_branch_mutation_nodes();
                         graph
                     },
