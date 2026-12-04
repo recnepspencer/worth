@@ -45,7 +45,7 @@ impl ServingPhysicalRuntime {
             return;
         }
         let (batch, deferred) = self.admit_members(tenure, cohort);
-        tenure.requeue(deferred);
+        tenure.defer_to_next_cohort(deferred);
         if batch.admitted.is_empty() {
             return;
         }
@@ -161,8 +161,15 @@ impl ServingPhysicalRuntime {
             runtime: self,
             entries,
         };
+        // A member's deadline bounds its wait for admission; once admitted it
+        // rides the shared append under the most patient member's deadline,
+        // so a member admitted with little time left never times out its
+        // siblings' write.
         let deadline = combined
-            .deadline()
+            .entries
+            .iter()
+            .map(|(_, publication)| publication.deadline)
+            .max_by_key(|deadline| deadline.signal_deadline().get())
             .expect("an admitted member stages at least one entry");
         let placement = combined.entries[0].1.placement;
         let planned = planner.finish(placement, deadline);

@@ -351,7 +351,7 @@ fn a_cohort_takes_fifo_members_within_its_bundle_and_byte_caps() {
         assert_eq!(second.iter().map(|m| m.item).collect::<Vec<_>>(), [1, 2]);
         // A deferred member returns ahead of the queue and rides next.
         let deferred = second.split_off(1);
-        tenure.requeue(deferred);
+        tenure.defer_to_next_cohort(deferred);
         assert_eq!(queue.queued(), 1);
         for member in first.into_iter().chain(second) {
             tenure.settle(member.ticket, member.item);

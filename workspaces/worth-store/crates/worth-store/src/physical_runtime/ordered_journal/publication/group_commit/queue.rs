@@ -332,7 +332,7 @@ impl<'queue, T, O> LeaderTenure<'queue, T, O> {
 
     /// Returns untouched members to the queue's head in their FIFO order;
     /// they lead or join the next cohort and may again leave before it.
-    pub(in crate::physical_runtime::ordered_journal) fn requeue(
+    pub(in crate::physical_runtime::ordered_journal) fn defer_to_next_cohort(
         &mut self,
         members: Vec<CohortMember<T>>,
     ) {

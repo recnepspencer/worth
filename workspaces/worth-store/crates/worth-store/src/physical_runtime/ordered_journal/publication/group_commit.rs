@@ -15,6 +15,13 @@
 //! exactly the barrier and achieved durability a lone bundle gets. A failed
 //! or indeterminate shared write answers every admitted member with that
 //! failure; none is reported published.
+//!
+//! Home's relational commits do not reach this queue concurrently: they
+//! publish through the led staging path, which Relational's single canonical
+//! position stream already serializes and which coalesces staged entries into
+//! one record batch on its own. The queue serves concurrent bundle callers.
+//! It never holds its lock while taking the Home journal writer, the
+//! ordered-journal owner or any WAL barrier.
 use super::*;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
