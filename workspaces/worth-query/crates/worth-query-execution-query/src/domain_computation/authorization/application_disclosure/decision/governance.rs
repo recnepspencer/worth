@@ -232,6 +232,33 @@ impl WorthQueryApplicationQueryGovernance {
         }
     }
 
+    pub(crate) fn permits_principal_only_snapshot_reuse(&self) -> bool {
+        match self {
+            Self::Public => true,
+            Self::Governed {
+                capability_name: _,
+                capability_type: _,
+                disclosure_value: _,
+                computation:
+                    super::WorthQueryApplicationInternalComputationAuthority {
+                        binding: _,
+                        internal_field_rules: _,
+                        internal_relation_rules: _,
+                        disclosure_value: _,
+                    },
+                disclosure:
+                    super::WorthQueryApplicationDisclosureDecision {
+                        classification: _,
+                        disclosed: _,
+                        omitted: _,
+                    },
+                authorization: _,
+                authorization_canonical_work: _,
+                disclosure_memory: _,
+            } => false,
+        }
+    }
+
     pub fn computation_matches(
         &self,
         graph_work: &WorthQueryManagedGraphWorkSession,

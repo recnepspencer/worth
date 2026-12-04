@@ -1,3 +1,4 @@
+use super::principal_read_reuse::PrincipalReadKey;
 use super::*;
 use crate::domain_computation::primary_graph::resolution_denial::principal_index_currency_denial;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
@@ -5,6 +6,8 @@ use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusa
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity;
 
 #[path = "selected_product/admitted.rs"]
 pub mod admitted;
@@ -43,6 +46,45 @@ where
         PrincipalIdentityBinding: ApplicationIdentityScalarValueBinding<Value = PrincipalIdentity>,
         PrincipalIdentity: 'static,
     {
+        self.resolve_authenticated_principal_in_phase(
+            phase,
+            installed_binding,
+            external,
+            scope,
+            mode,
+            None,
+        )
+    }
+
+    pub fn resolve_authenticated_principal_in_phase<
+        Binding,
+        Mapping,
+        Principal,
+        PrincipalIdentity,
+        PrincipalIdentityBinding,
+    >(
+        &self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        installed_binding: &WorthQueryInstalledPrincipalBinding<
+            Schema,
+            Binding,
+            Mapping,
+            Principal,
+            PrincipalIdentity,
+            PrincipalIdentityBinding,
+        >,
+        external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        scope: &WorthQueryRequestScope,
+        mode: WorthQueryPrincipalResolutionMode,
+        query: Option<&WorthQueryInstalledApplicationQueryIdentity>,
+    ) -> Result<
+        WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
+        WorthQueryPrincipalResolutionDenial,
+    >
+    where
+        PrincipalIdentityBinding: ApplicationIdentityScalarValueBinding<Value = PrincipalIdentity>,
+        PrincipalIdentity: 'static,
+    {
         let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
             .map_err(|_| {
             resolution_denial(
@@ -50,12 +92,13 @@ where
                 installed_binding.binding(),
             )
         })?;
-        self.resolve_authenticated_principal_with_request(
+        self.resolve_authenticated_principal_with_cache_key(
             &execution,
             installed_binding,
             external,
             scope,
             mode,
+            query,
         )
     }
 
@@ -79,6 +122,45 @@ where
         external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         scope: &WorthQueryRequestScope,
         mode: WorthQueryPrincipalResolutionMode,
+    ) -> Result<
+        WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
+        WorthQueryPrincipalResolutionDenial,
+    >
+    where
+        PrincipalIdentityBinding: ApplicationIdentityScalarValueBinding<Value = PrincipalIdentity>,
+        PrincipalIdentity: 'static,
+    {
+        self.resolve_authenticated_principal_with_cache_key(
+            execution,
+            installed_binding,
+            external,
+            scope,
+            mode,
+            None,
+        )
+    }
+
+    fn resolve_authenticated_principal_with_cache_key<
+        Binding,
+        Mapping,
+        Principal,
+        PrincipalIdentity,
+        PrincipalIdentityBinding,
+    >(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        installed_binding: &WorthQueryInstalledPrincipalBinding<
+            Schema,
+            Binding,
+            Mapping,
+            Principal,
+            PrincipalIdentity,
+            PrincipalIdentityBinding,
+        >,
+        external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        scope: &WorthQueryRequestScope,
+        mode: WorthQueryPrincipalResolutionMode,
+        query: Option<&WorthQueryInstalledApplicationQueryIdentity>,
     ) -> Result<
         WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         WorthQueryPrincipalResolutionDenial,
@@ -111,17 +193,15 @@ where
                 installed_binding.binding(),
             ));
         }
-        let expected_identity = WorthQueryExternalPrincipalIdentityBinding::encode(
-            external.identity(),
-        )
-        .map_err(|_| {
-            resolution_denial(
-                WorthQueryPrincipalResolutionDenialKind::Refused(
-                    PrincipalRefusal::StalePrincipalProof,
-                ),
-                installed_binding.binding(),
-            )
-        })?;
+        let snapshot = self.request_basis().application_basis().snapshot_handle();
+        let key = query
+            .filter(|_| mode == WorthQueryPrincipalResolutionMode::Ordinary)
+            .map(|query| PrincipalReadKey {
+                head: self.product().observation(),
+                query,
+                binding: installed_binding.binding(),
+                subject: external.identity(),
+            });
         let handle = graph.integration_handle();
         let evidence = handle.with_runtime(execution, |relational| {
             handle
@@ -133,19 +213,48 @@ where
                 .map_err(|denial| {
                     principal_index_currency_denial(denial, installed_binding.binding())
                 })?;
-            let evidence = resolve_at_snapshot(
-                relational,
-                execution,
-                self.request_basis().application_basis().snapshot_handle(),
-                &WorthQueryPrincipalSnapshotResolution {
-                    binding: installed_binding.binding(),
-                    layout,
-                    expected_identity: &expected_identity,
-                    mode,
-                    runtime_authority: runtime.authority_identity(),
-                    binding_identity: graph.binding_identity().clone(),
-                },
-                installed_binding,
+            let cached = key
+                .as_ref()
+                .and_then(|key| self.application().runtime.principal_read_reuse.get(key))
+                .filter(|_| self.reusable_principal_snapshot(relational));
+            let (mapping, key) = match cached {
+                Some(mapping) => (mapping, None),
+                None => {
+                    let expected_identity =
+                        WorthQueryExternalPrincipalIdentityBinding::encode(external.identity())
+                            .map_err(|_| {
+                                resolution_denial(
+                                    WorthQueryPrincipalResolutionDenialKind::Refused(
+                                        PrincipalRefusal::StalePrincipalProof,
+                                    ),
+                                    installed_binding.binding(),
+                                )
+                            })?;
+                    let mapping = resolve_at_snapshot(
+                        relational,
+                        execution,
+                        snapshot,
+                        &WorthQueryPrincipalSnapshotResolution {
+                            binding: installed_binding.binding(),
+                            layout,
+                            expected_identity: &expected_identity,
+                            mode,
+                            runtime_authority: runtime.authority_identity(),
+                            binding_identity: graph.binding_identity().clone(),
+                        },
+                    )?;
+                    (mapping, key)
+                }
+            };
+            let cache_entry = key.map(|key| (key, mapping.clone()));
+            let resolved_on =
+                (mode == WorthQueryPrincipalResolutionMode::Ordinary).then(|| snapshot.clone());
+            let evidence = mapping.into_evidence(
+                resolved_on,
+                installed_binding.binding(),
+                runtime.authority_identity(),
+                graph.binding_identity(),
+                |value| installed_binding.decode_principal_identity(value).ok(),
             )?;
             self.require_principal_ceiling(
                 execution,
@@ -154,6 +263,12 @@ where
                 (installed_binding.binding(), layout),
                 evidence.principal_entity_id,
             )?;
+            if let Some((key, mapping)) = cache_entry {
+                self.application()
+                    .runtime
+                    .principal_read_reuse
+                    .remember(key, mapping);
+            }
             Ok(evidence)
         })?;
         validate_principal_clock(
@@ -164,6 +279,18 @@ where
         )?;
         admit_resolution_request(scope, installed_binding.binding(), external.is_expired())?;
         Ok(WorthQueryAuthenticatedPrincipal::mint(external, evidence))
+    }
+
+    fn reusable_principal_snapshot(&self, runtime: &RelationalRuntime) -> bool {
+        self.request_basis().application_basis().is_live_at(runtime)
+            && self
+                .application()
+                .runtime
+                .product_runtime
+                .owner_ref()
+                .observation_port()
+                .while_product_branch_current(self.product().observation(), (), |(), _head| ())
+                .is_ok()
     }
 
     pub fn validate_authenticated_principal<Principal, PrincipalIdentity>(

@@ -1,5 +1,5 @@
 module CanonicalPointReadTrace {
-  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true).* from "./CanonicalPointRead"
+  import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true).* from "./CanonicalPointRead"
 
   type State = {
     took: str, argument: int, lifecycleIncarnation: int, head: int,

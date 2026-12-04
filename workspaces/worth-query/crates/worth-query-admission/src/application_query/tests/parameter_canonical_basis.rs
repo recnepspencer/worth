@@ -142,7 +142,7 @@ fn parameter_identity_has_no_debug_or_precanonical_value_grammar() {
     assert!(!source.contains("worth_query_admitted_application_parameters_v1"));
     assert!(!canonical_source.contains("admission_digest"));
     assert!(!canonical_source.contains("hash_parts"));
-    assert!(canonical_source.contains("CanonicalDigestAlgorithmId::sha256()"));
+    assert!(canonical_source.contains(".sequence_sha256_with_budget(&basis, budget)"));
 }
 
 #[test]

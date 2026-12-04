@@ -1,5 +1,8 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
-use worth_runtime_world::facade::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial};
+use worth_runtime_world::facade::{
+    ProductBranchIdentity, ProductBranchObservation, RuntimeWorldBranchAdmissionDenial,
+    RuntimeWorldServiceDenial,
+};
 
 use super::WorthQueryProductRuntime;
 use crate::basis::{WorthQueryProductBranchAdmissionDenial, WorthQueryProductBranchLease};
@@ -142,6 +145,19 @@ impl WorthQueryProductRuntime {
             worth_runtime_world::facade::ProductBranchObservation,
         ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>,
     ) -> Result<Output, WorthQueryProductBranchAdmissionDenial> {
+        self.with_current_product_observation(identity, None, admit)
+    }
+
+    /// Reuse already retained custody only after World confirms the exact
+    /// current reference. A displaced observation follows normal admission.
+    pub(crate) fn with_current_product_observation<Output>(
+        &self,
+        identity: &ProductBranchIdentity,
+        expected: Option<&ProductBranchObservation>,
+        admit: impl FnOnce(
+            ProductBranchObservation,
+        ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>,
+    ) -> Result<Output, WorthQueryProductBranchAdmissionDenial> {
         self.admit_owner_incarnation(identity.owner_identity())?;
         if identity.owner_identity() != self.fields().owner.owner_identity() {
             return Err(WorthQueryProductBranchAdmissionDenial::Refused(
@@ -165,10 +181,16 @@ impl WorthQueryProductRuntime {
             Err(denial) => return Err(denial.into()),
         };
         gate.with_admission(|| {
-            let observation = self
-                .fields()
-                .owner
-                .observation_port()
+            let world = self.fields().owner.observation_port();
+            if let Some(expected) = expected
+                && expected.branch_identity() == identity
+                && world
+                    .while_product_branch_current(expected, (), |(), _head| ())
+                    .is_ok()
+            {
+                return admit(expected.clone());
+            }
+            let observation = world
                 .observe_product_branch(identity)
                 .map_err(map_world_denial)?;
             if observation.owner_identity() != self.fields().owner.owner_identity() {

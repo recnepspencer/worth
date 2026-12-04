@@ -32,6 +32,19 @@ impl WorthQueryProductBranchReadPosition {
         &self.commit
     }
 
+    pub(super) fn matches_observation(&self, observation: &ProductBranchObservation) -> bool {
+        let Self {
+            branch,
+            incarnation,
+            generation,
+            commit,
+        } = self;
+        branch == observation.branch_identity()
+            && *incarnation == observation.lifecycle_incarnation()
+            && *generation == observation.reference_generation()
+            && commit == observation.selected_commit()
+    }
+
     pub(super) fn from_reference_snapshot(snapshot: &ProductBranchReferenceSnapshot) -> Self {
         Self {
             branch: snapshot.branch_identity().clone(),

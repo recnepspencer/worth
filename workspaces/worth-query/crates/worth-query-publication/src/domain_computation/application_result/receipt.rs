@@ -42,8 +42,8 @@ pub struct WorthQueryApplicationQueryPublicationReceipt {
     observation: Option<
         worth_query_execution::facade::causal_inspection::WorthQueryApplicationQueryObservation,
     >,
-    query_identity: String,
-    parameter_binding_identity: String,
+    query_identity: [u8; 64],
+    parameter_binding_identity: [u8; 64],
     basis: WorthQueryPublishedApplicationBasis,
     result_count: usize,
     ordinary_work_units: usize,
@@ -64,8 +64,8 @@ impl WorthQueryApplicationQueryPublicationReceipt {
         let disclosure = WorthQueryPublishedApplicationDisclosure::capture(terminal.disclosure());
         Self {
             observation,
-            query_identity: terminal.query_identity().render_support_hex(),
-            parameter_binding_identity: terminal.parameter_binding_identity().render_hex(),
+            query_identity: terminal.query_identity().digest().render_hex_bytes(),
+            parameter_binding_identity: terminal.parameter_binding_identity().render_hex_bytes(),
             basis: WorthQueryPublishedApplicationBasis::capture(terminal),
             result_count: terminal.result_count(),
             ordinary_work_units: terminal.total_work_units(),
@@ -95,10 +95,10 @@ impl WorthQueryApplicationQueryPublicationReceipt {
         self.result_count
     }
     pub(super) fn query_identity(&self) -> &str {
-        &self.query_identity
+        std::str::from_utf8(&self.query_identity).expect("hex digits are UTF-8")
     }
     pub(super) fn parameter_binding_identity(&self) -> &str {
-        &self.parameter_binding_identity
+        std::str::from_utf8(&self.parameter_binding_identity).expect("hex digits are UTF-8")
     }
     pub(super) const fn basis(&self) -> &WorthQueryPublishedApplicationBasis {
         &self.basis

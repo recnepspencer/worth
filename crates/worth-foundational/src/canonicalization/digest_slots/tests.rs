@@ -55,6 +55,27 @@ fn every_permutation_and_repreparation_preserves_digest_identity() {
 }
 
 #[test]
+fn borrowed_sequence_preserves_digest_work_and_byte_limit() {
+    let order = [2, 0, 1];
+    let owned = digest(&order);
+    let basis = sequence(&order);
+    let encoded = owned.metadata().work().canonical_encoded_bytes();
+    let budget = CanonicalDigestWorkBudget::new(3, encoded).unwrap();
+    let front_door = canonicalization().digest();
+    let (identity, work) = front_door
+        .sequence_sha256_with_budget(&basis, budget)
+        .unwrap();
+    assert_eq!(identity.bytes(), owned.value().bytes());
+    assert_eq!(work, owned.metadata().work());
+
+    let budget = CanonicalDigestWorkBudget::new(3, encoded - 1).unwrap();
+    assert!(matches!(
+        front_door.sequence_sha256_with_budget(&basis, budget),
+        Err(CanonicalDigestDerivationDenial::EncodedByteLimitExceeded { .. })
+    ));
+}
+
+#[test]
 fn legacy_digest_policy_is_refused_before_derivation() {
     let slot = CanonicalSingleSequenceDigestAlgorithmSlot::single_sequence(
         CanonicalDigestAlgorithmId::new("sha256").unwrap(),

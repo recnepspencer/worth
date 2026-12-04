@@ -47,6 +47,40 @@ mod domain_computation_primary_graph_resolution_selected_product {
         {
             self.inner.resolve_authenticated_principal::<Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBinding>(phase, installed_binding, external, scope, mode)
         }
+        #[doc(hidden)]
+        pub fn resolve_application_query_principal<
+            Binding,
+            Mapping,
+            Principal,
+            PrincipalIdentity,
+            PrincipalIdentityBinding,
+        >(
+            &self,
+            phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+            installed_binding: &WorthQueryInstalledPrincipalBinding<
+                Schema,
+                Binding,
+                Mapping,
+                Principal,
+                PrincipalIdentity,
+                PrincipalIdentityBinding,
+            >,
+            external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+            scope: &WorthQueryRequestScope,
+            query: Option<
+                &worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity,
+            >,
+        ) -> Result<
+            WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
+            WorthQueryPrincipalResolutionDenial,
+        >
+        where
+            PrincipalIdentityBinding:
+                ApplicationIdentityScalarValueBinding<Value = PrincipalIdentity>,
+            PrincipalIdentity: 'static,
+        {
+            self.inner.resolve_authenticated_principal_in_phase::<Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBinding>(phase, installed_binding, external, scope, WorthQueryPrincipalResolutionMode::Ordinary, query)
+        }
         pub fn validate_authenticated_principal<Principal, PrincipalIdentity>(
             &self,
             phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,

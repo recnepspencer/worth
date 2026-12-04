@@ -88,6 +88,13 @@ impl WorthQueryApplicationQueryBasisCustody {
             && self.application_basis.is_live_at(runtime)
     }
 
+    pub(crate) fn retained_program_revision(
+        &self,
+    ) -> Option<&worth_query_declaration::facade::application_program::ApplicationProgramRevision>
+    {
+        self.application_basis.retained_program_revision()
+    }
+
     /// Permission can reuse the source selection's snapshot when the exact
     /// Product basis already completed its own program-inspection phase.
     pub fn reusable_permission_snapshot(

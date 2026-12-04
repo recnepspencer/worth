@@ -22,6 +22,7 @@ pub struct AdmittedApplicationQueryAuthorities {
     pub authorization: WorthQueryRetainedAuthorizationDecisionFacts,
     pub authorization_work: WorthQueryApplicationAuthorizationWorkEvidence,
     pub governance: WorthQueryApplicationQueryGovernance,
+    pub exact_access_snapshot: Option<worth_relational::facade::snapshots::SnapshotId>,
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -107,7 +108,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .authorization()
                 .map_or(0, |capability| capability.exact_fact_count());
         graph_work.set_retained_decision_facts(retained_fact_count);
+        let exact_access_snapshot = (security.snapshot_handle() == basis.snapshot_handle())
+            .then(|| security.snapshot_handle().snapshot_id());
         Ok(AdmittedApplicationQueryAuthorities {
+            exact_access_snapshot,
             authorization,
             authorization_work,
             governance,

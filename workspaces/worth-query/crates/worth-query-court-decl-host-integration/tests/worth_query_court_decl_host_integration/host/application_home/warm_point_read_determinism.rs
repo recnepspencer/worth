@@ -63,7 +63,26 @@ fn exercise_occurrence(world: &current_read::CourtroomWorld, seed: u64) {
             None => request.query(intent()),
         };
         let warm = observe(query().execute());
-        let cold = observe(query().limit_results(NonZeroUsize::MIN).execute());
+        // Reading through a retained observation disables live-head principal
+        // reuse. Pin the current head when the warm caller did not pin one.
+        let current;
+        let oracle_pin = match pin {
+            Some(pin) => pin,
+            None => {
+                current = application
+                    .with_host_advancement(|phase| request.retain_read(&phase))
+                    .expect("host phase")
+                    .expect("pin the oracle head");
+                &current
+            }
+        };
+        let cold = observe(
+            request
+                .at(oracle_pin)
+                .query(intent())
+                .limit_results(NonZeroUsize::MIN)
+                .execute(),
+        );
         assert_eq!(
             warm, cold,
             "seed {seed}: values, basis, and denial must agree"

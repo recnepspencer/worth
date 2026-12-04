@@ -1,9 +1,10 @@
+use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use super::super::{CanonicalBasisDomain, CanonicalizationRuleVersion};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CanonicalDigestAlgorithmId(String);
+pub struct CanonicalDigestAlgorithmId(Cow<'static, str>);
 
 impl CanonicalDigestAlgorithmId {
     // V1 included preparation work in identity. It is deliberately unsupported:
@@ -16,12 +17,12 @@ impl CanonicalDigestAlgorithmId {
         if value.trim().is_empty() || value.contains(char::is_whitespace) {
             None
         } else {
-            Some(Self(value))
+            Some(Self(Cow::Owned(value)))
         }
     }
 
     pub fn sha256() -> Self {
-        Self(Self::SHA256_POLICY_ID.to_string())
+        Self(Cow::Borrowed(Self::SHA256_POLICY_ID))
     }
 
     pub fn as_str(&self) -> &str {

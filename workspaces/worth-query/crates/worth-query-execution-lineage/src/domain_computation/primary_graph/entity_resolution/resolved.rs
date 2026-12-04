@@ -4,6 +4,7 @@ use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::indexes::{DerivedIndexGenerationId, DerivedIndexId};
+use worth_relational::facade::snapshots::SnapshotHandle;
 use worth_relational::facade::transactions::RecordRef;
 
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
@@ -30,9 +31,12 @@ impl<'subject> WorthQueryEntityResolutionSubject<'subject> {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum EntityResolutionOrigin {
-    Committed(DerivedIndexGenerationId),
+    Committed {
+        generation: DerivedIndexGenerationId,
+        snapshot: Option<SnapshotHandle>,
+    },
     Applied(worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification),
 }
 
@@ -138,12 +142,27 @@ impl WorthQueryResolvedEntity {
             identity_index_id: layout
                 .equality_index_id
                 .expect("resolution accepts only an installed equality index"),
-            origin: EntityResolutionOrigin::Committed(lookup.generation_id()),
+            origin: EntityResolutionOrigin::Committed {
+                generation: lookup.generation_id(),
+                snapshot: None,
+            },
             identity_locator: layout.locator.clone(),
             identity_value: subject.expected,
             examined_candidate_count: lookup.examined_entry_count(),
             resolution_mode: subject.mode,
         }
+    }
+
+    pub(super) fn with_lookup_snapshot(mut self, snapshot: &SnapshotHandle) -> Self {
+        if self.resolution_mode == WorthQueryPrincipalResolutionMode::Ordinary
+            && let EntityResolutionOrigin::Committed {
+                generation: _,
+                snapshot: retained,
+            } = &mut self.origin
+        {
+            *retained = Some(snapshot.clone());
+        }
+        self
     }
 
     pub const fn entity_id(&self) -> EntityId {
@@ -175,6 +194,16 @@ impl WorthQueryResolvedEntity {
 }
 
 impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
+    pub fn resolved_on_snapshot(&self, snapshot: &SnapshotHandle) -> bool {
+        match &self.origin {
+            EntityResolutionOrigin::Committed {
+                generation: _,
+                snapshot: resolved,
+            } => resolved.as_ref() == Some(snapshot),
+            EntityResolutionOrigin::Applied(_) => false,
+        }
+    }
+
     /// Retain the actual resolver's description, including its full generation.
     /// This copies no permission and makes no claim about a later basis.
     pub fn retain_description(&self) -> WorthQueryResolvedEntity {
@@ -185,7 +214,7 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
             binding_identity: self.binding_identity.clone(),
             runtime_authority: self.runtime_authority,
             identity_index_id: self.identity_index_id,
-            origin: self.origin,
+            origin: self.origin.clone(),
             identity_locator: self.identity_locator.clone(),
             identity_value: self.identity_value.clone(),
             examined_candidate_count: self.examined_candidate_count,
@@ -242,7 +271,10 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
     /// Applied resolution has no committed index generation.
     pub const fn identity_index_generation(&self) -> Option<DerivedIndexGenerationId> {
         match self.origin {
-            EntityResolutionOrigin::Committed(generation) => Some(generation),
+            EntityResolutionOrigin::Committed {
+                generation,
+                snapshot: _,
+            } => Some(generation),
             EntityResolutionOrigin::Applied(_) => None,
         }
     }
@@ -253,7 +285,10 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
     {
         match self.origin {
             EntityResolutionOrigin::Applied(qualification) => Some(qualification),
-            EntityResolutionOrigin::Committed(_) => None,
+            EntityResolutionOrigin::Committed {
+                generation: _,
+                snapshot: _,
+            } => None,
         }
     }
 
@@ -277,7 +312,10 @@ impl<Schema, Entity> std::fmt::Debug for WorthQueryApplicationEntityIdentity<Sch
             .field("binding_identity", &self.binding_identity)
             .field("identity_index_id", &self.identity_index_id);
         match &self.origin {
-            EntityResolutionOrigin::Committed(generation) => {
+            EntityResolutionOrigin::Committed {
+                generation,
+                snapshot: _,
+            } => {
                 identity.field("identity_index_generation", generation);
             }
             EntityResolutionOrigin::Applied(candidate) => {

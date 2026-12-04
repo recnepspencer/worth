@@ -130,6 +130,15 @@ pub trait ProductRuntimeBranchLifecycleInternalPort {
         ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>,
     ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>;
 
+    fn with_current_product_observation<Output>(
+        &self,
+        identity: &ProductBranchIdentity,
+        expected: &ProductBranchObservation,
+        admit: impl FnOnce(
+            ProductBranchObservation,
+        ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>,
+    ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>;
+
     fn admit_managed_owned_async_request(
         &self,
         bridge: &BridgeConditionalExecutionView<'_>,
@@ -290,6 +299,17 @@ impl ProductRuntimeBranchLifecycleInternalPort for WorthQueryProductRuntime {
         ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>,
     ) -> Result<Output, WorthQueryProductBranchAdmissionDenial> {
         Self::with_product_observation(self, identity, admit)
+    }
+
+    fn with_current_product_observation<Output>(
+        &self,
+        identity: &ProductBranchIdentity,
+        expected: &ProductBranchObservation,
+        admit: impl FnOnce(
+            ProductBranchObservation,
+        ) -> Result<Output, WorthQueryProductBranchAdmissionDenial>,
+    ) -> Result<Output, WorthQueryProductBranchAdmissionDenial> {
+        Self::with_current_product_observation(self, identity, Some(expected), admit)
     }
 
     fn admit_managed_owned_async_request(

@@ -218,7 +218,8 @@ impl WorthQueryEntityResolutionTruth<'_> {
                 layout,
                 WorthQueryEntityResolutionSubject::new(entity, expected, self.mode),
                 &lookup,
-            ))
+            )
+            .with_lookup_snapshot(self.snapshot))
         })();
         (result, examined_candidate_count)
     }
