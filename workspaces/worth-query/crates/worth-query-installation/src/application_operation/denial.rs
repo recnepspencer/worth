@@ -1,3 +1,5 @@
+use crate::application_aftermath::WorthQueryAftermathInstallationDenial;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationOperationInstallationDenialKind {
     PreImageDemandNotCoveredByAuthoredAnchors,
@@ -47,6 +49,7 @@ pub struct WorthQueryApplicationOperationInstallationDenial {
     kind: WorthQueryApplicationOperationInstallationDenialKind,
     operation: String,
     canonical_denial: Option<worth_foundational::facade::CanonicalDigestDerivationDenial>,
+    aftermath_denial: Option<Box<WorthQueryAftermathInstallationDenial>>,
 }
 
 impl WorthQueryApplicationOperationInstallationDenial {
@@ -58,6 +61,7 @@ impl WorthQueryApplicationOperationInstallationDenial {
             kind,
             operation: operation.into(),
             canonical_denial: None,
+            aftermath_denial: None,
         }
     }
 
@@ -75,6 +79,21 @@ impl WorthQueryApplicationOperationInstallationDenial {
         &self,
     ) -> Option<&worth_foundational::facade::CanonicalDigestDerivationDenial> {
         self.canonical_denial.as_ref()
+    }
+
+    /// The exact aftermath refusal, including the subject selected by its validator.
+    pub fn aftermath_denial(&self) -> Option<&WorthQueryAftermathInstallationDenial> {
+        self.aftermath_denial.as_deref()
+    }
+
+    pub(crate) fn from_aftermath_denial(
+        kind: WorthQueryApplicationOperationInstallationDenialKind,
+        operation: impl Into<String>,
+        cause: WorthQueryAftermathInstallationDenial,
+    ) -> Self {
+        let mut denial = Self::new(kind, operation);
+        denial.aftermath_denial = Some(Box::new(cause));
+        denial
     }
 
     pub(super) fn with_canonical_denial(
@@ -102,6 +121,9 @@ impl std::fmt::Display for WorthQueryApplicationOperationInstallationDenial {
 
 impl std::error::Error for WorthQueryApplicationOperationInstallationDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.canonical_denial.as_ref().map(|cause| cause as _)
+        match self.aftermath_denial() {
+            Some(cause) => Some(cause),
+            None => self.canonical_denial().map(|cause| cause as _),
+        }
     }
 }

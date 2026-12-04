@@ -2,6 +2,17 @@
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryAftermathInstallationDenialKind {
+    CorrectionInverseBindingNotInstalled,
+    CorrectionDisclosureQueryNotInstalled,
+    CorrectionDisclosureScopeMismatch,
+    CorrectionDescriptorMismatch,
+    CorrectionAuthorityMismatch,
+    CorrectionMechanismMismatch,
+    CorrectionSourceOutputFieldsMismatch,
+    CorrectionChangedFieldsMismatch,
+    CorrectionRetiredFieldsMismatch,
+    AuthoredIdentityRequiredForLifecycleRecordedInverse,
+    InvalidCorrectionAuthoredIdentity,
     MechanismRequired,
     InverseUndoUnsupported,
     MechanismPresentForNotCorrectable,
@@ -50,3 +61,15 @@ impl WorthQueryAftermathInstallationDenial {
         &self.subject
     }
 }
+
+impl std::fmt::Display for WorthQueryAftermathInstallationDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "aftermath installation denied: {:?} ({})",
+            self.kind, self.subject
+        )
+    }
+}
+
+impl std::error::Error for WorthQueryAftermathInstallationDenial {}

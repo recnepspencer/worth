@@ -3,9 +3,9 @@ use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::{application_query::*, application_schema::*};
 use worth_query_declaration::{worth_query_structured_value_binding, worth_query_value_binding};
 use worth_query_installation::facade::{
-    WorthQueryInstallationAdmissionProfile, WorthQueryInstallationGeneration,
-    WorthQueryInstallationRuntimeIdentity, WorthQueryInstalledApplicationSchema,
-    WorthQueryInstalledApplicationSchemaDenial,
+    WorthQueryApplicationOperationInstallationDenialKind, WorthQueryInstallationAdmissionProfile,
+    WorthQueryInstallationGeneration, WorthQueryInstallationRuntimeIdentity,
+    WorthQueryInstalledApplicationSchema, WorthQueryInstalledApplicationSchemaDenial,
     WorthQueryInstalledApplicationSchemaDenialKind as SchemaKind, WorthQueryInstalledPackageIndex,
     WorthQueryPortableDomainIdentity, WorthQueryPortableDomainPackage,
 };
@@ -96,6 +96,14 @@ fn installed_parent_profiles_preserve_identity_and_refuse_codec_or_disclosure_dr
         foreign_scope.subject(),
         "worth.query.tests.managed-parent-field-decision.v1"
     );
+    let operation = foreign_scope
+        .operation_denial()
+        .expect("operation installation refused");
+    assert_eq!(
+        operation.kind(),
+        WorthQueryApplicationOperationInstallationDenialKind::MutationBindingScopeMeaningChanged,
+    );
+    assert_eq!(operation.operation(), foreign_scope.subject());
     let installed = lawful
         .installed_managed_index::<queries::ModelIndex<Lawful>>()
         .unwrap();

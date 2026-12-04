@@ -96,7 +96,12 @@ fn source_output_manifest_resolves_actual_role_and_complete_field_meaning() {
         if axis == "valid" {
             assert!(result.unwrap().is_some());
         } else {
-            assert_eq!(result.unwrap_err().kind(), crate::application_operation::WorthQueryApplicationOperationInstallationDenialKind::AftermathInstallationDenied, "{axis}");
+            let expected = AftermathKind::CorrectionSourceOutputFieldsMismatch;
+            assert_eq!(
+                result.unwrap_err().aftermath_denial().unwrap().kind(),
+                expected,
+                "{axis}"
+            );
         }
     }
 }

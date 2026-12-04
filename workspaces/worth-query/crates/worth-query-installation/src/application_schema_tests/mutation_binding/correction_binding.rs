@@ -1,6 +1,8 @@
 //! Resolve descriptive correction associations against actual native inventory.
 use super::*;
-use crate::application_aftermath::resolve_correction_binding;
+use crate::application_aftermath::{
+    resolve_correction_binding, WorthQueryAftermathInstallationDenialKind as AftermathKind,
+};
 use crate::identity_validation_tests::CONTROL_IDENTIFIERS;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 mod authored_identity;
@@ -68,9 +70,19 @@ fn correction_binding_resolves_exact_native_members_and_rejects_changed_meaning(
             }
             _ => unreachable!(),
         }
-        assert_eq!(resolve_correction_binding(&members(&source, altered), &source, &inventory, &queries).unwrap_err().kind(),
-            crate::application_operation::WorthQueryApplicationOperationInstallationDenialKind::AftermathInstallationDenied,
-            "{axis}");
+        let denial =
+            resolve_correction_binding(&members(&source, altered), &source, &inventory, &queries)
+                .unwrap_err();
+        let cause = denial
+            .aftermath_denial()
+            .expect("correction binding refusal");
+        let expected = if axis == "inverse-membership" {
+            AftermathKind::CorrectionInverseBindingNotInstalled
+        } else {
+            AftermathKind::CorrectionDescriptorMismatch
+        };
+        assert_eq!(cause.kind(), expected, "{axis}");
+        assert_eq!(cause.subject(), source.operation_name());
     }
 }
 
@@ -100,21 +112,21 @@ fn correction_compensation_resolves_its_actual_action_and_refuses_slot_or_author
     let source = MutationBinding::descriptor();
     let inventory = BTreeMap::from([(source.identity().to_owned(), &source)]);
     let queries = [disclosure::HistoryBinding::descriptor()];
-    for (slot, authority, valid) in [
+    for (slot, authority, expected) in [
         (
             source.operation_name(),
             DeclaredCorrectionAuthority::RuntimeAlone,
-            true,
+            None,
         ),
         (
             "uninstalled-compensation",
             DeclaredCorrectionAuthority::RuntimeAlone,
-            false,
+            Some(AftermathKind::CorrectionMechanismMismatch),
         ),
         (
             source.operation_name(),
             DeclaredCorrectionAuthority::RuntimeWithExternalOwner,
-            false,
+            Some(AftermathKind::CorrectionAuthorityMismatch),
         ),
     ] {
         let contract = PortableApplicationAftermathContract::from_untrusted_fields(
@@ -138,13 +150,17 @@ fn correction_compensation_resolves_its_actual_action_and_refuses_slot_or_author
             contract,
         }];
         let result = resolve_correction_binding(&members, &source, &inventory, &queries);
-        if valid {
-            let binding = result
-                .unwrap()
-                .expect("the installed compensating action resolves");
-            assert_eq!(binding.inverse_type(), TypeId::of::<MutationBinding>());
-        } else {
-            assert_eq!(result.unwrap_err().kind(), crate::application_operation::WorthQueryApplicationOperationInstallationDenialKind::AftermathInstallationDenied);
+        match expected {
+            Some(expected) => assert_eq!(
+                result.unwrap_err().aftermath_denial().unwrap().kind(),
+                expected,
+            ),
+            None => {
+                let binding = result
+                    .unwrap()
+                    .expect("the installed compensating action resolves");
+                assert_eq!(binding.inverse_type(), TypeId::of::<MutationBinding>());
+            }
         }
     }
 }
@@ -153,21 +169,30 @@ fn members(
     source: &ApplicationMutationBindingDescriptor,
     parts: DeclaredCorrectionBindingParts,
 ) -> Vec<ApplicationSchemaMember> {
+    let demand = PortablePreImageDemand::from_untrusted_fields(
+        ARCHIVE_DECODE,
+        vec![PortablePreImageLocus::from_untrusted_fields(
+            ARCHIVE_DECODE,
+            "TestEntity".to_owned(),
+            "IdentityAspect".to_owned(),
+            "PrincipalIdentityField".to_owned(),
+        )],
+        64,
+    );
+    recorded_inverse_members(source, parts, demand)
+}
+
+fn recorded_inverse_members(
+    source: &ApplicationMutationBindingDescriptor,
+    parts: DeclaredCorrectionBindingParts,
+    demand: PortablePreImageDemand,
+) -> Vec<ApplicationSchemaMember> {
     let inverse = PortableRecordedInverse::from_untrusted_fields(
         ARCHIVE_DECODE,
         source.operation_name().to_owned(),
         DeclaredLoweringCorrespondenceRef::new("fixture.restore.v1"),
         DeclaredAftermathPostcondition::ExactPriorTruth,
-        PortablePreImageDemand::from_untrusted_fields(
-            ARCHIVE_DECODE,
-            vec![PortablePreImageLocus::from_untrusted_fields(
-                ARCHIVE_DECODE,
-                "Account".to_owned(),
-                "State".to_owned(),
-                "amount".to_owned(),
-            )],
-            64,
-        ),
+        demand,
     );
     vec![ApplicationSchemaMember::OperationAftermath {
         operation: source.operation_name().to_owned(),
@@ -185,4 +210,65 @@ fn members(
 
 fn identity(value: &str) -> WorthQueryPortableTypeIdentity {
     WorthQueryPortableTypeIdentity::from_untrusted(ARCHIVE_DECODE, value.to_owned())
+}
+
+#[test]
+fn correction_binding_requires_its_disclosure_query() {
+    let source = MutationBinding::descriptor();
+    let inventory = BTreeMap::from([(source.identity().to_owned(), &source)]);
+    let members = members(&source, parts(&source));
+    let denial = resolve_correction_binding(&members, &source, &inventory, &[]).unwrap_err();
+    assert_eq!(
+        denial.aftermath_denial().unwrap().kind(),
+        AftermathKind::CorrectionDisclosureQueryNotInstalled,
+    );
+}
+
+#[test]
+fn recorded_inverse_requires_authored_identity_for_either_lifecycle_target() {
+    use worth_query_declaration::facade::application_schema::ApplicationOperationProgramTarget;
+
+    let source = MutationBinding::descriptor();
+    let inventory = BTreeMap::from([(source.identity().to_owned(), &source)]);
+    let queries = [disclosure::HistoryBinding::descriptor()];
+    for target in [
+        ApplicationOperationProgramTarget::Create {
+            entity: "TestEntity".to_owned(),
+        },
+        ApplicationOperationProgramTarget::Delete {
+            entity: "TestEntity".to_owned(),
+        },
+    ] {
+        let mut members = members(&source, parts(&source));
+        members.push(ApplicationSchemaMember::OperationProgram {
+            operation: source.operation_name().to_owned(),
+            target,
+        });
+        let denial =
+            resolve_correction_binding(&members, &source, &inventory, &queries).unwrap_err();
+        assert_eq!(
+            denial.aftermath_denial().unwrap().kind(),
+            AftermathKind::AuthoredIdentityRequiredForLifecycleRecordedInverse,
+        );
+    }
+}
+
+#[test]
+fn retired_field_capture_refuses_when_it_has_no_authored_retired_output() {
+    let source = MutationBinding::descriptor();
+    let inventory = BTreeMap::from([(source.identity().to_owned(), &source)]);
+    let queries = [disclosure::HistoryBinding::descriptor()];
+    let demand = PortablePreImageDemand::from_untrusted_fields(ARCHIVE_DECODE, vec![], 256)
+        .with_untrusted_output_fields(PortablePreImageFieldOutput::from_untrusted_fields(
+            ARCHIVE_DECODE,
+            "retired".to_owned(),
+            "TestEntity".to_owned(),
+            PreImageOutputFieldCapture::CompleteRetired,
+        ));
+    let members = recorded_inverse_members(&source, parts(&source), demand);
+    let denial = resolve_correction_binding(&members, &source, &inventory, &queries).unwrap_err();
+    assert_eq!(
+        denial.aftermath_denial().unwrap().kind(),
+        AftermathKind::CorrectionRetiredFieldsMismatch,
+    );
 }

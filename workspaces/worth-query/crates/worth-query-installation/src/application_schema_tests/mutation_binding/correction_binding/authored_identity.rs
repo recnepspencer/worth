@@ -263,7 +263,16 @@ fn authored_family_rejects_missing_role_or_changed_logical_key_meaning() {
         if axis == "valid" {
             assert!(result.unwrap().is_some());
         } else {
-            assert_eq!(result.unwrap_err().kind(), crate::application_operation::WorthQueryApplicationOperationInstallationDenialKind::AftermathInstallationDenied, "{axis}");
+            let expected = if axis == "missing-family" {
+                AftermathKind::AuthoredIdentityRequiredForLifecycleRecordedInverse
+            } else {
+                AftermathKind::InvalidCorrectionAuthoredIdentity
+            };
+            assert_eq!(
+                result.unwrap_err().aftermath_denial().unwrap().kind(),
+                expected,
+                "{axis}"
+            );
         }
     }
 }

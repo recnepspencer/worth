@@ -1,7 +1,4 @@
-//! Negative courts for Blocker 2: `bound_application_query` reuses an exact
-//! matching binding descriptor (e.g. from a correction member's disclosure),
-//! while still refusing duplicate query definitions and conflicting binding
-//! meanings sharing an identity.
+//! Declarations for duplicate query definitions and conflicting binding identities.
 use super::super::reads::{RowBinding, TaskRow};
 use super::super::schema::*;
 use super::{board, GenericBoardContext, GenericBoardPrincipal};
@@ -17,6 +14,7 @@ use worth_query_decl::facade::{
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
 use worth_query_host::facade::application_installation::{
     in_memory_program, ApplicationBuildIdentity, WorthQueryApplicationLimits,
+    WorthQueryApplicationPreparationDenial,
 };
 use worth_query_host::facade::worth_query_application_program;
 
@@ -134,7 +132,7 @@ mod conflicting {
 }
 
 #[test]
-fn bound_application_query_still_refuses_duplicate_query_and_conflicting_binding() {
+fn bound_application_query_still_refuses_duplicate_query_definitions() {
     let duplicate_def = || {
         DuplicateQuery::definition().root_path(
             ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
@@ -149,9 +147,13 @@ fn bound_application_query_still_refuses_duplicate_query_and_conflicting_binding
         matches!(dup_err, ApplicationSchemaDeclarationDenial::DuplicateMember),
         "unexpected error: {dup_err:?}"
     );
-    let req = DuplicateReq { project: 1 };
-    assert_eq!(req.project, 1);
+    let _ = (
+        DuplicateReq { project: 1 }.project,
+        TaskRow::key::<DuplicateQuery>(),
+    );
+}
 
+pub(super) fn conflicting_binding_refusal() -> WorthQueryApplicationPreparationDenial {
     let conflict_decl = conflicting::ConflictSchema::declaration()
         .expect("conflicting bindings reach installation intact");
     let clock = WorthQueryAdmissionClock::system();
@@ -165,7 +167,8 @@ fn bound_application_query_still_refuses_duplicate_query_and_conflicting_binding
     .with_schema(&conflict_decl)
     .validated_program()
     .expect("program validates");
-    let install_err = in_memory_program(
+    let _ = conflicting::ConflictReqA { project: 1 };
+    in_memory_program(
         validated,
         conflict_decl,
         (conflicting::ConflictRt::new(),),
@@ -174,15 +177,53 @@ fn bound_application_query_still_refuses_duplicate_query_and_conflicting_binding
         |_, _, _| Ok(()),
     )
     .err()
-    .expect("conflicting binding identity is refused at installation");
-    let rendered = format!("{install_err:?}");
-    assert!(
-        rendered.contains("QueryInstallationDenied")
-            && rendered.contains("macros.parity.conflict-query.v1.binding"),
-        "expected QueryInstallationDenied for conflicting binding identity, got: {rendered}"
-    );
-    let _ = (
-        conflicting::ConflictReqA { project: 1 },
-        TaskRow::key::<DuplicateQuery>(),
-    );
+    .expect("conflicting binding identity is refused at installation")
+}
+
+pub(super) struct RepeatedBindingSchema;
+
+impl ApplicationSchema for RepeatedBindingSchema {
+    const OWNER: &'static str = "macros.parity.repeated";
+    const NAME: &'static str = "repeated_board";
+    const MAJOR: u32 = 1;
+    const MINOR: u32 = 0;
+
+    fn declaration(
+    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+        let shape = ApplicationQueryResultShapeBuilder::<
+            Self,
+            RepeatedQuery,
+            Task,
+            TaskRow,
+            RowBinding,
+        >::new(entity(Board, Task))
+        .build();
+        let definition = RepeatedQuery::definition_with(shape).root_path(
+            ApplicationQueryRootPath::from(entity(Board, Project))
+                .forward(relation(Board, Project, Contains)),
+        );
+        ApplicationSchemaDeclarationBuilder::from_fragment(Board)?
+            .principal_binding(GenericBoardPrincipal::reference())
+            .bound_application_query::<RepeatedBinding>(definition)
+            .application_query_binding::<RepeatedBinding>()
+            .build()
+    }
+}
+
+#[derive(Clone, Debug, serde::Serialize, WorthQuery)]
+#[worth_query(
+    schema = RepeatedBindingSchema,
+    context = GenericBoardContext,
+    namespace = CONFLICT_NS,
+    query = RepeatedQuery,
+    binding = RepeatedBinding,
+    result = RowBinding,
+    root = Task,
+    explicit_shape,
+    limits = 2,
+    name = "repeated_query",
+)]
+struct RepeatedRequest {
+    #[worth_query(scope = ProjectFactsValue::COL.key)]
+    project: u64,
 }
