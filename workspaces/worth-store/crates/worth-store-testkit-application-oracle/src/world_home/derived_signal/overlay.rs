@@ -3,6 +3,7 @@ use super::{program, WorldHomeFixture};
 use std::sync::atomic::AtomicUsize;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{CanonicalDigestId, DurableProductBranchReference};
+use worth_runtime_world::facade::ProductBranchObservation;
 use worth_signal::facade::durability::{
     DisclosureScopeKey, InputDependencyDigest, OverlayEntryKey, SchemaVersionDigest,
 };
@@ -19,18 +20,27 @@ impl WorldHomeFixture {
             .observation_port()
             .observe_root_product_branch()
             .unwrap();
-        let source = self.admit_initial_program_source(&branch);
-        let overlay = self.home.signal_overlay(&branch, &source).unwrap();
+        self.persist_derived_signal_overlay_for(&branch, execution, value)
+            .expect("publish the selected derived page")
+    }
+
+    pub fn persist_derived_signal_overlay_for(
+        &self,
+        branch: &ProductBranchObservation,
+        execution: &ExecutionRequest<'_, '_>,
+        value: u64,
+    ) -> Option<(DurableProductBranchReference, OverlayEntryKey)> {
+        let source = self.admit_initial_program_source(branch);
+        let overlay = self.home.signal_overlay(branch, &source)?;
+        let reference = branch.durable_product_reference().ok()??;
         let key = key(overlay.schema_version());
-        overlay
-            .persist(
-                0,
-                key.disclosure_scope_key,
-                execution,
-                &[(key, &value.to_be_bytes())],
-            )
-            .expect("publish the selected derived page");
-        (branch.durable_product_reference().unwrap().unwrap(), key)
+        overlay.persist(
+            0,
+            key.disclosure_scope_key,
+            execution,
+            &[(key, &value.to_be_bytes())],
+        )?;
+        Some((reference, key))
     }
 
     pub fn read_derived_signal_overlay(

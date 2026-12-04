@@ -32,15 +32,20 @@ impl ServingPhysicalRuntime {
     }
 
     /// Replace a single leaf. Interrupted publication can drop the cache;
-    /// neither the authoritative root nor its sequence changes here.
+    /// neither the authoritative root nor its sequence changes here. The
+    /// owner checks branch residency under the same lock used by reclamation.
     pub fn persist_signal_overlay_page(
         &self,
         slot: u32,
         request: &ExecutionRequest<'_, '_>,
         encoded: &EncodedSignalOverlayPage,
+        branch_is_retained: impl FnOnce() -> bool,
     ) -> Option<()> {
         request.consult().ok()?;
         let _publication = self.signal_overlay_publication.try_lock().ok()?;
+        if !branch_is_retained() {
+            return None;
+        }
         let SignalOverlayTree {
             media,
             family,
@@ -91,22 +96,9 @@ impl ServingPhysicalRuntime {
         if branch.owner().home().bytes() != self.store_identity().bytes() {
             return None;
         }
-        let media = self
-            .parts
-            .work_runtime
-            .executor
-            .record_serving_media()
-            .artifact_tree();
-        let family = ArtifactTreeDirectory::families()
-            .child("signal-overlays")
-            .ok()?;
-        let branch = family
-            .child(&format!(
-                "{:016x}-{:016x}",
-                branch.owner().slot().get(),
-                branch.ordinal()
-            ))
-            .ok()?;
+        let media = self.signal_overlay_media();
+        let family = signal_overlay_family()?;
+        let branch = signal_overlay_branch(&family, branch)?;
         // A fork can still read its captured predecessor after the base head
         // moves. Other versions of the same slot have different roots.
         let head = branch
@@ -123,6 +115,33 @@ impl ServingPhysicalRuntime {
             head,
         })
     }
+
+    pub(super) fn signal_overlay_media(&self) -> ArtifactTreeMedia<'_> {
+        self.parts
+            .work_runtime
+            .executor
+            .record_serving_media()
+            .artifact_tree()
+    }
+}
+
+pub(super) fn signal_overlay_family() -> Option<ArtifactTreeDirectory> {
+    ArtifactTreeDirectory::families()
+        .child("signal-overlays")
+        .ok()
+}
+
+pub(super) fn signal_overlay_branch(
+    family: &ArtifactTreeDirectory,
+    branch: worth_foundational::facade::DurableProductBranchIncarnation,
+) -> Option<ArtifactTreeDirectory> {
+    family
+        .child(&format!(
+            "{:016x}-{:016x}",
+            branch.owner().slot().get(),
+            branch.ordinal()
+        ))
+        .ok()
 }
 
 fn prepare_directory(

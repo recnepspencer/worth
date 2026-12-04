@@ -58,3 +58,29 @@ impl ArtifactTreeMedia<'_> {
         Ok(())
     }
 }
+
+pub(super) fn listing_failure(error: &std::io::Error) -> ArtifactTreeFailure {
+    ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, error)
+}
+
+pub(super) fn classify_entry(
+    entry: <super::listing_provider::DirectoryEntries as Iterator>::Item,
+) -> Result<super::ArtifactTreeDirectoryEntry, ArtifactTreeFailure> {
+    use worth_store_physical_format::store_namespace::NamespaceEntryType;
+
+    let entry = entry.map_err(|error| listing_failure(&error))?;
+    let kind = entry.file_type().map_err(|error| listing_failure(&error))?;
+    let entry_type = if kind.is_file() {
+        NamespaceEntryType::RegularFile
+    } else if kind.is_dir() {
+        NamespaceEntryType::Directory
+    } else if kind.is_symlink() {
+        NamespaceEntryType::LinkLike
+    } else {
+        NamespaceEntryType::Other
+    };
+    Ok(super::ArtifactTreeDirectoryEntry::new(
+        entry.file_name(),
+        entry_type,
+    ))
+}
