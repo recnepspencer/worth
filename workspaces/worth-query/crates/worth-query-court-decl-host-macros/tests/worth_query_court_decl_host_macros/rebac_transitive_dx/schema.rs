@@ -108,10 +108,13 @@ pub struct MappingUser;
 #[worth_query(to = Folder, from = User, reference(TransitiveSchema, Records))]
 pub struct MemberOf;
 
+/// Folder recursion keeps a maintained closure. The seeded hierarchy's
+/// longest shortest path (F0 to F4) is exactly the declared depth.
 #[derive(WorthQueryRelation)]
 #[worth_query(
     to = Folder, from = Folder, reference(TransitiveSchema, Records),
     cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+    recursive(index = "subfolder_closure", max_depth = 4, max_pairs = 4_096),
 )]
 pub struct Subfolder;
 
@@ -190,6 +193,7 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum GraphEdit {
     UnlinkSubfolder { from: String, to: String },
+    LinkSubfolder { from: String, to: String },
     AddRequirement { clearance: String, doc: String },
     TouchNote { doc: String, note: u64 },
 }
@@ -206,7 +210,7 @@ pub enum GraphEdit {
         read_fields: [FolderRow::COL.folder_id, ClearanceRow::COL.clearance_id,
             DocumentRow::COL.doc_id, DocumentRow::COL.note];
         writes: [DocumentRow::COL.note];
-        links: [DocRequires];
+        links: [DocRequires, Subfolder];
         unlinks: [Subfolder];
     )
 )]
@@ -218,6 +222,10 @@ pub struct EditGraph {
 
 pub enum EditDecision {
     Unlink {
+        from: Target<TransitiveSchema, Folder>,
+        to: Target<TransitiveSchema, Folder>,
+    },
+    Link {
         from: Target<TransitiveSchema, Folder>,
         to: Target<TransitiveSchema, Folder>,
     },
@@ -261,6 +269,18 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
                     to: reader.mutation_target(&to_e).map_err(exec_err)?,
                 })
             }
+            GraphEdit::LinkSubfolder { from, to } => {
+                let from_e = reader
+                    .resolve_entity(FolderFacts::folder_id(), from.clone())
+                    .map_err(exec_err)?;
+                let to_e = reader
+                    .resolve_entity(FolderFacts::folder_id(), to.clone())
+                    .map_err(exec_err)?;
+                Ok(EditDecision::Link {
+                    from: reader.mutation_target(&from_e).map_err(exec_err)?,
+                    to: reader.mutation_target(&to_e).map_err(exec_err)?,
+                })
+            }
             GraphEdit::AddRequirement { clearance, doc } => {
                 let c = reader
                     .resolve_entity(ClearanceRow::COL.clearance_id, clearance.clone())
@@ -298,6 +318,17 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
                 let t = writer.projected_entity(&to).map_err(exec_err)?;
                 writer
                     .unlink(Subfolder::reference(), &f, &t)
+                    .map_err(exec_err)
+            }
+            EditDecision::Link { from, to } => {
+                let f = writer.projected_entity(&from).map_err(exec_err)?;
+                let t = writer.projected_entity(&to).map_err(exec_err)?;
+                let key = match &input.edit {
+                    GraphEdit::LinkSubfolder { from, to } => format!("sub-{from}-{to}"),
+                    _ => unreachable!(),
+                };
+                writer
+                    .link(Subfolder::reference(), key, &f, &t)
                     .map_err(exec_err)
             }
             EditDecision::AddReq { clearance, doc } => {

@@ -677,6 +677,40 @@ missing grant refuses with `FragmentDenial::Read`.
 live children reports `RelationEndpointDeletionIntegrity` through
 `relation_law()`, as any rejecting relation does.
 
+### Maintain A Reachability Closure
+
+A self relation that authorization recurses over (folder in folder, group
+in group, manager chains) declares a maintained closure:
+
+```rust
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Folder, from = Folder, reference(Schema, Records),
+    recursive(index = "folder_closure", max_depth = 16, max_pairs = 1_000_000),
+)]
+pub struct Contains;
+```
+
+- Every commit that writes the relation (or retires one of its endpoints)
+  keeps the closure in the same publication: insertion adds the product of
+  the edge's ancestors and descendants, and deletion over-deletes that
+  product and re-derives what remaining paths still join (delete and
+  rederive). Cycles need no special case. The proofs are in
+  `proofs/lean/reachability_closure`.
+- A write that would make a shortest path longer than `max_depth`, or the
+  closure larger than `max_pairs`, is refused with
+  `ReachabilityCapacityExceeded`; the refused commit leaves the closure as
+  it was.
+- Transitive authorization steps over the relation read the closure. A
+  transitive step deeper than 8 hops over a relation without a closure is
+  refused at declaration with `RecursiveAuthorizationRelationRequiresIndex`,
+  which names the declaration to add.
+- The closure lives on the ordinary derived-index lifecycle: branches and
+  forks, historical snapshots, checkpoints, cold residency, recovery and
+  merges see the closure of their own commit.
+- `home.diagnostics().schema_catalog()` shows the closure ceiling on the
+  relation and the compiled plan of every ability path.
+
 ## Real Example
 
 For a feature history, let `Precedes` connect one node to its next node.

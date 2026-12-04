@@ -17,6 +17,9 @@ mod authorization_conditions;
 mod decision_read_budgets;
 mod member_collections;
 mod principal_binding;
+mod recursive_steps;
+#[cfg(test)]
+mod recursive_steps_tests;
 mod shared_scopes;
 mod target_closure;
 
@@ -43,6 +46,7 @@ pub(super) fn validate_member_closure(
     for member in members {
         index.validate(member)?;
     }
+    recursive_steps::validate(members)?;
     super::mutation_description_validation::validate_dependencies(members)?;
     super::operation_definition::validate_operation_bodies(members)?;
     super::correction_coverage::validate(members)?;

@@ -15,6 +15,8 @@ mod aspect_contract;
 mod content;
 mod current_publication_ownership;
 mod incoming_sum_indexes;
+mod reachability_indexes;
+pub use reachability_indexes::WorthQueryCompiledStepPlan;
 pub use aggregate_identity::{ComponentSetBinding, ComponentSetDescription};
 pub use current_publication_ownership::install_current_publication_ownership;
 mod application_layout_lowering;
@@ -123,6 +125,7 @@ pub struct WorthQueryPrimaryGraphLayout {
     workflow_reads: Option<crate::workflow_read_indexes::WorkflowReadIndexes>,
     pub bootstrap_publication: bootstrap_publication::BootstrapPublicationLayout,
     persistent_names: Option<persistent_naming::WorthQueryPersistentNameLayout>,
+    reachability: reachability_indexes::ReachabilityIndexes,
 }
 
 impl WorthQueryPrimaryGraphLayout {
@@ -145,7 +148,11 @@ pub struct WorthQueryPrimaryRelationLayout {
     pub from: KindId,
     pub to: KindId,
     pub source_max: Option<u64>,
+    /// The declared most sources one target may have.
+    pub target_max: Option<u64>,
     pub orbit: bool,
+    /// The declared reachability closure over this self relation.
+    pub recursive: Option<worth_query_installation::facade::ApplicationRelationRecursionRecord>,
 }
 
 #[derive(Clone, Debug)]

@@ -109,6 +109,9 @@ pub(super) fn law_text(law: &GraphLawSummary) -> String {
         GraphLawSummary::Orbit => "ORBIT".into(),
         GraphLawSummary::OwnedParentChild { child, .. } => format!("OWNS {child}"),
         GraphLawSummary::Cardinality { .. } => "CARDINALITY".into(),
+        GraphLawSummary::ReachabilityClosure { index, max_depth, .. } => {
+            format!("CLOSURE {index} ≤{max_depth}")
+        }
         GraphLawSummary::CrossContext(rule) => format!("CROSS-CONTEXT {rule:?}"),
         GraphLawSummary::MinReachability { minimum_reachable_targets, .. } => {
             format!("REACHES >={minimum_reachable_targets}")
