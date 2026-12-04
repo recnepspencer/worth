@@ -28,6 +28,7 @@ fn retired_signal_overlay_tree_reclaims_after_reopen_and_keeps_the_live_sibling(
 
     let discarded = create_branch(&fixture, &request, &main, "discarded-overlay", true, true);
     let live = create_branch(&fixture, &request, &main, "live-overlay", true, true);
+    let archived = create_branch(&fixture, &request, &main, "archived-overlay", true, true);
     let expected = world_home::reference_signal_value(&request);
     let (discarded_reference, discarded_key) = fixture
         .persist_derived_signal_overlay_for(&discarded, &request, expected)
@@ -35,10 +36,36 @@ fn retired_signal_overlay_tree_reclaims_after_reopen_and_keeps_the_live_sibling(
     let (live_reference, live_key) = fixture
         .persist_derived_signal_overlay_for(&live, &request, expected)
         .unwrap();
+    let (archived_reference, archived_key) = fixture
+        .persist_derived_signal_overlay_for(&archived, &request, expected)
+        .unwrap();
     let discarded_path = overlay_root(directory.path(), discarded_reference);
     let live_path = overlay_root(directory.path(), live_reference);
+    let archived_path = overlay_root(directory.path(), archived_reference);
     assert!(discarded_path.is_dir());
     assert!(live_path.is_dir());
+    assert!(archived_path.is_dir());
+
+    fixture
+        .home
+        .world()
+        .branch_port()
+        .archive_branch(&request, archived.lifecycle_incarnation())
+        .unwrap();
+    let archived_cache = fixture
+        .home
+        .signal_overlay(&archived, &fixture.admit_initial_program_source(&archived))
+        .unwrap();
+    assert_eq!(
+        archived_cache.lookup_or_recompute(
+            0,
+            archived_key,
+            &request,
+            |bytes| Some(u64::from_be_bytes(bytes.try_into().ok()?)),
+            |_| Err("archive lost its retained page"),
+        ),
+        Ok(expected)
+    );
 
     drop(
         fixture
@@ -82,7 +109,7 @@ fn retired_signal_overlay_tree_reclaims_after_reopen_and_keeps_the_live_sibling(
         discarded_path.is_dir(),
         "a one-byte budget cannot delete a page"
     );
-    drop((discarded, live, main));
+    drop((discarded, live, archived, main));
     crate::process::application::world_occurrence_readmission::close(fixture.home, &request);
 
     let reopened = open();
@@ -102,6 +129,7 @@ fn retired_signal_overlay_tree_reclaims_after_reopen_and_keeps_the_live_sibling(
     );
     assert!(!discarded_path.exists());
     assert!(live_path.is_dir());
+    assert!(archived_path.is_dir());
     let live = reopened
         .home
         .world()

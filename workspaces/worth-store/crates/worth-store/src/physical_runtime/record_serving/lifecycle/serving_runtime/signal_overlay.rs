@@ -39,11 +39,11 @@ impl ServingPhysicalRuntime {
         slot: u32,
         request: &ExecutionRequest<'_, '_>,
         encoded: &EncodedSignalOverlayPage,
-        branch_is_live: impl FnOnce() -> bool,
+        branch_is_retained: impl FnOnce() -> bool,
     ) -> Option<()> {
         request.consult().ok()?;
         let _publication = self.signal_overlay_publication.try_lock().ok()?;
-        if !branch_is_live() {
+        if !branch_is_retained() {
             return None;
         }
         let SignalOverlayTree {

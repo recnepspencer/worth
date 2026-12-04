@@ -75,7 +75,7 @@ impl DirectorySignalOverlay<'_> {
         decode: impl FnOnce(&[u8]) -> Option<R>,
         recompute: impl FnOnce(&ProductBranchObservation) -> Result<R, E>,
     ) -> Result<R, E> {
-        let cached = if self.branch_is_live() {
+        let cached = if self.branch_is_retained() {
             self.serving.inspect_signal_overlay_page(
                 self.basis,
                 key.disclosure_scope_key,
@@ -101,19 +101,19 @@ impl DirectorySignalOverlay<'_> {
     ) -> Option<()> {
         let page = SignalOverlayPage::encode(self.basis, scope, entries, request).ok()?;
         self.serving
-            .persist_signal_overlay_page(slot, request, &page, || self.branch_is_live())
+            .persist_signal_overlay_page(slot, request, &page, || self.branch_is_retained())
     }
 
-    fn branch_is_live(&self) -> bool {
+    fn branch_is_retained(&self) -> bool {
         // A retained observation may outlive the reference it read. Check
         // the exact incarnation without taking a checkout that can refuse
-        // an authoritative branch retirement while optional I/O runs.
+        // an authoritative branch retirement while optional I/O runs. An
+        // archived reference still owns its retained sidecar.
         self.branch_port
             .installed_product_branch(self.branch.branch_identity().name().as_str())
             .is_ok_and(|installed| {
                 installed.is_some_and(|current| {
                     current.lifecycle_incarnation() == self.branch.lifecycle_incarnation()
-                        && !current.is_archived()
                 })
             })
     }
