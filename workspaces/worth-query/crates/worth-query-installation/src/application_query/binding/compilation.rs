@@ -113,6 +113,7 @@ impl WorthQueryCompiledApplicationQuery {
             identity,
             authority_identity,
             definition: definition.clone(),
+            shared_name: std::sync::Arc::new(definition.name().to_owned()),
             parameter_type: definition.parameter_identity(),
             result_type: definition.result_identity(),
             read_family,

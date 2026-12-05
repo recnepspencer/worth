@@ -36,6 +36,9 @@ pub(crate) struct WorthQueryCompiledApplicationQuery {
     pub(super) identity: WorthQueryInstalledApplicationQueryIdentity,
     pub(super) authority_identity: AuthoritySeal,
     pub(super) definition: ErasedApplicationQueryDefinition,
+    /// The definition name, built once at installation and shared by every
+    /// observed source a completed read records; reads clone the Arc only.
+    pub(super) shared_name: std::sync::Arc<String>,
     pub(super) parameter_type: WorthQueryPortableTypeIdentity,
     pub(super) result_type: WorthQueryPortableTypeIdentity,
     pub(super) read_family: WorthQueryInstalledApplicationReadFamilyBinding,
@@ -83,6 +86,10 @@ impl WorthQueryCompiledApplicationQuery {
 
     pub(crate) fn name(&self) -> &str {
         self.definition.name()
+    }
+
+    pub(crate) const fn shared_name(&self) -> &std::sync::Arc<String> {
+        &self.shared_name
     }
 
     pub(crate) fn scope_entity(&self) -> &str {
