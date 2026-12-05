@@ -18,7 +18,6 @@ mod stage_schema;
 use schema::*;
 use stage_schema::*;
 mod co_roles;
-mod cold_pairing;
 mod content;
 mod correction_courts;
 mod coupled;

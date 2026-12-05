@@ -15,9 +15,7 @@ use worth_relational_contracts::internal_port::publication::patch::data::publish
     PublishedAuthoritativePatchValue as Value,
 };
 
-use worth_relational_contracts::internal_port::schema::data::current_publication_storage::{
-    CurrentPublicationStorage, CurrentPublicationStorageOwnerPort as _,
-};
+use worth_relational_contracts::internal_port::schema::data::current_publication_storage::CurrentPublicationStorage;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 use crate::capabilities::SchemaSource as _;
@@ -191,13 +189,7 @@ fn ownership_metadata(
     if let Some(kind) = kind {
         return storage.metadata_kinds().contains(&kind);
     }
-    let aspects = [
-        storage.catalog_aspect,
-        storage.publication_aspect,
-        storage.edge_aspect,
-        storage.position_aspect,
-        storage.link_aspect,
-    ];
+    let aspects = storage.metadata_aspects();
     !operations.is_empty()
         && operations.iter().all(|operation| {
             let identity = match operation {

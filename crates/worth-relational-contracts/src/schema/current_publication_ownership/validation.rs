@@ -1,6 +1,5 @@
 //! A storage designation binds only the complete, reserved Native grammar.
 use super::*;
-use crate::internal_port::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use std::collections::BTreeSet;
 
 pub fn validate_binding(
@@ -20,16 +19,10 @@ pub fn validate_binding(
         .metadata_kinds()
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let aspects = [
-        storage.catalog_aspect,
-        storage.publication_aspect,
-        storage.edge_aspect,
-        storage.position_aspect,
-        storage.link_aspect,
-        storage.origin_entry_aspect,
-    ]
-    .into_iter()
-    .collect::<BTreeSet<_>>();
+    let aspects = storage
+        .metadata_aspects()
+        .into_iter()
+        .collect::<BTreeSet<_>>();
     if registry.current_publication_storage.is_some()
         || private.len() != 12
         || aspects.len() != 6

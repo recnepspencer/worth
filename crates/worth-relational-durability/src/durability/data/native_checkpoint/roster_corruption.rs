@@ -7,6 +7,9 @@ use contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
 use worth_relational_contracts::internal_port as contracts;
 pub mod commitments;
 pub mod portable_rows;
+
+pub const CHANGE_ORIGIN_ENTRY: u8 = 11;
+
 impl RelationalNativeCheckpoint {
     pub(crate) fn corrupt_current_publication_roster_external_for_test(
         &self,
@@ -15,7 +18,7 @@ impl RelationalNativeCheckpoint {
         publication: CommitId,
         change: u8,
     ) -> Result<Self, RelationalRecoveryStop> {
-        if change > 10 {
+        if change > CHANGE_ORIGIN_ENTRY {
             return Err(DurabilityError::new(
                 RecoveryFailureClass::CorruptCheckpoint,
                 "unknown roster corruption",
@@ -23,7 +26,7 @@ impl RelationalNativeCheckpoint {
             .into());
         }
         let mut checkpoint =
-            codec::decode_checkpoint_from_source(execution, self.bytes(), source)?.checkpoint;
+            codec::decode_expanded_checkpoint(execution, self.bytes(), source)?.checkpoint;
         let storage = checkpoint
             .branch_root_schema_images
             .iter()

@@ -165,22 +165,8 @@ fn current_publication_kinds(
         let entry = registry.relation_registration(kind.kind_id).ok()?;
         entry.relation_integrity.current_publication_storage.clone()
     });
-    let Some(storage) = storage else {
-        return BTreeSet::new();
-    };
-    let links = [
-        storage.position_link,
-        storage.publication_link,
-        storage.member_link,
-        storage.edge_link,
-        storage.scope_link,
-        storage.input_link,
-    ];
-    let records = [
-        storage.catalog_kind,
-        storage.publication_kind,
-        storage.edge_kind,
-        storage.position_kind,
-    ];
-    records.into_iter().chain(links).collect()
+    storage
+        .into_iter()
+        .flat_map(|storage| storage.metadata_kinds())
+        .collect()
 }

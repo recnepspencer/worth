@@ -81,13 +81,15 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
             branch: WorthQueryProductBranch,
             owner: EntityId,
             unrelated: EntityId,
+            directory: &std::path::Path,
             request: &WorthQueryRequestScope,
         ) -> Result<
             Result<Vec<Result<(), TransactionCommitError>>, TransactionCommitError>,
             WorthQueryAdvancementDenial,
         > {
-            self.inner
-                .probe_cold_current_ownership_pairing_for_test(branch, owner, unrelated, request)
+            self.inner.probe_cold_current_ownership_pairing_for_test(
+                branch, owner, unrelated, directory, request,
+            )
         }
     }
 }

@@ -2,7 +2,6 @@
 use worth_foundational::facade::{
     AuthoritativeRecordAspectState, ContractValidatedAspectValueView,
 };
-use worth_relational_contracts::internal_port::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 use super::codec_retirement_closure::{
