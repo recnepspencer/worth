@@ -3,20 +3,6 @@ use super::*;
 impl<Schema: ApplicationSchemaComposition, Program>
     PreparedHomeProgramTransitionTarget<Schema, Program>
 {
-    /// D16's present handoff is Relational-only. Reject future Signal programme
-    /// migration before publishing an intent or changing the descriptor binding.
-    pub fn require_relational_programme_transition(
-        &self,
-    ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-        if !self._pending._state.pending.producers.is_empty()
-            || !self._pending._state.pending.conditionals.is_empty()
-        {
-            return Err(super::author_source::denied(
-                "authored Signal programme migration requires its later migration phase",
-            ));
-        }
-        Ok(())
-    }
     pub fn prepare_home_program_bridge(
         &self,
         incumbent: &worth_runtime_bridge::facade::RuntimeBridge,
@@ -26,6 +12,35 @@ impl<Schema: ApplicationSchemaComposition, Program>
             incumbent,
             &self._pending._state.installed,
             &self._pending._layout,
+        )
+    }
+}
+impl<Schema: ApplicationSchemaComposition, Program>
+    PreparedHomeTransitionSignalProgram<Schema, Program>
+{
+    pub fn validate_runtime_authored_preservation(
+        &self,
+        incumbent: &worth_runtime_bridge::facade::BridgeReadmittedAuthoredAssembly,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<(), worth_runtime_bridge::facade::BridgeAuthoredPreservationDenial> {
+        self.bindings
+            .validate_runtime_authored_preservation(incumbent, execution)
+    }
+
+    pub fn prepare_authored_programme_handoff(
+        &mut self,
+        incumbent: &worth_runtime_bridge::facade::BridgeReadmittedAuthoredAssembly,
+        target: &worth_runtime_world::facade::ProductBranchObservation,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        worth_runtime_bridge::facade::BridgePreparedAuthoredProgrammeHandoff,
+        worth_runtime_bridge::facade::BridgeAuthoredProgrammeHandoffDenial,
+    > {
+        incumbent.prepare_authored_programme_handoff(
+            &self.builder,
+            &mut self.bindings,
+            target.basis().signal_basis(),
+            execution,
         )
     }
 }

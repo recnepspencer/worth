@@ -31,9 +31,10 @@ pub fn retain_home_invariant_projection<Schema: ApplicationSchemaComposition, Pr
 }
 mod transition;
 pub use transition::{
-    PreparedHomeProgramTransitionTarget, QueryHomeProgramTransitionSourceDenial,
-    QueryHomeTransitionPreparationDenial, QueryHomeTransitionPreparationRefused,
-    QueryHomeTransitionPromotionRefused, QueryHomeWorkflowDispositionDenial,
+    PreparedHomeProgramTransitionTarget, PreparedHomeTransitionSignalProgram,
+    QueryHomeProgramTransitionSourceDenial, QueryHomeTransitionPreparationDenial,
+    QueryHomeTransitionPreparationRefused, QueryHomeTransitionPromotionRefused,
+    QueryHomeTransitionSignalPreparationRefused, QueryHomeWorkflowDispositionDenial,
     WorthQueryHomeProgramTransitionBodyDenial, WorthQueryHomeProgramTransitionReadSource,
     WorthQueryHomeProgramTransitionTarget,
 };

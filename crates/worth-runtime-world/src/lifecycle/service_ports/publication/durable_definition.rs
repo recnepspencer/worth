@@ -1,12 +1,13 @@
 //! Conditional definitions consume their original durable WithSignal preparation.
 use super::*;
 use crate::publication::{
-    AuthoredConditionalDefinitionAttemptCustody,
-    RuntimeWorldConditionalDefinitionPublicationOutcome as Outcome,
+    AuthoredSignalAttemptCustody, RuntimeWorldConditionalDefinitionPublicationOutcome as Outcome,
     RuntimeWorldUnpublishedConditionalDefinition, WorldDurablePublicationOutcome,
     WorldPreparedPublicationWithSignal,
 };
-use worth_runtime_bridge::facade::BridgePreparedAuthoredDefinitionPublication;
+use worth_runtime_bridge::facade::{
+    BridgePreparedAuthoredDefinitionPublication, BridgePreparedAuthoredSignalLeg,
+};
 
 impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
     pub fn publish_durable_bridge_conditional_definition(
@@ -64,8 +65,23 @@ impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
     pub fn execute_durable_authored_conditional_definition(
         &self,
         execution: worth_execution::ExecutionRequest<'_, '_>,
-        mut prepared: WorldPreparedPublicationWithSignal,
+        prepared: WorldPreparedPublicationWithSignal,
         definition: BridgePreparedAuthoredDefinitionPublication,
+        cancellation: &RuntimeWorldCancellationToken,
+    ) -> WorldDurablePublicationOutcome {
+        self.execute_durable_authored_signal_leg(
+            execution,
+            prepared,
+            BridgePreparedAuthoredSignalLeg::Definition(definition),
+            cancellation,
+        )
+    }
+
+    pub fn execute_durable_authored_signal_leg(
+        &self,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        mut prepared: WorldPreparedPublicationWithSignal,
+        definition: BridgePreparedAuthoredSignalLeg,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> WorldDurablePublicationOutcome {
         if !definition.admits_signal_basis(prepared.expected_head().basis().signal_basis()) {
@@ -116,8 +132,12 @@ impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
                     custody: prepared.cancel(),
                 };
             }
+            owner
+                .state
+                .operation_control
+                .planned_signal_leg_committed_for_test();
         }
-        let original = AuthoredConditionalDefinitionAttemptCustody::new(definition);
+        let original = AuthoredSignalAttemptCustody::new(definition);
         let custody = prepared.prepared.reserve_conditional_definition_custody();
         custody.retain_authored(Arc::clone(&original));
         let outcome = owner.execute_authored_conditional_definition_with_signal(

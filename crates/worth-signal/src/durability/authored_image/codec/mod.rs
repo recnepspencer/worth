@@ -50,13 +50,7 @@ pub(crate) fn write_definition(
     let dependencies = declared_dependencies
         .as_ref()
         .map_or(&[][..], |value| value.as_slice());
-    out.count(dependencies.len())?;
-    for edge in dependencies {
-        out.node(out.scope_node(edge.source()))?;
-        out.byte(edge.aspect().index() as u8)?;
-        out.scope(edge.scope_ref())?;
-    }
-    Ok(())
+    out.write_dependencies(dependencies)
 }
 
 pub(super) fn validate(

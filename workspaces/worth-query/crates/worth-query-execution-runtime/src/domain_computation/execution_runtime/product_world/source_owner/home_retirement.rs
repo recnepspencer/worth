@@ -58,7 +58,7 @@ impl WorthQueryRelationalSourceOwner {
             head_slot: None,
             head: None,
             retired_head: None,
-            subscription: Some(canonical_subscription),
+            subscription: canonical_subscription.get().cloned(),
             retired_subscription: None,
             retired_runtime: None,
             retired_source: None,

@@ -1,11 +1,12 @@
 //! The framework updates the actual existing activation record, never a replacement.
 use super::*;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_relational::facade::transactions::{
     AspectFieldPatch, EntityMutationIntent, MutationIntent, UpdateEntityFieldsIntent,
     WorkerIntentBatch,
 };
 impl<Schema: ApplicationSchemaComposition, Program>
-    PreparedHomeProgramTransitionTarget<Schema, Program>
+    PreparedHomeTransitionSignalProgram<Schema, Program>
 {
     pub fn bind_home_program_transition_activation<
         Before: ApplicationSchemaComposition,
@@ -38,14 +39,16 @@ impl<Schema: ApplicationSchemaComposition, Program>
                 ))
             }
         }
-        self._pending
-            ._state
+        self.program
+            .state
             .activation
             .publish(identity)
             .map_err(|_| author_source::denied("B activation is already bound"))?;
         let locator = &self
-            ._pending
-            ._layout
+            .program
+            .bootstrap
+            .graph
+            .layout_ref()
             .program_activation()
             .program_revision_locator;
         let locator = worth_relational::facade::transactions::planned_aspect_field_locator(
@@ -58,7 +61,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
                     entity_id: identity,
                     fields: AspectFieldPatch::from_locator(
                         locator,
-                        program_revision_rendering(&self._pending._state.support.initial_revision),
+                        program_revision_rendering(&self.program.state.support.initial_revision),
                     )
                     .into(),
                 }),

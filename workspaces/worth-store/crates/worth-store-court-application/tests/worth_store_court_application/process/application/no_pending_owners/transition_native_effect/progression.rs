@@ -108,6 +108,7 @@ impl CurrentOriginal {
                 self.grant.original(),
                 self.grant.admission(),
                 self.claim.take().unwrap(),
+                &mut None,
                 &cancellation.token(),
                 None,
             )

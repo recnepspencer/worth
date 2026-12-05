@@ -6,10 +6,12 @@ use worth_runtime_bridge::facade::{
     BridgeConditionalRuntimeBuilder, BridgeReadmittedAuthoredAssembly,
 };
 pub struct PreparedHomeSignalProgram<Schema: ApplicationSchemaComposition, Program> {
-    pub(super) prepared: Box<HomeServingProgramPreparation<Schema, Program>>,
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) prepared:
+        Box<HomeServingProgramPreparation<Schema, Program>>,
 }
 pub struct PreparedExistingHomeSignalProgram<Schema: ApplicationSchemaComposition, Program> {
-    pub(super) prepared: Box<HomeServingProgramPreparation<Schema, Program>>,
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) prepared:
+        Box<HomeServingProgramPreparation<Schema, Program>>,
 }
 impl<Schema: ApplicationSchemaComposition, Program> ReadmittedHomeNativeMeaning<Schema, Program> {
     pub fn prepare_home_signal_program(
@@ -168,6 +170,7 @@ fn attach<Schema: ApplicationSchemaComposition, Program>(
         definition_routes,
         operations,
         metadata_readmission_authority,
+        source_scope_ownership: _,
     } = *prepared;
     Ok(assembly::HomeQueryPreparation {state,bootstrap,services,producers,conditionals,producer_routes,readiness_routes,definition_routes,operations,bridge:crate::domain_computation::primary_graph::managed_bridge::WorthQueryInstalledApplicationBridge::attach_authored_home_bridge(assembly),metadata_readmission_authority})
 }
@@ -212,7 +215,10 @@ impl<Schema: ApplicationSchemaComposition, Program>
     ) {
         (
             self.prepared.bootstrap.graph.layout_ref(),
-            self.prepared.bootstrap.installed_native_receipt(),
+            self.prepared
+                .bootstrap
+                .native_installation_receipt()
+                .expect("a predecessor has an admitted Native installation"),
         )
     }
     /// The managed-view registry A's active publication companion consults.

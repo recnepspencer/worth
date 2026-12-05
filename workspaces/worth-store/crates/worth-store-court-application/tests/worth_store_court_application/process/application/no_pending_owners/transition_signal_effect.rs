@@ -10,22 +10,33 @@ use worth_foundational::facade::{
     HomeProgramTransitionPlanDigest, HomeProgramTransitionStepAssociation,
 };
 use worth_relational::facade::{
-    indexes::DerivedIndexMaintenanceBudget,
-    mvcc::{RelationalCallerAssociation, RelationalTransactionIntent},
-    runtime::{
-        home_program_transition_body_digest, PreparedRelationalHomeProgramContracts,
-        RelationalHomeProgramStepContracts,
-    },
+    mvcc::RelationalTransactionIntent,
+    runtime::{home_program_transition_body_digest, PreparedRelationalHomeProgramContracts},
+};
+use worth_runtime_bridge::facade::{
+    BridgeDurableDefinitionPublicationDenial, BridgePreparedAuthoredSignalLeg,
 };
 use worth_runtime_world::facade::*;
 use worth_store_testkit_application_oracle::world_home::{
     open_with_authored_conditional, WorldHomeFixture,
 };
 
+mod open_only;
+mod programme;
+mod target;
+mod trace;
+use target::{interrupt_target, OriginalIdentity};
+
 #[derive(Clone, Copy)]
 enum InterruptedAfter {
+    SignalPlan,
     Native,
     Signal,
+}
+
+#[test]
+fn transition_with_a_recorded_signal_plan_resumes_without_reissuing_the_original() {
+    recover_from_cut(InterruptedAfter::SignalPlan);
 }
 
 #[test]
@@ -52,6 +63,7 @@ fn recover_from_cut(cut: InterruptedAfter) {
     .unwrap();
     let root = fixture.bootstrap_root(&request);
     let before = root.product_branch();
+    let predecessor = trace::Predecessor::observe(&fixture, before);
     let expected = fixture.evaluate_authored_conditional(&request, before);
     assert_eq!(expected, 2);
     let (overlay, predecessor_key) = fixture.authored_conditional_overlay(before);
@@ -64,7 +76,7 @@ fn recover_from_cut(cut: InterruptedAfter) {
         )
         .unwrap();
     drop(root);
-    let generation = fixture.authored_signal_generation();
+    let generation = predecessor.signal_generation;
     close(fixture.home, &request);
 
     let open = || {
@@ -75,7 +87,14 @@ fn recover_from_cut(cut: InterruptedAfter) {
         .unwrap()
     };
     let mut fixture = open();
-    let attempt = interrupt_target(&mut fixture, &request, cut);
+    let definition = fixture.prepare_authored_conditional_change(&request, 7);
+    let identity = interrupt_target(
+        &mut fixture,
+        &request,
+        cut,
+        worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg::Definition(definition),
+    );
+    let interrupted_incarnation = fixture.home.incarnation();
     let selected = fixture
         .home
         .world()
@@ -86,11 +105,29 @@ fn recover_from_cut(cut: InterruptedAfter) {
     drop((selected, fixture));
 
     let fixture = open();
+    assert_ne!(fixture.home.incarnation(), interrupted_incarnation);
+    let claim = recovered_original(&fixture);
+    assert_eq!(claim.attempt_identity().ordinal(), identity.attempt);
+    assert_eq!(claim.reserved_commit_identity().ordinal(), identity.commit);
+    let cold = predecessor.cold_cut(&fixture, &claim);
     assert_eq!(
         fixture.authored_signal_generation(),
         generation + u64::from(matches!(cut, InterruptedAfter::Signal)),
     );
-    let commit = continue_original(&fixture, &request, attempt);
+    let fixture = if matches!(cut, InterruptedAfter::SignalPlan) {
+        drop(claim);
+        open_only::refuse_changed_plan(fixture, &request, identity);
+        let mut fixture = open();
+        assert_eq!(fixture.authored_signal_generation(), generation);
+        open_only::resume(&mut fixture, &request, identity);
+        fixture
+    } else {
+        assert_eq!(
+            continue_original(&fixture, &request, claim, None, None),
+            identity.commit
+        );
+        fixture
+    };
     assert_eq!(fixture.authored_signal_generation(), generation + 1);
     close(fixture.home, &request);
 
@@ -102,9 +139,20 @@ fn recover_from_cut(cut: InterruptedAfter) {
         .observation_port()
         .observe_root_product_branch()
         .unwrap();
-    assert_eq!(selected.selected_commit().ordinal(), commit);
-    assert_eq!(selected.publication_attempt().unwrap().ordinal(), attempt);
+    assert_eq!(selected.selected_commit().ordinal(), identity.commit);
+    assert_eq!(
+        selected.publication_attempt().unwrap().ordinal(),
+        identity.attempt
+    );
     assert_eq!(selected.reference_generation().get(), 1);
+    predecessor.record(
+        "WORTH_SIGNAL_TRANSITION_ITF_DIR",
+        cut,
+        cold,
+        &fixture,
+        &selected,
+        None,
+    );
     let fresh = fixture.evaluate_authored_conditional(&request, &selected);
     assert_eq!(fresh, 7);
     let (overlay, successor_key) = fixture.authored_conditional_overlay(&selected);
@@ -173,138 +221,29 @@ fn recover_from_cut(cut: InterruptedAfter) {
     close(fixture.home, &request);
 }
 
-fn interrupt_target(
-    fixture: &mut WorldHomeFixture,
-    request: &ExecutionRequest<'_, '_>,
-    cut: InterruptedAfter,
-) -> u64 {
-    let contracts = target_contracts(fixture, request);
-    let source = original::commit_intent_with_body_roster(
-        fixture,
-        &contracts,
-        request,
-        &[target_body_digest(request)],
-    );
-    let mut grant = fixture
-        .home
-        .admit_home_program_transition_step(0, &source, request)
-        .unwrap();
-    let reservation = grant.take_reservation().unwrap();
-    let cancellation = RuntimeWorldCancellationSource::new();
-    let port = fixture.home.world().publication_port();
-    let change = target_change();
-    let pending = port
-        .prepare_home_transition_step(
-            request,
-            source.clone(),
-            fixture.admit_initial_program_source(&source),
-            CompositeComponentIntent::relational_and_signal(change),
-            grant.plan(),
-            grant.original(),
-            reservation,
-            grant.admission(),
-            &cancellation.token(),
-            None,
-        )
-        .unwrap();
-    let mut outcome = pending.advance(request);
-    let opened = loop {
-        request.consult().unwrap();
-        match outcome {
-            WorldOpenAttemptOutcome::Opened(opened) => break opened,
-            WorldOpenAttemptOutcome::Pending(pending) => outcome = pending.advance(request),
-            other => panic!("the mixed transition open must commit: {other:?}"),
-        }
-    };
-    let attempt = opened.attempt_identity().ordinal();
-    let native = fixture.home.relational().runtime();
-    let association =
-        RelationalCallerAssociation::from_bytes(opened.caller_association_bytes()).unwrap();
-    let mut transaction = native
-        .begin_home_program_step(
-            request,
-            source.basis().relational_basis(),
-            RelationalHomeProgramStepContracts::Target {
-                contracts: &contracts,
-                transition: Some((proposed(), None)),
-            },
-            grant.plan(),
-            HomeProgramTransitionStepAssociation::from_recorded(grant.plan().identity(), 0),
-            grant.original(),
-            &association,
-            grant.admission(),
-            DerivedIndexMaintenanceBudget {
-                maximum_work_units: None,
-                maximum_cold_record_slots: None,
-                maximum_derived_rows: None,
-            },
-        )
-        .unwrap();
-    transaction
-        .push_batch(crate::batches::create(0), request.allocation_policy())
-        .unwrap();
-    let proposal = transaction.validate(request, native).unwrap();
-    let prepared = opened
-        .prepare_signal(native, request, Some(proposal))
-        .unwrap();
-    let definition = fixture.prepare_authored_conditional_change(request, 7);
-    let token = cancellation.token();
-    let control = port.world_operation_control_for_test().unwrap();
-    let publish = move || {
-        let mut outcome = port.execute_durable_authored_conditional_definition(
-            *request, prepared, definition, &token,
-        );
-        while let WorldDurablePublicationOutcome::Pending(pending) = outcome {
-            outcome = pending.advance(request);
-        }
-        outcome
-    };
-    let outcome = std::thread::scope(|scope| {
-        let timeout = Duration::from_secs(30);
-        if matches!(cut, InterruptedAfter::Signal) {
-            let pause = control.pause_before_product_compare_for_test(NonZeroUsize::MIN);
-            let publishing = scope.spawn(publish);
-            assert!(pause.wait_until_reached(timeout));
-            cancellation.cancel();
-            pause.release();
-            publishing.join().unwrap()
-        } else {
-            let pause = fixture.pause_before_authored_signal_write();
-            let publishing = scope.spawn(publish);
-            assert!(pause.wait_until_reached(timeout));
-            cancellation.cancel();
-            pause.release();
-            publishing.join().unwrap()
-        }
-    });
-    assert!(
-        matches!(
-            outcome,
-            WorldDurablePublicationOutcome::ProductUnpublished(_)
-                | WorldDurablePublicationOutcome::RecoveryRequired { .. }
-        ),
-        "{outcome:?}"
-    );
-    attempt
-}
-
-fn continue_original(
-    fixture: &WorldHomeFixture,
-    request: &ExecutionRequest<'_, '_>,
-    attempt: u64,
-) -> u64 {
-    let contracts = target_contracts(fixture, request);
+fn recovered_original(fixture: &WorldHomeFixture) -> WorldRecoveredUnpublishedEffects {
     let world = fixture.home.world();
     let page = world
         .inspection_port()
         .recovery_page(None, NonZeroUsize::MIN)
         .unwrap();
     assert_eq!(page.rows().len(), 1);
-    let recovery = world.recovery_port();
-    let mut claim = recovery
+    world
+        .recovery_port()
         .inspect_recovered_effects(page.rows()[0].handle())
-        .unwrap();
-    assert_eq!(claim.attempt_identity().ordinal(), attempt);
+        .unwrap()
+}
+
+fn continue_original(
+    fixture: &WorldHomeFixture,
+    request: &ExecutionRequest<'_, '_>,
+    mut claim: WorldRecoveredUnpublishedEffects,
+    mut staged: Option<BridgePreparedAuthoredSignalLeg>,
+    mut mismatched: Option<BridgePreparedAuthoredSignalLeg>,
+) -> u64 {
+    let contracts = target_contracts(fixture, request);
+    let port = fixture.home.world().publication_port();
+    let attempt = claim.attempt_identity().ordinal();
     let native = claim
         .native_receipt()
         .expect("the first owner already committed");
@@ -322,28 +261,67 @@ fn continue_original(
         )
         .unwrap();
     let cancellation = RuntimeWorldCancellationSource::new();
-    let port = world.publication_port();
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let publication = loop {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the same original must finish"
-        );
-        match port.continue_home_transition_effect(
+    let continue_effect = |claim, staged: &mut Option<_>| {
+        port.continue_home_transition_effect(
             request,
             grant.plan(),
             HomeProgramTransitionStepAssociation::from_recorded(grant.plan().identity(), 0),
             grant.original(),
             grant.admission(),
             claim,
+            staged,
             &cancellation.token(),
             None,
-        ) {
+        )
+    };
+    if mismatched.is_some() {
+        let signal = fixture.authored_signal_generation();
+        let world = fixture.home.world().observation_port();
+        let predecessor = world.observe_root_product_branch().unwrap();
+        claim = match continue_effect(claim, &mut mismatched) {
+            WorldHomeTransitionEffectOutcome::Refused {
+                cause:
+                    WorldHomeTransitionEffectDenial::SignalContinuation(
+                        WorldRecoveredContinuationDenial::SignalLeg(WorldSignalLegDenial::Bridge(
+                            cause,
+                        )),
+                    ),
+                custody,
+            } if matches!(
+                *cause,
+                BridgeDurableDefinitionPublicationDenial::PlannedLegChanged
+            ) =>
+            {
+                custody
+            }
+            other => panic!("the differing prepared leg must refuse: {other:?}"),
+        };
+        assert!(mismatched.is_some());
+        assert_eq!(fixture.authored_signal_generation(), signal);
+        assert_eq!(
+            world
+                .observe_root_product_branch()
+                .unwrap()
+                .selected_commit(),
+            predecessor.selected_commit(),
+        );
+    }
+    let publication = loop {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the same original must finish"
+        );
+        match continue_effect(claim, &mut staged) {
             WorldHomeTransitionEffectOutcome::Continued(publication) => break publication,
             WorldHomeTransitionEffectOutcome::Pending(pending) => claim = pending,
             other => panic!("the authorized original must continue: {other:?}"),
         }
     };
+    assert!(
+        staged.is_none(),
+        "the original must consume the admitted staging"
+    );
     assert_eq!(publication.native_receipt(), &native);
     assert_eq!(publication.attempt_identity().ordinal(), attempt);
     assert_eq!(publication.after().selected_commit().ordinal(), commit);

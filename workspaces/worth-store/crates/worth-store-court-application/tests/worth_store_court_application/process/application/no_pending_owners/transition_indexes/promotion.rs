@@ -1,6 +1,7 @@
 //! The same real Home promotes only after its original positioned publication.
 use super::target;
 mod installation;
+mod overlays;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
     HomeProgramTransitionPlanDigest, HomeProgramTransitionStepAssociation,
@@ -16,12 +17,11 @@ use worth_store_application::{
 };
 
 #[test]
-fn home_binding_promotes_the_original_receiver_only_after_all_actual_steps() {
+fn promotion_waits_for_original_steps_and_reopens_with_successor_overlay_pages() {
     let request = crate::workload::serial_request();
     let execution = ExecutionRequest::serial(&request);
     let directory = tempfile::tempdir().unwrap();
-    let mut fixture =
-        super::super::transition_opening::open_transition(directory.path(), &execution);
+    let (mut fixture, overlays) = overlays::open_transition(directory.path(), &execution);
     let source = fixture
         .home
         .world()
@@ -312,16 +312,11 @@ fn home_binding_promotes_the_original_receiver_only_after_all_actual_steps() {
         .runtime()
         .history()
         .historical_latest_commit();
+    overlays.move_predecessor_page_to_successor_root(&fixture, directory.path(), &execution);
     drop((source, current, grant, receipt));
     super::super::close(fixture.home, &execution);
-    let definition = crate::workload::runtime_builder(crate::schema_transition::SOURCE)
-        .schema_registry(target::registry())
-        .resolve();
-    let request = worth_store_application::ApplicationHomeRequest::new(directory.path().into(), definition,
-        worth_query_testkit_installation::facade::installation::application_home_binding::admitted_transition_successor_binding(),
-        worth_foundational::facade::ApplicationBuildIdentity::parse("11111111-1111-4111-8111-111111111111").unwrap());
-    let reopened = worth_store_testkit_application_oracle::world_home::open(request, &execution)
-        .unwrap_or_else(|cause| panic!("ordinary B reopen uses the original Home: {cause:?}"));
+    let reopened = overlays::reopen_successor(directory.path(), &execution);
+    overlays.replace_stale_page_after_reopen(&reopened, &execution);
     assert_eq!(reopened.home.binding(), &installed_binding);
     installation::reopened(&reopened.home, installation);
     assert_eq!(
@@ -392,6 +387,9 @@ fn home_binding_promotes_the_original_receiver_only_after_all_actual_steps() {
         })
         .into_no_pending_home();
     super::super::close(home, &execution);
+    let reopened = overlays::reopen_successor(directory.path(), &execution);
+    overlays.verify_after_reopen(&reopened, &execution);
+    super::super::close(reopened.home, &execution);
     // Prepared contract meaning itself carries no live Home/Native Source port.
     drop(contracts);
 }

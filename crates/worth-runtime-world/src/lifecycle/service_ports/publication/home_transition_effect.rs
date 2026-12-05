@@ -35,6 +35,7 @@ where
             worth_relational::facade::branch::RelationalBranchBasisAdmissionIdentity,
         >,
         claim: crate::recovery::WorldRecoveredUnpublishedEffects,
+        staged_signal: &mut Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
         cancellation: &RuntimeWorldCancellationToken,
         deadline: Option<RuntimeWorldInstant>,
     ) -> Outcome {
@@ -46,6 +47,7 @@ where
                 original,
                 admission,
                 claim,
+                staged_signal,
                 cancellation,
                 deadline,
             ),

@@ -40,7 +40,7 @@ impl BridgeReadmittedAuthoredAssembly {
         {
             return Err(D::IdentityOrCorrespondenceChanged);
         }
-        let program = Arc::clone(&self.program);
+        let program = self.program();
         let retention = Arc::clone(&serving.retention);
         serving.posture = BranchPosture::Preparing {
             node: predecessor.signal_node(),

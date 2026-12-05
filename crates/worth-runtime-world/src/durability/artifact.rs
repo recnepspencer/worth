@@ -92,7 +92,7 @@ impl WorldOpenComponentIntent {
 pub(crate) struct WorldPlannedSignalLegRecord {
     pub(crate) association: CompositeAttemptAssociation,
     pub(crate) custody: DurableProductUnpublishedOwnerEffectsIdentity,
-    pub(crate) leg: worth_runtime_bridge::facade::BridgePlannedDefinitionLeg,
+    pub(crate) leg: worth_runtime_bridge::facade::BridgePlannedSignalLeg,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct WorldRelationalEvidence {

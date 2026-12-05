@@ -33,7 +33,16 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
         }
         let producers = self.producers.as_ref().expect("same sealed producer batch");
         let layout = bootstrap.graph.retain_layout();
-        crate::domain_computation::primary_graph::application_installation::source_scope_ownership::seal(&layout, bootstrap.graph.application_publication_mut(), producers).map_err(D::PrimaryGraph)?;
+        let ownership = crate::domain_computation::primary_graph::application_installation::source_scope_ownership::PreparedSourceScopeOwnership::compile(&layout, producers)
+            .map_err(D::PrimaryGraph)?;
+        if bootstrap.native_installation_receipt().is_some() {
+            let mut publication = bootstrap.graph.take_installation_application_publication();
+            let bound = ownership.bind(&mut publication);
+            bootstrap.graph.set_application_publication(publication);
+            bound.map_err(D::PrimaryGraph)?;
+        } else {
+            self.source_scope_ownership = Some(ownership);
+        }
         let RuntimeMeaning {
             runtime,
             authority,
@@ -96,7 +105,9 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
         self.core.clock = Some(authorization_clock);
         Ok(())
     }
-    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_temporal_bindings(&mut self) -> Result<(), D> {
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_temporal_bindings(
+        &mut self,
+    ) -> Result<(), D> {
         let meaning = self
             .meaning
             .as_ref()

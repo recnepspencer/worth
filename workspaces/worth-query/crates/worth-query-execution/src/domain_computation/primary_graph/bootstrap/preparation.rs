@@ -117,7 +117,7 @@ impl WorthQueryExecutionInstallationAuthority {
                 recovered_publication: None,
                 recovered_relational_authority: None,
                 recovered_checkpoint_restore_work: None,
-                invariant_installation_receipt,
+                invariant_installation_receipt: Some(invariant_installation_receipt),
                 expected_invariant_inventory_digest,
                 typed_rows: Default::default(),
                 source_initializer,

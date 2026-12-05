@@ -102,6 +102,8 @@ pub(in crate::conditional_execution) struct Program {
     pub(in crate::conditional_execution) bridge: RuntimeBridge,
     pub(in crate::conditional_execution) installation:
         worth_proof::BridgeProgramInstallationBinding,
+    pub(in crate::conditional_execution) _async_memory:
+        Option<worth_execution::ExecutionMemoryReservation>,
     pub(in crate::conditional_execution) _memory:
         Option<worth_execution::ExecutionMemoryReservation>,
 }
@@ -129,6 +131,7 @@ impl Program {
             async_definitions,
             conditional_evaluation_budget,
             _memory: memory,
+            _async_memory: None,
         }))
     }
 }

@@ -22,6 +22,7 @@ where
             &crate::durability::SignalDurableConditionalDefinitionChange,
             super::super::conditional_execution::SignalConditionalInstallationCustody,
         )>,
+        programme: Option<Box<crate::durability::SignalProgrammeInstallation<T>>>,
         apply: F,
     ) -> Result<Result<SignalPreparedDurableAdvance<Dm, I, T>, D>, SignalCanonicalCallerUnwind>
     where
@@ -34,7 +35,15 @@ where
             ))),
             Err(denial) => return Ok(Err(D::Frame(denial))),
         };
-        let mut candidate = self.state.stage_durable_successor();
+        let mut candidate = match programme {
+            Some(programme) if programme.source == predecessor => {
+                self.state.stage_programme_successor(*programme)
+            }
+            Some(_) => return Ok(Err(D::Source(
+                super::super::durable_source_port::SignalDurableSourceDenial::DescriptorMismatch,
+            ))),
+            None => self.state.stage_durable_successor(),
+        };
         candidate
             .graph_mut()
             .install_recorded_node_issuance(recorded_nodes);

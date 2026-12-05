@@ -7,14 +7,14 @@ use super::super::{
 use worth_query_declaration::facade::{application_program::*, application_schema::*};
 use worth_query_execution::facade::{
     application_contribution::WorthQueryBootstrapAdvancementPhase,
-    application_home_integration::ReadmittedExistingHomeNativeMeaning,
+    application_home_integration::PreparedExistingHomeSignalProgram,
     application_installation::WorthQueryApplicationProgramRoots,
 };
 use worth_store_application::ApplicationHomeOpeningObservation;
 pub(super) struct BoundHomeProgramTransition<B: ApplicationSchemaComposition, BP> {
-    pub(super) after: ReadmittedExistingHomeNativeMeaning<B, BP>,
+    pub(super) after: PreparedExistingHomeSignalProgram<B, BP>,
     pub(super) home: DirectoryHome,
-    pub(super) bridge: worth_runtime_bridge::facade::RuntimeBridge,
+    pub(super) signal_handoff: worth_runtime_bridge::facade::BridgePreparedAuthoredProgrammeHandoff,
 }
 impl<B, BP> BoundHomeProgramTransition<B, BP>
 where
@@ -32,43 +32,21 @@ where
         let Self {
             after,
             mut home,
-            bridge,
+            signal_handoff,
         } = self;
-        let (source, _, _) = match home.query_composition_parts() {
-            Ok(parts) => parts,
-            Err(cause) => {
-                return Err(OldRefused::from_phase(OldPhase::TransitionComposition {
-                    query: after,
-                    home,
-                    cause,
-                }))
-            }
-        };
-        let (after, builder, bindings) =
-            match after.prepare_existing_home_signal_program(phase, source, bridge) {
-                Ok(parts) => parts,
-                Err(query) => {
+        let conditional =
+            match home.handoff_query_programme(signal_handoff, &phase.execution_request()) {
+                Ok(conditional) => conditional,
+                Err(handoff) => {
                     return Err(OldRefused::from_phase(
-                        OldPhase::TransitionSignalProgramPreparation {
+                        OldPhase::TransitionProgrammeHandoff {
+                            query: after,
                             home,
-                            query: Box::new(query),
+                            handoff,
                         },
                     ))
                 }
             };
-        let conditional = match home.handoff_query_programme(builder, &phase.execution_request()) {
-            Ok(conditional) => conditional,
-            Err(handoff) => {
-                return Err(OldRefused::from_phase(
-                    OldPhase::TransitionProgrammeHandoff {
-                        query: after,
-                        home,
-                        handoff,
-                        _bindings: bindings,
-                    },
-                ))
-            }
-        };
         let after = match after.attach_existing_home_authored_signal(conditional) {
             Ok(after) => after,
             Err(query) => {
@@ -78,7 +56,6 @@ where
                 }))
             }
         };
-        drop(bindings);
         let (query, home) =
             opening::existing::attach_world(phase, home, after, serving.checkpoint_limits)?;
         opening::service::finish_service(

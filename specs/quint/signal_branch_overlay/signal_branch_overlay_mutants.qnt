@@ -37,3 +37,27 @@ module MissingBranchBasis {
 module MissingPageSchemaVersion {
   import signal_branch_overlay(MUTANT = 10).* from "./signal_branch_overlay"
 }
+
+module RepeatedSignalTransitionEffect {
+  import mixed_signal_transition(MUTANT = 1).* from "./signal_branch_overlay"
+}
+
+module WorldSelectsBeforeSignal {
+  import mixed_signal_transition(MUTANT = 2).* from "./signal_branch_overlay"
+}
+
+module IncompatibleDefinitionPermitsProgramEffects {
+  import preserved_signal_home(MUTANT = 1).* from "./signal_branch_overlay"
+}
+
+module MixedSignalKeepsPredecessorTopology {
+  import mixed_signal_transition(MUTANT = 3).* from "./signal_branch_overlay"
+}
+
+module MixedSignalReissuesExistingDeclaration {
+  import mixed_signal_transition(MUTANT = 4).* from "./signal_branch_overlay"
+}
+
+module MixedSignalAcceptsDifferentStaging {
+  import mixed_signal_transition(MUTANT = 5).* from "./signal_branch_overlay"
+}

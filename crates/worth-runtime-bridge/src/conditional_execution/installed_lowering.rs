@@ -117,7 +117,9 @@ impl BridgeInstalledConditionalLowering {
         self.signal_port.get().cloned()
     }
 
-    pub(super) fn signal_contract(&self) -> &InstalledSignalConditionalContract {
+    pub(in crate::conditional_execution) fn signal_contract(
+        &self,
+    ) -> &InstalledSignalConditionalContract {
         self.signal_contract
             .get()
             .expect("an installed lowering retains its Signal contract")
@@ -175,7 +177,9 @@ impl BridgeInstalledConditionalLowering {
     /// A managed-source dependency is bound separately for each intent.
     pub fn fixed_input_records(
         &self,
-    ) -> impl Iterator<Item = crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts> + '_ {
+    ) -> impl Iterator<
+        Item = crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts,
+    > + '_ {
         self.semantic_dependencies()
             .map(|dependency| {
                 [

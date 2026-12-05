@@ -91,6 +91,11 @@ impl PreparedRelationalHomeProgramContracts {
         Ok(self)
     }
 
+    /// Receiver identity of the compiled catalog. Describes attachment scope only.
+    pub fn runtime_instance_id(&self) -> u64 {
+        self.meaning.runtime
+    }
+
     pub fn catalog_digest(&self) -> HomeProgramTransitionCatalogDigest {
         self.meaning.digest
     }

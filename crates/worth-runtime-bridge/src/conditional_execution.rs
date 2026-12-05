@@ -6,10 +6,11 @@ pub use authored_section::{
     BridgeAuthoredInstallationBindings, BridgeAuthoredReadmissionDenial, BridgeAuthoredSection,
     BridgeAuthoredSectionDenial, BridgeDurableDefinitionCompletion,
     BridgeDurableDefinitionCompletionDenial, BridgeDurableDefinitionPublicationDenial,
-    BridgeDurableForkPublicationDenial, BridgePlannedDefinitionLeg,
-    BridgePreparedAuthoredDefinitionPublication, BridgeReadmittedAuthoredAssembly,
-    BRIDGE_AUTHORED_SECTION_PROTOCOL, BRIDGE_AUTHORED_SECTION_VERSION,
-    BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
+    BridgeDurableForkPublicationDenial, BridgePlannedDefinitionLeg, BridgePlannedProgrammeLeg,
+    BridgePlannedSignalLeg, BridgePreparedAuthoredDefinitionPublication,
+    BridgePreparedAuthoredSignalLeg, BridgePreparedProgrammePublication,
+    BridgeReadmittedAuthoredAssembly, BRIDGE_AUTHORED_SECTION_PROTOCOL,
+    BRIDGE_AUTHORED_SECTION_VERSION, BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
 };
 mod authored_declaration;
 mod authored_provider;
@@ -122,10 +123,11 @@ pub use lowering_authority::{
 };
 pub use managed_time::{
     BridgeManagedClockAcceptedObservation, BridgeManagedClockBinding, BridgeManagedClockClosure,
-    BridgeManagedClockInstallationParts, BridgeManagedClockObservationOutcome, BridgeManagedClockWake,
-    BridgeManagedClockObservationParts, BridgeManagedDueWake, BridgeManagedDueWakeBatch,
-    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
-    BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter, BridgeManagedTemporalDenial,
+    BridgeManagedClockInstallationParts, BridgeManagedClockObservationOutcome,
+    BridgeManagedClockObservationParts, BridgeManagedClockWake, BridgeManagedDueWake,
+    BridgeManagedDueWakeBatch, BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter,
+    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial,
+    BridgeManagedSignalSubscriptionOptions, BridgeManagedTemporalDenial,
     BridgeManagedTemporalDenialKind, BridgeManagedTemporalIntentIdentity,
     BridgeManagedTemporalIntentLifecycle, BridgeManagedTemporalIntentReconciliation,
     BridgeManagedTemporalIntentReconciliationParts, BridgeTemporalCondition,
@@ -168,7 +170,10 @@ pub use retained_decision::{
     BridgeConditionalDecisionReentryRequest, BridgeRetainedConditionalDecisionSeed,
 };
 pub use retention::BridgeConditionalRetentionObservation;
-pub use runtime_builder::BridgeAuthoredProgrammeHandoffDenial;
+pub use runtime_builder::BridgeAuthoredPreservationDenial;
+pub use runtime_builder::{
+    BridgeAuthoredProgrammeHandoffDenial, BridgePreparedAuthoredProgrammeHandoff,
+};
 pub use runtime_builder::{BridgeConditionalRuntimeBuilder, BridgeFreshAuthoredBindings};
 pub use runtime_builder::{
     BridgeInitialSourceDenial, BridgeInitialSourcePreparationRefusal,

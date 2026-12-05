@@ -13,6 +13,7 @@ struct SettledHomeTransition {
     acknowledged: worth_proof::HomeProgramTransitionBindingCommitted,
     _catalog: worth_relational::facade::runtime::RelationalHomeProgramCatalogReceipt,
     installation: worth_foundational::facade::HomeProgramTransitionInstallationBinding,
+    predecessor_overlay: Option<worth_signal::facade::durability::SignalOverlayBasis>,
 }
 
 impl HomeTransitionOwner {
@@ -248,16 +249,36 @@ impl HomeTransitionOwner {
             .admit_binding_committed(crate::descriptor::binding::commitment(binding), plan)
     }
 
+    pub(crate) fn superseded_signal_overlays(
+        &self,
+        binding: &worth_foundational::facade::ApplicationHomeBinding,
+    ) -> Result<
+        impl Iterator<Item = worth_signal::facade::durability::SignalOverlayBasis> + '_,
+        super::ApplicationHomeTransitionIntentDenial,
+    > {
+        let settled = self.settled.as_ref();
+        if settled.is_some() {
+            self.settled(binding)?;
+        }
+        let recorded = self
+            .admission
+            .history()
+            .acknowledged_signal_overlays(binding, settled.is_some())?;
+        Ok(recorded.chain(settled.and_then(|row| row.predecessor_overlay)))
+    }
+
     pub(crate) fn finish_binding(
         &mut self,
         acknowledged: worth_proof::HomeProgramTransitionBindingCommitted,
         catalog: worth_relational::facade::runtime::RelationalHomeProgramCatalogReceipt,
         installation: worth_foundational::facade::HomeProgramTransitionInstallationBinding,
+        predecessor_overlay: Option<worth_signal::facade::durability::SignalOverlayBasis>,
     ) {
         self.settled = Some(SettledHomeTransition {
             acknowledged,
             _catalog: catalog,
             installation,
+            predecessor_overlay,
         });
         // The final Native/World guards have ended. The actual intent is
         // durable; its live preparation is no longer an owner operation.

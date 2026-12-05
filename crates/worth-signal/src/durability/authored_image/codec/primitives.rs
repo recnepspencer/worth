@@ -9,6 +9,7 @@ use worth_foundational::facade::{
 
 pub(crate) struct Write<'a> {
     branch: DurableSignalBranchIdentity,
+    node_order: Option<&'a std::collections::BTreeMap<NodeId, NodeId>>,
     emit: &'a mut dyn FnMut(&[u8]) -> Result<(), Denial>,
 }
 impl<'a> Write<'a> {
@@ -17,14 +18,69 @@ impl<'a> Write<'a> {
         emit: &'a mut dyn FnMut(&[u8]) -> Result<(), Denial>,
     ) -> Self {
         durable(branch);
-        Self { branch, emit }
+        Self {
+            branch,
+            node_order: None,
+            emit,
+        }
     }
     pub(crate) fn prefix(&mut self) -> Result<(), Denial> {
         (self.emit)(&self.branch.owner().home().bytes())?;
         self.number(self.branch.owner().slot().get())?;
         self.number(self.branch.ordinal())
     }
+    pub(crate) fn with_node_order(
+        &mut self,
+        order: &std::collections::BTreeMap<NodeId, NodeId>,
+        emit: impl FnOnce(&mut Write<'_>) -> Result<(), Denial>,
+    ) -> Result<(), Denial> {
+        emit(&mut Write {
+            branch: self.branch,
+            node_order: Some(order),
+            emit: self.emit,
+        })
+    }
+
+    pub(super) fn write_dependencies(
+        &mut self,
+        edges: &[crate::data::dependency::DependencyEdge],
+    ) -> Result<(), Denial> {
+        self.count(edges.len())?;
+        if self.node_order.is_some() && edges.len() > 1 {
+            let mut reordered: Vec<_> = edges.iter().collect();
+            reordered.sort_by(|a, b| {
+                (self.scope_node(a.source()), a.aspect(), a.scope_ref()).cmp(&(
+                    self.scope_node(b.source()),
+                    b.aspect(),
+                    b.scope_ref(),
+                ))
+            });
+            for edge in reordered {
+                self.write_dependency(edge)?;
+            }
+        } else {
+            for edge in edges {
+                self.write_dependency(edge)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_dependency(
+        &mut self,
+        edge: &crate::data::dependency::DependencyEdge,
+    ) -> Result<(), Denial> {
+        self.node(self.scope_node(edge.source()))?;
+        self.byte(edge.aspect().index() as u8)?;
+        self.scope(edge.scope_ref())
+    }
+
     pub(crate) fn scope_node(&self, node: NodeId) -> DurableSignalNodeIdentity {
+        let node = self
+            .node_order
+            .and_then(|order| order.get(&node))
+            .copied()
+            .unwrap_or(node);
         DurableSignalNodeIdentity::from_recorded(self.branch, node.index(), node.generation())
     }
     pub(super) fn fixed(&mut self, value: &[u8]) -> Result<(), Denial> {

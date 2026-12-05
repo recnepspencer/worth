@@ -52,13 +52,15 @@ where
             runtime_ctx,
             &super::super::SignalOwnerCancellationSource::new().token(),
             |_| Ok(()),
-            Some(Box::new(
-                crate::durability::SignalDurableConditionalDefinitionChange {
-                    claimant,
-                    predecessor,
-                    definition,
-                    publication,
-                },
+            Some(crate::durability::SignalDurableAuthoredChange::Conditional(
+                Box::new(
+                    crate::durability::SignalDurableConditionalDefinitionChange {
+                        claimant,
+                        predecessor,
+                        definition,
+                        publication,
+                    },
+                ),
             )),
             None,
         )
@@ -70,7 +72,7 @@ where
         runtime_ctx: &mut Ctx,
         cancellation: &super::super::SignalOwnerCancellationToken,
         apply: F,
-        change: Option<Box<crate::durability::SignalDurableConditionalDefinitionChange>>,
+        change: Option<crate::durability::SignalDurableAuthoredChange<T>>,
         authorization: Option<CompositePublicationAuthorization>,
     ) -> Result<SignalDurableAdvanceTask, SignalDurableAdvanceDenial>
     where
@@ -122,6 +124,14 @@ where
         let original = registered.original;
         // Only this target cell's lock is held by the existing canonical kernel.
         // No publication table, source-index or physical-turn lock spans apply.
+        use crate::durability::SignalDurableAuthoredChange;
+        let (conditional, programme) = match change {
+            Some(SignalDurableAuthoredChange::Conditional(conditional)) => {
+                (Some(conditional), None)
+            }
+            Some(SignalDurableAuthoredChange::Programme(programme)) => (None, Some(programme)),
+            None => (None, None),
+        };
         let prepared = cell.prepare_durable_advance(
             &owner,
             &admission,
@@ -130,7 +140,8 @@ where
             runtime_ctx,
             cancellation,
             registered.recorded_nodes.clone(),
-            change.as_deref(),
+            conditional.as_deref(),
+            programme,
             apply,
         )?;
         let phase = state.prepare_frames(
@@ -138,7 +149,7 @@ where
             registered.new_admission,
             prepared,
             retention,
-            change.map(|change| change.publication),
+            conditional.map(|change| change.publication),
             registered.association.take(),
             &execution,
         )?;

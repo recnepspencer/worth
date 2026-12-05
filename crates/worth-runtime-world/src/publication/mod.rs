@@ -38,8 +38,8 @@ mod custody;
 pub(crate) use custody::AttemptProductMovementFailure;
 pub(crate) use custody::{
     ActiveAttemptCustody, ActiveAttemptRecord, ActiveAttemptResources,
-    AuthoredConditionalDefinitionAttemptCustody, ConditionalDefinitionAttemptCustody,
-    ReactivatedCreationFacts, RetainedCommitDisposition,
+    AuthoredSignalAttemptCustody, ConditionalDefinitionAttemptCustody, ReactivatedCreationFacts,
+    RetainedCommitDisposition,
 };
 mod intent;
 mod no_effect;

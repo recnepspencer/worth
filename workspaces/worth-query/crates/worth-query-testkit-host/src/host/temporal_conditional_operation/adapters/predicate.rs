@@ -11,6 +11,7 @@ pub use super::{ContactCounters, PanicController};
 pub use crate::facade::host::contract::TemporalReadyNode;
 
 pub struct Predicate {
+    protocol_version: u32,
     pub panic: PanicController,
     pub contacts: ContactCounters,
 }
@@ -24,11 +25,17 @@ impl Predicate {
         };
         (
             Self {
+                protocol_version: 1,
                 panic: controller.clone(),
                 contacts,
             },
             controller,
         )
+    }
+
+    pub fn with_authored_protocol_version(mut self, version: u32) -> Self {
+        self.protocol_version = version;
+        self
     }
 }
 

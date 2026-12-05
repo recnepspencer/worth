@@ -10,7 +10,7 @@ pub struct HomeProgramTransitionSourceAttachment {
     _guard: Option<TransitionTargetSourcesGuard>,
 }
 
-impl<S: ApplicationSchemaComposition, P> PreparedHomeProgramTransitionTarget<S, P> {
+impl<S: ApplicationSchemaComposition, P> PreparedHomeTransitionSignalProgram<S, P> {
     /// Without this, Native's preparation of B's declared Sources at the target
     /// step finds only A's registry and refuses with a missing participant.
     pub fn attach_home_transition_sources<A: ApplicationSchemaComposition, AP>(
@@ -18,7 +18,7 @@ impl<S: ApplicationSchemaComposition, P> PreparedHomeProgramTransitionTarget<S, 
         predecessor: &PreparedExistingHomeSignalProgram<A, AP>,
     ) -> Result<HomeProgramTransitionSourceAttachment, WorthQueryPrimaryGraphInstallationDenial>
     {
-        if self._pending._managed_sources.is_empty() {
+        if self.managed_sources.is_empty() {
             return Ok(HomeProgramTransitionSourceAttachment { _guard: None });
         }
         let registry = predecessor
@@ -28,7 +28,7 @@ impl<S: ApplicationSchemaComposition, P> PreparedHomeProgramTransitionTarget<S, 
             .map_err(|_| author_source::denied("A carries no managed-view registry"))?;
         registry
             .attach_transition_target_sources(
-                Arc::clone(&self._pending._managed_sources),
+                Arc::clone(&self.managed_sources),
                 self.contracts.catalog_receipt(),
             )
             .map(|guard| HomeProgramTransitionSourceAttachment {

@@ -1,74 +1,45 @@
-//! Replace the programme of the one actual authored assembly before Query service.
+//! Attach the prepared successor to the authored assembly retained by World.
 use super::*;
 use std::sync::Arc;
 use worth_runtime_bridge::facade::{
-    BridgeConditionalRuntimeBuilder, BridgeReadmittedAuthoredAssembly,
+    BridgePreparedAuthoredProgrammeHandoff, BridgeReadmittedAuthoredAssembly,
 };
+
 #[derive(Debug)]
 pub enum ApplicationHomeProgrammeHandoffDenial {
     CompositionNotAttached,
     AssemblyRetained,
+    InstallationNotCommitted,
+    Installation(crate::ApplicationHomeTransitionIntentDenial),
     Bridge(Box<worth_runtime_bridge::facade::BridgeAuthoredProgrammeHandoffDenial>),
-}
-pub struct ApplicationHomeProgrammeHandoffRefused {
-    builder: Box<BridgeConditionalRuntimeBuilder>,
-    cause: ApplicationHomeProgrammeHandoffDenial,
-}
-impl ApplicationHomeProgrammeHandoffRefused {
-    pub fn reason(&self) -> &ApplicationHomeProgrammeHandoffDenial {
-        &self.cause
-    }
-    pub fn into_parts(
-        self,
-    ) -> (
-        Box<BridgeConditionalRuntimeBuilder>,
-        ApplicationHomeProgrammeHandoffDenial,
-    ) {
-        (self.builder, self.cause)
-    }
 }
 impl WorldReadmittedApplicationHome<(), (), (), (), ()> {
     pub fn handoff_query_programme(
         &mut self,
-        builder: Box<BridgeConditionalRuntimeBuilder>,
+        handoff: BridgePreparedAuthoredProgrammeHandoff,
         request: &ExecutionRequest<'_, '_>,
-    ) -> Result<Arc<BridgeReadmittedAuthoredAssembly>, ApplicationHomeProgrammeHandoffRefused> {
-        use ApplicationHomeProgrammeHandoffDenial as D;
-        let Some(composition) = &mut self.composition else {
-            return Err(ApplicationHomeProgrammeHandoffRefused {
-                builder,
-                cause: D::CompositionNotAttached,
-            });
-        };
-        let Some(original) = composition.conditional.take() else {
-            return Err(ApplicationHomeProgrammeHandoffRefused {
-                builder,
-                cause: D::CompositionNotAttached,
-            });
-        };
-        let original = match Arc::try_unwrap(original) {
-            Ok(original) => Box::new(original),
-            Err(original) => {
-                composition.conditional = Some(original);
-                return Err(ApplicationHomeProgrammeHandoffRefused {
-                    builder,
-                    cause: D::AssemblyRetained,
-                });
-            }
-        };
-        match original.rebind_relational_programme(builder, request) {
-            Ok(original) => {
-                let original: Arc<BridgeReadmittedAuthoredAssembly> = Arc::from(original);
-                composition.conditional = Some(Arc::clone(&original));
-                Ok(original)
-            }
-            Err((original, builder, cause)) => {
-                composition.conditional = Some(Arc::from(original));
-                Err(ApplicationHomeProgrammeHandoffRefused {
-                    builder,
-                    cause: D::Bridge(Box::new(cause)),
-                })
-            }
+    ) -> Result<Arc<BridgeReadmittedAuthoredAssembly>, ApplicationHomeProgrammeHandoffDenial> {
+        use ApplicationHomeProgrammeHandoffDenial as Denial;
+        let assembly = self
+            .composition
+            .as_ref()
+            .and_then(|composition| composition.conditional.as_ref())
+            .ok_or(Denial::CompositionNotAttached)?;
+        if Arc::strong_count(assembly) != 1 {
+            return Err(Denial::AssemblyRetained);
         }
+        let installation = self
+            .home_program_transition_installation_binding()
+            .map_err(Denial::Installation)?
+            .ok_or(Denial::InstallationNotCommitted)?;
+        assembly
+            .attach_authored_programme_handoff(
+                handoff,
+                &self.home.context.transition.authority(),
+                &installation,
+                request,
+            )
+            .map_err(|cause| Denial::Bridge(Box::new(cause)))?;
+        Ok(Arc::clone(assembly))
     }
 }

@@ -1,17 +1,9 @@
 //! Exact Query preparations retained while the same World refuses close.
 use super::*;
 pub(super) enum WorldQueryPreparation<Schema: ApplicationSchemaComposition, Program> {
-    TransitionComposition {
-        _query: ReadmittedExistingHomeNativeMeaning<Schema, Program>,
-        _cause: ApplicationHomeQueryCompositionDenial,
-    },
-    TransitionSignal {
-        _query: Box<QueryHomeSignalProgramPreparationRefused<Schema, Program>>,
-    },
     TransitionProgramme {
         _query: PreparedExistingHomeSignalProgram<Schema, Program>,
-        _handoff: ApplicationHomeProgrammeHandoffRefused,
-        _bindings: QueryHomeAuthoredBindings,
+        _handoff: ApplicationHomeProgrammeHandoffDenial,
     },
     ExistingComposition {
         _query: PreparedExistingHomeSignalProgram<Schema, Program>,

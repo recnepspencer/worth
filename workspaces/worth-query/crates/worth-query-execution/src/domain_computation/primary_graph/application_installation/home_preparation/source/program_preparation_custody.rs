@@ -68,6 +68,7 @@ pub(super) struct HomeProgramInstallationCustody<S:ApplicationSchemaComposition,
     pub(super) readiness_routes:Option<WorthQueryInstalledOutputReadinessRoutes>,
     pub(super) bindings:Option<QueryHomeAuthoredBindings>,
     _source:RuntimeBridgeRelationalSource,
+    source_scope_ownership: Option<super::super::super::source_scope_ownership::PreparedSourceScopeOwnership>,
     pub(super) ordinary:RuntimeBridge,
     metadata_readmission_authority:Option<worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
 }
@@ -175,6 +176,7 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
             readiness_routes: None,
             bindings: None,
             _source: source,
+            source_scope_ownership: None,
             ordinary,
             metadata_readmission_authority,
         })
@@ -252,6 +254,7 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
                 .take()
                 .expect("original readiness routes"),
             metadata_readmission_authority: self.metadata_readmission_authority.take(),
+            source_scope_ownership: self.source_scope_ownership.take(),
         };
         super::program_installation::HomeSignalProgramParts {
             prepared,

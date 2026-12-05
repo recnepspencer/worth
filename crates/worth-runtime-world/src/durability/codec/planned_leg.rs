@@ -5,7 +5,7 @@ use crate::durability::{
     WorldPlannedSignalLegRecord,
 };
 use worth_execution::ExecutionRequest;
-use worth_runtime_bridge::facade::{BridgeAuthoredSectionDenial, BridgePlannedDefinitionLeg};
+use worth_runtime_bridge::facade::{BridgeAuthoredSectionDenial, BridgePlannedSignalLeg};
 
 pub(super) fn write(
     out: &mut Emit<'_>,
@@ -28,7 +28,7 @@ pub(super) fn read(
             input.number()?,
         );
     let length = usize::try_from(input.number()?).map_err(|_| Frame::SizeLimit)?;
-    let leg = BridgePlannedDefinitionLeg::readmit_bytes(request, input.take(length)?)
+    let leg = BridgePlannedSignalLeg::readmit_bytes(request, input.take(length)?)
         .map_err(bridge_denial)?;
     Ok(WorldPlannedSignalLegRecord {
         association,
