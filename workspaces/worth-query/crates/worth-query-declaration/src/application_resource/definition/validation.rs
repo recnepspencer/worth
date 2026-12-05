@@ -40,6 +40,12 @@ pub(super) fn validate(parts: &WorthQueryPortableApplicationResourceParts) -> Re
         return Err(Denial::InvalidLimits);
     }
     for action in ApplicationResourceAction::ALL {
+        if matches!(
+            parts.authorization.requirement(action),
+            ApplicationQueryAuthorizationRequirement::RowAbility { .. },
+        ) {
+            return Err(Denial::InvalidAuthorization);
+        }
         if let ApplicationQueryAuthorizationRequirement::Ability {
             ability,
             scope_entity,

@@ -276,6 +276,7 @@ impl WorthQueryInstalledGraphOrdering {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct WorthQueryInstalledGraphReadMeaning {
+    pub(super) requires_row_audience: bool,
     pub(super) schema_basis_digest: worth_foundational_identities::facade::CanonicalDigestId,
     pub(super) root_entity: String,
     pub(super) cardinality: ApplicationQueryCardinality,
@@ -314,6 +315,10 @@ pub struct WorthQueryInstalledGraphReadContract {
 }
 
 impl WorthQueryInstalledGraphReadContract {
+    pub const fn requires_row_audience(&self) -> bool {
+        self.meaning.requires_row_audience
+    }
+
     pub(super) fn meaning(&self) -> &WorthQueryInstalledGraphReadMeaning {
         &self.meaning
     }

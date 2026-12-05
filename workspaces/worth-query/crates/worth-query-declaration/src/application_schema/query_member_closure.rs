@@ -178,14 +178,17 @@ fn validate_authorization_requirement(
     definition: &ErasedApplicationQueryDefinition,
     members: &[ApplicationSchemaMember],
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
-    let ApplicationQueryAuthorizationRequirement::Ability {
-        ability,
-        scope_entity,
-    } = definition.authorization()
+    let authorization = definition.authorization();
+    let (Some(ability), Some(scope_entity)) =
+        (authorization.ability(), authorization.scope_entity())
     else {
         return Ok(());
     };
-    if *scope_entity != definition.scope_entity()
+    let expected_scope = match authorization {
+        ApplicationQueryAuthorizationRequirement::RowAbility { .. } => definition.root_entity(),
+        _ => definition.scope_entity(),
+    };
+    if scope_entity != expected_scope
         || !members.iter().any(|member| {
             matches!(
                 member,

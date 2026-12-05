@@ -247,6 +247,12 @@ Every operation and query must explicitly declare how it is authorized (`Princip
 When a user is only allowed to see part of a database (for example, one site or tenant), WORTH enforces strict non-interference: queries, paginated lists, diffs, previews, and counts behave identically regardless of what exists in hidden rows. Apps can also ask the engine whether a principal is eligible for an action and get a human-readable explanation of why or why not.
 - **Tie in when:** Adding cursors, counts, conflicts, error messages, or caches — verify that two databases differing only in hidden rows produce byte-identical output for the scoped caller.
 
+### Per-row query disclosure
+
+Declare an installed entity-scoped ability with `query_definition.disclose_rows_by(ability)`. Its scope paths determine which roots can enter a one-shot query. This covers direct reads, stored root-path reads with flat result shapes, and native managed-index Parent queries with flat Sources. Root-path queries order and page the admitted rows. A managed-index query builds and ranks its request-local Source from admitted occurrences, including when it uses BM25 top-k.
+
+`Session::query` and pinned `Snapshot::query` use the same declaration. A pinned read requires row authority at the pin and at the current head. `query_result` reports the returned row count and disclosed projection work. Its row-scoped receipt withholds branch basis coordinates and physical work. Managed-index Sources still require their own read admission.
+
 ### Delegation, Revocation, Mandatory Review & Break-Glass Elevation
 Principals can delegate and revoke capabilities, require mandatory peer review for sensitive actions, and request time-bounded break-glass **Emergency Elevation** (with approval and mandatory audit logging) for urgent overrides.
 - **Tie in when:** Merging branches or running remote sessions — emergency elevations are strictly branch-local and must never persist onto `main` during a merge or fast-forward.

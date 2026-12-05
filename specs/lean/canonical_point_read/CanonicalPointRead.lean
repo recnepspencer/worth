@@ -88,7 +88,7 @@ whose seal record accepts a foreign key or a failed check.
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:40-43 sha256:dc43cf2fd8a96d949ed7a82b408770a3eac69ea27ca3ed8d5a36b423f7d50a54
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:93-95 sha256:f0c9ee64d6c3450318100280f4aba4c3be2434bde7304c958792efb4fccc96e3
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compilation.rs:119-120 sha256:e83cdbba019a6b7f1bab2d3029bed41dfd8dfa2e6a681949aa1749595aa7c891
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/installed_contract.rs:125-128 sha256:855c9735b237101d1ced06958bdef313c836c0c0ca367663d0261a1888e760c9
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/installed_contract.rs:126-129 sha256:855c9735b237101d1ced06958bdef313c836c0c0ca367663d0261a1888e760c9
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/authority_cryptography/seal_verification.rs:20-22 sha256:4a8658603f91e21bfe445b42422a67e8e23869fe9864ca80cee0e235ca566545
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/authority_cryptography/seal_verification.rs:26-41 sha256:19a6e29e5e6e80955a950a59a76bb15d6d95c3d610b5a2a41de31212ad3aa890
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:179-190 sha256:f3ed7565afb922d676735b0ef606cf0862f04c26dddd29c05bcf78d69ca8d6aa

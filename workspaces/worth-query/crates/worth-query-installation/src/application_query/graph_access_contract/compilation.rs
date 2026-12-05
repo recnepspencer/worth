@@ -79,6 +79,10 @@ impl WorthQueryInstalledGraphReadContract {
             .max()
             .unwrap_or(0);
         let meaning = WorthQueryInstalledGraphReadMeaning {
+            requires_row_audience: matches!(
+                definition.authorization(),
+                worth_query_declaration::facade::application_query::ApplicationQueryAuthorizationRequirement::RowAbility { .. },
+            ),
             schema_basis_digest: *schema_basis_digest,
             root_entity: definition.root_entity().to_string(),
             cardinality: definition.cardinality(),

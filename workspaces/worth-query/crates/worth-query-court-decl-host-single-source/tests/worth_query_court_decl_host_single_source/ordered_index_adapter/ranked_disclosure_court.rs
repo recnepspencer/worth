@@ -202,7 +202,7 @@ fn authorized_winner(rows: &[(u64, &str)]) -> Vec<u64> {
         .collect()
 }
 
-struct RankedSourceDirectory(std::path::PathBuf);
+pub(super) struct RankedSourceDirectory(pub(super) std::path::PathBuf);
 
 impl Drop for RankedSourceDirectory {
     fn drop(&mut self) {

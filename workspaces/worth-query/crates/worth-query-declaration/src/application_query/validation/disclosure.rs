@@ -1,5 +1,6 @@
 use crate::application_query::{
-    ApplicationQueryDisclosurePosture, WorthQueryPortableApplicationQueryParts,
+    ApplicationQueryAuthorizationRequirement, ApplicationQueryDisclosurePosture,
+    WorthQueryPortableApplicationQueryParts,
 };
 
 use super::{
@@ -24,6 +25,27 @@ pub(super) fn validate(
         }
     };
     if disclosure.classification().trim().is_empty() || !capability_is_complete {
+        return Err(ApplicationQueryDefinitionDenial::InvalidDisclosureContract);
+    }
+    if let ApplicationQueryAuthorizationRequirement::RowAbility { scope_entity, .. } =
+        definition.authorization()
+        && (scope_entity != definition.root_entity()
+            || definition.lanes().live_enabled()
+            || definition.lanes().historical_enabled()
+            || definition.lanes().preview_enabled()
+            || definition.continuation().is_some()
+            || definition.orbit().is_some()
+            || definition.component_selection().is_some()
+            || !definition.result_shape().relations().is_empty()
+            || !definition.related_predicates().is_empty()
+            || definition.root_paths().iter().any(|path| {
+                path.steps().iter().any(|step| {
+                    step.parent_entity() == scope_entity
+                        || step.source_kind()
+                            != crate::application_query::ApplicationQueryRootPathSourceKind::Stored
+                })
+            }))
+    {
         return Err(ApplicationQueryDefinitionDenial::InvalidDisclosureContract);
     }
     for rule in disclosure.rules() {

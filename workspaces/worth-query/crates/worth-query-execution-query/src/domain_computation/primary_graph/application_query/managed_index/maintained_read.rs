@@ -5,10 +5,11 @@ use super::{
     adapter::InstalledIndexProvider,
     execution::{purpose, ProviderExecutionDenial as Denial},
     selection::ManagedSelectionLease,
-    source::service::ManagedSourceRoot,
+    source::{occurrences::PersistentSourceRows, service::ManagedSourceRoot},
     source_image::SourceBinding,
 };
 use crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance;
+use crate::domain_computation::primary_graph::application_query::row_audience::RowAudience;
 use crate::domain_computation::primary_graph::SourceReadAuthorizationRuntimeExt;
 use crate::domain_computation::{
     primary_graph::{
@@ -62,13 +63,19 @@ pub fn select<'a, 'request, 'authority, S, I>(
     parameters: &Parameters,
     governance: &WorthQueryApplicationQueryGovernance,
     allocation: &Arc<SourceFactsAllocation>,
+    audience: Option<&RowAudience>,
     native: &mut ApplicationQueryNativeAccess<'_>,
 ) -> Result<ManagedSelectionLease<'a, 'request, 'authority>, Denial>
 where
     S: ApplicationSchema + 'static,
     I: ApplicationManagedIndexBinding<S>,
 {
-    let (source, observation, authorization) = read_source::<S, I>(
+    if association.access_contract().meaning().parent_graph().requires_row_audience()
+        != audience.is_some()
+    {
+        return Err(Denial::ForeignAssociation);
+    }
+    let (source, material, authorization) = read_source::<S, I>(
         execution,
         access,
         parent,
@@ -76,13 +83,30 @@ where
         selector,
         adapter,
         allocation,
+        audience,
         native,
     )?;
-    let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
-        .ok_or(Denial::ForeignAssociation)?;
-    if !root.is_installed_by(adapter) {
-        return Err(Denial::ForeignAssociation);
-    }
+    let local_nodes;
+    let (rows, nodes, bindings, shared) = match &material {
+        IndexSource::Shared(observation) => {
+            let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
+                .filter(|root| root.is_installed_by(adapter))
+                .ok_or(Denial::ForeignAssociation)?;
+            (
+                &root.rows,
+                &root.nodes,
+                &root.bindings,
+                Some((root, observation)),
+            )
+        }
+        IndexSource::Audience(rows) => {
+            let bindings = application.installed_schema().value_bindings();
+            local_nodes = adapter
+                .build(execution, rows.owner(), rows.view(bindings, None), None)
+                .map_err(Denial::Work)?;
+            (rows, &local_nodes, bindings, None)
+        }
+    };
     let purpose = purpose::start(
         execution,
         application,
@@ -94,9 +118,9 @@ where
     )?;
     let frame =
         crate::domain_computation::primary_graph::access_strategy::coverage::CoverageFrame::public(
-            root.rows.view(&root.bindings, None),
-            &root.nodes,
-            root,
+            rows.view(bindings, None),
+            nodes,
+            rows,
             probe,
             parent,
             association.access_contract().meaning().match_posture(),
@@ -111,6 +135,24 @@ where
         control,
     )).map_err(Denial::Work)?;
     let proof = purpose.complete(callback).map_err(Denial::Session)?;
+    if audience.is_some() {
+        return ManagedSelectionLease::issue_maintained(
+            proof,
+            parent,
+            request,
+            association,
+            source,
+            None,
+            rows,
+            slots,
+            None,
+            allocation,
+            adapter.coverage_authority().clone(),
+        )
+        .map_err(Denial::Selection);
+    }
+    let (root, observation) = shared.ok_or(Denial::ForeignAssociation)?;
+    let authorization = authorization.ok_or(Denial::ForeignAssociation)?;
     let influence = super::realized_footprint::capture(
         execution,
         &proof,
@@ -138,7 +180,7 @@ where
             .identity()
             .bytes(),
         selector.subject(),
-        Arc::clone(&observation),
+        Arc::clone(observation),
         Arc::clone(allocation),
         influence,
         *parameters.identity().bytes(),
@@ -153,14 +195,19 @@ where
         request,
         association,
         source,
-        Arc::clone(&observation),
+        Some(Arc::clone(observation)),
         &root.rows,
         slots,
-        dependencies,
+        Some(dependencies),
         allocation,
         adapter.coverage_authority().clone(),
     )
     .map_err(Denial::Selection)
+}
+
+enum IndexSource<Shared = Arc<ManagedIndexSourceObservation>> {
+    Shared(Shared),
+    Audience(PersistentSourceRows),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -172,12 +219,13 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     selector: &WorthQueryObservedScopeSelector,
     adapter: &Arc<dyn InstalledIndexProvider<S, I>>,
     allocation: &Arc<SourceFactsAllocation>,
+    audience: Option<&RowAudience>,
     native: &mut ApplicationQueryNativeAccess<'_>,
 ) -> Result<
     (
         Arc<WorthQueryCompletedSourceRead>,
-        Arc<ManagedIndexSourceObservation>,
-        Arc<crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization>,
+        IndexSource,
+        Option<Arc<crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization>>,
     ),
     Denial,
 > {
@@ -216,7 +264,7 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                 .graph_work
                 .retain_query_source_context()
                 .map_err(Denial::GraphRead)?;
-            let (observation, _, proof) = if access.head_security.is_some() {
+            let (material, _, proof) = if access.head_security.is_some() {
                 execute_authorized_read(execution, application, &plan, |runtime, _, source_plan| {
                     let permission = application
                         .require_read_at_selected_truth(execution, runtime, source_plan)
@@ -225,10 +273,11 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                             cause: WorthQueryApplicationQueryAdmissionDenial::from_authorization(cause),
                         }));
                     Ok(permission.and_then(|()| {
-                        checkpoint::observe(
+                        observe_material(
                             execution, runtime, source_plan.basis.snapshot_handle(), program,
                             selector.subject(), source_plan.graph_work.identity(), adapter,
                             application.installed_schema().value_bindings(),
+                            source_plan.controls.maximum_result_count().get(), audience,
                         )
                     }))
                 })
@@ -244,10 +293,11 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                     &plan,
                     native,
                     |runtime, _, source_plan| {
-                        Ok(checkpoint::observe(
+                        Ok(observe_material(
                         execution, runtime, source_plan.basis.snapshot_handle(), program,
                         selector.subject(), plan.graph_work.identity(), adapter,
                         application.installed_schema().value_bindings(),
+                            source_plan.controls.maximum_result_count().get(), audience,
                     ))
                     },
                 )
@@ -255,20 +305,16 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                     SourceQueryObservationStop::Read(map_selected_read_stop(stop, plan.query.name()))
                 })?
             };
-            let (observation, observed_work) = observation?;
-            let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
-                .ok_or(Denial::ForeignAssociation)?;
-            if root.rows.len() > plan.controls.maximum_result_count().get() {
-                return Err(Denial::NativeSource(ManagedIndexSourcePreparationDenial::Source(
-                    worth_relational::facade::runtime::DerivedRelationReadDenial::Definition(
-                        worth_relational::facade::schema::DerivedRelationDenial::WorkBudgetExceeded,
-                    ),
-                )));
-            }
+            let (material, observed_work) = material?;
             let storage = MaterialCompletion::new(execution, allocation);
             storage.work(1)?;
-            storage.arc::<ManagedIndexSourceObservation>()?;
-            let observation = Arc::new(observation);
+            let material = match material {
+                IndexSource::Shared(observation) => {
+                    storage.arc::<ManagedIndexSourceObservation>()?;
+                    IndexSource::Shared(Arc::new(observation))
+                }
+                IndexSource::Audience(rows) => IndexSource::Audience(rows),
+            };
             let release = plan.basis.release();
             let completion = plan
                 .graph_work
@@ -281,11 +327,17 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
             let terminal = completion
                 .into_managed_source(context, execution, allocation, |units| storage.work(units))?
                 .ok_or(Denial::ForeignAssociation)?;
-            let authorization = crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization::complete(
-                execution, &terminal, binding, source_identity, plan.authorization, &application.authorization, allocation,
-            ).map_err(Denial::NativeAdmission)?.ok_or(Denial::ForeignAssociation)?;
+            let authorization = if audience.is_none() {
+                Some(crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization::complete(
+                    execution, &terminal, binding, source_identity, plan.authorization, &application.authorization, allocation,
+                ).map_err(Denial::NativeAdmission)?.ok_or(Denial::ForeignAssociation)?)
+            } else {
+                None
+            };
             storage.arc::<WorthQueryCompletedSourceRead>()?;
-            Ok((Arc::new(terminal), observation, authorization))
+            Ok((Arc::new(terminal), material, authorization))
         },
     )
 }
+mod source_material;
+use source_material::observe_material;

@@ -30,7 +30,7 @@ use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 
-use super::super::prepared::{admit_asker_at, authorization, requirement_for, with_relational};
+use super::super::prepared::{admit_asker_at, requirement_for, with_relational};
 use super::super::{WorthQueryAbilityEligibilityDenial as Denial, WorthQueryEligibilityBasis};
 use super::WorthQueryScopeEligibilityQuestion;
 use crate::domain_computation::authorization::admission::admit_request;
@@ -58,7 +58,8 @@ pub(super) enum ResolvedAsker {
     Refused(WorthQueryCandidatePrincipalRefusal),
 }
 
-pub(super) struct GovernedReach {
+#[derive(Clone)]
+pub(crate) struct GovernedReach {
     pub(super) base: Arc<BTreeSet<EntityId>>,
     pub(super) ceilings: Vec<(EntityId, Arc<BTreeSet<EntityId>>)>,
     pub(super) reused_cache: bool,
@@ -66,6 +67,17 @@ pub(super) struct GovernedReach {
 }
 
 impl GovernedReach {
+    pub(crate) fn scopes(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.base
+            .iter()
+            .copied()
+            .filter(|&scope| self.allows_scope(scope))
+    }
+
+    pub(crate) fn contains(&self, scope: EntityId) -> bool {
+        self.base.contains(&scope) && self.allows_scope(scope)
+    }
+
     pub(super) fn allows_scope(&self, scope: EntityId) -> bool {
         self.ceilings.iter().all(|(judged, scopes)| {
             scopes.contains(if scope == self.principal {
@@ -167,12 +179,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         requirement: &WorthQueryInstalledAbilityRequirement,
         native: &mut ApplicationQueryNativeAccess<'_>,
     ) -> Result<Option<GovernedReach>, Denial> {
-        let installed = self
-            .authorization
-            .policy(requirement)
-            .map_err(Denial::Authorization)?;
-        self.validate_installed_reach_policy(installed, requirement)?;
-        let subject = requirement.policy();
         let snapshot = selected
             .request_basis()
             .application_basis()
@@ -185,12 +191,40 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .relational_basis()
             .observation()
             .commit_id();
+        with_relational(
+            self,
+            execution,
+            native,
+            requirement.policy(),
+            |_, relational| {
+                self.resolve_governed_subject_reach_at(
+                    execution,
+                    relational,
+                    (&snapshot, retained, commit_id),
+                    principal,
+                    requirement,
+                )
+            },
+        )
+    }
+
+    pub(crate) fn resolve_governed_subject_reach_at(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        relational: &RelationalRuntime,
+        (snapshot, retained, commit_id): (&SnapshotHandle, bool, Option<CommitId>),
+        principal: EntityId,
+        requirement: &WorthQueryInstalledAbilityRequirement,
+    ) -> Result<Option<GovernedReach>, WorthQueryOperationAuthorizationDenial> {
+        let installed = self.authorization.policy(requirement)?;
+        self.validate_installed_reach_policy(installed, requirement)?;
+        let subject = requirement.policy();
         let basis = if retained {
             SubjectReachBasis::Retained(commit_id)
         } else {
             SubjectReachBasis::Head
         };
-        with_relational(self, execution, native, subject, |_, relational| {
+        {
             let reach_at = |snapshot: &SnapshotHandle, basis, commit_id, principal| {
                 self.subject_reach_at(
                     execution,
@@ -201,7 +235,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     principal,
                 )
             };
-            let base = reach_at(&snapshot, basis, commit_id, principal)?;
+            let base = reach_at(snapshot, basis, commit_id, principal)?;
             let mut governed = GovernedReach {
                 base: base.scopes,
                 ceilings: Vec::new(),
@@ -211,7 +245,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             if governed.base.is_empty() {
                 return Ok(Some(governed));
             }
-            let Some(ceiling) = self.fork_ceiling(relational, &snapshot, subject)? else {
+            let Some(ceiling) = self.fork_ceiling(relational, snapshot, subject)? else {
                 return Ok(Some(governed));
             };
             let kind = installed.principal_kind();
@@ -241,7 +275,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 }
                 Err(denial) => Err(denial),
             }
-        })
+        }
     }
 
     /// The installed policy's reach set for `principal` at one basis.
@@ -288,7 +322,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         installed: &WorthQueryInstalledAuthorizationPolicy,
         requirement: &WorthQueryInstalledAbilityRequirement,
-    ) -> Result<(), Denial> {
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
         let binding_identity = self.installed_schema().binding_identity();
         let matches = self.authorization.bridge().matches_installed_policy(
             installed.correspondence(),
@@ -304,8 +338,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if matches {
             Ok(())
         } else {
-            Err(authorization(
-                AuthRefusal::PolicyNotInstalled,
+            Err(WorthQueryOperationAuthorizationDenial::new(
+                AuthDenialKind::Refused(AuthRefusal::PolicyNotInstalled),
                 requirement.policy(),
             ))
         }

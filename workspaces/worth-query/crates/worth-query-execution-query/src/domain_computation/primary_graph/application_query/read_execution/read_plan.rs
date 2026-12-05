@@ -8,6 +8,7 @@ use worth_query_installation::facade::WorthQueryInstalledGraphReadContract;
 use worth_relational::facade::{identity::EntityId, snapshots::SnapshotHandle};
 
 pub struct ReadPlan<'a> {
+    pub(super) audience: Option<&'a super::super::row_audience::RowAudience>,
     pub(crate) parent_session:
         crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
     pub(crate) managed_rows: Option<&'a super::super::managed_index::selection::SelectionRows>,
@@ -58,6 +59,7 @@ impl<'a> ReadPlan<'a> {
             )
         });
         Self {
+            audience: None,
             parent_session: plan.graph_work.identity(),
             managed_rows: None,
             applied_managed_rows: None,
@@ -74,6 +76,14 @@ impl<'a> ReadPlan<'a> {
             request_binding_digest,
         }
     }
+    pub(in crate::domain_computation::primary_graph::application_query) fn with_row_audience(
+        mut self,
+        audience: Option<&'a super::super::row_audience::RowAudience>,
+    ) -> Self {
+        self.audience = audience;
+        self
+    }
+
     pub(super) fn window_request_binding(&self) -> &[u8; 32] {
         self.request_binding_digest
             .as_ref()
@@ -95,6 +105,7 @@ impl worth_execution::ChargedBytes for ReadPlan<'_> {
     fn additional_charged_bytes(&self) -> u64 {
         // Borrowed installed/pinned values and inline limits allocate nothing.
         let Self {
+            audience: _audience,
             parent_session: _parent_session,
             managed_rows: _managed_rows,
             applied_managed_rows: _applied_managed_rows,
@@ -121,6 +132,7 @@ impl ReadPlan<'_> {
     /// session retains and seals its own original receipt after the join.
     pub fn with_snapshot<'b>(&'b self, snapshot: &'b SnapshotHandle) -> ReadPlan<'b> {
         ReadPlan {
+            audience: self.audience,
             parent_session: self.parent_session,
             managed_rows: self.managed_rows,
             applied_managed_rows: self.applied_managed_rows,

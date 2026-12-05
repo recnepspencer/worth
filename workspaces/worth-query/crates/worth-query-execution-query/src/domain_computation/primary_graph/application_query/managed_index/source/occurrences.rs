@@ -61,6 +61,7 @@ impl From<RelationalExecutionDenialCause> for MaterialDenial {
     }
 }
 
+mod audience;
 mod checkpoint;
 
 pub struct PersistentSourceRows {

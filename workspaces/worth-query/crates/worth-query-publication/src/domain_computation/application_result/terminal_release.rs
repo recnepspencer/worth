@@ -7,6 +7,7 @@ pub enum WorthQueryPublishedApplicationQueryReleasePosture {
     Released,
     SharedCustodyRetained,
     ReleaseFailed,
+    Withheld,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,6 +18,14 @@ pub struct WorthQueryPublishedApplicationQueryTerminalRelease {
 }
 
 impl WorthQueryPublishedApplicationQueryTerminalRelease {
+    pub(super) const fn withheld() -> Self {
+        Self {
+            application_basis: WorthQueryPublishedApplicationQueryReleasePosture::Withheld,
+            graph_read_basis: WorthQueryPublishedApplicationQueryReleasePosture::Withheld,
+            released_graph_capacity_reservation_count: 0,
+        }
+    }
+
     pub(super) fn capture(terminal: &WorthQueryApplicationQueryAccessReceipt) -> Self {
         let completion = terminal.read_completion();
         Self {

@@ -84,7 +84,7 @@ pub struct SelectionRows {
     scope: EntityId,
     roots: ExecutionArray<EntityId>,
     pub(crate) order: CandidateOrder,
-    dependencies: Arc<ManagedSourceDependencies>,
+    dependencies: Option<Arc<ManagedSourceDependencies>>,
     currency: Arc<dyn RootCurrency>,
     pub coverage: Option<Arc<RetainedCoverage>>,
 }
@@ -107,8 +107,8 @@ impl SelectionRows {
     pub fn association(&self) -> &WorthQueryInstalledManagedIndexParent {
         &self.association
     }
-    pub fn dependencies(&self) -> &Arc<ManagedSourceDependencies> {
-        &self.dependencies
+    pub fn dependencies(&self) -> Option<&Arc<ManagedSourceDependencies>> {
+        self.dependencies.as_ref()
     }
 }
 
@@ -157,7 +157,11 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
                     .clone()
                     .ok_or(SelectionDenial::ForeignSelection)?,
             ),
-            dependencies_custody: Some(rows.dependencies.clone()),
+            dependencies_custody: Some(
+                rows.dependencies
+                    .clone()
+                    .ok_or(SelectionDenial::ForeignSelection)?,
+            ),
         })
     }
     #[allow(clippy::too_many_arguments)]
@@ -228,7 +232,7 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
                 scope,
                 roots,
                 order,
-                dependencies,
+                dependencies: Some(dependencies),
                 currency,
                 coverage,
             },

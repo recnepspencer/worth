@@ -35,6 +35,11 @@ pub fn select(
     if !rows.admits(plan.parent_session, plan.binding, plan.root) {
         return Err(refused());
     }
+    if let Some(audience) = plan.audience
+        && rows.roots().iter().any(|&root| !audience.contains(root))
+    {
+        return Err(refused());
+    }
     let projection = runtime
         .project_snapshot(plan.snapshot)
         .ok_or_else(refused)?;
@@ -47,14 +52,17 @@ pub fn select(
         AdmittedRootSelection {
             roots: rows.roots(),
             order: rows.order,
-            source: DeclaredManagedIndexSelection {
-                access: Arc::clone(rows.association().access_contract()),
-                dependencies: Arc::clone(rows.dependencies()),
-                coverage: rows
-                    .coverage
-                    .clone()
-                    .map(|coverage| coverage as Arc<dyn std::any::Any + Send + Sync>),
-            },
+            access: rows.association().access_contract(),
+            source: rows
+                .dependencies()
+                .map(|dependencies| DeclaredManagedIndexSelection {
+                    access: Arc::clone(rows.association().access_contract()),
+                    dependencies: Arc::clone(dependencies),
+                    coverage: rows
+                        .coverage
+                        .clone()
+                        .map(|coverage| coverage as Arc<dyn std::any::Any + Send + Sync>),
+                }),
         },
         capture_result_set,
         spent,
@@ -71,7 +79,8 @@ pub fn select(
 struct AdmittedRootSelection<'a> {
     roots: &'a [EntityId],
     order: CandidateOrder,
-    source: DeclaredManagedIndexSelection,
+    access: &'a worth_query_installation::facade::WorthQueryInstalledManagedIndexAccessContract,
+    source: Option<DeclaredManagedIndexSelection>,
 }
 #[allow(clippy::too_many_arguments)]
 fn select_roots<ReadIdentity>(
@@ -92,7 +101,7 @@ fn select_roots<ReadIdentity>(
         .contract
         .managed_index_selection()
         .ok_or_else(refused)?;
-    let actual_name = &selection.source.access.meaning().definition().parts().name;
+    let actual_name = &selection.access.meaning().definition().parts().name;
     let work = actual_name
         .len()
         .checked_add(selected.parts().index.len())
@@ -125,7 +134,9 @@ fn select_roots<ReadIdentity>(
         .ok_or_else(refused)?;
     let mut work = RootSelectionWork::new(interruption, spent);
     let mut source = RootPathSourceBuilder::for_material_source(execution, Some(allocation))?;
-    source.set_managed_index(selection.source);
+    if let Some(dependencies) = selection.source {
+        source.set_managed_index(dependencies);
+    }
     source.observe_entity(execution, plan.root)?;
     let mut frontier = BTreeSet::new();
     for root in selection.roots {

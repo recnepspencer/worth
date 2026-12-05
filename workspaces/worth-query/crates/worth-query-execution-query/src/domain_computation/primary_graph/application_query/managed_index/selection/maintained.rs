@@ -5,13 +5,13 @@ use worth_relational::facade::runtime::ManagedIndexSourceObservation;
 
 struct MaintainedCurrency {
     association: WorthQueryInstalledManagedIndexParent,
-    observation: Arc<ManagedIndexSourceObservation>,
+    observation: Option<Arc<ManagedIndexSourceObservation>>,
     authority: worth_proof::ManagedIndexCoverageAuthority,
     _allocation: Arc<SourceFactsAllocation>,
 }
 impl RootCurrency for MaintainedCurrency {
     fn maintained_observation(&self) -> Option<Arc<ManagedIndexSourceObservation>> {
-        Some(self.observation.clone())
+        self.observation.clone()
     }
     fn current(
         &self,
@@ -33,10 +33,10 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
         request: &WorthQueryRequestScope,
         association: &WorthQueryInstalledManagedIndexParent,
         source: Arc<WorthQueryCompletedSourceRead>,
-        observation: Arc<ManagedIndexSourceObservation>,
+        observation: Option<Arc<ManagedIndexSourceObservation>>,
         rows: &PersistentSourceRows,
         selected: ReceivedSelection,
-        dependencies: Arc<ManagedSourceDependencies>,
+        dependencies: Option<Arc<ManagedSourceDependencies>>,
         allocation: &Arc<SourceFactsAllocation>,
         authority: worth_proof::ManagedIndexCoverageAuthority,
     ) -> Result<Self, SelectionDenial> {

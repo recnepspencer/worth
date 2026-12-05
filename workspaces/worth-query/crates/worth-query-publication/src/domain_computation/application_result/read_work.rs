@@ -40,6 +40,28 @@ pub struct WorthQueryPublishedApplicationReadWork {
 }
 
 impl WorthQueryPublishedApplicationReadWork {
+    pub(super) fn disclosed_projection(terminal: &WorthQueryApplicationQueryAccessReceipt) -> Self {
+        let projected_record_count = terminal.projected_record_count();
+        let projected_field_count = terminal.projected_field_count();
+        let projection_work_units = projected_record_count.saturating_add(projected_field_count);
+        Self {
+            predicate_work_units: 0,
+            adjacency_work_units: 0,
+            ordering_work_units: 0,
+            continuation_seek_work_units: 0,
+            projection_work_units,
+            total_work_units: projection_work_units,
+            examined_candidate_count: 0,
+            projected_record_count,
+            projected_field_count,
+            reads: WorthQueryInvariantProjectionWork::default(),
+            ordering_comparison_count: 0,
+            per_result_neighbor_lookup_count: 0,
+            fallback_count: 0,
+            truncation_count: terminal.truncation_count(),
+        }
+    }
+
     pub(super) fn capture(terminal: &WorthQueryApplicationQueryAccessReceipt) -> Self {
         let work = terminal.work();
         Self {

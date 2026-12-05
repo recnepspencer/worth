@@ -36,6 +36,9 @@ pub(crate) fn bind_inspection_obligations(
     let mut contracts = vec![Contract::PrincipalAuthorization];
     let ability_facts = match authorization {
         WorthQueryInstalledApplicationQueryAuthorization::Public => 0,
+        WorthQueryInstalledApplicationQueryAuthorization::RowAbility(_) => {
+            return Err(Denial::InvalidContract);
+        }
         WorthQueryInstalledApplicationQueryAuthorization::Ability(requirement) => {
             contracts.push(Contract::AbilityAuthorization {
                 requirements: vec![requirement.clone()],

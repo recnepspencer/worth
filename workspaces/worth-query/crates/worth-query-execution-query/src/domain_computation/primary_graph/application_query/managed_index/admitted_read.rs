@@ -41,6 +41,9 @@ where
     B: ApplicationQueryBinding<S>,
     ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
 {
+    if plan.query.read_graph().requires_row_audience() {
+        return Err(Denial::ForeignAssociation);
+    }
     let application = access.application;
     let selector = retain_scope(execution, plan.scope, plan.query.name()).map_err(|cause| {
         SourceQueryObservationStop::Read(super::super::WorthQueryAdmittedOneShotStop::Execution(
@@ -64,6 +67,7 @@ where
         &plan.parameters,
         &plan.governance,
         allocation,
+        None,
         native,
     )?;
     let rows = lease

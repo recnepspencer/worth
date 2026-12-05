@@ -114,6 +114,17 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
         window_progress: Option<super::root_window::WorthQueryApplicationRootWindowProgress>,
         row_projected_bytes: Vec<usize>,
     ) -> Self {
+        if receipt.is_row_disclosed() {
+            return Self {
+                rows,
+                observed_sources: Vec::new(),
+                result_set_observation: None,
+                request_affinity: None,
+                receipt,
+                window_progress,
+                row_projected_bytes,
+            };
+        }
         Self {
             rows,
             observed_sources,

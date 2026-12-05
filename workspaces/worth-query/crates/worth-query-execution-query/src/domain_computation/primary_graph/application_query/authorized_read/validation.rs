@@ -103,11 +103,22 @@ fn exact_public_access<S, Q, P, R, A, I, C>(
 
 /// No payload or Query completion proof is manufactured by this preflight.
 /// All Native/security borrows end before the pure provider can run.
-pub fn validate_before_callback<S: ApplicationSchema, Q, P, R, A, I, C>(
+pub(in crate::domain_computation::primary_graph::application_query) fn admit_before_callback<
+    S: ApplicationSchema,
+    Q,
+    P,
+    R,
+    A,
+    I,
+    C,
+>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     plan: &WorthQueryAdmittedApplicationQueryPlan<'_, S, Q, P, R, A, I, C>,
-) -> Result<(), WorthQueryAuthorizedApplicationReadDenial> {
+) -> Result<
+    Option<super::super::row_audience::RowAudience>,
+    WorthQueryAuthorizedApplicationReadDenial,
+> {
     let security = admit_read_security(execution, application, &plan.security_product, &plan.basis, &plan.index_posture)
         .map_err(|cause| WorthQueryAuthorizedApplicationReadDenial::Authorization(
             worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
@@ -130,8 +141,10 @@ pub fn validate_before_callback<S: ApplicationSchema, Q, P, R, A, I, C>(
                 runtime,
                 security.snapshot_handle(),
                 plan,
-            )
-            .map(|_| ())
+            )?;
+            application
+                .admit_row_audience(execution, runtime, security.snapshot_handle(), plan)
+                .map_err(WorthQueryAuthorizedApplicationReadDenial::Authorization)
         },
     )
 }

@@ -5,6 +5,8 @@ use worth_query_execution::facade::primary_graph::WorthQueryAdmittedApplicationQ
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
 
 use super::governance::{InstalledQueryGovernance, QueryGovernance};
+mod row_disclosure;
+use row_disclosure::{direct_row_disclosure, unavailable_query_root};
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_query::ApplicationQueryParameterSet,
@@ -251,6 +253,15 @@ where
             .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityAdmission)?;
         let (scope_field, scope_value) =
             scope_binding.into_field_parts(principal.principal_identity());
+        let row_root = direct_row_disclosure(binding.query().read_graph());
+        let scope_denial = |cause| {
+            let ordinary = WorthQueryApplicationRequestQueryDenial::ScopeResolution(cause);
+            if row_root && ordinary.is_not_found() {
+                unavailable_query_root()
+            } else {
+                ordinary
+            }
+        };
         let (scope, mut scope_read) = if retained.is_none()
             && binding
                 .query()
@@ -260,7 +271,7 @@ where
         {
             let (scope, read) = selected
                 .resolve_query_read_scope(phase, scope_field, scope_value, self.scope)
-                .map_err(WorthQueryApplicationRequestQueryDenial::ScopeResolution)?;
+                .map_err(scope_denial)?;
             (scope, Some(read))
         } else {
             let scope = selected
@@ -271,7 +282,7 @@ where
                     self.scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
                 )
-                .map_err(WorthQueryApplicationRequestQueryDenial::ScopeResolution)?;
+                .map_err(scope_denial)?;
             (scope, None)
         };
         let access = WorthQueryApplicationQueryAccessContext::new(&principal, &scope);
@@ -352,7 +363,16 @@ where
     } else {
         application
             .execute_application_query_one_shot(phase, plan)
-            .map_err(WorthQueryApplicationRequestQueryDenial::Execution)?
+            .map_err(|cause| {
+                use worth_query_execution::facade::primary_graph::WorthQueryApplicationOneShotDenialKind as Kind;
+                if direct_row_disclosure(binding.query().read_graph())
+                    && (cause.kind() == Kind::ProjectionUnavailable || cause.scope_freshness().is_some())
+                {
+                    unavailable_query_root()
+                } else {
+                    WorthQueryApplicationRequestQueryDenial::Execution(cause)
+                }
+            })?
     };
     Ok(publish_application_result(result.into_admitted_disclosed()))
 }

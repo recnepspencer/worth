@@ -28,14 +28,15 @@ pub fn select_applied(
         AdmittedRootSelection {
             roots: rows.roots,
             order: rows.order,
-            source: DeclaredManagedIndexSelection {
+            access: rows.association.access_contract(),
+            source: Some(DeclaredManagedIndexSelection {
                 access: Arc::clone(rows.association.access_contract()),
                 dependencies: Arc::clone(rows.dependencies),
                 coverage: rows
                     .coverage
                     .cloned()
                     .map(|coverage| coverage as Arc<dyn std::any::Any + Send + Sync>),
-            },
+            }),
         },
         true,
         None,

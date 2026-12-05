@@ -1,7 +1,4 @@
-use crate::application_query::{
-    ApplicationQueryAuthorizationRequirement, ApplicationQueryResultShape,
-    ErasedApplicationQueryDefinition,
-};
+use crate::application_query::{ApplicationQueryResultShape, ErasedApplicationQueryDefinition};
 
 use super::{validate_field_locus, validate_simple_identifier, ApplicationSchemaDeclarationDenial};
 
@@ -180,12 +177,11 @@ fn validate_lifecycle(
 fn validate_authorization_and_disclosure(
     definition: &ErasedApplicationQueryDefinition,
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
-    if let ApplicationQueryAuthorizationRequirement::Ability {
-        ability,
-        scope_entity,
-    } = definition.authorization()
+    let authorization = definition.authorization();
+    if let (Some(ability), Some(scope_entity)) =
+        (authorization.ability(), authorization.scope_entity())
     {
-        validate_identifiers([ability.as_str(), scope_entity.as_str()])?;
+        validate_identifiers([ability, scope_entity])?;
     }
     let disclosure = definition.disclosure();
     if let Some(capability_name) = disclosure.capability_name() {
