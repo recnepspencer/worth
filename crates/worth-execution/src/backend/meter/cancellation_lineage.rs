@@ -1,7 +1,8 @@
 //! Every cancellation one run observes: its parent run's, its lease
 //! lineage's and its serial request's. A child shares its parent's chain and
 //! adds a link only for a source that chain does not already observe, so a
-//! nested scope under the same lease builds no lineage of its own.
+//! nested scope under the same lease or serial request builds no lineage of
+//! its own.
 use std::sync::Arc;
 
 use crate::authority::{CancellationToken, ExecutionLeaseStatus, ExecutionResourceLease};
@@ -44,7 +45,14 @@ impl CancellationLineage {
 
     pub(super) fn with_request(mut self, token: CancellationToken) -> Self {
         self.inherited_len += 1;
-        self.push(CancellationOrigin::Request(token));
+        let observed = matches!(
+            self.head.as_ref(),
+            Some(CancellationLink { origin: CancellationOrigin::Request(head), parent: _ })
+                if head.same_source(&token)
+        );
+        if !observed {
+            self.push(CancellationOrigin::Request(token));
+        }
         self
     }
 
