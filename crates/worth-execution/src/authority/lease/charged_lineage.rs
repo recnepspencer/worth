@@ -1,6 +1,7 @@
 //! The lease nodes one reservation charges: a prefix of one lease's lineage,
 //! tip first. A lineage is immutable once its node exists, so a reservation
 //! names the prefix by sharing that node instead of copying each identity.
+
 use std::sync::Arc;
 
 use super::LeaseNode;
@@ -34,10 +35,12 @@ impl ChargedLineage {
         Self::prefix(tip, len)
     }
 
+    pub(in crate::authority) fn nodes(&self) -> impl Iterator<Item = &LeaseNode> + '_ {
+        std::iter::successors(self.tip.as_deref(), |node| node.parent.as_deref()).take(self.len)
+    }
+
     pub(in crate::authority) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
-        std::iter::successors(self.tip.as_deref(), |node| node.parent.as_deref())
-            .take(self.len)
-            .map(|node| node.id)
+        self.nodes().map(|node| node.id)
     }
 
     pub(in crate::authority) fn contains(&self, id: u64) -> bool {

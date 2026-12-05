@@ -1,4 +1,5 @@
 //! Idle-ledger ownership; no process-global authority or allocator tolerance.
+
 use super::*;
 use worth_foundational::ExecutionBudget;
 
@@ -31,12 +32,12 @@ fn request() -> LeaseRequest {
 fn assert_idle(authority: &ExecutionAuthority) {
     let ledger = authority.inner.ledger.lock().unwrap();
     assert_eq!((ledger.active_workers, ledger.charged_memory_bytes), (0, 0));
-    assert!(ledger.nodes.is_empty());
+    // Usage lives on each node, so the ledger keeps no per-node backing.
+    assert_eq!(ledger.live_nodes, 0, "idle ledger must count no live node");
     assert!(
         ledger.serial_budgets.is_empty(),
         "idle ledger must retire attached serial budgets"
     );
-    assert_eq!(ledger.nodes.capacity(), 0, "idle backing must be released");
 }
 
 #[test]
@@ -47,15 +48,14 @@ fn retained_root_survives_child_churn_until_the_final_hold_releases_backing() {
     let holds = (0..64)
         .map(|_| root.child(request()).unwrap().reserve_memory(1).unwrap())
         .collect::<Vec<_>>();
-    let capacity = authority.inner.ledger.lock().unwrap().nodes.capacity();
-    assert!(capacity >= 65);
+    assert_eq!(authority.inner.ledger.lock().unwrap().live_nodes, 65);
     assert_eq!(root.charged_memory_bytes(), 81);
     drop(holds);
     assert_eq!(root.charged_memory_bytes(), 17);
     {
         let ledger = authority.inner.ledger.lock().unwrap();
-        assert_eq!(ledger.nodes.len(), 1);
-        assert_ne!(ledger.nodes.capacity(), 0);
+        assert_eq!(ledger.live_nodes, 1);
+        assert_eq!(ledger.usage(&root.node), (0, 17));
     }
     drop(root_hold);
     assert_idle(&authority);
@@ -82,7 +82,9 @@ fn zero_rebind_releases_only_idle_backing_and_preserves_live_workers() {
     {
         let ledger = authority.inner.ledger.lock().unwrap();
         assert_eq!((ledger.active_workers, ledger.charged_memory_bytes), (1, 0));
-        assert_eq!(ledger.nodes.len(), 1);
+        assert_eq!(ledger.live_nodes, 1);
+        assert_eq!(ledger.usage(&root.node), (1, 0));
+        assert_eq!(ledger.usage(&child.node), (0, 0));
     }
     drop(retained);
     drop(worker);
@@ -94,41 +96,25 @@ fn zero_rebind_releases_only_idle_backing_and_preserves_live_workers() {
 }
 
 #[test]
-fn an_empty_tombstone_table_retires_even_when_reported_capacity_is_zero() {
-    use std::hash::BuildHasher;
-    // This is the ledger's physical map protocol, not a fabricated lease.
-    // Choose real keys using this map's own randomized hasher, so the occupied
-    // buckets form one SwissTable probe cluster independently of its random seed.
-    let mut ledger = Ledger::default();
-    ledger.nodes.reserve(28);
-    assert_eq!(ledger.nodes.capacity(), 28);
-    let mut groups = [[0_u64; 28]; 32];
-    let mut counts = [0_usize; 32];
-    let keys = (0_u64..=28 * 32)
-        .find_map(|key| {
-            let bucket = ledger.nodes.hasher().hash_one(key) as usize & 31;
-            groups[bucket][counts[bucket]] = key;
-            counts[bucket] += 1;
-            (counts[bucket] == 28).then_some(groups[bucket])
-        })
-        .expect("pigeonhole bound guarantees a cluster for every randomized seed");
-    for key in keys {
-        ledger.nodes.insert(key, NodeUsage::default());
-    }
-    for key in keys {
-        assert!(ledger.nodes.remove(&key).is_some());
-    }
-    assert!(ledger.nodes.is_empty());
-    assert_eq!(
-        ledger.nodes.capacity(),
-        0,
-        "deleted buckets exhaust logical insertion room without freeing the allocated table"
-    );
-    let backing = ledger
-        .take_unused_nodes()
-        .expect("physical backing must leave the idle owner even with zero reported capacity");
-    assert!(backing.is_empty());
-    drop(backing);
+fn a_node_holding_workers_and_memory_stays_live_until_its_last_charge_releases() {
+    let authority = authority();
+    let root = authority.request_lease(request()).unwrap();
+    let child = root.child(request()).unwrap();
+    let worker = root.reserve_worker_entry().unwrap();
+    let mut hold = child.reserve_memory(5).unwrap();
+    let usage = |node: &LeaseNode| authority.inner.ledger.lock().unwrap().usage(node);
+    let live = || authority.inner.ledger.lock().unwrap().live_nodes;
+    assert_eq!(live(), 2);
+    assert_eq!((usage(&root.node), usage(&child.node)), ((1, 5), (0, 5)));
+    // A shrink that stays non-zero replaces the charge without retiring it.
+    hold.resize(3).unwrap();
+    assert_eq!((usage(&root.node), usage(&child.node)), ((1, 3), (0, 3)));
+    drop(worker);
+    assert_eq!(live(), 2);
+    assert_eq!(usage(&root.node), (0, 3));
+    drop(hold);
+    assert_idle(&authority);
+    assert_eq!((usage(&root.node), usage(&child.node)), ((0, 0), (0, 0)));
 }
 
 #[test]

@@ -89,23 +89,15 @@ impl Drop for ResourceReservation {
             }
             ledger.charged_memory_bytes -= memory.bytes;
         }
-        for id in self.worker_lineage.ids() {
-            let usage = ledger.nodes.get_mut(&id).expect("reservation has a node");
-            usage.active_workers -= self.worker_count_per_node;
+        // Releasing a node's last charge retires it and its serial budget.
+        for node in self.worker_lineage.nodes() {
+            ledger.release(node, self.worker_count_per_node, 0);
         }
         if let Some(memory) = &self.memory {
-            for id in memory.lineage.ids() {
-                let usage = ledger.nodes.get_mut(&id).expect("reservation has a node");
-                usage.charged_memory_bytes -= memory.bytes;
+            for node in memory.lineage.nodes() {
+                ledger.release(node, 0, memory.bytes);
             }
         }
-        let memory_nodes = self.memory.iter().flat_map(|memory| memory.lineage.ids());
-        for id in self.worker_lineage.ids().chain(memory_nodes) {
-            ledger.retire_if_idle(id);
-        }
-        let retired = ledger.take_unused_nodes();
-        drop(ledger);
-        drop(retired);
     }
 }
 
@@ -144,10 +136,7 @@ impl ExecutionResourceLease<'_> {
             process_workers,
             config.max_workers.get(),
         ) && lineage.clone().all(|node| {
-            let used = ledger
-                .nodes
-                .get(&node.id)
-                .map_or(0, |usage| usage.active_workers);
+            let (used, _) = ledger.usage(node);
             let added = if worker_nodes.contains(node.id) {
                 worker_count_per_node
             } else {
@@ -205,13 +194,12 @@ impl ExecutionResourceLease<'_> {
         }
         for node in lineage.filter(|node| charged_bytes.is_some() || worker_nodes.contains(node.id))
         {
-            let usage = ledger.nodes.entry(node.id).or_default();
-            if worker_nodes.contains(node.id) {
-                usage.active_workers += worker_count_per_node;
-            }
-            if let Some(bytes) = charged_bytes {
-                usage.charged_memory_bytes += bytes;
-            }
+            let workers = if worker_nodes.contains(node.id) {
+                worker_count_per_node
+            } else {
+                0
+            };
+            ledger.charge(node, workers, charged_bytes.unwrap_or(0));
         }
         Ok(ResourceReservation {
             authority: Arc::clone(&self.authority),

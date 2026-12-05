@@ -1,4 +1,5 @@
 //! The process's physical authority and the policies it may lease.
+
 use super::{
     AuthorityInner, ConstructionDenial, DeterminismContract, EquivalencePredicate,
     EquivalenceRegistry, ExecutionAuthority, ExecutionAuthorityConfig, ExecutionPolicyDenial,
@@ -6,6 +7,7 @@ use super::{
 };
 use rayon::ThreadPoolBuilder;
 use std::sync::{Arc, Mutex, OnceLock};
+
 static PROCESS_AUTHORITY: OnceLock<()> = OnceLock::new();
 static CONSTRUCTION_LOCK: Mutex<()> = Mutex::new(());
 
@@ -27,6 +29,7 @@ impl std::fmt::Display for ConstructionDenial {
         }
     }
 }
+
 impl std::error::Error for ConstructionDenial {}
 
 /// One physical authority is permitted for a process lifetime, including after drop.
@@ -144,6 +147,7 @@ impl ExecutionAuthority {
                     .accounting()
                     .and_then(|budget| budget.charged_memory_bytes()),
                 serial_budget,
+                usage: super::NodeUsage::default(),
                 deadline: request.deadline,
                 cancellation: request.cancellation,
                 work_ledger: None,

@@ -128,6 +128,7 @@ impl<'a> ExecutionResourceLease<'a> {
                     .accounting()
                     .and_then(|budget| budget.charged_memory_bytes()),
                 serial_budget,
+                usage: super::NodeUsage::default(),
                 work_ledger: self.node.work_ledger.clone(),
                 deadline: match (self.node.deadline.clone(), request.deadline) {
                     (Some(parent), Some(child)) => Some(parent.meet(child)),

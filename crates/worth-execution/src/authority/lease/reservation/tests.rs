@@ -39,7 +39,7 @@ fn an_inline_entry_outlives_the_release_of_the_busy_worker_it_could_not_take() {
     drop(inline);
     let ledger = authority.inner.ledger.lock().unwrap();
     assert_eq!((ledger.active_workers, ledger.charged_memory_bytes), (0, 0));
-    assert!(ledger.nodes.is_empty(), "no released usage stays behind");
+    assert_eq!(ledger.live_nodes, 0, "no released usage stays behind");
 }
 
 /// A zero-byte inline entry made while the only worker was taken releases

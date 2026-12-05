@@ -29,9 +29,8 @@ impl ExecutionResourceLease<'_> {
             .ledger
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nodes
-            .get(&self.node.id)
-            .map_or(0, |usage| usage.charged_memory_bytes)
+            .usage(&self.node)
+            .1
     }
 
     /// Observes the room left by every ancestor, any attached serial budget,
@@ -126,14 +125,12 @@ impl LeaseMemory {
         }
         ledger.charged_memory_bytes = ledger.charged_memory_bytes - held + bytes;
         for node in self.lineage() {
-            let usage = ledger.nodes.entry(node.id).or_default();
-            usage.charged_memory_bytes = usage.charged_memory_bytes - held + bytes;
-            ledger.retire_if_idle(node.id);
+            // One replacement, so a shrink that stays non-zero never retires
+            // the node or its serial budget on the way.
+            let (workers, used) = ledger.usage(node);
+            ledger.set_usage(node, workers, used - held + bytes);
         }
         self.bytes = bytes;
-        let retired = ledger.take_unused_nodes();
-        drop(ledger);
-        drop(retired);
         Ok(())
     }
 
@@ -174,25 +171,13 @@ impl LeaseMemory {
         )?;
         ledger.charged_memory_bytes = ledger.charged_memory_bytes - held + bytes;
         for node in self.lineage().filter(|_| held != 0) {
-            let usage = ledger
-                .nodes
-                .get_mut(&node.id)
-                .expect("held memory has a node");
-            usage.charged_memory_bytes -= held;
-            ledger.retire_if_idle(node.id);
+            ledger.release(node, 0, held);
         }
         for node in new().filter(|_| bytes != 0) {
-            ledger
-                .nodes
-                .entry(node.id)
-                .or_default()
-                .charged_memory_bytes += bytes;
+            ledger.charge(node, 0, bytes);
         }
         self.node = Arc::clone(&lease.node);
         self.bytes = bytes;
-        let retired = ledger.take_unused_nodes();
-        drop(ledger);
-        drop(retired);
         Ok(())
     }
 }
