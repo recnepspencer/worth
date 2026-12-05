@@ -7,7 +7,7 @@ use crate::conditional_execution::{
         readmission::{Installation, Program},
     },
     retention, BridgeAuthoredInstallationBindings, BridgeAuthoredReadmissionDenial,
-    BridgeReadmittedAuthoredAssembly,
+    BridgePlannedProgrammeLeg, BridgeReadmittedAuthoredAssembly,
 };
 use std::{collections::BTreeMap, sync::Arc};
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
@@ -20,7 +20,8 @@ use worth_signal::facade::durability::{
 pub enum BridgeAuthoredProgrammeHandoffDenial {
     SourceProfileMismatch,
     TransitionAdmission(worth_proof::HomeProgramTransitionAdmissionDenial),
-    ChangedSignalProgram,
+    Programme(Box<crate::conditional_execution::BridgeDurableDefinitionPublicationDenial>),
+    TierVocabulary,
     PublicationAdvanced,
     BranchUnavailable,
     SignalSource(Box<SignalDurableSourceDenial>),
@@ -38,7 +39,18 @@ pub struct BridgePreparedAuthoredProgrammeHandoff {
     successor: Arc<Program>,
     branches: Vec<(DurableSignalBranchIdentity, Arc<BranchProjection>)>,
     published: usize,
+    topology: Option<BridgePlannedProgrammeLeg>,
+    program_digest: [u8; 32],
     _memory: Option<ExecutionMemoryReservation>,
+}
+
+impl BridgePreparedAuthoredProgrammeHandoff {
+    pub fn topology(&self) -> Option<&BridgePlannedProgrammeLeg> {
+        self.topology.as_ref()
+    }
+    pub fn program_digest(&self) -> [u8; 32] {
+        self.program_digest
+    }
 }
 
 impl BridgeReadmittedAuthoredAssembly {
@@ -46,6 +58,7 @@ impl BridgeReadmittedAuthoredAssembly {
         &self,
         builder: &BridgeConditionalRuntimeBuilder,
         bindings: &mut dyn BridgeAuthoredInstallationBindings,
+        target: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<BridgePreparedAuthoredProgrammeHandoff, Denial> {
         if !builder.supports_authored_program() {
@@ -75,24 +88,63 @@ impl BridgeReadmittedAuthoredAssembly {
             .reserve_retained_memory(bytes as u64)
             .map_err(Denial::Request)?;
         let mut projections = Vec::with_capacity(branches.len());
+        let mut topology = None;
+        let target_branch = DurableSignalBranchIdentity::from_recorded(
+            self.signal.binding().owner(),
+            target.branch_id().0,
+        );
+        let (target_graph, target_runtime) =
+            capture_programme_images(builder, target_branch, execution)?;
+        let program_digest = crate::canonical_digest::canonical_digest_parts([
+            target_graph.as_bytes(),
+            target_runtime.as_bytes(),
+        ])
+        .into_bytes();
         for (branch, _) in branches {
             let descriptor = source.observe(branch).map_err(signal_source)?;
             let definition = self
                 .signal
                 .read_definition_source(&descriptor, execution)
                 .map_err(|cause| Denial::SignalPublicationCatalog(Box::new(cause)))?;
-            require_same_signal_image(builder, &definition, execution)?;
+            let candidate = if branch == target_branch
+                && (target_graph.as_bytes() != definition.image_bytes()
+                    || target_runtime.as_bytes() != definition.runtime_bytes())
+            {
+                let leg = BridgePlannedProgrammeLeg::capture(
+                    execution,
+                    definition.digest(),
+                    target_graph.clone(),
+                    target_runtime.clone(),
+                )
+                .map_err(|cause| readmission(BridgeAuthoredReadmissionDenial::section(cause)))?;
+                let candidate = self
+                    .prepare_programme_publication(execution, &leg, target)
+                    .map_err(|cause| Denial::Programme(Box::new(cause)))?;
+                topology = Some(leg);
+                Some(candidate)
+            } else {
+                None
+            };
             let handle = source
                 .readmit_descriptor(&descriptor)
                 .map_err(signal_source)?;
             let (_contracts_memory, contracts) = self.handoff_contracts(branch, execution)?;
-            if let Err(cause) = source.readmit_unchanged_authored_branch(
-                &handle,
-                &definition,
-                &contracts,
-                &mut installation,
-                execution,
-            ) {
+            let readmitted = match candidate.as_ref() {
+                Some(candidate) => candidate.candidate().readmit_projection(
+                    &definition,
+                    &contracts,
+                    &mut installation,
+                    execution,
+                ),
+                None => source.readmit_unchanged_authored_branch(
+                    &handle,
+                    &definition,
+                    &contracts,
+                    &mut installation,
+                    execution,
+                ),
+            };
+            if let Err(cause) = readmitted {
                 return Err(installation
                     .refusal
                     .take()
@@ -114,6 +166,8 @@ impl BridgeReadmittedAuthoredAssembly {
             successor,
             branches: projections,
             published,
+            topology,
+            program_digest,
             _memory: memory,
         })
     }
@@ -173,11 +227,29 @@ impl BridgeReadmittedAuthoredAssembly {
         authority
             .admit_recorded_successor(installation)
             .map_err(Denial::TransitionAdmission)?;
+        if let Some(topology) = &handoff.topology {
+            let descriptor = self
+                .signal
+                .source_port()
+                .observe(topology.image().branch())
+                .map_err(signal_source)?;
+            let definition = self
+                .signal
+                .read_definition_source(&descriptor, execution)
+                .map_err(|cause| Denial::SignalPublicationCatalog(Box::new(cause)))?;
+            if !topology.selects(&definition) {
+                return Err(Denial::PublicationAdvanced);
+            }
+        }
         let _gate = self
             .signal
             .prepare_home_stop(execution)
             .map_err(|cause| Denial::SignalGate(Box::new(cause)))?;
-        if self.published_signal_advances()? != handoff.published {
+        let expected_advances = handoff
+            .published
+            .checked_add(usize::from(handoff.topology.is_some()))
+            .ok_or(Denial::SizeLimit)?;
+        if self.published_signal_advances()? != expected_advances {
             return Err(Denial::PublicationAdvanced);
         }
         let mut program = self
@@ -274,29 +346,29 @@ fn successor_program(
     Ok(program)
 }
 
-fn require_same_signal_image(
+fn capture_programme_images(
     builder: &BridgeConditionalRuntimeBuilder,
-    definition: &worth_signal::facade::durability::SignalDefinitionTransitionArtifact,
+    branch: DurableSignalBranchIdentity,
     execution: &ExecutionRequest<'_, '_>,
-) -> Result<(), Denial> {
+) -> Result<
+    (
+        worth_signal::facade::durability::SignalAuthoredImage,
+        worth_signal::facade::durability::SignalRuntimeAuthoredImage,
+    ),
+    Denial,
+> {
     let runtime = builder.runtime.lock_signal_runtime();
     let graph = runtime.graph();
-    let branch = definition.branch();
     let image = graph
         .capture_authored_image(execution, branch)
         .map_err(|cause| Denial::Image(Box::new(cause)))?;
     let vocabulary = SignalDurableTierVocabulary::declare([((), "bridge")])
-        .map_err(|_| Denial::ChangedSignalProgram)?;
+        .map_err(|_| Denial::TierVocabulary)?;
     let config = runtime
         .config()
         .capture_authored_image(graph, &vocabulary, branch, execution)
         .map_err(|cause| Denial::Image(Box::new(cause)))?;
-    if image.as_bytes() != definition.image_bytes()
-        || config.as_bytes() != definition.runtime_bytes()
-    {
-        return Err(Denial::ChangedSignalProgram);
-    }
-    Ok(())
+    Ok((image, config))
 }
 
 fn signal_source(cause: SignalDurableSourceDenial) -> Denial {

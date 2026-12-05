@@ -49,3 +49,7 @@ module WorldSelectsBeforeSignal {
 module IncompatibleDefinitionPermitsProgramEffects {
   import preserved_signal_home(MUTANT = 1).* from "./signal_branch_overlay"
 }
+
+module MixedSignalKeepsPredecessorTopology {
+  import mixed_signal_transition(MUTANT = 3).* from "./signal_branch_overlay"
+}

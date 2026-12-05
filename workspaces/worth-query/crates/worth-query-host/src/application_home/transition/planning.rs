@@ -96,7 +96,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                     cause: Box::new(cause),
                 })?;
             let signal_handoff = target
-                .prepare_authored_programme_handoff(&signal, &request)
+                .prepare_authored_programme_handoff(&signal, source, &request)
                 .map_err(|cause| Denial::BridgeProgramme(Box::new(cause)))?;
             let (lens, catalogs) = match planning {
                 PlanningRequest::Fresh(admitted) => (
@@ -185,7 +185,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let recomputed = RecomputedHomeProgramTransitionPlan {
-                digest: plan.digest(&bodies),
+                digest: plan.digest(&bodies, signal_handoff.program_digest()),
                 steps: count,
                 target: target
                     .native_contracts()

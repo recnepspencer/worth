@@ -16,6 +16,7 @@ pub(super) fn interrupt_target(
     fixture: &mut WorldHomeFixture,
     request: &ExecutionRequest<'_, '_>,
     cut: InterruptedAfter,
+    leg: worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg,
 ) -> OriginalIdentity {
     let contracts = target_contracts(fixture, request);
     let source = original::commit_intent_with_body_roster(
@@ -60,13 +61,10 @@ pub(super) fn interrupt_target(
         commit: opened.reserved_commit_identity().ordinal(),
     };
     let prepared = prepare_target(fixture, request, &contracts, &source, &grant, opened);
-    let definition = fixture.prepare_authored_conditional_change(request, 7);
     let token = cancellation.token();
     let control = port.world_operation_control_for_test().unwrap();
     let publish = move || {
-        let mut outcome = port.execute_durable_authored_conditional_definition(
-            *request, prepared, definition, &token,
-        );
+        let mut outcome = port.execute_durable_authored_signal_leg(*request, prepared, leg, &token);
         while let WorldDurablePublicationOutcome::Pending(pending) = outcome {
             outcome = pending.advance(request);
         }

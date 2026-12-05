@@ -30,11 +30,17 @@ impl<Schema: ApplicationSchemaComposition, Program>
     pub fn prepare_authored_programme_handoff(
         &mut self,
         incumbent: &worth_runtime_bridge::facade::BridgeReadmittedAuthoredAssembly,
+        target: &worth_runtime_world::facade::ProductBranchObservation,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         worth_runtime_bridge::facade::BridgePreparedAuthoredProgrammeHandoff,
         worth_runtime_bridge::facade::BridgeAuthoredProgrammeHandoffDenial,
     > {
-        incumbent.prepare_authored_programme_handoff(&self.builder, &mut self.bindings, execution)
+        incumbent.prepare_authored_programme_handoff(
+            &self.builder,
+            &mut self.bindings,
+            target.basis().signal_basis(),
+            execution,
+        )
     }
 }

@@ -4,8 +4,8 @@ use super::*;
 use crate::publication::durable_signal::{WorldDurableSignalAdvance, WorldDurableSignalBacking};
 use worth_foundational::facade::CompositeAttemptAssociation;
 use worth_runtime_bridge::facade::{
-    BridgeDurableDefinitionPublicationDenial, BridgePlannedDefinitionLeg,
-    BridgePreparedAuthoredDefinitionPublication, BridgeReadmittedAuthoredAssembly,
+    BridgeDurableDefinitionPublicationDenial, BridgePlannedSignalLeg,
+    BridgePreparedAuthoredSignalLeg, BridgeReadmittedAuthoredAssembly,
 };
 use worth_signal::facade::durability::SignalCompositeAdvanceBinding;
 
@@ -29,7 +29,7 @@ pub enum WorldSignalLegDenial {
 pub(crate) struct PreparedWorldSignalLeg {
     original: CompositeAttemptAssociation,
     assembly: Arc<BridgeReadmittedAuthoredAssembly>,
-    definition: BridgePreparedAuthoredDefinitionPublication,
+    definition: BridgePreparedAuthoredSignalLeg,
     binding: SignalCompositeAdvanceBinding,
     backing: WorldDurableSignalBacking,
 }
@@ -74,12 +74,12 @@ where
     pub(crate) fn prepare_planned_signal_leg(
         &self,
         request: &ExecutionRequest<'_, '_>,
-        planned: &BridgePlannedDefinitionLeg,
+        planned: &BridgePlannedSignalLeg,
         expected: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
         association: CompositeAttemptAssociation,
     ) -> Result<PreparedWorldSignalLeg, WorldSignalLegDenial> {
         let (assembly, definition) =
-            self.prepare_recorded_definition(request, planned, expected)?;
+            self.prepare_recorded_signal_leg(request, planned, expected)?;
         let backing = WorldDurableSignalBacking::reserve(request)
             .map_err(|_| WorldSignalLegDenial::Capacity)?;
         let binding = assembly
@@ -96,15 +96,15 @@ where
         })
     }
 
-    pub(crate) fn prepare_recorded_definition(
+    pub(crate) fn prepare_recorded_signal_leg(
         &self,
         request: &ExecutionRequest<'_, '_>,
-        planned: &BridgePlannedDefinitionLeg,
+        planned: &BridgePlannedSignalLeg,
         expected: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
     ) -> Result<
         (
             Arc<BridgeReadmittedAuthoredAssembly>,
-            BridgePreparedAuthoredDefinitionPublication,
+            BridgePreparedAuthoredSignalLeg,
         ),
         WorldSignalLegDenial,
     > {
@@ -115,7 +115,7 @@ where
             .upgrade()
             .ok_or(WorldSignalLegDenial::BridgeUnavailable)?;
         let definition = assembly
-            .prepare_planned_definition_publication(request, planned)
+            .prepare_recorded_signal_leg(request, planned, expected)
             .map_err(|cause| WorldSignalLegDenial::Bridge(Box::new(cause)))?;
         if !definition.admits_signal_basis(expected) {
             return Err(WorldSignalLegDenial::SourceMoved);

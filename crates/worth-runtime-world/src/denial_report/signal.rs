@@ -192,6 +192,7 @@ pub(super) fn signal_image(cause: &durability::SignalAuthoredImageDenial) -> Cau
         }
         Denial::UnsupportedVersion(_)
         | Denial::StorageProfileMismatch { .. }
+        | Denial::ReusedNodeIncarnation(_)
         | Denial::LegacyMergeArtifactRetired
         | Denial::TierVocabulary(_) => ((InvalidInput, CorrectInput), None),
         Denial::ConditionalLoweringOwnerMissing

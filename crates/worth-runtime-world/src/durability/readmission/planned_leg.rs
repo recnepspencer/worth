@@ -27,7 +27,7 @@ impl AdmittedWorldPlannedSignalLeg {
         };
         planned
     }
-    pub(crate) fn leg(&self) -> &worth_runtime_bridge::facade::BridgePlannedDefinitionLeg {
+    pub(crate) fn leg(&self) -> &worth_runtime_bridge::facade::BridgePlannedSignalLeg {
         &self.planned().leg
     }
     pub(crate) fn record(&self) -> &Arc<DecodedWorldRecord> {

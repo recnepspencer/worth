@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct Predecessor {
     pub(super) signal_generation: u64,
     native_schema: [u8; 32],
+    world_generation: u64,
 }
 
 impl Predecessor {
@@ -11,6 +12,7 @@ impl Predecessor {
         Self {
             signal_generation: fixture.authored_signal_generation(),
             native_schema: selected_native_schema(selected),
+            world_generation: selected.reference_generation().get(),
         }
     }
 
@@ -30,12 +32,14 @@ impl Predecessor {
 
     pub(super) fn record(
         &self,
+        directory_variable: &str,
         cut: InterruptedAfter,
-        cold: serde_json::Value,
+        mut cold: serde_json::Value,
         fixture: &WorldHomeFixture,
         selected: &ProductBranchObservation,
+        topology: Option<(bool, bool)>,
     ) {
-        let Some(directory) = std::env::var_os("WORTH_SIGNAL_TRANSITION_ITF_DIR") else {
+        let Some(directory) = std::env::var_os(directory_variable) else {
             return;
         };
         let cut = match cut {
@@ -43,14 +47,20 @@ impl Predecessor {
             InterruptedAfter::Native => "native",
             InterruptedAfter::Signal => "signal",
         };
-        let finished = self.observed(
+        let mut finished = self.observed(
             fixture,
             selected,
             selected_native_schema(selected) != self.native_schema,
         );
+        let mut variables = vec!["native", "signal", "world"];
+        if let Some((cold_topology, finished_topology)) = topology {
+            variables.push("topology");
+            cold["topology"] = cold_topology.into();
+            finished["topology"] = finished_topology.into();
+        }
         let trace = serde_json::json!({
             "#meta": { "format": "ITF" },
-            "vars": ["native", "signal", "world"],
+            "vars": variables,
             "states": [cold, finished],
         });
         std::fs::write(
@@ -69,7 +79,7 @@ impl Predecessor {
         serde_json::json!({
             "native": native,
             "signal": fixture.authored_signal_generation() - self.signal_generation,
-            "world": selected.reference_generation().get(),
+            "world": selected.reference_generation().get() - self.world_generation,
         })
     }
 }

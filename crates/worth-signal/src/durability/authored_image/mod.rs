@@ -116,6 +116,7 @@ pub enum SignalAuthoredImageDenial {
     ConditionalNodeMissing,
     ConditionalDefinitionMissing,
     ForeignConditionalBinding,
+    ReusedNodeIncarnation(crate::data::handle::NodeId),
     ConditionalInstallation(crate::data::conditional_execution::SignalConditionalContractDenial),
     Topology(Box<crate::data::error::SignalError>),
     TierVocabulary(super::SignalDurableTierVocabularyDenial),

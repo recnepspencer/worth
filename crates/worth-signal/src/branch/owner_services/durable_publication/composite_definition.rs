@@ -46,12 +46,14 @@ where
             runtime_ctx,
             cancellation,
             apply,
-            Some(Box::new(SignalDurableConditionalDefinitionChange {
-                claimant,
-                predecessor,
-                definition,
-                publication,
-            })),
+            Some(crate::durability::SignalDurableAuthoredChange::Conditional(
+                Box::new(SignalDurableConditionalDefinitionChange {
+                    claimant,
+                    predecessor,
+                    definition,
+                    publication,
+                }),
+            )),
             Some(CompositePublicationAuthorization {
                 grant,
                 association,

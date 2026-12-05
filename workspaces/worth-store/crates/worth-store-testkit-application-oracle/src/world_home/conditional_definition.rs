@@ -14,11 +14,22 @@ use worth_signal::facade::{
 };
 use worth_store_application::{facade::DirectorySignalOverlay, *};
 
+mod programme;
+pub use programme::open_with_authored_programme;
+
 const CONDITIONAL: &str = "application-home-counter";
 
 pub fn open_with_authored_conditional(
     request: ApplicationHomeRequest,
     execution: &ExecutionRequest<'_, '_>,
+) -> Result<WorldHomeFixture, WorldHomeFixtureRefusal> {
+    open_authored(request, execution, None)
+}
+
+fn open_authored(
+    request: ApplicationHomeRequest,
+    execution: &ExecutionRequest<'_, '_>,
+    topology: Option<bool>,
 ) -> Result<WorldHomeFixture, WorldHomeFixtureRefusal> {
     use WorldHomeFixtureRefusal as D;
     let recovered = recover_home(request, execution).map_err(|cause| D::Home(Box::new(cause)))?;
@@ -48,14 +59,7 @@ pub fn open_with_authored_conditional(
     )
     .map_err(|cause| D::World(Box::new(cause)))?;
     let (_, bridge) = source.query_source_parts();
-    let mut builder = Box::new(
-        BridgeConditionalRuntimeBuilder::with_owned_signal_graph(
-            bridge,
-            worth_signal::facade::runtime::SignalConditionalEvaluationBudget::development(),
-        )
-        .unwrap(),
-    );
-    builder.install_owned_conditional(installation(2)).unwrap();
+    let builder = programme_builder(bridge, topology);
     let mut bindings = Bindings(builder.retain_fresh_authored_bindings(execution).unwrap());
     let signal = readmit_query_signal(source, builder, &mut bindings, execution)
         .map_err(|cause| D::World(Box::new(cause)))?;
@@ -69,6 +73,39 @@ pub fn open_with_authored_conditional(
         .consume(|home| home);
         Ok(WorldHomeFixture { home, authored })
     })
+}
+
+fn programme_builder(
+    bridge: RuntimeBridge,
+    topology: Option<bool>,
+) -> Box<BridgeConditionalRuntimeBuilder> {
+    use worth_signal::facade::SignalGraph;
+    let mut graph = Box::new(SignalGraph::new());
+    if let Some(successor) = topology {
+        let upstream = graph.node().on_demand().build();
+        let derived = graph.node().on_demand().build();
+        if successor {
+            graph
+                .set_dependencies(
+                    derived,
+                    [worth_signal::facade::DependencyEdge::new(
+                        upstream,
+                        Aspect::new(0),
+                    )],
+                )
+                .unwrap();
+        }
+    }
+    let mut builder = Box::new(
+        BridgeConditionalRuntimeBuilder::new(
+            bridge,
+            graph,
+            worth_signal::facade::runtime::SignalConditionalEvaluationBudget::development(),
+        )
+        .unwrap(),
+    );
+    builder.install_owned_conditional(installation(2)).unwrap();
+    builder
 }
 
 impl WorldHomeFixture {

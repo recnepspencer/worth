@@ -12,18 +12,21 @@ use worth_foundational::facade::{BoundaryProtocolCompatibilityWindow, BoundaryPr
 pub(super) enum Section {
     Authored,
     PlannedDefinitionLeg,
+    PlannedProgrammeLeg,
 }
 impl Section {
-    fn magic(self) -> &'static [u8; 8] {
+    pub(super) fn magic(self) -> &'static [u8; 8] {
         match self {
             Self::Authored => b"WBRGAUTH",
             Self::PlannedDefinitionLeg => b"WBRGPLEG",
+            Self::PlannedProgrammeLeg => b"WBRGPROG",
         }
     }
     fn version(self) -> BoundaryProtocolVersion {
         match self {
             Self::Authored => BRIDGE_AUTHORED_SECTION_VERSION,
             Self::PlannedDefinitionLeg => super::BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
+            Self::PlannedProgrammeLeg => super::programme_leg::PROGRAMME_LEG_VERSION,
         }
     }
 }

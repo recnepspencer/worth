@@ -61,6 +61,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryHomeProgramTransitionDenial {
             | Self::Observation(_)
             | Self::Composition(_)
             | Self::BridgeProgramme(_)
+            | Self::SignalLeg(_)
             | Self::AuthoredSignalPreservation { .. } => UPGRADE_UNFINISHED,
         }
     }

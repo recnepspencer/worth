@@ -95,14 +95,16 @@ fn execute(
         )
         .unwrap();
     let definition = match replacement {
-        Some(version) => fixture.prepare_authored_conditional_change(request, version),
+        Some(version) => worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg::Definition(
+            fixture.prepare_authored_conditional_change(request, version),
+        ),
         None => port
-            .prepare_readmitted_authored_signal_leg(request, &opened)
+            .prepare_authored_signal_leg(request, &opened, None)
             .unwrap()
             .expect("the recovered original retains its acknowledged Signal plan"),
     };
     let prepared = target::prepare_target(fixture, request, &contracts, &source, &grant, opened);
-    let mut outcome = port.execute_durable_authored_conditional_definition(
+    let mut outcome = port.execute_durable_authored_signal_leg(
         *request,
         prepared,
         definition,

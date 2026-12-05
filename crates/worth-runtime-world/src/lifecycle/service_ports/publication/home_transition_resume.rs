@@ -48,15 +48,15 @@ where
 }
 
 impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
-    /// Rebuild the recorded authored definition at the original's Signal basis,
-    /// before preparing its Native effect. An open that never recorded a leg
-    /// leaves authored preparation to its original caller.
-    pub fn prepare_readmitted_authored_signal_leg(
+    /// Match the staged successor to any recorded Signal leg at this original
+    /// open, then admit it on the original Signal source before Native begins.
+    pub fn prepare_authored_signal_leg(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         open: &WorldOpenedPublicationAttempt,
+        proposed: Option<&worth_runtime_bridge::facade::BridgePlannedSignalLeg>,
     ) -> Result<
-        Option<worth_runtime_bridge::facade::BridgePreparedAuthoredDefinitionPublication>,
+        Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
         crate::lifecycle::WorldSignalLegDenial,
     > {
         use crate::lifecycle::{signal_services::RuntimeWorldSignalServices, WorldSignalLegDenial};
@@ -72,15 +72,23 @@ impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
         {
             return Err(WorldSignalLegDenial::ForeignOpen);
         }
-        let Some(plan) = open.original.durable_custody.recorded_signal_leg() else {
+        let recorded = open.original.durable_custody.recorded_signal_leg();
+        if let (Some(plan), Some(proposed)) = (&recorded, proposed)
+            && plan.leg() != proposed
+        {
+            return Err(WorldSignalLegDenial::Bridge(Box::new(
+                worth_runtime_bridge::facade::BridgeDurableDefinitionPublicationDenial::PlannedLegChanged,
+            )));
+        }
+        let Some(leg) = recorded.as_ref().map(|row| row.leg()).or(proposed) else {
             return Ok(None);
         };
         let RuntimeWorldSignalServices::Authored(attachment) = &owner.state.signal else {
             return Err(WorldSignalLegDenial::BridgeUnavailable);
         };
-        let (_, prepared) = attachment.prepare_recorded_definition(
+        let (_, prepared) = attachment.prepare_recorded_signal_leg(
             request,
-            plan.leg(),
+            leg,
             open.expected_head().basis().signal_basis(),
         )?;
         Ok(Some(prepared))

@@ -1,7 +1,8 @@
 """Replay the Store mixed-transition court at each cold Directory crash cut.
 
 Run the transition_signal_effect courts with WORTH_SIGNAL_TRANSITION_ITF_DIR
-set to an output directory and pass that directory to this script.
+or WORTH_SIGNAL_PROGRAMME_ITF_DIR set to an output directory and pass that
+directory to this script.
 """
 
 import argparse
@@ -21,7 +22,8 @@ def read_cut(path):
     cold, finished = trace["states"]
     for state in (cold, finished):
         if (
-            set(state) != {"native", "signal", "world"}
+            set(state) - {"topology"} != {"native", "signal", "world"}
+            or ("topology" in state and type(state["topology"]) is not bool)
             or type(state["native"]) is not bool
             or any(type(state[k]) is not int or state[k] < 0 for k in ("signal", "world"))
         ):
@@ -31,10 +33,13 @@ def read_cut(path):
 
 def expect(state):
     native = str(state["native"]).lower()
-    return (
+    check = (
         f'    .expect(matches({{ native: {native}, signal: {state["signal"]}, '
         f'world: {state["world"]} }}))'
     )
+    if "topology" in state:
+        check += f'\n    .expect(topologyMatches({str(state["topology"]).lower()}))'
+    return check
 
 
 def test(cut, before, cold, finished):

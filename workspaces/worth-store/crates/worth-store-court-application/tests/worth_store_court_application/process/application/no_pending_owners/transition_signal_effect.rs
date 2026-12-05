@@ -19,6 +19,7 @@ use worth_store_testkit_application_oracle::world_home::{
 };
 
 mod open_only;
+mod programme;
 mod target;
 mod trace;
 use target::{interrupt_target, OriginalIdentity};
@@ -83,7 +84,13 @@ fn recover_from_cut(cut: InterruptedAfter) {
         .unwrap()
     };
     let mut fixture = open();
-    let identity = interrupt_target(&mut fixture, &request, cut);
+    let definition = fixture.prepare_authored_conditional_change(&request, 7);
+    let identity = interrupt_target(
+        &mut fixture,
+        &request,
+        cut,
+        worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg::Definition(definition),
+    );
     let interrupted_incarnation = fixture.home.incarnation();
     let selected = fixture
         .home
@@ -135,7 +142,14 @@ fn recover_from_cut(cut: InterruptedAfter) {
         identity.attempt
     );
     assert_eq!(selected.reference_generation().get(), 1);
-    predecessor.record(cut, cold, &fixture, &selected);
+    predecessor.record(
+        "WORTH_SIGNAL_TRANSITION_ITF_DIR",
+        cut,
+        cold,
+        &fixture,
+        &selected,
+        None,
+    );
     let fresh = fixture.evaluate_authored_conditional(&request, &selected);
     assert_eq!(fresh, 7);
     let (overlay, successor_key) = fixture.authored_conditional_overlay(&selected);

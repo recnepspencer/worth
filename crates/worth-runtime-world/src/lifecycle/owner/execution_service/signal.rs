@@ -18,8 +18,7 @@ pub(super) struct SignalExecutionFailure {
 /// erases the closure it was handed.
 pub(super) enum SignalExecutionRequest<'a, Ctx, F, H> {
     PublishAuthoredDefinition {
-        publication:
-            std::sync::Arc<crate::publication::AuthoredConditionalDefinitionAttemptCustody>,
+        publication: std::sync::Arc<crate::publication::AuthoredSignalAttemptCustody>,
         runtime_ctx: &'a mut Ctx,
         apply: F,
         admit_activation: H,

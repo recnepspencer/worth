@@ -1,10 +1,13 @@
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-212 sha256:f4373496bc05e34d6aad765aec713625c48b2b1637cfbf3c2c5270349e9c2520
+-- proof-mirror: crates/worth-signal/src/data/graph/programme_successor.rs:7-51 sha256:561798f084536dd0c53069a2177a0202731097121919cec64fa628af311d6a38
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:230-243 sha256:d2a96f8d95d97b7e9676fdfcfd9377502317674ca195c396153a2d86186e8b5e
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/authored_section/signal_publication.rs:65-93 sha256:fcc752d69cf0a0b7a5c7ade038f88e512675d69604c3f03e9e7d26174928ab64
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-213 sha256:4bfa679914280ae60aac0434bc4bdf60f3d25226ac6d3734da3ef3a31b409e56
 -- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
 -- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/authored_provenance.rs:86-114 sha256:2c1b028e50d79c2759ec80ad270e68531f20d8a6d7d4e6b0770b31a661a602fd
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/readmission/transition/intent.rs:61-76 sha256:8c3d55c94e7070b00ce8c3cb480e711f391c3508364b25c6a7a5a5830f360266
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs:85-108 sha256:ca3583afdfd5cb331be9048384cade4276cf8c2f4264d094b59a80bbd4ea81a2
 -- proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
--- proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:99-135 sha256:5170f17e9c5221d8eae25bab255efd18fb6855954519b42be7e9af43ca19f9c4
+-- proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:102-138 sha256:e94980d98ba99a1d8a6ee8cbaab5b5fc11036c371cf022718af22532d98154f9
 -- proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
 -- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
 -- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/resolution_preparation.rs:155-174 sha256:0d4e6c3b8bccf5ca45f62712de876ba1c645b7d9ae35e6d959bf452554ca72a1
@@ -433,5 +436,45 @@ theorem selecting_existing_mixed_effects_requires_both_owners
     planned = true ∧ native = true ∧ signal = true := by
   cases planned <;> cases native <;> cases signal <;> cases continued <;>
     simp_all [readmitMixedSignalLeg]
+
+-- The mixed leg prepares on the original definition source and binds the
+-- entire successor image. The owned definitions come from that exact source.
+structure PreparedProgrammeTopology where
+  original : Nat
+  successor : Nat
+  definitions : List Nat
+  deriving DecidableEq
+
+def prepareProgrammeTopology (current original successor : Nat)
+    (retained : List Nat) (compatible : Nat → Bool) : Option PreparedProgrammeTopology :=
+  if current = original ∧ retained.all compatible then
+    some ⟨original, successor, retained⟩
+  else none
+
+def selectProgrammeTopology (prepared : PreparedProgrammeTopology) (published : Nat)
+    (native signal : Bool) : Option (Nat × List Nat) :=
+  if native ∧ signal ∧ prepared.successor = published then
+    some (published, prepared.definitions)
+  else none
+
+theorem preparing_topology_requires_the_exact_original
+    (current original successor : Nat) (retained : List Nat) (compatible : Nat → Bool)
+    (foreign : current ≠ original) :
+    prepareProgrammeTopology current original successor retained compatible = none := by
+  simp [prepareProgrammeTopology, foreign]
+
+theorem selecting_topology_requires_the_exact_published_successor
+    (prepared : PreparedProgrammeTopology) (published : Nat)
+    (foreign : prepared.successor ≠ published) (native signal : Bool) :
+    selectProgrammeTopology prepared published native signal = none := by
+  simp [selectProgrammeTopology, foreign]
+
+theorem selected_topology_retains_the_original_definitions
+    (original successor : Nat) (definitions : List Nat) (compatible : Nat → Bool)
+    (allCompatible : definitions.all compatible = true) :
+    (prepareProgrammeTopology original original successor definitions compatible).bind
+      (fun prepared => selectProgrammeTopology prepared successor true true) =
+        some (successor, definitions) := by
+  simp [prepareProgrammeTopology, selectProgrammeTopology, allCompatible]
 
 end SignalBranchOverlay

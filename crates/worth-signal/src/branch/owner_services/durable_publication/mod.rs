@@ -4,6 +4,7 @@ mod home_stop;
 pub(crate) use home_stop::SignalAuthoredStopPublicationGate;
 mod composite;
 mod composite_definition;
+mod composite_programme;
 mod cutover;
 mod driving;
 mod effect;
