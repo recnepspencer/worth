@@ -264,37 +264,13 @@ pub(super) fn page_partition(
 ) -> Result<PartitionState, Failure> {
     let image = merged_rows(cold.partition_id, std::iter::once(page))
         .map_err(|cause| unavailable(cold, cause))?;
-    let mut partition = decode_image(lane, cold, image, execution)?;
+    let mut partition = decode_partial_image(lane, cold, image, execution)?;
     install_page_kinds(
         lane,
         &mut partition,
         &page.facts.kind_projection,
         &page.facts.history_kind_projection,
         execution,
-    )?;
-    Ok(partition)
-}
-
-/// Decodes a partial checkpoint image under the region's aspect contracts.
-pub(super) fn decode_image(
-    lane: &ReconstructionLane<'_>,
-    cold: &RelationalColdRegion,
-    image: PartitionCheckpointImage,
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-) -> Result<PartitionState, Failure> {
-    let contracts = contracts(cold).map_err(|cause| unavailable(cold, cause))?;
-    let partition = partition_from_image_for_request(
-        lane,
-        image,
-        cold.schema.aspect_plans(),
-        &contracts,
-        execution,
-    )
-    .map_err(|cause| owned_partition::image_failure(cause, cold.partition_id))?;
-    worth_relational_branch::internal_port::history::data::required_output_positions::presence::admission::validate(
-        execution,
-        &partition,
-        cold.schema.registry(),
     )?;
     Ok(partition)
 }
@@ -371,7 +347,7 @@ fn sparse_partition(
     merge_facts(&mut summary, &mut facts).map_err(|cause| unavailable(cold, cause))?;
     let image = merged_rows(cold.partition_id, pages.values().map(|page| &**page))
         .map_err(|cause| unavailable(cold, cause))?;
-    let mut partition = decode_image(lane, cold, image, execution)?;
+    let mut partition = decode_partial_image(lane, cold, image, execution)?;
     install_page_kinds(
         lane,
         &mut partition,

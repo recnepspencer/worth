@@ -1,6 +1,5 @@
 //! Ordinary graph authors cannot write Native-owned metadata kinds.
 use crate::contracts::identity::data::primitives::KindId;
-use crate::contracts::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use crate::contracts::schema::data::relation_integrity::aggregate::AggregateIdentityContractDeclarationOwnerPort as _;
 use crate::contracts::schema::data::{
     RelationalSchemaRegistry, RelationalSchemaRegistryFieldsPort as _,

@@ -8,7 +8,6 @@ use crate::storage::overlay::{current_relation_partition_source_for_slot, Curren
 use crate::storage::partition::AdjacencyDirection;
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionResourceLease, MapKernelContext};
-use worth_relational_contracts::internal_port::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 #[allow(clippy::too_many_arguments)]

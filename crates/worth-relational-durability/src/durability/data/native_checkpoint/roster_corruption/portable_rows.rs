@@ -27,39 +27,15 @@ pub(super) fn alter(
     changed
 }
 fn state(state: &mut Option<PortableRecordAspectState>, publication: CommitId, change: u8) -> bool {
-    let Some(original) = state.as_ref() else {
-        return false;
-    };
-    let mut changed = false;
-    let entries = original
-        .entries()
-        .iter()
-        .map(|entry| {
-            if entry.basis().key().as_str()
-                != contracts::schema::current_publication_ownership::CATALOG
-            {
-                return entry.clone();
-            }
-            let ContractValidationInput::Struct(fields) = entry.value() else {
-                return entry.clone();
-            };
-            let payload = FieldKey::new("payload").expect("fixed payload field");
-            let Some(text) = (fields.get(&payload))
-                .as_ref()
-                .and_then(|value| value.raw_text())
-            else {
-                return entry.clone();
-            };
-            let Ok(mut catalog) = serde_json::from_str::<record::Catalog>(text) else {
-                return entry.clone();
-            };
-            let Some(index) = catalog
+    rewrite(
+        state,
+        contracts::schema::current_publication_ownership::CATALOG,
+        |text| {
+            let mut catalog: record::Catalog = serde_json::from_str(text).ok()?;
+            let index = catalog
                 .routes
                 .iter()
-                .position(|route| route.publication == publication)
-            else {
-                return entry.clone();
-            };
+                .position(|route| route.publication == publication)?;
             match change {
                 0 => {
                     catalog.routes.remove(index);
@@ -74,9 +50,42 @@ fn state(state: &mut Option<PortableRecordAspectState>, publication: CommitId, c
                 }
                 _ => unreachable!("closed corruption choice"),
             }
-            let text = serde_json::to_string(&catalog).expect("the real catalog grammar encodes");
+            Some(serde_json::to_string(&catalog).expect("the real catalog grammar encodes"))
+        },
+    )
+}
+
+fn rewrite(
+    state: &mut Option<PortableRecordAspectState>,
+    aspect: &str,
+    mut change: impl FnMut(&str) -> Option<String>,
+) -> bool {
+    let Some(original) = state else {
+        return false;
+    };
+    let mut changed = false;
+    let entries = original
+        .entries()
+        .iter()
+        .map(|entry| {
+            if entry.basis().key().as_str() != aspect {
+                return entry.clone();
+            }
+            let ContractValidationInput::Struct(fields) = entry.value() else {
+                return entry.clone();
+            };
+            let payload = FieldKey::new("payload").unwrap();
+            let Some(text) = (fields.get(&payload))
+                .as_ref()
+                .and_then(|value| value.raw_text())
+            else {
+                return entry.clone();
+            };
+            let Some(text) = change(text) else {
+                return entry.clone();
+            };
             changed = true;
-            let replacement = StructAspectValue::new(fields.fields().map(|(key, value)| {
+            let value = StructAspectValue::new(fields.fields().map(|(key, value)| {
                 (
                     key.clone(),
                     if key == &payload {
@@ -86,8 +95,8 @@ fn state(state: &mut Option<PortableRecordAspectState>, publication: CommitId, c
                     },
                 )
             }))
-            .expect("the original field keys remain unique");
-            PortableRecordAspectStateEntry::new(entry.basis().clone(), replacement.into())
+            .unwrap();
+            PortableRecordAspectStateEntry::new(entry.basis().clone(), value.into())
         })
         .collect::<Vec<_>>();
     if changed {

@@ -8,6 +8,7 @@ use contracts::storage::data::read_records::RecordLifecycleState;
 use std::collections::BTreeSet;
 use worth_relational_contracts::internal_port as contracts;
 pub mod claim;
+mod origin_entry;
 
 pub(super) fn alter(
     partition: &mut PartitionCheckpointImage,
@@ -17,6 +18,9 @@ pub(super) fn alter(
 ) -> bool {
     if change == 9 {
         return claim::repoint(partition, publication, storage);
+    }
+    if change == super::super::CHANGE_ORIGIN_ENTRY {
+        return origin_entry::change_member_receipt(partition, publication, storage);
     }
     let mut entities = BTreeSet::new();
     let mut changed = false;
@@ -216,53 +220,4 @@ fn payload<'a>(
     };
     let text = fields.get(&FieldKey::new("payload")?)?.raw_text()?;
     Some((*publication, text))
-}
-fn rewrite(
-    state: &mut Option<PortableRecordAspectState>,
-    aspect: &str,
-    mut change: impl FnMut(&str) -> Option<String>,
-) -> bool {
-    let Some(original) = state else {
-        return false;
-    };
-    let mut changed = false;
-    let entries = original
-        .entries()
-        .iter()
-        .map(|entry| {
-            if entry.basis().key().as_str() != aspect {
-                return entry.clone();
-            }
-            let ContractValidationInput::Struct(fields) = entry.value() else {
-                return entry.clone();
-            };
-            let payload = FieldKey::new("payload").unwrap();
-            let Some(text) = (fields.get(&payload))
-                .as_ref()
-                .and_then(|value| value.raw_text())
-            else {
-                return entry.clone();
-            };
-            let Some(text) = change(text) else {
-                return entry.clone();
-            };
-            changed = true;
-            let value = StructAspectValue::new(fields.fields().map(|(key, value)| {
-                (
-                    key.clone(),
-                    if key == &payload {
-                        AspectValue::String(text.clone().into())
-                    } else {
-                        value.clone()
-                    },
-                )
-            }))
-            .unwrap();
-            PortableRecordAspectStateEntry::new(entry.basis().clone(), value.into())
-        })
-        .collect::<Vec<_>>();
-    if changed {
-        *state = Some(PortableRecordAspectState::new(entries));
-    }
-    changed
 }

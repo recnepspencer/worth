@@ -297,3 +297,67 @@ fn assert_current(workshop: &Workshop) {
         );
     }
 }
+
+#[test]
+fn a_cold_checkpoint_refuses_changed_origin_entries_and_missing_ownership_facts() {
+    use worth_relational::facade::{
+        publication::AuthoredRetirementRefusal,
+        transactions::{RecordRef, TransactionCommitError},
+    };
+
+    let directory = temp_home("cold-origin-entry");
+    let archive = directory.join("archives");
+    std::fs::create_dir_all(&archive).unwrap();
+    let workshop = Workshop::open(Some(&directory.join("home")));
+    let session = workshop.session();
+    assert_eq!(measure(&workshop, &session, 2), 1);
+    let source = |part| {
+        let result = session.query_result(ReadPart { part }).unwrap();
+        let [source] = result.observed_sources() else {
+            panic!("one observed part");
+        };
+        source.source_root()
+    };
+    let owner = source(2);
+    let sentinel = source(3);
+    let scope = session.fresh_scope();
+    let results = workshop
+        .home
+        .runtime()
+        .runtime()
+        .probe_cold_current_ownership_pairing_for_test(
+            session.branch(),
+            owner,
+            sentinel,
+            &archive,
+            &scope,
+        )
+        .unwrap();
+    drop(session);
+    workshop.close();
+    std::fs::remove_dir_all(directory).unwrap();
+
+    let [intact, missing_publication, missing_position, changed_entry]: [_; 4] = results
+        .expect("the actual paged Native archives recover cold")
+        .try_into()
+        .expect("one observation per checkpoint");
+    intact.expect("the genuine paged checkpoint admits an unrelated read");
+    let mut publication = None;
+    for result in [missing_publication, missing_position, changed_entry] {
+        let error = result.expect_err("a contradictory checkpoint refuses the read");
+        let TransactionCommitError::Publication { error, .. } = error else {
+            panic!("{error:?}");
+        };
+        let Some(AuthoredRetirementRefusal::CorruptCurrentOwnership {
+            publication: commit,
+        }) = error.authored_retirement_refusal()
+        else {
+            panic!("{error:?}");
+        };
+        assert_eq!(*publication.get_or_insert(commit), commit);
+        assert_eq!(
+            error.context.affected_records.first(),
+            Some(&RecordRef::Entity(owner))
+        );
+    }
+}

@@ -1,4 +1,4 @@
-//! Compare independently written current facts once at region readmission/load.
+//! Compare current ownership facts after both region arenas and their kind buckets are available.
 use super::*;
 use crate::publication::ownership::read_request::checkpoint;
 use crate::publication::ownership::read_request::request;

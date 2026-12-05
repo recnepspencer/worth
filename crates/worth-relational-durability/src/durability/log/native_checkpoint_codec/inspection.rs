@@ -1,7 +1,6 @@
 //! Inspection is a projection of the native codec's actual decoded input.
 use crate::durability::data::*;
 use contracts::history::data::record_allocation_class::RecordAllocationClass;
-use contracts::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
 use std::{
     collections::{BTreeMap, BTreeSet},

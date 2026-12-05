@@ -3,7 +3,6 @@
 //! C, selected entities E and their incident relations R; unrelated roots are
 //! never traversed. The actual selected root supplies ownership declarations.
 use super::*;
-use worth_relational_contracts::internal_port::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::relation_integrity::aggregate::AggregateIdentityContractDeclarationOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
