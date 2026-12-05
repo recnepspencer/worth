@@ -258,13 +258,7 @@ impl RecordPublicationDirector {
         let published = chain.back().expect("a taken chain is nonempty");
         let identity = published.identity;
         let finish = || -> Result<_, CommittedPublicationFailure> {
-            for artifact in touched {
-                self.execute_root_work(
-                    identity,
-                    PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { artifact },
-                    CommittedPublicationFailure::ArtifactSynchronization,
-                )?;
-            }
+            self.synchronize_touched_artifacts(identity, touched)?;
             let replacement = self.execute_root_work(
                 identity,
                 PhysicalRootPublicationWorkAction::ReplaceBootstrapCatalog,
@@ -359,6 +353,30 @@ impl RecordPublicationDirector {
             .collect::<Vec<_>>();
         let retained = written.iter().rev().nth(1).unwrap_or(durable).clone();
         (written, retained)
+    }
+
+    /// Synchronizes every touched artifact before the catalog replacement
+    /// (`candidate_synchronization`); any synchronization that failed, or
+    /// that no worker took after a failure, refuses the publication.
+    fn synchronize_touched_artifacts(
+        &self,
+        identity: crate::physical_runtime::durability::PhysicalRootPublicationIdentity,
+        touched: BTreeSet<worth_store_physical_format::RecordArtifactFile>,
+    ) -> Result<(), CommittedPublicationFailure> {
+        const FAILED: CommittedPublicationFailure =
+            CommittedPublicationFailure::ArtifactSynchronization;
+        let scopes = touched
+            .into_iter()
+            .map(|artifact| {
+                let action =
+                    PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { artifact };
+                PhysicalRootPublicationWorkScope::new(identity, action).ok_or(FAILED)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let results = self.synchronize_candidate_artifacts(&scopes);
+        super::candidate_synchronization::every_effect_completed(&results)
+            .then_some(())
+            .ok_or(FAILED)
     }
 
     fn execute_root_work(

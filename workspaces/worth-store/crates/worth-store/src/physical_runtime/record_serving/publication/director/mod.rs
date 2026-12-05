@@ -18,6 +18,7 @@ mod arena_retirement;
 mod artifact_scope;
 mod blob_reclaim;
 mod blob_reclaim_released;
+mod candidate_synchronization;
 #[cfg(feature = "certification-test-authority")]
 mod certification_hooks;
 #[cfg(feature = "certification-test-authority")]

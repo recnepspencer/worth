@@ -53,6 +53,13 @@ impl QualifiedFilesystemMedia {
         &self.capabilities
     }
 
+    /// Whether installed fault or pause rules are keyed to the exact sequence
+    /// of this media's operations. A caller that may overlap independent
+    /// effects runs them one at a time, in canonical order, while this holds.
+    pub fn orders_operations_exactly(&self) -> bool {
+        self.owner.boundary().schedules_faults()
+    }
+
     pub(super) const fn execution_capability(&self) -> &crate::AdmittedBackendCapabilityWitness {
         &self.execution_capability
     }

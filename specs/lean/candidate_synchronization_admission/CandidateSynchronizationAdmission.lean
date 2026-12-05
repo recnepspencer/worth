@@ -1,12 +1,12 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/mod.rs:20-35 sha256:dba48a30b5618cc163c70b8a3a8d1fc8f441192ed5e2d171d1d9d3412d732e45
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:5-27 sha256:68e2fbcbbc9808948b08f4807810b77a7d7fcb56560b5d8744aaf561efd59bc1
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:42-131 sha256:74d79f6073d64274d856876410eec85e7d117903faa5a90d119873c4256dd529
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:159-184 sha256:bdcd7db2efdf01e6b5237b9b0a1ee310c699d449d14f216f1ff0334b8dcd6d91
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:205-214 sha256:1720f759c51ad081d7de50435d5f73241950d1a75adce9a010274bd75765ba7b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:42-137 sha256:ace19475eeb1e0fed07dfc2e40c99c393dc1b7aad2062d7bb52bfc8ec1af6c1b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:165-190 sha256:3ba540e9ef31e30b9aeadd817bfc55cd6f61bec4a3d318af48269b1c40dac518
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:211-220 sha256:1720f759c51ad081d7de50435d5f73241950d1a75adce9a010274bd75765ba7b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/admission.rs:45-69 sha256:f138ec218e067bb90d9ac8de8c9fad6bd22c443154abb79c5592765cf9e68ebc
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/lowering.rs:150-178 sha256:4be387bd03f38f01dcaa5d89d6e1142b71b5e59ff3bddd9bd81428176b6ab7f6
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:260-284 sha256:5aceab96d94cb04ec3945dfd05d653059fd66ae02865a6f1ff987b465774ecbd
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/candidate_synchronization_tests.rs:71-165 sha256:76aa63309f66e953968f8bbba956afb2b142ddbafbca7eeb8ea745237dddd07a
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/lowering.rs:150-185 sha256:d517519c9d7ee7f47b27b6ec208c566febd3fd66435734f0239ccddf475acad0
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:260-278 sha256:38847688b686232a8dd3fa2270930b452e0de52f971814848916ff50b1e42347
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/candidate_synchronization_tests.rs:72-178 sha256:f72ca3f726a19161205c0cf7e719a9a87322e630bb525d568f4090cb4a9f38e1
 /-
 Physical effect admission of a committed-chain publication's candidate
 synchronization beside cold committed reads.
@@ -44,9 +44,18 @@ separate denial, unchanged and outside this model.
     cold reads of any artifact, the synchronized arena included, always admit
     beside each other, so the publication completes without revoking serving;
   * `sync_excludes_writers_of_its_artifact`, `sync_excludes_removal`,
-    `root_steps_serialize`, `mutating_overlap_conflicts`: every writer or
-    removal of the synchronized artifact, and every other root-publication
-    step, still conflicts with it; any overlap with a write still conflicts;
+    `mutating_overlap_conflicts`: every writer or removal of the synchronized
+    artifact still conflicts with it; any overlap with a write still
+    conflicts;
+  * `candidate_syncs_share`, `publication_syncs_admit_together`,
+    `catalog_and_namespace_exclude_every_root_step`: the root-publication key
+    carries an access (`candidate_synchronization_fanout`). The candidate
+    synchronizations of a publication declare `synchronize` on it and admit
+    beside each other, so they may run concurrently; catalog replacement and
+    namespace synchronization declare `write` and still exclude every
+    root-publication step, each other included;
+    `serial_lowering_serialized_every_root_step`: `8858806a1c` serialized
+    every pair;
   * `relation_unchanged_without_synchronize`: on every pair of keys neither of
     which is a synchronization, the relation is exactly master's;
   * `mutant_master_sync_revokes_serving`: master's lowering refuses the
@@ -86,7 +95,7 @@ inductive Key
   | range (artifact start stop : Nat) (access : Access)
   | whole (artifact : Nat) (access : Access)
   | delete (artifact : Nat)
-  | rootPublication
+  | rootPublication (access : Access)
   | nameSpace
   deriving DecidableEq, Repr
 
@@ -95,7 +104,7 @@ def Key.artifact : Key → Option Nat
   | _ => none
 
 def Key.access : Key → Access
-  | .range _ _ _ access | .whole _ access => access
+  | .range _ _ _ access | .whole _ access | .rootPublication access => access
   | _ => .write
 
 def Key.isDelete : Key → Bool
@@ -122,7 +131,7 @@ def keyRelationWith (share : Access → Access → Relation) (left right : Key) 
     else .disjoint
   | _, _ =>
     match left, right with
-    | .rootPublication, .rootPublication => .conflict
+    | .rootPublication l, .rootPublication r => share l r
     | .nameSpace, .nameSpace => .conflict
     | _, _ => .disjoint
 
@@ -144,12 +153,19 @@ inductive RootAction
   deriving DecidableEq, Repr
 
 def lowerRoot : RootAction → Footprint
-  | .synchronizeCandidate artifact => [.whole artifact .synchronize, .rootPublication]
-  | .replaceCatalog => [.whole 0 .write, .rootPublication]
-  | .synchronizeNamespace => [.nameSpace, .rootPublication]
+  | .synchronizeCandidate artifact =>
+    [.whole artifact .synchronize, .rootPublication .synchronize]
+  | .replaceCatalog => [.whole 0 .write, .rootPublication .write]
+  | .synchronizeNamespace => [.nameSpace, .rootPublication .write]
 
 def lowerRootMaster : RootAction → Footprint
-  | .synchronizeCandidate artifact => [.whole artifact .write, .rootPublication]
+  | .synchronizeCandidate artifact => [.whole artifact .write, .rootPublication .write]
+  | action => lowerRoot action
+
+/-- `8858806a1c`: every root step declared the root-publication key as a
+    plain write, so no two root steps ever overlapped. -/
+def lowerRootSerial : RootAction → Footprint
+  | .synchronizeCandidate artifact => [.whole artifact .synchronize, .rootPublication .write]
   | action => lowerRoot action
 
 def coldRead (artifact offset length : Nat) : Footprint :=
@@ -270,10 +286,42 @@ theorem sync_excludes_removal (artifact : Nat) :
   simp [conflicts, lowerRoot, removal, keyRelation, keyRelationWith, Key.artifact,
     Key.isDelete]
 
-theorem root_steps_serialize (left right : RootAction) :
-    conflicts (lowerRoot left) (lowerRoot right) = true := by
+/-- Two candidate synchronizations never conflict, the same artifact's
+    included: neither changes a byte. -/
+theorem candidate_syncs_share (left right : Nat) :
+    conflicts (lowerRoot (.synchronizeCandidate left))
+      (lowerRoot (.synchronizeCandidate right)) = false := by
+  by_cases h : left = right <;>
+    simp [conflicts, lowerRoot, keyRelation, keyRelationWith, Key.artifact, Key.isDelete,
+      Key.access, overlaps, Key.interval, shareOrConflict, Access.mutates, h]
+
+/-- All of one publication's candidate synchronizations admit together,
+    beside any cold reads. -/
+theorem publication_syncs_admit_together (active : List Footprint) (artifact : Nat)
+    (h : ∀ held ∈ active, ReadOnly held ∨ ∃ a, held = lowerRoot (.synchronizeCandidate a)) :
+    (admitEffect active (lowerRoot (.synchronizeCandidate artifact))).isSome := by
+  refine (admitEffect_some_iff _ _).2 fun held hHeld => ?_
+  rcases h held hHeld with hRead | ⟨a, rfl⟩
+  · exact (sync_never_conflicts_with_reads held artifact hRead).1
+  · exact candidate_syncs_share a artifact
+
+/-- Catalog replacement and namespace synchronization exclude every root
+    step, in both orders, and each other. -/
+theorem catalog_and_namespace_exclude_every_root_step (step other : RootAction)
+    (h : step = .replaceCatalog ∨ step = .synchronizeNamespace) :
+    conflicts (lowerRoot step) (lowerRoot other) = true ∧
+      conflicts (lowerRoot other) (lowerRoot step) = true := by
+  rcases h with rfl | rfl <;> cases other <;>
+    simp [conflicts, lowerRoot, keyRelation, keyRelationWith, Key.artifact, Key.isDelete,
+      Key.access, overlaps, Key.interval, shareOrConflict, Access.mutates]
+
+/-- Under `8858806a1c`'s lowering every root step excluded every other, so
+    no two candidate synchronizations could ever be in flight together. -/
+theorem serial_lowering_serialized_every_root_step (left right : RootAction) :
+    conflicts (lowerRootSerial left) (lowerRootSerial right) = true := by
   cases left <;> cases right <;>
-    simp [conflicts, lowerRoot, keyRelation, keyRelationWith, Key.artifact]
+    simp [conflicts, lowerRootSerial, lowerRoot, keyRelation, keyRelationWith, Key.artifact,
+      Key.isDelete, Key.access, overlaps, Key.interval, shareOrConflict, Access.mutates]
 
 /-- Any overlap of one artifact with a write conflicts. -/
 theorem mutating_overlap_conflicts (left right : Key) (artifact : Nat)
@@ -286,6 +334,10 @@ theorem mutating_overlap_conflicts (left right : Key) (artifact : Nat)
   · simp [hDelete]
   · simp only [hDelete, Bool.false_eq_true, ite_false, shareOrConflict]
     rcases hWrite with h | h <;> simp [h]
+
+theorem share_eq_master_off_sync (left right : Access) (hl : left ≠ .synchronize)
+    (hr : right ≠ .synchronize) : shareOrConflict left right = shareOrConflictMaster left right := by
+  cases left <;> cases right <;> simp_all [shareOrConflict, shareOrConflictMaster, Access.mutates]
 
 /-- On every pair of keys neither of which synchronizes, the relation is
     exactly master's: only synchronization changed. -/
@@ -302,7 +354,11 @@ theorem relation_unchanged_without_synchronize (left right : Key)
             simp_all [shareOrConflict, shareOrConflictMaster, Access.mutates]
         · rfl
     · rfl
-  · rfl
+  · split
+    · exact share_eq_master_off_sync _ _ (by simpa [Key.access] using hl)
+        (by simpa [Key.access] using hr)
+    · rfl
+    · rfl
 
 /-! ## Mutants -/
 
@@ -345,9 +401,14 @@ theorem vector_candidate_synchronization_still_excludes_writers_and_removal :
       admitsBeside (removal arena) (candidateSync arena) = false ∧
       admitsBeside (candidateSync arena) (rangeWrite otherArena 0 4096) = true := by decide
 
-theorem vector_root_publication_steps_still_serialize :
-    [candidateSync arena, candidateSync otherArena, lowerRoot .replaceCatalog,
-        lowerRoot .synchronizeNamespace].all (fun next => !admitsBeside (candidateSync arena) next)
+theorem vector_candidate_synchronizations_of_distinct_artifacts_admit_beside_each_other :
+    admitsBeside (candidateSync arena) (candidateSync otherArena) = true ∧
+      admitsBeside (candidateSync otherArena) (candidateSync arena) = true := by decide
+
+theorem vector_catalog_replacement_and_namespace_synchronization_exclude_candidate_sync :
+    [lowerRoot .replaceCatalog, lowerRoot .synchronizeNamespace].all (fun step =>
+        !admitsBeside (candidateSync arena) step && !admitsBeside step (candidateSync arena) &&
+          !admitsBeside step step)
       = true := by decide
 
 theorem vector_overlapping_committed_reads_and_writes_keep_their_relation :

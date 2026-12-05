@@ -119,8 +119,11 @@ fn whole_artifact_delete_conflicts_with_any_range_of_that_file() {
 
 #[test]
 fn root_namespace_and_wal_keys_are_not_empty_disjoint() {
-    let root = footprint(1, vec![PhysicalEffectKey::RootPublication]);
-    let other_root = footprint(1, vec![PhysicalEffectKey::RootPublication]);
+    let root_step = PhysicalEffectKey::RootPublication {
+        access: PhysicalEffectAccess::Write,
+    };
+    let root = footprint(1, vec![root_step]);
+    let other_root = footprint(1, vec![root_step]);
     let namespace = footprint(1, vec![PhysicalEffectKey::Namespace]);
     let data = footprint(1, vec![range(segment(1), 0, 8, PhysicalEffectAccess::Read)]);
     let wal = footprint(

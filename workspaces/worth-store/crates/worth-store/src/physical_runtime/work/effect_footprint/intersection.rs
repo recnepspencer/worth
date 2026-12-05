@@ -102,9 +102,15 @@ fn key_relation(left: PhysicalEffectKey, right: PhysicalEffectKey) -> PhysicalEf
         {
             PhysicalEffectRelation::Conflict
         }
-        (Key::RootPublication, Key::RootPublication) | (Key::Namespace, Key::Namespace) => {
-            PhysicalEffectRelation::Conflict
-        }
+        (
+            Key::RootPublication {
+                access: left_access,
+            },
+            Key::RootPublication {
+                access: right_access,
+            },
+        ) => share_or_conflict(left_access, right_access),
+        (Key::Namespace, Key::Namespace) => PhysicalEffectRelation::Conflict,
         (Key::Checkpoint { .. }, Key::Checkpoint { .. }) => checkpoint_relation(left, right),
         (
             Key::Obligation {
@@ -177,7 +183,7 @@ fn interval(key: PhysicalEffectKey) -> Option<(u64, u64, bool)> {
             start, end, whole, ..
         } => Some((start, end, whole)),
         PhysicalEffectKey::Allocator { .. }
-        | PhysicalEffectKey::RootPublication
+        | PhysicalEffectKey::RootPublication { .. }
         | PhysicalEffectKey::Namespace
         | PhysicalEffectKey::Obligation { .. } => None,
     }
@@ -193,11 +199,11 @@ fn access_of(key: PhysicalEffectKey) -> PhysicalEffectAccess {
         | PhysicalEffectKey::WholeArtifact { access, .. }
         | PhysicalEffectKey::Wal { access, .. }
         | PhysicalEffectKey::Checkpoint { access, .. }
-        | PhysicalEffectKey::Obligation { access, .. } => access,
+        | PhysicalEffectKey::Obligation { access, .. }
+        | PhysicalEffectKey::RootPublication { access } => access,
         PhysicalEffectKey::DeleteArtifact { .. }
         | PhysicalEffectKey::DeleteWal { .. }
         | PhysicalEffectKey::Allocator { .. }
-        | PhysicalEffectKey::RootPublication
         | PhysicalEffectKey::Namespace => PhysicalEffectAccess::Write,
     }
 }
@@ -242,8 +248,8 @@ fn same_identity(left: PhysicalEffectKey, right: PhysicalEffectKey) -> bool {
                 PhysicalEffectKey::Checkpoint { .. }
             ) | (PhysicalEffectKey::Namespace, PhysicalEffectKey::Namespace)
                 | (
-                    PhysicalEffectKey::RootPublication,
-                    PhysicalEffectKey::RootPublication
+                    PhysicalEffectKey::RootPublication { .. },
+                    PhysicalEffectKey::RootPublication { .. }
                 )
         )
 }
